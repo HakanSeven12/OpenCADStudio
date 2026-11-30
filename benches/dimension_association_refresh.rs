@@ -48,7 +48,7 @@ fn build_scene() -> (Scene, Handle) {
         document.objects.insert(handle, ObjectType::XRecord(record));
     }
     let mut scene = Scene::new();
-    scene.document = document;
+    scene.session.document = document;
     let line = scene.add_entity(EntityType::Line(Line::from_points(
         Vector3::new(0.0, 0.0, 0.0),
         Vector3::new(100.0, 0.0, 0.0),
@@ -58,7 +58,7 @@ fn build_scene() -> (Scene, Handle) {
 
 fn main() {
     let (mut scene, line) = build_scene();
-    let objects = scene.document.objects.len();
+    let objects = scene.session.document.objects.len();
     let changes = [(line, ChangeKind::Modified)];
     let refresh = |scene: &mut Scene| {
         let refreshed = scene.refresh_associative_dimensions(black_box(&changes));
@@ -90,7 +90,7 @@ fn main() {
         );
     }
     assert_eq!(
-        scene.document.objects.len(),
+        scene.session.document.objects.len(),
         objects,
         "the scan must not mutate the drawing"
     );

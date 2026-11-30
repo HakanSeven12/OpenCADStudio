@@ -24,7 +24,7 @@ impl OpenCADStudio {
                 .selection_set.selected
                 .iter()
                 .next()
-                .and_then(|handle| self.tabs[i].scene.document.get_entity(*handle))
+                .and_then(|handle| self.tabs[i].scene.session.document.get_entity(*handle))
                 .map(crate::entities::traits::entity_type_name)
                 .map(str::to_string)
         };

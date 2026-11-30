@@ -40,7 +40,7 @@ impl Scene {
             }
         }
         let mut by_annotation: HashMap<Handle, Vec<Handle>> = HashMap::default();
-        for entity in self.document.entities() {
+        for entity in self.session.document.entities() {
             if let EntityType::Leader(leader) = entity {
                 if !leader.annotation_handle.is_null() {
                     by_annotation
@@ -62,7 +62,7 @@ impl Scene {
         for &handle in handles {
             let start = expanded.len();
             expanded.push(handle);
-            if let Some(EntityType::Leader(leader)) = self.document.get_entity(handle) {
+            if let Some(EntityType::Leader(leader)) = self.session.document.get_entity(handle) {
                 if !leader.annotation_handle.is_null() {
                     expanded.push(leader.annotation_handle);
                 }
@@ -119,10 +119,10 @@ impl Scene {
         // boundary selects both, erasing it erases the viewport.
         let viewports: Vec<Handle> = expanded
             .iter()
-            .filter_map(|h| self.document.get_entity(*h).map(|e| (*h, e)))
+            .filter_map(|h| self.session.document.get_entity(*h).map(|e| (*h, e)))
             .flat_map(|(h, e)| {
                 e.common().reactors.iter().copied().filter(move |r| {
-                    matches!(self.document.get_entity(*r),
+                    matches!(self.session.document.get_entity(*r),
                         Some(EntityType::Viewport(vp)) if vp.clip_boundary_handle == h)
                 })
             })
@@ -212,7 +212,7 @@ impl Scene {
         let annotation_scale = self.displayed_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
         let handles = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.handle == block)
@@ -224,7 +224,7 @@ impl Scene {
             .filter(|handle| self.passes_selection_filter(*handle))
             .filter(|handle| !self.is_reference_only(*handle))
             .filter(|handle| {
-                self.document.get_entity(*handle).is_some_and(|entity| {
+                self.session.document.get_entity(*handle).is_some_and(|entity| {
                     self.resident_entity_visible(
                         entity,
                         block,
@@ -326,7 +326,7 @@ impl Scene {
     pub fn selected_entities(&self) -> Vec<(Handle, &EntityType)> {
         self.selected_handles_in_order()
             .into_iter()
-            .filter_map(|h| self.document.get_entity(h).map(|e| (h, e)))
+            .filter_map(|h| self.session.document.get_entity(h).map(|e| (h, e)))
             .collect()
     }
 
@@ -337,7 +337,7 @@ impl Scene {
     /// model-block entities don't leak into a paper-layout selection).
     fn current_layout_entity_handles(&self) -> Vec<Handle> {
         let block = self.current_layout_block_handle();
-        self.document
+        self.session.document
             .block_records
             .iter()
             .find(|br| br.handle == block)
@@ -351,7 +351,7 @@ impl Scene {
             // the same space picking works in (#2611).
             crate::filter::QSelectScope::CurrentSpace => {
                 let block = self.interaction_block_handle();
-                self.document
+                self.session.document
                     .block_records
                     .iter()
                     .find(|br| br.handle == block)
@@ -375,7 +375,7 @@ impl Scene {
         self.qselect_candidate_handles(crate::filter::QSelectScope::CurrentSpace)
             .into_iter()
             .filter(|h| {
-                self.document.get_entity(*h).is_some_and(|e| {
+                self.session.document.get_entity(*h).is_some_and(|e| {
                     let layer = &e.common().layer;
                     layers.iter().any(|name| name.eq_ignore_ascii_case(layer))
                 })
@@ -392,7 +392,7 @@ impl Scene {
         use crate::entities::traits::entity_type_name;
         let mut counts = std::collections::BTreeMap::<String, usize>::new();
         for h in self.qselect_candidate_handles(scope) {
-            if let Some(entity) = self.document.get_entity(h) {
+            if let Some(entity) = self.session.document.get_entity(h) {
                 *counts
                     .entry(entity_type_name(entity).to_string())
                     .or_default() += 1;
@@ -413,7 +413,7 @@ impl Scene {
         use crate::entities::traits::entity_type_name;
         let mut counts = rustc_hash::FxHashMap::<String, usize>::default();
         for h in self.qselect_candidate_handles(scope) {
-            let Some(entity) = self.document.get_entity(h) else {
+            let Some(entity) = self.session.document.get_entity(h) else {
                 continue;
             };
             if type_name.is_some_and(|wanted| entity_type_name(entity) != wanted) {
@@ -459,7 +459,7 @@ impl Scene {
         for e in self
             .selection_set.selected
             .iter()
-            .filter_map(|h| self.document.get_entity(*h))
+            .filter_map(|h| self.session.document.get_entity(*h))
         {
             keys.entry(entity_type_name(e)).or_default().insert(key(e));
         }
@@ -468,7 +468,7 @@ impl Scene {
             .into_iter()
             .filter(|h| !self.selection_set.selected.contains(h) && self.entity_pickable(*h))
             .filter(|h| {
-                self.document.get_entity(*h).is_some_and(|e| {
+                self.session.document.get_entity(*h).is_some_and(|e| {
                     keys.get(entity_type_name(e))
                         .is_some_and(|wanted| wanted.contains(&key(e)))
                 })
@@ -560,7 +560,7 @@ impl Scene {
         self.qselect_candidate_handles(scope)
             .into_iter()
             .filter(|h| {
-                self.document
+                self.session.document
                     .get_entity(*h)
                     .is_some_and(|e| filter.matches(&source, e) == include)
             })
@@ -579,7 +579,7 @@ impl Scene {
         self.qselect_candidate_handles(scope)
             .into_iter()
             .filter(|h| {
-                self.document
+                self.session.document
                     .get_entity(*h)
                     .is_some_and(|e| filter.matches(&source, e) != invert)
             })
@@ -648,7 +648,7 @@ impl Scene {
                     if let Some((epoch, _, present, names)) = cache.as_mut() {
                         let mut added = false;
                         for (handle, _) in &deltas {
-                            if let Some(entity) = self.document.get_entity(*handle) {
+                            if let Some(entity) = self.session.document.get_entity(*handle) {
                                 if entity.common().owner_handle == block {
                                     // `contains` first: the common case is a
                                     // type already present, and that path must
@@ -675,7 +675,7 @@ impl Scene {
 
         let mut present: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         if let Some(record) = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.handle == block)
@@ -686,7 +686,7 @@ impl Scene {
             // the chunks in parallel (about 1 s on one thread for 3.8M objects).
             // Tests use tiny chunks so a small drawing spans several.
             const CHUNK: usize = if cfg!(any(test, feature = "test-hooks")) { 2 } else { 64 * 1024 };
-            let document = &self.document;
+            let document = &self.session.document;
             let chunk_names: Vec<std::collections::BTreeSet<&str>> = record
                 .entity_handles
                 .chunks(CHUNK)
@@ -730,7 +730,7 @@ impl Scene {
         if self.selection_set.selection_filter.is_empty() {
             return true;
         }
-        match self.document.get_entity(handle) {
+        match self.session.document.get_entity(handle) {
             Some(e) => !self
                 .selection_set.selection_filter
                 .contains(crate::entities::traits::entity_type_name(e)),
@@ -770,14 +770,14 @@ impl Scene {
             .qselect_candidate_handles(scope)
             .into_iter()
             .filter(|h| {
-                self.document
+                self.session.document
                     .get_entity(*h)
                     .is_some_and(|entity| type_name.is_none_or(|t| entity_type_name(entity) == t))
             })
             .collect();
 
         let mut layer_options: Vec<String> = self
-            .document
+            .session.document
             .layers
             .iter()
             .map(|layer| layer.name.clone())
@@ -785,7 +785,7 @@ impl Scene {
         layer_options.sort_by_key(|value| value.to_lowercase());
         let mut linetype_options = vec!["ByLayer".to_string(), "ByBlock".to_string()];
         linetype_options.extend(
-            self.document
+            self.session.document
                 .line_types
                 .iter()
                 .map(|linetype| linetype.name.clone()),
@@ -854,19 +854,19 @@ impl Scene {
         ];
         if let Some(t) = type_name {
             let text_style_names: Vec<String> = self
-                .document
+                .session.document
                 .text_styles
                 .iter()
                 .map(|s| s.name.clone())
                 .collect();
             let sample = sample_handle
-                .and_then(|handle| self.document.get_entity(handle))
+                .and_then(|handle| self.session.document.get_entity(handle))
                 .filter(|entity| entity_type_name(entity) == t)
                 .or_else(|| {
                     candidate_handles
                         .iter()
                         .copied()
-                        .filter_map(|h| self.document.get_entity(h))
+                        .filter_map(|h| self.session.document.get_entity(h))
                         .find(|e| entity_type_name(e) == t)
                 });
             if let Some(sample) = sample {
@@ -1012,7 +1012,7 @@ impl Scene {
                 continue;
             }
             for handle in &candidate_handles {
-                let Some(entity) = self.document.get_entity(*handle) else {
+                let Some(entity) = self.session.document.get_entity(*handle) else {
                     continue;
                 };
                 if let Some(value) = self.entity_property_value(entity, &property.field) {
@@ -1036,7 +1036,7 @@ impl Scene {
         handle: Handle,
     ) -> Vec<crate::filter::QSelectCondition> {
         use crate::filter::{QSelectCondition, QSelectOp, QSelectScope, QSelectValueEditor};
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return Vec::new();
         };
         let type_name = crate::entities::traits::entity_type_name(entity).to_owned();
@@ -1143,7 +1143,7 @@ impl Scene {
             ),
             _ => {
                 let text_style_names: Vec<String> = self
-                    .document
+                    .session.document
                     .text_styles
                     .iter()
                     .map(|s| s.name.clone())
@@ -1270,7 +1270,7 @@ impl Scene {
 
         // One pass over document.objects instead of a scan per erased handle.
         let mut managers_by_section: HashMap<Handle, Vec<Handle>> = HashMap::default();
-        for (handle, object) in self.document.objects.iter() {
+        for (handle, object) in self.session.document.objects.iter() {
             if let ObjectType::ClassObject(object) = object {
                 if let document::objects::ClassObjectData::SectionManager(manager) = &object.data {
                     for &section in &manager.sections {
@@ -1301,7 +1301,7 @@ impl Scene {
             {
                 continue;
             }
-            let settings_handle = self.document.get_entity(h).and_then(|entity| match entity {
+            let settings_handle = self.session.document.get_entity(h).and_then(|entity| match entity {
                 EntityType::Extended(extended) => match &extended.data {
                     document::entities::ExtendedEntityData::SectionObject(data)
                         if !data.settings_handle.is_null() =>
@@ -1312,7 +1312,7 @@ impl Scene {
                 },
                 _ => None,
             });
-            if let Some(entity) = self.document.get_entity(h) {
+            if let Some(entity) = self.session.document.get_entity(h) {
                 let owner = entity.common().owner_handle;
                 if !owner.is_null() {
                     candidate_block_handles.push(owner);
@@ -1325,14 +1325,14 @@ impl Scene {
                 managers_by_section.get(&h).cloned().unwrap_or_default();
             // Delta-undo: capture the removed entity so an undo can re-insert it.
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(h);
+                let before = self.session.document.get_entity_arc(h);
                 self.record_undo_before(h, before);
                 if let Some(settings_handle) = settings_handle {
-                    let before = self.document.objects.get(&settings_handle).cloned();
+                    let before = self.session.document.objects.get(&settings_handle).cloned();
                     self.record_undo_object_before(settings_handle, before);
                 }
                 for &manager_handle in &section_managers {
-                    let before = self.document.objects.get(&manager_handle).cloned();
+                    let before = self.session.document.objects.get(&manager_handle).cloned();
                     self.record_undo_object_before(manager_handle, before);
                 }
                 // The designation set is scene state, not document state: a
@@ -1345,11 +1345,11 @@ impl Scene {
             self.remove_image_definition_reactor(h);
             self.delete_solid_history(h);
             if let Some(settings_handle) = settings_handle {
-                self.document.objects.remove(&settings_handle);
+                self.session.document.objects.remove(&settings_handle);
             }
             for manager_handle in section_managers {
                 if let Some(ObjectType::ClassObject(object)) =
-                    self.document.objects.get_mut(&manager_handle)
+                    self.session.document.objects.get_mut(&manager_handle)
                 {
                     if let document::objects::ClassObjectData::SectionManager(manager) =
                         &mut object.data
@@ -1360,12 +1360,12 @@ impl Scene {
             }
             self.remember_removed_cache_categories(h);
             // A COGO point leaves the drawing's point database and point groups with it.
-            if self.document.get_entity(h).is_some_and(|e| {
+            if self.session.document.get_entity(h).is_some_and(|e| {
                 crate::entities::civil::civil_class(e) == Some("AECC_COGO_POINT")
             }) {
                 if self.is_recording_undo() {
                     let points: Vec<(Handle, ObjectType)> = self
-                        .document
+                        .session.document
                         .objects
                         .iter()
                         .filter(|(_, o)| {
@@ -1378,9 +1378,9 @@ impl Scene {
                         self.record_undo_object_before(handle, Some(before));
                     }
                 }
-                let _ = document::classes::civil::remove_cogo_point(&mut self.document, h);
+                let _ = document::classes::civil::remove_cogo_point(&mut self.session.document, h);
             }
-            self.document.remove_entity_arc(h);
+            self.session.document.remove_entity_arc(h);
             // The set entry dies with its entity (an absent entity is never
             // reference-only). Undo restores it through the recorded channel.
             self.visibility.reference_only.remove(h);
@@ -1421,7 +1421,7 @@ impl Scene {
         // before taking mutable object-map borrows below.
         if self.is_recording_undo() && !handle_set.is_empty() {
             let affected_groups: Vec<(Handle, ObjectType)> = self
-                .document
+                .session.document
                 .objects
                 .iter()
                 .filter_map(|(&handle, object)| match object {
@@ -1442,8 +1442,8 @@ impl Scene {
                     )
                 });
                 if removes_group {
-                    let dictionary = self.document.header.acad_group_dict_handle;
-                    let dictionary_before = self.document.objects.get(&dictionary).cloned();
+                    let dictionary = self.session.document.header.acad_group_dict_handle;
+                    let dictionary_before = self.session.document.objects.get(&dictionary).cloned();
                     self.record_undo_object_before(dictionary, dictionary_before);
                 }
                 for (handle, object) in affected_groups {
@@ -1452,9 +1452,9 @@ impl Scene {
             }
         }
         // Remove erased handles from all groups; delete groups that become empty.
-        let group_dict_handle = self.document.header.acad_group_dict_handle;
+        let group_dict_handle = self.session.document.header.acad_group_dict_handle;
         let to_remove: Vec<Handle> = self
-            .document
+            .session.document
             .objects
             .values_mut()
             .filter_map(|obj| match obj {
@@ -1471,11 +1471,11 @@ impl Scene {
             .collect();
         for gh in &to_remove {
             if let Some(ObjectType::Dictionary(dict)) =
-                self.document.objects.get_mut(&group_dict_handle)
+                self.session.document.objects.get_mut(&group_dict_handle)
             {
                 dict.entries.retain(|(_, h)| h != gh);
             }
-            self.document.objects.remove(gh);
+            self.session.document.objects.remove(gh);
         }
         // Deleting top-level entities/inserts leaves block definitions intact.
         // Report the exact erased handles so derived caches drop just those and
@@ -1500,7 +1500,7 @@ impl Scene {
         let mut changes = Vec::with_capacity(entities.len());
         for entity in entities {
             let handle = entity.common().handle;
-            if handle.is_null() || self.document.get_entity(handle).is_some() {
+            if handle.is_null() || self.session.document.get_entity(handle).is_some() {
                 continue;
             }
             if self.is_recording_undo() {
@@ -1514,7 +1514,7 @@ impl Scene {
             } else {
                 entity
             };
-            if self.document.restore_entity_arc(entity).is_some() {
+            if self.session.document.restore_entity_arc(entity).is_some() {
                 self.reseed_derived_caches(handle);
                 restored.push(handle);
                 changes.push((handle, ChangeKind::Added));
@@ -1683,7 +1683,7 @@ mod tests {
         let mut scene = Scene::new();
         for name in ["FAL-KULSO", "AJTO"] {
             let _ = scene
-                .document
+                .session.document
                 .layers
                 .add(document::tables::Layer::new(name));
         }
@@ -1873,12 +1873,12 @@ mod tests {
         // behaviour rather than against itself.
         let by_walk = |handle: Handle| -> Vec<Handle> {
             let mut out = vec![handle];
-            if let Some(EntityType::Leader(leader)) = scene.document.get_entity(handle) {
+            if let Some(EntityType::Leader(leader)) = scene.session.document.get_entity(handle) {
                 if !leader.annotation_handle.is_null() {
                     out.push(leader.annotation_handle);
                 }
             }
-            out.extend(scene.document.entities().filter_map(|entity| match entity {
+            out.extend(scene.session.document.entities().filter_map(|entity| match entity {
                 EntityType::Leader(leader)
                     if !leader.annotation_handle.is_null()
                         && leader.annotation_handle == handle =>
@@ -1990,7 +1990,7 @@ mod tests {
         assert_eq!(lines.as_slice(), ["Line"]);
         assert!(Arc::ptr_eq(&lines, &scene.entity_type_names_in_layout()));
         let circle = scene.add_entity(EntityType::Circle(Circle::new()));
-        let before = scene.document.get_entity_arc(circle);
+        let before = scene.session.document.get_entity_arc(circle);
         assert_eq!(
             scene.entity_type_names_in_layout().as_slice(),
             ["Circle", "Line"]
@@ -2077,15 +2077,15 @@ impl Scene {
         }
         let block = self.interaction_block_handle();
         let record = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|r| r.handle == block)?;
         record.entity_handles.iter().rev().find_map(|&handle| {
-            let Some(EntityType::Table(table)) = self.document.get_entity(handle) else {
+            let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) else {
                 return None;
             };
-            let layer = self.document.layers.get(&table.common.layer);
+            let layer = self.session.document.layers.get(&table.common.layer);
             if self.entity_temporarily_hidden(handle)
                 || self.is_reference_only(handle)
                 || !self.passes_selection_filter(handle)
@@ -2097,7 +2097,7 @@ impl Scene {
             let style =
                 table
                     .table_style_handle
-                    .and_then(|h| match self.document.objects.get(&h)? {
+                    .and_then(|h| match self.session.document.objects.get(&h)? {
                         document::objects::ObjectType::TableStyle(style) => Some(style),
                         _ => None,
                     });

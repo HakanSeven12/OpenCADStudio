@@ -859,13 +859,13 @@ fn layer_tree_key(scene: &Scene, ribbon_follows: bool) -> u64 {
     let mut selected: Vec<String> = scene
         .selection_set.selected
         .iter()
-        .filter_map(|handle| scene.document.get_entity(*handle))
+        .filter_map(|handle| scene.session.document.get_entity(*handle))
         .map(|entity| entity.common().layer.to_lowercase())
         .collect();
     selected.sort();
     selected.dedup();
     selected.hash(&mut hasher);
-    for layer in scene.document.layers.iter() {
+    for layer in scene.session.document.layers.iter() {
         layer.name.hash(&mut hasher);
         layer.description.hash(&mut hasher);
         layer.color.index().hash(&mut hasher);
@@ -876,7 +876,7 @@ fn layer_tree_key(scene: &Scene, ribbon_follows: bool) -> u64 {
         layer.is_plottable.hash(&mut hasher);
         layer.flags.xref_dependent.hash(&mut hasher);
     }
-    super::super::layer_filter_store::filter_table_fingerprint(&scene.document).hash(&mut hasher);
+    super::super::layer_filter_store::filter_table_fingerprint(&scene.session.document).hash(&mut hasher);
     hasher.finish()
 }
 

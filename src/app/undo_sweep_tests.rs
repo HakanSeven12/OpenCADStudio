@@ -84,7 +84,7 @@ fn drawing() -> (OpenCADStudio, Drawing) {
 /// advanced (handles are not reused after an undo), so they are renamed in
 /// the order they appear. Every handle the document holds is kept as it is.
 fn snapshot(app: &OpenCADStudio) -> String {
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     let seed = doc.next_handle();
     let bytes = crate::io::save_to_bytes(doc, "dxf", document::DxfVersion::AC1032).expect("save");
     let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -429,7 +429,7 @@ fn grip_cases(app: &OpenCADStudio, d: &Drawing) -> Vec<Case> {
         ("text", d.text),
         ("insert", d.insert),
     ];
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     let mut cases = Vec::new();
     for (name, value) in objects {
         let handle = document::Handle::new(value);
@@ -654,7 +654,7 @@ fn the_snapshot_is_stable_and_sees_a_change() {
     assert_eq!(first, snapshot(&app));
     let tab = app.active_tab;
     let circle = document::Handle::new(d.circle);
-    if let Some(EntityType::Circle(c)) = app.tabs[tab].scene.document.get_entity_mut(circle) {
+    if let Some(EntityType::Circle(c)) = app.tabs[tab].scene.session.document.get_entity_mut(circle) {
         c.radius = 3.5;
     }
     assert_ne!(first, snapshot(&app));

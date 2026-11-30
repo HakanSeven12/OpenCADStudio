@@ -27,13 +27,13 @@ pub struct NamedSelectionRecall {
 
 impl Scene {
     fn named_selections_dictionary_handle(&self) -> Option<Handle> {
-        let root = self.document.header.named_objects_dict_handle;
-        let Some(ObjectType::Dictionary(root)) = self.document.objects.get(&root) else {
+        let root = self.session.document.header.named_objects_dict_handle;
+        let Some(ObjectType::Dictionary(root)) = self.session.document.objects.get(&root) else {
             return None;
         };
         let handle = root.get(NAMED_SELECTIONS_DICTIONARY)?;
         matches!(
-            self.document.objects.get(&handle),
+            self.session.document.objects.get(&handle),
             Some(ObjectType::Dictionary(_))
         )
         .then_some(handle)
@@ -41,7 +41,7 @@ impl Scene {
 
     fn named_selections_dictionary(&self) -> Option<&Dictionary> {
         match self
-            .document
+            .session.document
             .objects
             .get(&self.named_selections_dictionary_handle()?)
         {
@@ -57,7 +57,7 @@ impl Scene {
             .find(|(key, handle)| {
                 key.eq_ignore_ascii_case(name)
                     && matches!(
-                        self.document.objects.get(handle),
+                        self.session.document.objects.get(handle),
                         Some(ObjectType::XRecord(_))
                     )
             })
@@ -65,7 +65,7 @@ impl Scene {
     }
 
     fn named_selection_members(&self, record: Handle) -> Vec<Handle> {
-        match self.document.objects.get(&record) {
+        match self.session.document.objects.get(&record) {
             Some(ObjectType::XRecord(record)) => record
                 .entries
                 .iter()
@@ -81,7 +81,7 @@ impl Scene {
     /// Record an object for undo before its first change.
     fn record_named_selection_object(&mut self, handle: Handle) {
         if self.is_recording_undo() {
-            let before = self.document.objects.get(&handle).cloned();
+            let before = self.session.document.objects.get(&handle).cloned();
             self.record_undo_object_before(handle, before);
         }
     }
@@ -95,7 +95,7 @@ impl Scene {
             .iter()
             .filter(|(_, handle)| {
                 matches!(
-                    self.document.objects.get(handle),
+                    self.session.document.objects.get(handle),
                     Some(ObjectType::XRecord(_))
                 )
             })
@@ -115,17 +115,17 @@ impl Scene {
         if let Some(handle) = self.named_selections_dictionary_handle() {
             return handle;
         }
-        let root = self.document.header.named_objects_dict_handle;
-        let handle = self.document.allocate_handle();
+        let root = self.session.document.header.named_objects_dict_handle;
+        let handle = self.session.document.allocate_handle();
         self.record_named_selection_object(root);
         self.record_named_selection_object(handle);
         let mut dictionary = Dictionary::new();
         dictionary.handle = handle;
         dictionary.owner = root;
-        self.document
+        self.session.document
             .objects
             .insert(handle, ObjectType::Dictionary(dictionary));
-        if let Some(ObjectType::Dictionary(root)) = self.document.objects.get_mut(&root) {
+        if let Some(ObjectType::Dictionary(root)) = self.session.document.objects.get_mut(&root) {
             root.add_entry(NAMED_SELECTIONS_DICTIONARY, handle);
         }
         handle
@@ -140,16 +140,16 @@ impl Scene {
         let members: Vec<Handle> = handles
             .iter()
             .copied()
-            .filter(|&handle| self.document.get_entity(handle).is_some() && seen.insert(handle))
+            .filter(|&handle| self.session.document.get_entity(handle).is_some() && seen.insert(handle))
             .collect();
         let dictionary = self.ensure_named_selections_dictionary();
         let existing = self.named_selection_entry(name);
         let replaced = existing.is_some();
         let (name, handle) = existing.unwrap_or_else(|| {
-            let handle = self.document.allocate_handle();
+            let handle = self.session.document.allocate_handle();
             self.record_named_selection_object(dictionary);
             if let Some(ObjectType::Dictionary(dictionary)) =
-                self.document.objects.get_mut(&dictionary)
+                self.session.document.objects.get_mut(&dictionary)
             {
                 dictionary.add_entry(name, handle);
             }
@@ -181,7 +181,7 @@ impl Scene {
         );
         record.entries_complete = true;
         record.synchronize_object_references();
-        self.document
+        self.session.document
             .objects
             .insert(handle, ObjectType::XRecord(record));
     }
@@ -197,7 +197,7 @@ impl Scene {
         let mut seen: HashSet<Handle> = members.iter().copied().collect();
         members.extend(
             handles.iter().copied().filter(|&handle| {
-                self.document.get_entity(handle).is_some() && seen.insert(handle)
+                self.session.document.get_entity(handle).is_some() && seen.insert(handle)
             }),
         );
         let added = members.len() - old;
@@ -237,12 +237,12 @@ impl Scene {
         };
         self.record_named_selection_object(dictionary);
         self.record_named_selection_object(record);
-        if let Some(ObjectType::Dictionary(dictionary)) = self.document.objects.get_mut(&dictionary)
+        if let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get_mut(&dictionary)
         {
             dictionary.remove(&key);
             dictionary.add_entry(new, record);
         }
-        if let Some(ObjectType::XRecord(record)) = self.document.objects.get_mut(&record) {
+        if let Some(ObjectType::XRecord(record)) = self.session.document.objects.get_mut(&record) {
             record.name = new.to_string();
         }
         true
@@ -259,8 +259,8 @@ impl Scene {
         };
         self.record_named_selection_object(dictionary);
         self.record_named_selection_object(record);
-        self.document.objects.remove(&record);
-        let empty = match self.document.objects.get_mut(&dictionary) {
+        self.session.document.objects.remove(&record);
+        let empty = match self.session.document.objects.get_mut(&dictionary) {
             Some(ObjectType::Dictionary(dictionary)) => {
                 dictionary.remove(&key);
                 dictionary.is_empty()
@@ -268,12 +268,12 @@ impl Scene {
             _ => false,
         };
         if empty {
-            let root = self.document.header.named_objects_dict_handle;
+            let root = self.session.document.header.named_objects_dict_handle;
             self.record_named_selection_object(root);
-            if let Some(ObjectType::Dictionary(root)) = self.document.objects.get_mut(&root) {
+            if let Some(ObjectType::Dictionary(root)) = self.session.document.objects.get_mut(&root) {
                 root.remove(NAMED_SELECTIONS_DICTIONARY);
             }
-            self.document.objects.remove(&dictionary);
+            self.session.document.objects.remove(&dictionary);
         }
         true
     }
@@ -292,7 +292,7 @@ impl Scene {
             unpickable: 0,
         };
         for handle in members {
-            match self.document.get_entity(handle) {
+            match self.session.document.get_entity(handle) {
                 None => recall.erased += 1,
                 Some(entity) => {
                     let common = entity.common();
@@ -335,8 +335,8 @@ mod tests {
     }
 
     fn sets_dictionary(scene: &Scene) -> Option<Handle> {
-        let root = scene.document.header.named_objects_dict_handle;
-        match scene.document.objects.get(&root) {
+        let root = scene.session.document.header.named_objects_dict_handle;
+        match scene.session.document.objects.get(&root) {
             Some(ObjectType::Dictionary(root)) => root.get(NAMED_SELECTIONS_DICTIONARY),
             _ => None,
         }
@@ -363,13 +363,13 @@ mod tests {
             vec![("A".to_string(), vec![handles[1]])]
         );
         let dictionary = sets_dictionary(&scene).unwrap();
-        let Some(ObjectType::Dictionary(dictionary)) = scene.document.objects.get(&dictionary)
+        let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&dictionary)
         else {
             panic!("the sets dictionary is a dictionary");
         };
         assert_eq!(dictionary.len(), 1);
         let xrecords = scene
-            .document
+            .session.document
             .objects
             .values()
             .filter(|object| matches!(object, ObjectType::XRecord(_)))
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn a_set_keeps_only_handles_of_objects_in_the_drawing() {
         let (mut scene, handles) = lines(1);
-        let missing = scene.document.allocate_handle();
+        let missing = scene.session.document.allocate_handle();
         scene.save_named_selection("A", &[handles[0], missing]);
         assert_eq!(scene.named_selection("A").unwrap().1, vec![handles[0]]);
     }
@@ -402,7 +402,7 @@ mod tests {
         let dictionary = sets_dictionary(&scene).unwrap();
         assert!(scene.delete_named_selection("C"));
         assert_eq!(sets_dictionary(&scene), None);
-        assert!(!scene.document.objects.contains_key(&dictionary));
+        assert!(!scene.session.document.objects.contains_key(&dictionary));
     }
 
     #[test]
@@ -423,13 +423,13 @@ mod tests {
     fn recall_leaves_out_erased_and_other_space_members() {
         let (mut scene, handles) = lines(3);
         let paper = scene
-            .document
+            .session.document
             .block_records
             .get("*Paper_Space")
             .expect("a new drawing has a paper space")
             .handle;
         scene
-            .document
+            .session.document
             .get_entity_mut(handles[1])
             .unwrap()
             .common_mut()
@@ -450,15 +450,15 @@ mod tests {
         let (mut scene, handles) = lines(5);
         let mut frozen = document::tables::Layer::new("FROZEN");
         frozen.flags.frozen = true;
-        let _ = scene.document.layers.add(frozen);
+        let _ = scene.session.document.layers.add(frozen);
         let mut locked = document::tables::Layer::new("LOCKED");
         locked.flags.locked = true;
-        let _ = scene.document.layers.add(locked);
+        let _ = scene.session.document.layers.add(locked);
         for (index, layer) in [(1, "FROZEN"), (3, "LOCKED")] {
-            let entity = scene.document.get_entity_mut(handles[index]).unwrap();
+            let entity = scene.session.document.get_entity_mut(handles[index]).unwrap();
             entity.common_mut().layer = layer.to_string();
         }
-        let entity = scene.document.get_entity_mut(handles[2]).unwrap();
+        let entity = scene.session.document.get_entity_mut(handles[2]).unwrap();
         entity.common_mut().invisible = true;
         scene.select_entity(handles[4], false);
         scene.hide_selected();
@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn remove_keeps_the_order_of_the_members_that_stay() {
         let (mut scene, handles) = lines(4);
-        let outside = scene.document.allocate_handle();
+        let outside = scene.session.document.allocate_handle();
         scene.save_named_selection("FRAME", &handles);
         let removed =
             scene.remove_from_named_selection("FRAME", &[handles[2], handles[0], outside]);
@@ -531,7 +531,7 @@ mod tests {
         let (mut scene, handles) = lines(2);
         scene.save_named_selection("FRAME", &handles[..1]);
         scene.erase_entities(&[handles[1]]);
-        let missing = scene.document.allocate_handle();
+        let missing = scene.session.document.allocate_handle();
         assert_eq!(
             scene.add_to_named_selection("FRAME", &[handles[1], missing]),
             Some(0)
@@ -555,7 +555,7 @@ mod tests {
         scene.save_named_selection("A", &handles);
         let _ = scene.add_to_named_selection("A", &handles[..1]);
         let record = scene.named_selection_entry("A").unwrap().1;
-        let Some(ObjectType::XRecord(record)) = scene.document.objects.get(&record) else {
+        let Some(ObjectType::XRecord(record)) = scene.session.document.objects.get(&record) else {
             panic!("the set has a record");
         };
         let references: Vec<(Handle, document::objects::ProxyReferenceKind)> = record

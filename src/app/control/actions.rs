@@ -479,7 +479,7 @@ impl OpenCADStudio {
         if req["linked"].as_bool().unwrap_or(false) {
             self.push_undo_snapshot(i, "IMAGEATTACH");
             let handle = {
-                let document = &mut self.tabs[i].scene.document;
+                let document = &mut self.tabs[i].scene.session.document;
                 let mut entity = document::entities::RasterImage::with_size(
                     path,
                     final_at,
@@ -532,7 +532,7 @@ impl OpenCADStudio {
 
         self.push_undo_snapshot(i, "IMAGEEMBED");
         let handle = crate::io::ole_embed::add_embedded_image(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
             image,
             final_at,
             final_width,
@@ -540,7 +540,7 @@ impl OpenCADStudio {
         .map_err(|e| failure("embed_failed", e))?;
 
         if let Some(l_name) = layer_name {
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             if !document.layers.contains(l_name) {
                 let mut layer_record = document::tables::Layer::new(l_name.to_string());
                 layer_record.handle = document.allocate_handle();
@@ -755,7 +755,7 @@ impl OpenCADStudio {
                 "Choose either plot_style or plot_style_files",
             ));
         }
-        let drawing_base = crate::io::drawing_dir(&self.tabs[i].scene.document);
+        let drawing_base = crate::io::drawing_dir(&self.tabs[i].scene.session.document);
         let loaded_style = match style {
             // An existing file reports its own load error; anything else is
             // looked up by name in the plot styles folder.
@@ -881,14 +881,14 @@ impl OpenCADStudio {
         }
 
         // Snapshot everything the pipeline reads or mutates, like print-all.
-        let original_layout = self.tabs[i].scene.current_layout.clone();
-        let original_viewport = self.tabs[i].scene.active_viewport;
+        let original_layout = self.tabs[i].scene.session.current_layout.clone();
+        let original_viewport = self.tabs[i].scene.session.active_viewport;
         let original_psltscale = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .paper_space_linetype_scaling;
-        let original_plimcheck = self.tabs[i].scene.document.header.paper_space_limit_check;
+        let original_plimcheck = self.tabs[i].scene.session.document.header.paper_space_limit_check;
         let original_dialog = self.plot_dialog.clone();
         let original_window = self.plot_window;
         let original_style = self.active_plot_style.clone();
@@ -904,8 +904,8 @@ impl OpenCADStudio {
                 let is_model = name.eq_ignore_ascii_case("Model");
                 {
                     let scene = &mut app.tabs[i].scene;
-                    scene.current_layout = name.clone();
-                    scene.active_viewport = None;
+                    scene.session.current_layout = name.clone();
+                    scene.session.active_viewport = None;
                     scene.load_current_layout_state();
                 }
                 let mut page_dialog = request.clone();
@@ -1011,7 +1011,7 @@ impl OpenCADStudio {
                     app.active_plot_style = None;
                     if page_dialog.apply_plot_styles && !page_dialog.style_name.is_empty() {
                         let tab = &app.tabs[i];
-                        let document = &tab.scene.document;
+                        let document = &tab.scene.session.document;
                         let named = !document.header.plotstyle_mode;
                         let sha256 = tab
                             .ifccad_session
@@ -1066,14 +1066,14 @@ impl OpenCADStudio {
             Ok(pages)
         };
         let built = build(self);
-        self.tabs[i].scene.current_layout = original_layout;
-        self.tabs[i].scene.active_viewport = original_viewport;
+        self.tabs[i].scene.session.current_layout = original_layout;
+        self.tabs[i].scene.session.active_viewport = original_viewport;
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .paper_space_linetype_scaling = original_psltscale;
-        self.tabs[i].scene.document.header.paper_space_limit_check = original_plimcheck;
+        self.tabs[i].scene.session.document.header.paper_space_limit_check = original_plimcheck;
         self.plot_dialog = original_dialog;
         self.plot_window = original_window;
         self.active_plot_style = original_style;
@@ -1294,7 +1294,7 @@ impl OpenCADStudio {
         if self.tabs.len() <= i {
             return Err(("invalid_request", "Tab does not exist"));
         }
-        if self.tabs[i].scene.document.get_entity(target).is_none() {
+        if self.tabs[i].scene.session.document.get_entity(target).is_none() {
             return Err(("entity_absent", "No entity with that handle"));
         }
         // Picked cells of the target table stay picked: their grips are the
@@ -2103,7 +2103,7 @@ impl OpenCADStudio {
                         let i = self.active_tab;
                         let area = self.tabs[i].count.as_ref().and_then(|c| c.area.clone());
                         let instances = document::count::block_instances(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             area.as_deref(),
                         );
                         let (k, _) = document::count::expanded_counts(&instances, name, l, s, m)
@@ -2148,7 +2148,7 @@ impl OpenCADStudio {
                         let mode = self.tabs[i].count.as_ref().ok_or_else(bad)?;
                         M::ShowError(
                             *mode
-                                .result(&self.tabs[i].scene.document)
+                                .result(&self.tabs[i].scene.session.document)
                                 .errors
                                 .get(n)
                                 .ok_or_else(bad)?,
@@ -5462,7 +5462,7 @@ impl OpenCADStudio {
                 // lookup here, so panel sort order cannot mistarget the CLI.
                 if !self.tabs[self.active_tab]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .contains(&layer)
                 {

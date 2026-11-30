@@ -49,7 +49,7 @@ impl OpenCADStudio {
                 | crate::command::EntityTransform::Affine(_)
         ) && handles.iter().any(|h| {
             matches!(
-                self.tabs[i].scene.document.get_entity(*h),
+                self.tabs[i].scene.session.document.get_entity(*h),
                 Some(document::EntityType::Table(_))
             )
         });
@@ -289,7 +289,7 @@ impl OpenCADStudio {
 
                 // A viewport has no key vertices: its corners are what stretches.
                 let viewport_hit = matches!(
-                    self.tabs[i].scene.document.get_entity(handle),
+                    self.tabs[i].scene.session.document.get_entity(handle),
                     Some(document::EntityType::Viewport(vp))
                         if crate::entities::viewport::stretch_corners(vp)
                             .into_iter()
@@ -395,7 +395,7 @@ impl OpenCADStudio {
         }
         let structural = handles.iter().any(|handle| {
             matches!(
-                self.tabs[i].scene.document.get_entity(*handle),
+                self.tabs[i].scene.session.document.get_entity(*handle),
                 Some(document::EntityType::Dimension(_))
             )
         });
@@ -420,7 +420,7 @@ impl OpenCADStudio {
                         glam::DVec3::new(x, y, 0.0),
                     )
             };
-            let before = self.tabs[i].scene.document.get_entity_arc(*handle);
+            let before = self.tabs[i].scene.session.document.get_entity_arc(*handle);
             if let Some(entity) = before.as_deref() {
                 use crate::scene::parametric_constraints::ParametricRef;
                 match entity {
@@ -459,7 +459,7 @@ impl OpenCADStudio {
                     _ => {}
                 }
             }
-            let Some(entity) = self.tabs[i].scene.document.get_entity_mut(*handle) else {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) else {
                 continue;
             };
             let stretched = crate::modules::draw::modify::stretch::stretch_entity_except(
@@ -624,11 +624,11 @@ mod selectable_custom_tests {
             vec![custom, plain],
             crate::command::EntityTransform::Translate(DVec3::new(0.0, 5.0, 0.0)),
         );
-        assert_eq!(app.tabs[i].scene.document.entities().count(), 3);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 3);
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|entity| crate::entities::owner_stamp::native_edit_disabled(entity))
                 .count(),
@@ -644,13 +644,13 @@ mod selectable_custom_tests {
         let mut custom_polyline = EntityType::LwPolyline(polyline);
         selectable_custom(&mut custom_polyline);
         let custom_polyline = app.tabs[i].scene.add_entity(custom_polyline);
-        let count = app.tabs[i].scene.document.entities().count();
+        let count = app.tabs[i].scene.session.document.entities().count();
         app.tabs[i].scene.deselect_all();
         app.tabs[i].scene.select_entity(custom_polyline, true);
         let _ = app.run_command_line("EXPLODE");
-        assert_eq!(app.tabs[i].scene.document.entities().count(), count);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), count);
         assert!(matches!(
-            app.tabs[i].scene.document.get_entity(custom_polyline),
+            app.tabs[i].scene.session.document.get_entity(custom_polyline),
             Some(EntityType::LwPolyline(_))
         ));
     }

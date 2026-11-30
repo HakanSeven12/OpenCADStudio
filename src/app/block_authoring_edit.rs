@@ -98,7 +98,7 @@ impl OpenCADStudio {
                 .push_error(crate::t!("Choose Perpendicular or Tangent.").as_ref());
             return Task::none();
         };
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         match crate::scene::block_orientation_parameter::set_alignment_type(
             &mut staged,
             definition,
@@ -146,7 +146,7 @@ impl OpenCADStudio {
                     .push_error(crate::t!("Choose Startpoint or Midpoint.").as_ref());
                 return Task::none();
             };
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         match crate::scene::block_distance_parameter::set_base_location(
             &mut staged,
             definition,
@@ -191,7 +191,7 @@ impl OpenCADStudio {
         let Some(input) = self.tabs[i].properties.edit_buf.get(&key) else {
             return Task::none();
         };
-        let Some(before) = options::offsets(&self.tabs[i].scene.document, handle) else {
+        let Some(before) = options::offsets(&self.tabs[i].scene.session.document, handle) else {
             return Task::none();
         };
         let value = crate::app::expr_eval::eval_to_string(input).parse::<f64>();
@@ -205,12 +205,12 @@ impl OpenCADStudio {
             "authoring_action_angle" => (before.distance_multiplier, value.to_radians()),
             _ => return Task::none(),
         };
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         match options::set(&mut staged, definition, handle, multiplier, angle) {
             Ok(true) => {
                 let staged = match crate::scene::block_actions::instance::refresh_after_edit(
                     &staged,
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     definition,
                 ) {
                     Ok(staged) => staged,
@@ -251,7 +251,7 @@ impl OpenCADStudio {
         let Some(input) = self.tabs[i].properties.edit_buf.get(&key).cloned() else {
             return Task::none();
         };
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         match chain::set_by_name(&mut staged, definition, handle, &input) {
             Ok(true) => {
                 let staged = match instance::refresh(&staged, definition) {
@@ -289,7 +289,7 @@ impl OpenCADStudio {
         let Some(handle) = self.tabs[i].selected_authoring else {
             return Task::none();
         };
-        let Some(before) = options::base(&self.tabs[i].scene.document, handle) else {
+        let Some(before) = options::base(&self.tabs[i].scene.session.document, handle) else {
             return Task::none();
         };
         let key = crate::ui::properties::FieldKey::Geom(field);
@@ -334,7 +334,7 @@ impl OpenCADStudio {
             }
             Some(point)
         };
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         let result = if editing_offset {
             options::set_base_offset(&mut staged, definition, handle, point.unwrap())
         } else {
@@ -343,7 +343,7 @@ impl OpenCADStudio {
         match result {
             Ok(true) => match instance::refresh_after_edit(
                 &staged,
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 definition,
             ) {
                 Ok(staged) => {
@@ -440,7 +440,7 @@ impl OpenCADStudio {
     )> {
         let Some(document::objects::ObjectType::DynamicBlock(object)) = self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .objects
             .get(&handle)
         else {
@@ -516,7 +516,7 @@ impl OpenCADStudio {
         let Some((Some(chain_actions), _)) = self.authoring_parameter_properties(handle) else {
             return Task::none();
         };
-        let mut document = self.tabs[i].scene.document.clone();
+        let mut document = self.tabs[i].scene.session.document.clone();
         if !Self::set_chain_actions(&mut document, handle, !chain_actions) {
             return Task::none();
         }
@@ -532,7 +532,7 @@ impl OpenCADStudio {
             };
             document = match crate::scene::block_actions::instance::refresh_after_edit(
                 &document,
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 definition,
             ) {
                 Ok(document) => document,
@@ -557,7 +557,7 @@ impl OpenCADStudio {
         let Some(handle) = self.tabs[i].selected_authoring else {
             return Task::none();
         };
-        let mut document = self.tabs[i].scene.document.clone();
+        let mut document = self.tabs[i].scene.session.document.clone();
         match toggle_authoring_value_set_flag(&mut document, handle, field) {
             Ok(true) => {
                 self.push_undo_snapshot(
@@ -583,7 +583,7 @@ impl OpenCADStudio {
         let Some(input) = self.tabs[i].properties.edit_buf.get(&key).cloned() else {
             return Task::none();
         };
-        let mut document = self.tabs[i].scene.document.clone();
+        let mut document = self.tabs[i].scene.session.document.clone();
         match set_authoring_value_set_field(&mut document, handle, field, &input) {
             Ok(true) => {
                 self.push_undo_snapshot(
@@ -663,7 +663,7 @@ impl OpenCADStudio {
                 .push_error(crate::t!("The Block Editor session is no longer active.").as_ref());
             return Task::none();
         }
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         let written = match edit.cell {
             crate::ui::window::parameters_manager::Cell::Description => manager::write_description(
                 &mut staged,
@@ -681,7 +681,7 @@ impl OpenCADStudio {
                 // read back in them too.
                 crate::entities::common::set_unit_context(
                     crate::entities::common::UnitContext::from_header(
-                        &self.tabs[i].scene.document.header,
+                        &self.tabs[i].scene.session.document.header,
                     ),
                 );
                 let Some(value) = crate::app::block_parameter_properties::parse_value(&typed)
@@ -711,7 +711,7 @@ impl OpenCADStudio {
             Ok(true) => {
                 let staged = match crate::scene::block_actions::instance::refresh_after_edit(
                     &staged,
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     definition,
                 ) {
                     Ok(staged) => staged,
@@ -750,7 +750,7 @@ impl OpenCADStudio {
                 .push_error(crate::t!("The Block Editor session is no longer active.").as_ref());
             return Task::none();
         };
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         let Some((parameter, _)) = manager::target_of(&staged, definition, name) else {
             self.command_line
                 .push_error(crate::t!(manager::NO_FLAG).as_ref());
@@ -774,7 +774,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let definition = session.br_handle;
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         let result = if key == "authoring_show_properties" {
             metadata::read(&staged, definition, handle)
                 .and_then(|m| {
@@ -835,7 +835,7 @@ impl OpenCADStudio {
         if caught_objects {
             return false;
         }
-        let items = edit::items(&self.tabs[i].scene.document, session.br_handle);
+        let items = edit::items(&self.tabs[i].scene.session.document, session.br_handle);
         let bounds = iced::Rectangle {
             x: 0.0,
             y: 0.0,
@@ -850,7 +850,7 @@ impl OpenCADStudio {
             .filter(|item| {
                 !self.block_editor_preferences.action_bars
                     || !crate::scene::block_action_bars::is_action(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         item.handle,
                     )
             })
@@ -958,11 +958,11 @@ impl OpenCADStudio {
         let tab = &self.tabs[self.active_tab];
         let session = tab.active_block_edit_session()?;
         let camera = tab.scene.view_state.camera.borrow();
-        edit::items(&tab.scene.document, session.br_handle)
+        edit::items(&tab.scene.session.document, session.br_handle)
             .into_iter()
             .filter(|item| {
                 !self.block_editor_preferences.action_bars
-                    || !crate::scene::block_action_bars::is_action(&tab.scene.document, item.handle)
+                    || !crate::scene::block_action_bars::is_action(&tab.scene.session.document, item.handle)
             })
             .find_map(|item| {
                 item.graphic
@@ -992,7 +992,7 @@ impl OpenCADStudio {
     pub(super) fn authoring_name_is_editable(&self, handle: Handle) -> bool {
         match self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .objects
             .get(&handle)
         {
@@ -1022,7 +1022,7 @@ impl OpenCADStudio {
         let Some(session) = tab.active_block_edit_session() else {
             return false;
         };
-        let items = edit::items(&tab.scene.document, session.br_handle);
+        let items = edit::items(&tab.scene.session.document, session.br_handle);
         let camera = tab.scene.view_state.camera.borrow();
         let project = |v: document::types::Vector3| {
             camera
@@ -1039,7 +1039,7 @@ impl OpenCADStudio {
             .iter()
             .filter(|item| {
                 !self.block_editor_preferences.action_bars
-                    || !crate::scene::block_action_bars::is_action(&tab.scene.document, item.handle)
+                    || !crate::scene::block_action_bars::is_action(&tab.scene.session.document, item.handle)
             })
             .filter_map(|item| {
                 let mut d = f32::INFINITY;
@@ -1109,12 +1109,12 @@ impl OpenCADStudio {
             return;
         };
         if self.block_editor_preferences.action_bars
-            && crate::scene::block_action_bars::is_action(&self.tabs[i].scene.document, handle)
+            && crate::scene::block_action_bars::is_action(&self.tabs[i].scene.session.document, handle)
         {
             return;
         }
         let item = self.tabs[i].active_block_edit_session().and_then(|s| {
-            edit::items(&self.tabs[i].scene.document, s.br_handle)
+            edit::items(&self.tabs[i].scene.session.document, s.br_handle)
                 .into_iter()
                 .find(|p| p.handle == handle)
         });
@@ -1142,14 +1142,14 @@ impl OpenCADStudio {
         }
         let i = self.active_tab;
         if self.block_editor_preferences.action_bars
-            && crate::scene::block_action_bars::is_action(&self.tabs[i].scene.document, handle)
+            && crate::scene::block_action_bars::is_action(&self.tabs[i].scene.session.document, handle)
         {
             return false;
         }
         let Some(session) = self.tabs[i].active_block_edit_session() else {
             return false;
         };
-        let Some(part) = edit::items(&self.tabs[i].scene.document, session.br_handle)
+        let Some(part) = edit::items(&self.tabs[i].scene.session.document, session.br_handle)
             .into_iter()
             .find(|p| p.handle == handle)
             .and_then(|p| p.grips.get(id - EDIT_GRIP_START).map(|(part, _)| *part))
@@ -1161,7 +1161,7 @@ impl OpenCADStudio {
             definition: session.br_handle,
             handle,
             part,
-            document_snapshot: self.tabs[i].scene.document.clone(),
+            document_snapshot: self.tabs[i].scene.session.document.clone(),
         };
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));
@@ -1191,7 +1191,7 @@ impl OpenCADStudio {
                 .push_error(crate::t!("The Block Editor session is no longer active.").as_ref());
             return Task::none();
         }
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         match edit::move_part(
             &mut staged,
             definition,
@@ -1207,7 +1207,7 @@ impl OpenCADStudio {
                     );
                     // Keep the live entity-change recorder attached. Basepoint edits
                     // can also relocate INSERT attributes outside the edited block.
-                    let doc = &mut self.tabs[i].scene.document;
+                    let doc = &mut self.tabs[i].scene.session.document;
                     let changed_entities = staged
                         .entities()
                         .filter(|e| doc.get_entity(e.common().handle) != Some(*e))
@@ -1424,18 +1424,18 @@ mod tests {
             )],
         );
         let definition = scene
-            .document
+            .session.document
             .block_records
             .get("PREVIEW_BASEPOINT")
             .unwrap()
             .handle;
-        assert!(crate::scene::block_basepoint::parameter(&scene.document, definition).is_none());
+        assert!(crate::scene::block_basepoint::parameter(&scene.session.document, definition).is_none());
         let mut command = EditCommand {
             document: 1,
             definition,
             handle: definition,
             part: Part::Point,
-            document_snapshot: scene.document.clone(),
+            document_snapshot: scene.session.document.clone(),
         };
 
         let preview = command.on_preview_wires(DVec3::new(4.0, 5.0, 0.0));

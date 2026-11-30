@@ -1181,10 +1181,10 @@ impl OpenCADStudio {
                     Ok(doc) => {
                         let i = self.active_tab;
                         self.tabs[i].scene.clear();
-                        self.tabs[i].scene.document = doc;
+                        self.tabs[i].scene.session.document = doc;
                         self.tabs[i].xref_unloaded =
                             crate::io::xref_model::UnloadSet::from_document(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                             );
                         self.tabs[i].scene.sync_annotation_scale_from_header();
                         self.tabs[i].scene.bump_layout_epoch();
@@ -1196,7 +1196,7 @@ impl OpenCADStudio {
                             .load_parametric_constraints_from_document();
                         self.tabs[i].scene.models.material_base_dir = path_buf.parent().map(PathBuf::from);
                         crate::app::style_ops::ensure_standard_styles(
-                            &mut self.tabs[i].scene.document,
+                            &mut self.tabs[i].scene.session.document,
                         );
                         self.tabs[i].adopt_active_ucs_from_header();
                         self.tabs[i].current_path = Some(path_buf);
@@ -1228,7 +1228,7 @@ impl OpenCADStudio {
                     return err("run: missing \"cmd\"");
                 }
                 let i = self.active_tab;
-                let before = self.tabs[i].scene.document.entities().count();
+                let before = self.tabs[i].scene.session.document.entities().count();
                 let error_revision = self.command_line.error_revision;
                 // Surfaces that are already open belong to an earlier line (or
                 // another tab, or startup). Only what *this* line left open is
@@ -1245,7 +1245,7 @@ impl OpenCADStudio {
                     return err(self.command_line.last_error.clone().unwrap_or_default());
                 }
                 let i = self.active_tab;
-                let after = self.tabs[i].scene.document.entities().count();
+                let after = self.tabs[i].scene.session.document.entities().count();
                 // A command can finish with an interactive surface still open:
                 // the in-place text editor (the `TEXT` content step), the MTEXT
                 // editor, or a modal. Reporting `completed` there hides the fact
@@ -1278,15 +1278,15 @@ impl OpenCADStudio {
             "audit" => self.document_audit(&req),
             "query" => self.entity_query(self.active_tab, &req),
             "civil_station_offset" => crate::app::civil_query::civil_station_offset(
-                &self.tabs[self.active_tab].scene.document,
+                &self.tabs[self.active_tab].scene.session.document,
                 &req,
             ),
             "civil_surface_stats" => crate::app::civil_query::civil_surface_stats(
-                &self.tabs[self.active_tab].scene.document,
+                &self.tabs[self.active_tab].scene.session.document,
                 &req,
             ),
             "civil_surface_mesh" => crate::app::civil_query::civil_surface_mesh(
-                &self.tabs[self.active_tab].scene.document,
+                &self.tabs[self.active_tab].scene.session.document,
                 &req,
             ),
             "text_search" => self.automation_text_search(&req),
@@ -1309,10 +1309,10 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 let offset = req["offset"].as_u64().unwrap_or(0) as usize;
                 let limit = req["limit"].as_u64().unwrap_or(1000).min(10_000) as usize;
-                let count = self.tabs[i].scene.document.layers.iter().count();
+                let count = self.tabs[i].scene.session.document.layers.iter().count();
                 let layers: Vec<Value> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .skip(offset)
@@ -1341,14 +1341,14 @@ impl OpenCADStudio {
                     .collect();
                 json!({
                     "ok": true,
-                    "current": self.tabs[i].scene.document.header.current_layer_name,
+                    "current": self.tabs[i].scene.session.document.header.current_layer_name,
                     "count": count,
                     "next_offset": (offset + layers.len() < count).then_some(offset + layers.len()),
                     "layers": layers,
                 })
             }
             "header" => {
-                let h = &self.tabs[self.active_tab].scene.document.header;
+                let h = &self.tabs[self.active_tab].scene.session.document.header;
                 json!({
                     "ok": true,
                     "current_layer": h.current_layer_name,
@@ -1389,7 +1389,7 @@ impl OpenCADStudio {
                     })
                     .unwrap_or_default();
                 let scene = &self.tabs[i].scene;
-                let inside = definition_members(&scene.document);
+                let inside = definition_members(&scene.session.document);
                 // The definition open in the editor is the space being
                 // authored: its children are selectable there, like a pick in
                 // the viewport. Membership is the record's own list, so a
@@ -1399,7 +1399,7 @@ impl OpenCADStudio {
                     .block_edit.block_edit_block
                     .map_or_else(Default::default, |definition| {
                         scene
-                            .document
+                            .session.document
                             .block_records
                             .iter()
                             .find(|record| record.handle == definition)
@@ -1466,14 +1466,14 @@ impl OpenCADStudio {
                     let scene = &self.tabs[i].scene;
                     let space = scene.current_layout_block_handle_pub();
                     let listed: std::collections::HashSet<document::Handle> = scene
-                        .document
+                        .session.document
                         .block_records
                         .iter()
                         .find(|record| record.handle == space)
                         .map(|record| record.entity_handles.iter().copied().collect())
                         .unwrap_or_default();
                     let handles: Vec<document::Handle> = scene
-                        .document
+                        .session.document
                         .entities()
                         .filter(|e| {
                             e.common().owner_handle == space || listed.contains(&e.common().handle)
@@ -1505,7 +1505,7 @@ impl OpenCADStudio {
                 };
                 if let Some(session) = &self.tabs[i].ifccad_session {
                     if let Err(error) = session.check_destination(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         path.extension()
                             .and_then(|ext| ext.to_str())
                             .unwrap_or_default(),
@@ -1536,18 +1536,18 @@ impl OpenCADStudio {
                 }
                 let default_is_dxf = crate::io::source_is_dxf(
                     self.tabs[i].current_path.as_deref(),
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 );
                 let (version, is_dxf) = match requested_save_target(
                     &req,
-                    self.tabs[i].scene.document.version,
+                    self.tabs[i].scene.session.document.version,
                     default_is_dxf,
                     Some(&path),
                 ) {
                     Ok(target) => target,
                     Err(error) => return err(format!("save: {error}")),
                 };
-                let losses = SaveLosses::of(&self.tabs[i].scene.document, version, is_dxf);
+                let losses = SaveLosses::of(&self.tabs[i].scene.session.document, version, is_dxf);
                 let dropped = losses.dropped;
                 if !losses.lossless() && req["allow_lossy"].as_bool() != Some(true) {
                     return err(format!("save: {}", losses.refusal()));
@@ -1556,7 +1556,7 @@ impl OpenCADStudio {
                 let result =
                     self.save_tab_synchronously_protected_as(i, path.clone(), version, true, false);
                 #[cfg(target_arch = "wasm32")]
-                let result = crate::io::save(&self.tabs[i].scene.document, &path)
+                let result = crate::io::save(&self.tabs[i].scene.session.document, &path)
                     .map_err(crate::io::SaveFailure::other);
                 match result {
                     Ok(()) => {
@@ -1982,10 +1982,10 @@ impl OpenCADStudio {
             let Some(second) = request_handle(&pair[1]) else {
                 return err("query intersections contains an invalid second handle");
             };
-            let Some(first_entity) = tab.scene.document.get_entity(first) else {
+            let Some(first_entity) = tab.scene.session.document.get_entity(first) else {
                 return err("query intersections first entity does not exist");
             };
-            let Some(second_entity) = tab.scene.document.get_entity(second) else {
+            let Some(second_entity) = tab.scene.session.document.get_entity(second) else {
                 return err("query intersections second entity does not exist");
             };
             let Some(first_curve) = crate::entities::curve::entity_curve_xy(first_entity) else {
@@ -2106,13 +2106,13 @@ impl OpenCADStudio {
 
         let space_names: rustc_hash::FxHashMap<document::Handle, String> = tab
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .map(|record| (record.handle, record.name.clone()))
             .collect();
         let mut matched = Vec::new();
-        for e in tab.scene.document.entities() {
+        for e in tab.scene.session.document.entities() {
             if handles
                 .as_ref()
                 .is_some_and(|handles| !handles.contains(&e.common().handle.value()))
@@ -2130,7 +2130,7 @@ impl OpenCADStudio {
             }
             let to_json = || {
                 entity_json(
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                     e,
                     detail,
                     crate::plugin::entity_labels::custom_entity_class_label(
@@ -2182,7 +2182,7 @@ impl OpenCADStudio {
             }
             if let Some(bounds) = bounds {
                 let (min, max) =
-                    crate::scene::convert::tess::entity_bounds_in(&tab.scene.document, e);
+                    crate::scene::convert::tess::entity_bounds_in(&tab.scene.session.document, e);
                 if max[0] < bounds[0]
                     || max[1] < bounds[1]
                     || min[0] > bounds[2]
@@ -2290,7 +2290,7 @@ impl OpenCADStudio {
     fn document_audit(&self, req: &Value) -> Value {
         let i = self.active_tab;
         let tab = &self.tabs[i];
-        let document = &tab.scene.document;
+        let document = &tab.scene.session.document;
         let source_is_dxf = crate::io::source_is_dxf(tab.current_path.as_deref(), document);
         let path = req["path"]
             .as_str()
@@ -2496,7 +2496,7 @@ impl OpenCADStudio {
                 json!({"ok":false,"status":"failed","code":"destination_exists","error":"destination exists; set overwrite=true to replace it"}),
             );
         }
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let source_is_dxf =
             crate::io::source_is_dxf(self.tabs[i].current_path.as_deref(), document);
         let (version, is_dxf) =
@@ -2617,7 +2617,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let mut by_type: std::collections::BTreeMap<String, u64> = Default::default();
         let mut total = 0u64;
-        for e in self.tabs[i].scene.document.entities() {
+        for e in self.tabs[i].scene.session.document.entities() {
             *by_type
                 .entry(crate::entities::names::ui_name(e).to_string())
                 .or_default() += 1;
@@ -2651,7 +2651,7 @@ mod tests {
         assert_eq!(opened["ok"], true, "{opened}");
 
         let scene = &app.tabs[app.active_tab].scene;
-        assert_eq!(scene.document.header.current_annotation_scale, "1:100");
+        assert_eq!(scene.session.document.header.current_annotation_scale, "1:100");
         assert!((scene.display_settings.annotation_scale - 100.0).abs() < 1e-3);
     }
 
@@ -2971,7 +2971,7 @@ mod tests {
 
         let handle = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .next()
             .expect("the drawn line")
@@ -3029,7 +3029,7 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let path =
             std::env::temp_dir().join(format!("ocs_opened_dispatch_{}.dxf", std::process::id(),));
-        crate::io::save(&app.tabs[app.active_tab].scene.document, &path)
+        crate::io::save(&app.tabs[app.active_tab].scene.session.document, &path)
             .expect("save the open fixture");
 
         app.opening = Some(crate::app::OpenProgress {
@@ -3205,7 +3205,7 @@ mod tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities_mut()
             .next()
             .expect("line")
@@ -3349,7 +3349,7 @@ mod tests {
                 .as_nanos(),
         ));
         let _ = std::fs::remove_file(&path);
-        let version = app.tabs[i].scene.document.version;
+        let version = app.tabs[i].scene.session.document.version;
         app.save_tab_synchronously_protected_as(i, path.clone(), version, true, false)
             .expect("initial protected save");
 
@@ -3390,7 +3390,7 @@ mod tests {
         d.base.text_middle_point = Vector3::new(5.0, 5.0, 0.0);
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))))
             .unwrap();
         let path = std::env::temp_dir().join(format!(
@@ -3477,7 +3477,7 @@ DEAD
         app.automation_op(r#"{"op":"new"}"#);
         app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
         {
-            let document = &mut app.tabs[app.active_tab].scene.document;
+            let document = &mut app.tabs[app.active_tab].scene.session.document;
             let handle = document.entities().next().unwrap().common().handle;
             document
                 .get_entity_mut(handle)
@@ -3559,7 +3559,7 @@ DEAD
         );
         let i = app.active_tab;
         let scene = &mut app.tabs[i].scene;
-        scene.document.add_layout("Review").unwrap();
+        scene.session.document.add_layout("Review").unwrap();
         scene.set_current_layout("Review".to_string());
         let mut viewport = document::entities::Viewport::new();
         viewport.id = 2;
@@ -3567,7 +3567,7 @@ DEAD
         viewport.height = 50.0;
         viewport.turn_on();
         scene.add_entity(document::EntityType::Viewport(Box::new(viewport)));
-        for entity in scene.document.entities_mut() {
+        for entity in scene.session.document.entities_mut() {
             if let document::EntityType::Viewport(viewport) = entity {
                 viewport.status.grid_on = true;
             }
@@ -3758,7 +3758,7 @@ DEAD
         let i = app.active_tab;
         let texts: Vec<String> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Text(t) => Some(t.value.clone()),
@@ -4014,7 +4014,7 @@ DEAD
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.attribute_dialog = true;
+        app.tabs[i].scene.session.document.header.attribute_dialog = true;
         let mut attdef =
             AttributeDefinition::new("TAG1".to_string(), "Tag one".to_string(), String::new());
         attdef.insertion_point = Vector3::new(2.0, 1.0, 0.0);
@@ -4156,12 +4156,12 @@ DEAD
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.ortho_mode = true;
+        app.tabs[i].scene.session.document.header.ortho_mode = true;
         let path = std::env::temp_dir().join(format!("ocs_ortho_{}.dxf", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let p = path.to_string_lossy().replace('\\', "\\\\");
         // Written straight from the document, not through save's stamping.
-        crate::io::save(&app.tabs[i].scene.document, &path).unwrap();
+        crate::io::save(&app.tabs[i].scene.session.document, &path).unwrap();
 
         let mut app = OpenCADStudio::new_for_test();
         let opened = app.automation_op(&format!(r#"{{"op":"open","path":"{p}"}}"#));
@@ -4171,7 +4171,7 @@ DEAD
         let reopened = app.automation_op(&format!(r#"{{"op":"open","path":"{p}"}}"#));
         assert_eq!(reopened["ok"], true, "{}", reopened["error"]);
         let i = app.active_tab;
-        assert!(app.tabs[i].scene.document.header.ortho_mode);
+        assert!(app.tabs[i].scene.session.document.header.ortho_mode);
         drop(app);
         let sidecar = path.with_file_name(format!(
             ".{}.ocs.lock",
@@ -4191,13 +4191,13 @@ DEAD
         line.end = document::types::Vector3::new(10.0, 0.0, 0.0);
         let handle = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .unwrap();
         let mut br = document::tables::BlockRecord::new("A_CPT");
-        br.handle = app.tabs[i].scene.document.allocate_handle();
+        br.handle = app.tabs[i].scene.session.document.allocate_handle();
         br.entity_handles = vec![handle];
-        app.tabs[i].scene.document.block_records.add(br).unwrap();
+        app.tabs[i].scene.session.document.block_records.add(br).unwrap();
         let state = app.automation_op(r#"{"protocol":1,"op":"state"}"#);
         let doc = state["document_id"].as_u64().unwrap();
 
@@ -4457,7 +4457,7 @@ DEAD
 
     fn add_test_layer(app: &mut OpenCADStudio, name: &str) -> document::Handle {
         let i = app.active_tab;
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         let mut layer = document::tables::Layer::new(name);
         layer.handle = document.allocate_handle();
         let handle = layer.handle;
@@ -4467,7 +4467,7 @@ DEAD
 
     fn add_test_linetype(app: &mut OpenCADStudio, name: &str) -> document::Handle {
         let i = app.active_tab;
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         if let Some(existing) = document.line_types.get(name) {
             return existing.handle;
         }
@@ -4628,7 +4628,7 @@ DEAD
         assert_eq!(triangle["ok"], true, "{triangle}");
         let solid = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Solid(solid) => Some(solid),
@@ -4651,7 +4651,7 @@ DEAD
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         {
-            let doc = &mut app.tabs[app.active_tab].scene.document;
+            let doc = &mut app.tabs[app.active_tab].scene.session.document;
             let mut style = document::tables::TextStyle::new("OCSM_GB");
             style.handle = doc.allocate_handle();
             doc.text_styles.add(style).unwrap();
@@ -4675,7 +4675,7 @@ DEAD
         {
             let common = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity_mut(first)
                 .unwrap()
                 .common_mut();
@@ -4720,7 +4720,7 @@ DEAD
         );
         let layer_handle = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(first)
             .unwrap()
             .common()
@@ -4728,7 +4728,7 @@ DEAD
         for handle in [first, second] {
             let common = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .unwrap()
                 .common();
@@ -4781,7 +4781,7 @@ DEAD
             assert_eq!(result["result"]["unchanged"], 1 - written);
             let common = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(first)
                 .unwrap()
                 .common();
@@ -4802,7 +4802,7 @@ DEAD
         assert_eq!(by_layer["result"]["written"], 1);
         let common = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(first)
             .unwrap()
             .common();
@@ -4816,7 +4816,7 @@ DEAD
         assert!(
             !app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(first)
                 .unwrap()
                 .common()
@@ -4842,13 +4842,13 @@ DEAD
         app.tabs[i].dirty = false;
         let first_before = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(first)
             .unwrap()
             .clone();
         let second_before = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(second)
             .unwrap()
             .clone();
@@ -4870,7 +4870,7 @@ DEAD
         assert_eq!(unknown["code"], "unknown_entity_field");
         for handle in [first, second] {
             assert_eq!(
-                app.tabs[i].scene.document.get_entity(handle).unwrap(),
+                app.tabs[i].scene.session.document.get_entity(handle).unwrap(),
                 if handle == first {
                     &first_before
                 } else {
@@ -4884,7 +4884,7 @@ DEAD
         assert!(!app.tabs[i].dirty);
 
         {
-            let document = &mut app.tabs[i].scene.document;
+            let document = &mut app.tabs[i].scene.session.document;
             let common = document.get_entity_mut(second).unwrap().common_mut();
             common.layer = "Locked".into();
             common.layer_handle = Some(locked_handle);
@@ -4892,7 +4892,7 @@ DEAD
         }
         let second_locked = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(second)
             .unwrap()
             .clone();
@@ -4903,11 +4903,11 @@ DEAD
         assert_eq!(locked["ok"], false);
         assert_eq!(locked["code"], "layer_locked");
         assert_eq!(
-            app.tabs[i].scene.document.get_entity(first).unwrap(),
+            app.tabs[i].scene.session.document.get_entity(first).unwrap(),
             &first_before
         );
         assert_eq!(
-            app.tabs[i].scene.document.get_entity(second).unwrap(),
+            app.tabs[i].scene.session.document.get_entity(second).unwrap(),
             &second_locked
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
@@ -4925,7 +4925,7 @@ DEAD
         app.tabs[i].dirty = false;
         let before = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .clone();
@@ -4964,7 +4964,7 @@ DEAD
             assert_eq!(result["ok"], false, "{result}");
             assert_eq!(result["code"], code, "{result}");
             assert_eq!(
-                app.tabs[i].scene.document.get_entity(handle).unwrap(),
+                app.tabs[i].scene.session.document.get_entity(handle).unwrap(),
                 &before
             );
             assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
@@ -4986,7 +4986,7 @@ DEAD
             let result = entities_set_core(&mut app, request);
             assert_eq!(result["code"], code, "{result}");
             assert_eq!(
-                app.tabs[i].scene.document.get_entity(handle).unwrap(),
+                app.tabs[i].scene.session.document.get_entity(handle).unwrap(),
                 &before
             );
             assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
@@ -5004,7 +5004,7 @@ DEAD
         app.tabs[i].dirty = false;
         let before = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .clone();
@@ -5028,7 +5028,7 @@ DEAD
             );
         }
         assert_eq!(
-            app.tabs[i].scene.document.get_entity(handle).unwrap(),
+            app.tabs[i].scene.session.document.get_entity(handle).unwrap(),
             &before
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
@@ -5067,7 +5067,7 @@ DEAD
         app.undo_active_tab();
         let common = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common();
@@ -5080,7 +5080,7 @@ DEAD
         app.redo_active_tab();
         let common = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common();
@@ -5121,7 +5121,7 @@ DEAD
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .unwrap()
                 .common()
@@ -5139,7 +5139,7 @@ DEAD
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .unwrap()
                 .common()
@@ -5162,7 +5162,7 @@ DEAD
         {
             let common = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity_mut(construction)
                 .unwrap()
                 .common_mut();
@@ -5175,7 +5175,7 @@ DEAD
         app.tabs[i].dirty = false;
         let construction_before = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(construction)
             .unwrap()
             .clone();
@@ -5194,7 +5194,7 @@ DEAD
         assert_eq!(unchanged["result"]["written"], 0);
         assert_eq!(unchanged["result"]["unchanged"], 1);
         assert_eq!(
-            app.tabs[i].scene.document.get_entity(construction).unwrap(),
+            app.tabs[i].scene.session.document.get_entity(construction).unwrap(),
             &construction_before
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
@@ -5203,7 +5203,7 @@ DEAD
 
         let ordinary_before = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(ordinary)
             .unwrap()
             .clone();
@@ -5216,7 +5216,7 @@ DEAD
         );
         assert_eq!(reference["code"], "reference_only");
         assert_eq!(
-            app.tabs[i].scene.document.get_entity(ordinary).unwrap(),
+            app.tabs[i].scene.session.document.get_entity(ordinary).unwrap(),
             &ordinary_before
         );
         app.tabs[i]
@@ -5226,7 +5226,7 @@ DEAD
         {
             let common = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity_mut(restricted)
                 .unwrap()
                 .common_mut();
@@ -5242,7 +5242,7 @@ DEAD
         );
         assert_eq!(native_disabled["code"], "native_edit_disabled");
         assert_eq!(
-            app.tabs[i].scene.document.get_entity(ordinary).unwrap(),
+            app.tabs[i].scene.session.document.get_entity(ordinary).unwrap(),
             &ordinary_before
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
@@ -5268,7 +5268,7 @@ DEAD
         // fresh member handle; address the stored member, not the erased source.
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| {
                 matches!(entity, document::EntityType::Line(_)).then(|| entity.common().handle)
@@ -5282,7 +5282,7 @@ DEAD
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(line)
                 .unwrap()
                 .common()
@@ -5293,7 +5293,7 @@ DEAD
         // not the whole drawing.
         let insert = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| {
                 matches!(entity, document::EntityType::Insert(_)).then(|| entity.common().handle)
@@ -5315,7 +5315,7 @@ DEAD
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(line)
                 .unwrap()
                 .common()
@@ -5351,7 +5351,7 @@ DEAD
         assert_eq!(changed["result"]["written"], 1);
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before + 1);
         let Some(document::EntityType::Dimension(dimension)) =
-            app.tabs[i].scene.document.get_entity(handle)
+            app.tabs[i].scene.session.document.get_entity(handle)
         else {
             panic!("dimension missing after entities_set");
         };
@@ -5363,7 +5363,7 @@ DEAD
 
         app.undo_active_tab();
         let Some(document::EntityType::Dimension(dimension)) =
-            app.tabs[i].scene.document.get_entity(handle)
+            app.tabs[i].scene.session.document.get_entity(handle)
         else {
             panic!("dimension missing after undo");
         };
@@ -5374,7 +5374,7 @@ DEAD
         );
         app.redo_active_tab();
         let Some(document::EntityType::Dimension(dimension)) =
-            app.tabs[i].scene.document.get_entity(handle)
+            app.tabs[i].scene.session.document.get_entity(handle)
         else {
             panic!("dimension missing after redo");
         };
@@ -5412,7 +5412,7 @@ DEAD
         assert!(handles.iter().all(|handle| {
             let common = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(*handle)
                 .unwrap()
                 .common();
@@ -5425,7 +5425,7 @@ DEAD
         assert!(handles.iter().all(|handle| {
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(*handle)
                 .unwrap()
                 .common()
@@ -5462,7 +5462,7 @@ DEAD
         assert!(handles.iter().all(|handle| {
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(*handle)
                 .unwrap()
                 .common()
@@ -5486,7 +5486,7 @@ DEAD
         assert!(handles.iter().all(|handle| {
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(*handle)
                 .unwrap()
                 .common()
@@ -5541,7 +5541,7 @@ DEAD
         let tab = app.active_tab;
         app.tabs[tab]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut("0")
             .unwrap()
@@ -5567,7 +5567,7 @@ DEAD
 
         app.tabs[tab]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut("0")
             .unwrap()
@@ -5820,7 +5820,7 @@ DEAD
 
         // The APPID table entry was registered implicitly.
         let i = app.active_tab;
-        assert!(app.tabs[i].scene.document.app_ids.contains("SPM"));
+        assert!(app.tabs[i].scene.session.document.app_ids.contains("SPM"));
 
         // Read it back through the query path (no request_id needed).
         let q = app.automation_op(&format!(
@@ -5888,7 +5888,7 @@ DEAD
         let record = |name: &str| {
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .find(|record| record.name == name)
@@ -5934,7 +5934,7 @@ DEAD
         let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,5 10,5"}"#);
         let i = app.active_tab;
         let lines: Vec<document::Handle> = {
-            let document = &app.tabs[i].scene.document;
+            let document = &app.tabs[i].scene.session.document;
             let mut lines: Vec<_> = document
                 .entities()
                 .filter(|entity| matches!(entity, document::EntityType::Line(_)))
@@ -6057,7 +6057,7 @@ DEAD
         let i = app.active_tab;
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find(|entity| matches!(entity, document::EntityType::Line(_)))
             .map(|entity| entity.common().handle)
@@ -6227,7 +6227,7 @@ DEAD
 
         let line = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Line(line) => Some(line),
@@ -6252,7 +6252,7 @@ DEAD
 
         let circle = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Circle(circle) => Some(circle),
@@ -6279,7 +6279,7 @@ DEAD
         app.automation_op(r#"{"op":"run","cmd":"MSLTSCALE 0"}"#);
         assert!(!app.tabs[i].scene.model_linetype_scaling());
         assert_eq!(
-            app.tabs[i].scene.document.drawing_variable("MSLTSCALE"),
+            app.tabs[i].scene.session.document.drawing_variable("MSLTSCALE"),
             Some("0")
         );
 
@@ -6305,7 +6305,7 @@ DEAD
         app.automation_op(r#"{"op":"run","cmd":"PDMODE 3"}"#);
         app.automation_op(r#"{"op":"run","cmd":"LTSCALE 2.5"}"#);
         let i = app.active_tab;
-        let h = &app.tabs[i].scene.document.header;
+        let h = &app.tabs[i].scene.session.document.header;
         assert_eq!(h.point_display_mode, 3, "PDMODE 3 should set point mode");
         assert!(
             (h.linetype_scale - 2.5).abs() < 1e-9,
@@ -6609,7 +6609,7 @@ DEAD
             assert_eq!(
                 app.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handles[1])
                     .unwrap()
                     .common()
@@ -6623,7 +6623,7 @@ DEAD
                 assert_eq!(
                     app.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .get_entity(destination)
                         .unwrap()
                         .common()
@@ -6643,7 +6643,7 @@ DEAD
             assert_eq!(
                 app.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handles[2])
                     .unwrap()
                     .common()
@@ -6655,7 +6655,7 @@ DEAD
             assert_eq!(
                 app.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handles[2])
                     .unwrap()
                     .common()
@@ -6665,7 +6665,7 @@ DEAD
             assert_eq!(
                 app.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(source)
                     .unwrap()
                     .common()
@@ -6714,7 +6714,7 @@ DEAD
             assert_eq!(
                 app.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handles[2])
                     .unwrap()
                     .common()
@@ -6767,7 +6767,7 @@ DEAD
         let _ = app.feed_command(StepInput::EntityPick(src_h, glam::DVec3::ZERO));
         let _ = app.feed_command(StepInput::SelectionComplete(vec![dst_text_h, dst_mtext_h]));
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         match doc.get_entity(dst_text_h) {
             Some(EntityType::Text(t)) => {
                 assert_eq!(t.style, "BIG", "TEXT destination must take source style");
@@ -6841,7 +6841,7 @@ DEAD
         // left and bottom right corners in the drawing.
         let drawn = |app: &mut OpenCADStudio, h| {
             use crate::modules::annotate::text_edit::{Justify, TextFrame};
-            let doc = &app.tabs[i].scene.document;
+            let doc = &app.tabs[i].scene.session.document;
             let frame = TextFrame::of(doc.get_entity(h).expect("text"), doc).expect("frame");
             (frame.anchor(Justify::TL), frame.anchor(Justify::BR))
         };
@@ -6866,7 +6866,7 @@ DEAD
             app.tabs[i].active_cmd = None;
         }
 
-        match app.tabs[i].scene.document.get_entity(dst_text_h) {
+        match app.tabs[i].scene.session.document.get_entity(dst_text_h) {
             Some(EntityType::Text(t)) => assert_eq!(
                 (t.horizontal_alignment, t.vertical_alignment),
                 (HA::Center, VA::Middle),
@@ -6874,7 +6874,7 @@ DEAD
             ),
             other => panic!("dest TEXT missing: {other:?}"),
         }
-        match app.tabs[i].scene.document.get_entity(dst_mtext_h) {
+        match app.tabs[i].scene.session.document.get_entity(dst_mtext_h) {
             Some(EntityType::MText(m)) => assert_eq!(
                 m.attachment_point,
                 AttachmentPoint::MiddleCenter,
@@ -7191,7 +7191,7 @@ DEAD
             path.parent()
         );
         assert!(
-            app.tabs[i].scene.document.source_path.is_some(),
+            app.tabs[i].scene.session.document.source_path.is_some(),
             "automation open must run the same finalization as a path-based open, which sets source_path (load_bytes alone never does)"
         );
 
@@ -7359,7 +7359,7 @@ DEAD
         for token in ["FROM", "10,10", "@5,0"] {
             from_submit(&mut app, token);
         }
-        assert!(app.tabs[0].scene.document.entities().next().is_none());
+        assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
             Some(glam::DVec3::new(15.0, 10.0, 0.0))
@@ -7374,7 +7374,7 @@ DEAD
         for token in ["_FROM", "0,0", "@10<90"] {
             from_submit(&mut app, token);
         }
-        assert!(app.tabs[0].scene.document.entities().next().is_none());
+        assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         let anchor = app.tabs[0]
             .active_cmd
             .as_ref()
@@ -7396,7 +7396,7 @@ DEAD
                 app.otrack_active = Some((glam::DVec3::splat(100.0), glam::DVec3::Y));
             }
             from_submit(&mut app, "7");
-            assert!(app.tabs[0].scene.document.entities().next().is_none());
+            assert!(app.tabs[0].scene.session.document.entities().next().is_none());
             assert_eq!(
                 app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
                 Some(glam::DVec3::new(7.0, 0.0, 0.0))
@@ -7429,7 +7429,7 @@ DEAD
             );
             assert_eq!(app.last_point, previous);
             assert!(app.tabs[0].suspended_cmd.is_none());
-            assert!(app.tabs[0].scene.document.entities().next().is_none());
+            assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         }
     }
 
@@ -7444,7 +7444,7 @@ DEAD
         for token in ["_FROM", "0,0", "@5,0"] {
             let _ = app.feed_active_cmd(token);
         }
-        assert!(app.tabs[0].scene.document.entities().next().is_none());
+        assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
             Some(glam::DVec3::new(100.0, 205.0, 0.0))
@@ -7477,7 +7477,7 @@ DEAD
                     Some(glam::DVec3::new(3.0, 4.0, 0.0))
                 );
                 assert_eq!(app.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
-                assert!(app.tabs[0].scene.document.entities().next().is_none());
+                assert!(app.tabs[0].scene.session.document.entities().next().is_none());
             }
         }
     }
@@ -7545,7 +7545,7 @@ DEAD
             assert_eq!(line.prompt(), prompt);
             assert_eq!(app.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
             assert!(app.tabs[0].suspended_cmd.is_none());
-            assert!(app.tabs[0].scene.document.entities().next().is_none());
+            assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         }
     }
 
@@ -7936,7 +7936,7 @@ mod mtext_loss_tests {
         text.rectangle_height = Some(30.);
         app.tabs[1]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::MText(Box::new(text)))
             .unwrap();
         app
@@ -8072,7 +8072,7 @@ mod mtext_loss_tests {
         let app = app();
         let dir = scratch("cli");
         let input = dir.join("source.dwg");
-        crate::io::save_as_version(&app.tabs[1].scene.document, &input, DxfVersion::AC1032)
+        crate::io::save_as_version(&app.tabs[1].scene.session.document, &input, DxfVersion::AC1032)
             .unwrap();
         for name in ["old.dwg", "old.dxf"] {
             let old = dir.join(name);

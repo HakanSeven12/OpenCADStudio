@@ -14,11 +14,11 @@ fn switching_to_paper_records_tilemode_and_ctab() {
     // A paper layout is active → TILEMODE says paper, CTAB names the tab.
     scene.set_current_layout("Layout1".to_string());
     assert!(
-        !scene.document.header.show_model_space,
+        !scene.session.document.header.show_model_space,
         "$TILEMODE should record paper space when a layout is active"
     );
     assert_eq!(
-        OpenCADStudio::io::saved_active_layout(&scene.document).as_deref(),
+        OpenCADStudio::io::saved_active_layout(&scene.session.document).as_deref(),
         Some("Layout1"),
         "CTAB must be created/updated so the exact paper tab round-trips (not \
          just the first paper layout)"
@@ -27,11 +27,11 @@ fn switching_to_paper_records_tilemode_and_ctab() {
     // Back to Model → TILEMODE flips, CTAB follows.
     scene.set_current_layout("Model".to_string());
     assert!(
-        scene.document.header.show_model_space,
+        scene.session.document.header.show_model_space,
         "$TILEMODE should record model space in the Model tab"
     );
     assert_eq!(
-        OpenCADStudio::io::saved_active_layout(&scene.document).as_deref(),
+        OpenCADStudio::io::saved_active_layout(&scene.session.document).as_deref(),
         Some("Model"),
     );
 }
@@ -42,7 +42,7 @@ fn active_paper_layout_survives_a_dxf_save_and_reload() {
     scene.set_current_layout("Layout1".to_string());
 
     // Full file round-trip: write to DXF bytes, read them back.
-    let bytes = OpenCADStudio::io::save_to_bytes(&scene.document, "dxf", scene.document.version)
+    let bytes = OpenCADStudio::io::save_to_bytes(&scene.session.document, "dxf", scene.session.document.version)
         .expect("save to DXF bytes");
     let doc = OpenCADStudio::io::load_bytes("roundtrip.dxf", bytes).expect("reload DXF bytes");
 
@@ -60,7 +60,7 @@ fn active_paper_layout_survives_a_dxf_save_and_reload() {
 #[test]
 fn ctab_is_created_when_absent_then_updated_in_place() {
     let mut scene = Scene::new();
-    let doc = &mut scene.document;
+    let doc = &mut scene.session.document;
 
     // A brand-new document carries no CTAB entry.
     assert_eq!(OpenCADStudio::io::saved_active_layout(doc), None);
@@ -102,16 +102,16 @@ fn entered_viewport_survives_a_save_and_reload(#[case] format: &str) {
     assert_ne!(sheet, model);
 
     for entered in [Some(model), None] {
-        scene.active_viewport = entered;
+        scene.session.active_viewport = entered;
         scene.sync_active_viewport_to_document();
         let bytes =
-            OpenCADStudio::io::save_to_bytes(&scene.document, format, scene.document.version)
+            OpenCADStudio::io::save_to_bytes(&scene.session.document, format, scene.session.document.version)
                 .expect("save");
         let doc = OpenCADStudio::io::load_bytes(&format!("roundtrip.{format}"), bytes)
             .expect("reload");
         let mut reopened = Scene::new();
-        reopened.document = doc;
-        reopened.current_layout = "Layout1".to_string();
+        reopened.session.document = doc;
+        reopened.session.current_layout = "Layout1".to_string();
         assert_eq!(
             reopened.saved_entered_viewport().is_some(),
             entered.is_some(),

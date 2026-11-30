@@ -61,7 +61,7 @@ impl OpenCADStudio {
         file: &str,
     ) {
         use crate::command::CadCommand;
-        let insunits = self.tabs[i].scene.document.header.insertion_units;
+        let insunits = self.tabs[i].scene.session.document.header.insertion_units;
         let mut command =
             crate::modules::insert::pdf_attach::PdfAttachCommand::for_kind(kind, insunits);
         if !file.trim().is_empty() {
@@ -184,7 +184,7 @@ impl OpenCADStudio {
     fn saved_xref_paths(&self, i: usize) -> Vec<(String, String)> {
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
@@ -311,7 +311,7 @@ impl OpenCADStudio {
             Some(name) => {
                 let scene = &self.tabs[i].scene;
                 let units = scene
-                    .document
+                    .session.document
                     .block_records
                     .get(name)
                     .map(|br| br.units)
@@ -331,7 +331,7 @@ impl OpenCADStudio {
 
     /// Drawing units per reference unit, for a reference in `units`.
     fn xref_unit(&self, i: usize, units: i16) -> f64 {
-        let host_units = self.tabs[i].scene.document.header.insertion_units;
+        let host_units = self.tabs[i].scene.session.document.header.insertion_units;
         crate::app::properties::insert_unit_scale(host_units, units).unwrap_or(1.0)
     }
 
@@ -509,7 +509,7 @@ impl OpenCADStudio {
         let stem = path_to_block_name(&request.path);
         #[cfg(not(target_arch = "wasm32"))]
         let stem = if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&request.path)) {
-            let doc = &mut self.tabs[i].scene.document;
+            let doc = &mut self.tabs[i].scene.session.document;
             crate::io::xref::ifc_slice::ensure_app(doc);
             let taken: Vec<_> = doc.block_records.iter().map(|block| block.name.as_str()).collect();
             crate::modules::insert::xattach::unique_block_name(&stem, &taken)
@@ -531,7 +531,7 @@ impl OpenCADStudio {
             insert.block_name = name.clone();
         }
         if let Some(content) = source_content {
-            let doc = &mut self.tabs[i].scene.document;
+            let doc = &mut self.tabs[i].scene.session.document;
             if let Some(record) = doc.block_records.get(&name) {
                 let handle = record.handle;
                 let path = record.xref_path.clone();
@@ -559,7 +559,7 @@ impl OpenCADStudio {
                     .filter(|s| s.external_source(handle).is_none())
                 {
                     if let Err(error) = session.register_external_source(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         handle,
                         content,
                     ) {
@@ -619,7 +619,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let existing: Vec<(String, String)> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
@@ -676,7 +676,7 @@ impl OpenCADStudio {
     fn finish_xref_attach_file(&mut self, path: String, read: AttachFileRead) {
         let host_units = self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .header
             .insertion_units;
         let Some(state) = self.xref_attach.as_mut() else {
@@ -1035,7 +1035,7 @@ mod xref_attach_read_tests {
     fn references(app: &OpenCADStudio, i: usize) -> usize {
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .filter(|record| record.flags.is_xref || record.flags.is_xref_overlay)
@@ -1045,7 +1045,7 @@ mod xref_attach_read_tests {
     fn inserts(app: &OpenCADStudio, i: usize) -> usize {
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, document::EntityType::Insert(_)))
             .count()
@@ -1083,7 +1083,7 @@ mod xref_attach_read_tests {
             // The same attachment succeeds in an opened native host, retaining
             // its actual format through the production native save/read route.
             let (loaded, session) = ocs_save::read_ifccad_for_edit(json.bytes()).unwrap();
-            app.tabs[i].scene.document = loaded.document;
+            app.tabs[i].scene.session.document = loaded.document;
             app.tabs[i].ifccad_session = session;
             let (request, entity) = attach(name);
             let read = crate::io::xref::read_source_bytes(name, bytes);
@@ -1136,7 +1136,7 @@ mod xref_attach_read_tests {
         if let Some(state) = app.import_dialogs.ifc_plan.as_ref() {
             assert!(state.error.is_none(), "{:?}", state.error);
         }
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         assert_eq!(references(app, app.active_tab), before + 1);
         let block = doc.block_records.iter().filter(|br| br.flags.is_xref)
             .max_by_key(|br| br.handle.value()).unwrap();
@@ -1154,13 +1154,13 @@ mod xref_attach_read_tests {
         let ifc = std::path::Path::new(&path).with_extension("ifc");
         std::fs::write(&ifc, crate::ifc_plan::TWO_WALLS_FIXTURE).unwrap();
         let active = app.active_tab;
-        app.tabs[active].scene.document.header.insertion_units = 6; // metres
+        app.tabs[active].scene.session.document.header.insertion_units = 6; // metres
         let _ = probe_ifc_attach(&mut app, &ifc, 0);
         assert_eq!(app.active_tab, active);
         assert_eq!(inserts(&app, active), 1);
         let _ = probe_ifc_attach(&mut app, &ifc, 0);
         assert_eq!(inserts(&app, active), 2, "two slices can have independent XREF definitions");
-        for entity in app.tabs[active].scene.document.entities() {
+        for entity in app.tabs[active].scene.session.document.entities() {
             if let document::EntityType::Insert(insert) = entity {
                 assert_eq!(
                     [insert.x_scale(), insert.y_scale(), insert.z_scale()],
@@ -1379,7 +1379,7 @@ mod xref_attach_read_tests {
         app.drive_headless_task(task).expect("the attach's task");
         let record = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.flags.is_xref)
@@ -1387,7 +1387,7 @@ mod xref_attach_read_tests {
             .expect("the reference");
         let content = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| entity.common().owner_handle == record)
             .count();
@@ -1464,7 +1464,7 @@ mod xref_attach_read_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let _ = app.automation_op(r#"{"op":"run","cmd":"INSUNITS 4"}"#);
         let i = app.active_tab;
-        assert_eq!(app.tabs[i].scene.document.header.insertion_units, 4);
+        assert_eq!(app.tabs[i].scene.session.document.header.insertion_units, 4);
         let task =
             app.start_xref_attach(i, on_screen(&path), XrefPlacement::on_screen(), "XATTACH");
         app.drive_headless_task(task).expect("the ghost's task");

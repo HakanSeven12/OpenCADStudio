@@ -78,7 +78,7 @@ fn insert_add_and_update_publish_targeted_deltas() {
     );
 
     let before_update = s.epochs.geometry_epoch;
-    let mut edited = s.document.get_entity(handle).cloned().unwrap();
+    let mut edited = s.session.document.get_entity(handle).cloned().unwrap();
     if let EntityType::Insert(insert) = &mut edited {
         insert.insert_point.x = 25.0;
     }
@@ -189,7 +189,7 @@ fn the_partition_membership_test_separates_lines_from_curves() {
 
     let mut scene = Scene::new();
     let feeds = |scene: &Scene, handle: Handle| {
-        let entity = scene.document.get_entity(handle).unwrap().clone();
+        let entity = scene.session.document.get_entity(handle).unwrap().clone();
         scene
             .tessellate_one(&entity)
             .iter()
@@ -331,7 +331,7 @@ fn block_member_index_matches_the_full_scan() {
 
     // What testing every entity the old way reports, in document order.
     fn scanned(s: &Scene, block: Handle) -> Vec<Handle> {
-        s.document
+        s.session.document
             .entities()
             .filter(|entity| {
                 let common = entity.common();
@@ -373,7 +373,7 @@ fn the_layer_memo_respects_case_insensitive_layer_names() {
     let mut scene = Scene::new();
     let mut hidden = Layer::new("Walls");
     hidden.flags.off = true;
-    scene.document.layers.add_or_replace(hidden);
+    scene.session.document.layers.add_or_replace(hidden);
 
     let mut on_layer = |layer: &str| {
         let mut line = Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
@@ -388,7 +388,7 @@ fn the_layer_memo_respects_case_insensitive_layer_names() {
 
     let block = scene.model_space_block_handle();
     let visible: Vec<_> = scene
-        .document
+        .session.document
         .entities()
         .filter(|e| scene.resident_entity_visible(e, block, None, None, true))
         .map(|e| e.common().layer.clone())
@@ -402,7 +402,7 @@ fn the_layer_memo_respects_case_insensitive_layer_names() {
     // Each spelling resolves to the same table entry.
     let resolved: Vec<_> = ["Walls", "WALLS", "walls"]
         .iter()
-        .map(|name| scene.document.layers.get(name).map(|l| l.name.clone()))
+        .map(|name| scene.session.document.layers.get(name).map(|l| l.name.clone()))
         .collect();
     assert_eq!(
         resolved,
@@ -419,14 +419,14 @@ fn imported_model_space_hatch_without_layout_object_is_a_layer_target() {
     use document::tables::layer::Layer;
 
     let mut scene = Scene::new();
-    scene.document.layers.add_or_replace(Layer::new("Shadows"));
+    scene.session.document.layers.add_or_replace(Layer::new("Shadows"));
     let mut hatch = Hatch::new();
     hatch.common.layer = "Shadows".to_string();
     let handle = scene.add_entity(EntityType::Hatch(Box::new(hatch)));
     let model = scene.model_space_block_handle();
     assert_eq!(
         scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common()
@@ -434,7 +434,7 @@ fn imported_model_space_hatch_without_layout_object_is_a_layer_target() {
         model
     );
     scene
-        .document
+        .session.document
         .objects
         .retain(|_, object| !matches!(object, ObjectType::Layout(_)));
     scene.invalidate_dependency_index();
@@ -444,7 +444,7 @@ fn imported_model_space_hatch_without_layout_object_is_a_layer_target() {
     assert!(targets.source_handles.contains(&handle));
     assert!(!targets.touches_block_definition);
 
-    scene.document.layers.get_mut("Shadows").unwrap().flags.off = true;
+    scene.session.document.layers.get_mut("Shadows").unwrap().flags.off = true;
     let epoch = scene.epochs.geometry_epoch;
     scene.invalidate_layer_dependencies(&["Shadows".to_string()]);
     assert_ne!(
@@ -473,11 +473,11 @@ fn linetype_dependency_invalidation_stays_incremental_for_direct_and_bylayer_use
         },
     ];
     lt.pattern_length = 0.75;
-    let _ = scene.document.line_types.add(lt);
+    let _ = scene.session.document.line_types.add(lt);
 
     let mut layer = Layer::new("DashedLayer");
     layer.line_type = "DASHED".to_string();
-    scene.document.layers.add_or_replace(layer);
+    scene.session.document.layers.add_or_replace(layer);
 
     let mut direct_line =
         Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
@@ -586,11 +586,11 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
     assert!(prepared.entity_index.is_some());
 
     let mut scene = Scene::new();
-    scene.document = document;
+    scene.session.document = document;
     scene.display_settings.local_extent_max = caches.local_extent_max;
     scene.display_settings.local_center = caches.local_center;
     scene.view_state.bg_color = model_bg;
-    scene.current_layout = "Model".to_string();
+    scene.session.current_layout = "Model".to_string();
     scene.sync_annotation_scale_from_header();
     scene.install_prepared_open_geometry(prepared);
     assert_eq!(
@@ -741,7 +741,7 @@ fn resident_set_incremental_matches_full_rebuild() {
     let mut s = Scene::new();
     let _h1 = s.add_entity(line((0.0, 0.0), (10.0, 10.0)));
     let h2 = s.add_entity(line((5.0, 5.0), (20.0, 3.0)));
-    let h2_image = s.document.get_entity_arc(h2).unwrap();
+    let h2_image = s.session.document.get_entity_arc(h2).unwrap();
     let _ = resident_names(&s); // prime the resident cache
 
     let hits0 = s.tessellation.resident_patch_hits.get();
@@ -964,7 +964,7 @@ fn undoing_an_erase_gives_every_entity_its_draw_depth_back() {
         .collect();
     let images: Vec<_> = erased
         .iter()
-        .map(|handle| scene.document.get_entity_arc(*handle).unwrap())
+        .map(|handle| scene.session.document.get_entity_arc(*handle).unwrap())
         .collect();
     scene.erase_entities(&erased);
     let after_erase = scene.draw_depth_map();

@@ -156,7 +156,7 @@ impl Scene {
         viewport: Option<Handle>,
         kind: Option<crate::snap::SnapType>,
     ) -> Option<(EntityType, Vec<Handle>)> {
-        let entity = self.document.get_entity(handle)?;
+        let entity = self.session.document.get_entity(handle)?;
         match entity {
             EntityType::Insert(insert) => self.descend_block_instance(
                 insert,
@@ -192,18 +192,18 @@ impl Scene {
             return None;
         }
         let insert_handle = insert.common.handle;
-        let local = crate::scene::render_graph::insert_transform(&self.document, insert);
+        let local = crate::scene::render_graph::insert_transform(&self.session.document, insert);
         let combined = local.then(&outer);
-        let block = self.document.block_records.get(&insert.block_name)?;
+        let block = self.session.document.block_records.get(&insert.block_name)?;
 
         let mut best: Option<(f64, EntityType, Vec<Handle>)> = None;
         for &child in &block.entity_handles {
-            let Some(child_entity) = self.document.get_entity(child) else {
+            let Some(child_entity) = self.session.document.get_entity(child) else {
                 continue;
             };
             let common = child_entity.common();
-            let layer = self.document.layers.get(&common.layer);
-            let frozen = viewport.and_then(|h| self.document.get_entity(h)).is_some_and(|entity| {
+            let layer = self.session.document.layers.get(&common.layer);
+            let frozen = viewport.and_then(|h| self.session.document.get_entity(h)).is_some_and(|entity| {
                 matches!(entity, EntityType::Viewport(vp) if layer.is_some_and(|l| vp.frozen_layers.contains(&l.handle)))
             });
             if common.invisible

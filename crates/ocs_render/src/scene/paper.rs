@@ -5,8 +5,8 @@ impl Scene {
     pub fn paper_viewport_handles(&self) -> (Handle, Handle, Arc<Vec<Handle>>) {
         {
             let cache = self.caches.paper_viewport_cache.borrow();
-            if let Some(cache) = cache.get(&self.current_layout) {
-                if cache.epoch == self.epochs.geometry_epoch && cache.layout == self.current_layout {
+            if let Some(cache) = cache.get(&self.session.current_layout) {
+                if cache.epoch == self.epochs.geometry_epoch && cache.layout == self.session.current_layout {
                     return (cache.layout_block, cache.sheet, Arc::clone(&cache.content));
                 }
             }
@@ -16,14 +16,14 @@ impl Scene {
         let sheet = self.current_layout_sheet_viewport_handle();
         let paper_limits = self.paper_limits();
         let is_content = |handle: Handle| {
-            let Some(EntityType::Viewport(vp)) = self.document.get_entity(handle) else {
+            let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(handle) else {
                 return false;
             };
             vp.common.owner_handle == layout_block
                 && if sheet.is_valid() {
                     handle != sheet
                 } else {
-                    !Self::is_sheet_viewport(&self.document, vp)
+                    !Self::is_sheet_viewport(&self.session.document, vp)
                 }
         };
         // The block record's owned list keeps the drawing's stored order on a
@@ -33,7 +33,7 @@ impl Scene {
         // layout's whole content. Union the resolving list entries with the same
         // ownership scan the empty-list path already used.
         let record = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|block| block.handle == layout_block);
@@ -42,14 +42,14 @@ impl Scene {
             .unwrap_or(&[]);
         let record_unresolved = record_list
             .iter()
-            .any(|handle| self.document.get_entity(*handle).is_none());
+            .any(|handle| self.session.document.get_entity(*handle).is_none());
         let mut content: Vec<Handle> = record_list
             .iter()
             .copied()
             .filter(|handle| is_content(*handle))
             .collect();
         if record.is_none() || record_unresolved || content.is_empty() {
-            for entity in self.document.entities() {
+            for entity in self.session.document.entities() {
                 let handle = entity.common().handle;
                 if is_content(handle) && !content.contains(&handle) {
                     content.push(handle);
@@ -58,10 +58,10 @@ impl Scene {
         }
         let content = Arc::new(content);
         self.caches.paper_viewport_cache.borrow_mut().insert(
-            self.current_layout.clone(),
+            self.session.current_layout.clone(),
             PaperViewportCache {
                 epoch: self.epochs.geometry_epoch,
-                layout: self.current_layout.clone(),
+                layout: self.session.current_layout.clone(),
                 layout_block,
                 sheet,
                 content: Arc::clone(&content),
@@ -79,13 +79,13 @@ impl Scene {
     /// work that would have happened anyway, while answering "no" wrongly
     /// would drop a grid the user asked for.
     fn any_viewport_grid_on(&self) -> bool {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return self.view_state.model_tiles.borrow().iter().any(|tile| tile.grid_on);
         }
         let (_, sheet, content) = self.paper_viewport_handles();
         let grid_on = |handle: Handle| {
             matches!(
-                self.document.get_entity(handle),
+                self.session.document.get_entity(handle),
                 Some(EntityType::Viewport(vp)) if vp.status.grid_on
             )
         };
@@ -123,7 +123,7 @@ impl Scene {
         canvas_h: f32,
         model_mode: document::entities::ViewportRenderMode,
     ) -> Vec<ViewportInstance> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             let tiles = self.view_state.model_tiles.borrow();
             let active = self
                 .view_state.active_model_tile
@@ -178,7 +178,7 @@ impl Scene {
         sheet_cam.pitch = std::f32::consts::FRAC_PI_2;
         sheet_cam.rotation = view::camera::yaw_pitch_to_quat(0.0, std::f32::consts::FRAC_PI_2, 0.0);
         sheet_cam.projection = view::camera::Projection::Orthographic;
-        let sheet_grid_on = match self.document.get_entity(sheet_handle) {
+        let sheet_grid_on = match self.session.document.get_entity(sheet_handle) {
             Some(EntityType::Viewport(vp)) => vp.status.grid_on,
             _ => false,
         };
@@ -199,7 +199,7 @@ impl Scene {
             sheet_over: false,
         });
         for &handle in content_handles.iter() {
-            let Some(EntityType::Viewport(vp)) = self.document.get_entity(handle) else {
+            let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(handle) else {
                 continue;
             };
             // A grip drag hides only the frame (the overlay redraws it); the
@@ -223,12 +223,12 @@ impl Scene {
                 tile_idx: None,
                 screen_rect,
                 camera,
-                render_mode: if self.active_viewport == Some(h) {
+                render_mode: if self.session.active_viewport == Some(h) {
                     model_mode
                 } else {
                     vp.render_mode
                 },
-                active: self.active_viewport == Some(h),
+                active: self.session.active_viewport == Some(h),
                 grid_on: vp.status.grid_on,
                 paper_sheet: false,
                 sheet_over: false,
@@ -266,7 +266,7 @@ impl Scene {
     /// `None` in Model, without a content viewport on, or when nothing of the
     /// sheet comes after it.
     pub(super) fn paper_sheet_split(&self, tint_selected: bool) -> Option<SheetSplit> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return None;
         }
         let (_, _, content) = self.paper_viewport_handles();
@@ -326,8 +326,8 @@ impl Scene {
         };
         let reuse = {
             let cache = self.caches.paper_sheet_render_cache.borrow();
-            if let Some(cache) = cache.get(&self.current_layout) {
-                if cache.layout == self.current_layout
+            if let Some(cache) = cache.get(&self.session.current_layout) {
+                if cache.layout == self.session.current_layout
                     && cache.selected == selected
                     && cache.paper_bg == self.view_state.paper_bg_color
                     && self.category_cache_valid(
@@ -340,7 +340,7 @@ impl Scene {
                         super::CACHE_CATEGORY_WIPEOUT,
                         |handle| {
                             matches!(
-                                self.document.get_entity(handle),
+                                self.session.document.get_entity(handle),
                                 Some(EntityType::Wipeout(_))
                             )
                         },
@@ -367,7 +367,7 @@ impl Scene {
             if let Some(cache) = self
                 .caches.paper_sheet_render_cache
                 .borrow_mut()
-                .get_mut(&self.current_layout)
+                .get_mut(&self.session.current_layout)
             {
                 cache.epoch = self.epochs.geometry_epoch;
             }
@@ -383,10 +383,10 @@ impl Scene {
         let wipeouts = self.paper_canvas_wipeouts();
         let images = self.paper_sheet_images();
         self.caches.paper_sheet_render_cache.borrow_mut().insert(
-            self.current_layout.clone(),
+            self.session.current_layout.clone(),
             PaperSheetRenderCache {
                 epoch: self.epochs.geometry_epoch,
-                layout: self.current_layout.clone(),
+                layout: self.session.current_layout.clone(),
                 selected,
                 paper_bg: self.view_state.paper_bg_color,
                 hatches: Arc::clone(&hatches),
@@ -408,7 +408,7 @@ impl Scene {
         vp_handle: Handle,
         canvas_px: (f32, f32),
     ) -> Option<iced::Rectangle> {
-        let vp = match self.document.get_entity(vp_handle) {
+        let vp = match self.session.document.get_entity(vp_handle) {
             Some(EntityType::Viewport(vp)) => vp,
             _ => return None,
         };
@@ -504,7 +504,7 @@ impl Scene {
         // never changes within a build.
         let layer_walk = self.render_space_layer_walk(layout_block, None);
         let layer_hidden = |layer: &str| {
-            self.document.layers.get(layer).is_some_and(|l| {
+            self.session.document.layers.get(layer).is_some_and(|l| {
                 l.flags.off
                     || l.flags.frozen
                     || layer_walk.is_some_and(|walk| !walk.contains(&l.handle))
@@ -514,11 +514,11 @@ impl Scene {
         let annotation_scale_handle = self.paper_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
         for (&handle, model) in self.models.hatches.iter() {
-            let Some(source) = self.document.get_entity(handle) else {
+            let Some(source) = self.session.document.get_entity(handle) else {
                 continue;
             };
             let contextual = crate::scene::annotative::entity_for_annotation_context(
-                &self.document,
+                &self.session.document,
                 source,
                 annotation_scale_handle,
             );
@@ -535,7 +535,7 @@ impl Scene {
                 || self.entity_temporarily_hidden(handle)
                 || layer_hidden(&c.layer)
                 || crate::scene::annotative::annotative_offscale_for(
-                    &self.document,
+                    &self.session.document,
                     c,
                     annotation_scale_handle,
                     all_visible,
@@ -549,7 +549,7 @@ impl Scene {
             let mut m = match entity {
                 EntityType::Hatch(dxf)
                     if crate::scene::annotative::active_object_context_for_scale(
-                        &self.document,
+                        &self.session.document,
                         handle,
                         annotation_scale_handle,
                     )
@@ -588,7 +588,7 @@ impl Scene {
         // `layout_block` — never sees them. Walk the layout's visible block
         // instances and materialize their fills at world position, so export
         // carries the block's colours instead of bare outlines.
-        let hatch_bg = if self.current_layout != "Model" {
+        let hatch_bg = if self.session.current_layout != "Model" {
             self.view_state.paper_bg_color
         } else {
             self.view_state.bg_color
@@ -632,14 +632,14 @@ impl Scene {
         // foreign blocks / plot passes resolve to `None` and stay complete.
         let layer_walk = self.render_space_layer_walk(block, None);
         let layer_hidden = |layer: &str| {
-            self.document.layers.get(layer).is_some_and(|l| {
+            self.session.document.layers.get(layer).is_some_and(|l| {
                 l.flags.off
                     || l.flags.frozen
                     || layer_walk.is_some_and(|walk| !walk.contains(&l.handle))
             })
         };
         let layer_plottable = |layer: &str| {
-            self.document
+            self.session.document
                 .layers
                 .get(layer)
                 .map(|l| l.is_plottable)
@@ -650,11 +650,11 @@ impl Scene {
         let depth_map = self.draw_depth_map();
         let mut models = Vec::new();
         for (&handle, model) in self.models.hatches.iter() {
-            let Some(source) = self.document.get_entity(handle) else {
+            let Some(source) = self.session.document.get_entity(handle) else {
                 continue;
             };
             let contextual = crate::scene::annotative::entity_for_annotation_context(
-                &self.document,
+                &self.session.document,
                 source,
                 annotation_scale_handle,
             );
@@ -669,7 +669,7 @@ impl Scene {
                 || !layer_plottable(&common.layer)
                 || self.layer_frozen_in(&common.layer, frozen)
                 || crate::scene::annotative::annotative_offscale_for(
-                    &self.document,
+                    &self.session.document,
                     common,
                     annotation_scale_handle,
                     all_visible,
@@ -681,7 +681,7 @@ impl Scene {
             let mut hatch = match entity {
                 EntityType::Hatch(dxf)
                     if crate::scene::annotative::active_object_context_for_scale(
-                        &self.document,
+                        &self.session.document,
                         handle,
                         annotation_scale_handle,
                     )
@@ -695,7 +695,7 @@ impl Scene {
             // Resolve against the sheet, like the block-child fills below, not
             // the screen: in Model the screen is dark, so colour 7 / ByBlock
             // fills stayed white and vanished on the white page.
-            let mut style = view::render::render_style_for(&self.document, entity);
+            let mut style = view::render::render_style_for(&self.session.document, entity);
             style.0 = view::render::adapt_to_bg(style.0, self.view_state.paper_bg_color);
             if matches!(
                 hatch.pattern,
@@ -805,7 +805,7 @@ impl Scene {
         }
         // DVIEW Clip: the planes sit at their distance from the target,
         // positive toward the eye. A front plane "at eye" clips at the eye.
-        if let Some(EntityType::Viewport(vp)) = self.document.get_entity(vp_handle) {
+        if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(vp_handle) {
             let distance = camera.distance;
             let front = vp.status.front_clipping.then(|| {
                 if vp.status.front_clip_not_at_eye {
@@ -843,7 +843,7 @@ impl Scene {
         let mut shown: Option<[f64; 4]> = None;
         let mut all_plan = true;
         for &handle in self.layout_content_viewports().iter() {
-            let Some(EntityType::Viewport(vp)) = self.document.get_entity(handle) else {
+            let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(handle) else {
                 continue;
             };
             if !vp.is_on() || vp.width <= 0.0 || vp.height <= 0.0 {
@@ -938,7 +938,7 @@ impl Scene {
     /// The camera a floating viewport's view (or its auto-fit) aims, before
     /// its depth range is sized to the model.
     fn viewport_view_camera(&self, vp_handle: Handle) -> Option<view::camera::Camera> {
-        let vp = match self.document.get_entity(vp_handle) {
+        let vp = match self.session.document.get_entity(vp_handle) {
             Some(EntityType::Viewport(vp)) => vp,
             _ => return None,
         };
@@ -1135,7 +1135,7 @@ impl Scene {
         let layer_frozen = |layer: &str| {
             !crate::scene::view::render::is_effective_layer_zero(layer)
                 && self
-                    .document
+                    .session.document
                     .layers
                     .get(layer)
                     .is_some_and(|record| frozen.contains(&record.handle))
@@ -1145,12 +1145,12 @@ impl Scene {
             wire.name
                 .parse::<u64>()
                 .ok()
-                .and_then(|value| self.document.get_entity(Handle::new(value)))
+                .and_then(|value| self.session.document.get_entity(Handle::new(value)))
                 .is_some_and(|entity| {
                     let common = entity.common();
                     frozen.contains(&common.handle)
                         || self
-                            .document
+                            .session.document
                             .layers
                             .get(&common.layer)
                             .is_some_and(|record| frozen.contains(&record.handle))
@@ -1184,10 +1184,10 @@ impl Scene {
     /// PSLTSCALE's factor on linetypes in a viewport: 1 / viewport scale, which
     /// keeps a pattern at its length on the sheet. `None` when it doesn't apply.
     pub(super) fn viewport_psltscale_factor(&self, vp_handle: Handle) -> Option<f32> {
-        if !self.document.header.paper_space_linetype_scaling {
+        if !self.session.document.header.paper_space_linetype_scaling {
             return None;
         }
-        let Some(EntityType::Viewport(vp)) = self.document.get_entity(vp_handle) else {
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(vp_handle) else {
             return None;
         };
         let scale = vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
@@ -1204,7 +1204,7 @@ impl Scene {
         vp_handle: Handle,
         settle: bool,
     ) -> Option<f32> {
-        if !crate::catalog::linetypes::defines_complex_lt(&self.document) {
+        if !crate::catalog::linetypes::defines_complex_lt(&self.session.document) {
             return None;
         }
         let current = self.viewport_psltscale_factor(vp_handle)?;

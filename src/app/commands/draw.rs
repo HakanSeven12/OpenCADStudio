@@ -13,13 +13,13 @@ impl OpenCADStudio {
 
             "MLINE" => {
                 use crate::modules::draw::draw::mline::MlineCommand;
-                let header = &self.tabs[i].scene.document.header;
+                let header = &self.tabs[i].scene.session.document.header;
                 let style_name = header.multiline_style.clone();
                 let scale = header.multiline_scale;
                 let justification = header.multiline_justification;
                 let styles = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .objects
                     .iter()
                     .filter_map(|(handle, object)| match object {
@@ -42,7 +42,7 @@ impl OpenCADStudio {
                     .parse::<i16>()
                     .unwrap_or(1);
                 let current = crate::modules::draw::draw::wipeout::wipeout_frame_mode(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 );
                 if mode != current {
                     let task = self.dispatch_command(&format!("WIPEOUTFRAME {mode}"));
@@ -64,7 +64,7 @@ impl OpenCADStudio {
                     "R" | "RECTANGULAR" => WipeoutCommand::new_rectangular(),
                     _ => WipeoutCommand::new_polygonal(
                         crate::modules::draw::draw::wipeout::wipeout_frame_mode(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                         ),
                     ),
                 };
@@ -107,7 +107,7 @@ impl OpenCADStudio {
                 // REVCLOUDAPPROXARCLEN, or (while it is 0) a twentieth of the
                 // view's diagonal.
                 let stored = crate::io::drawing_variable(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     crate::entities::revcloud::ARC_LENGTH_VARIABLE,
                 )
                 .and_then(|value| value.trim().parse::<f64>().ok())
@@ -157,7 +157,7 @@ impl OpenCADStudio {
                     };
                     let candidates: Vec<AttributeCandidate> = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .entities()
                         .filter_map(|entity| match entity {
                             document::EntityType::Insert(insert) => Some(insert),
@@ -208,7 +208,7 @@ impl OpenCADStudio {
                     let handle = document::Handle::new(value);
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .get_entity(handle)
                         .filter(|entity| matches!(entity, document::EntityType::Insert(_)))
                         .map(|_| handle)
@@ -237,7 +237,7 @@ impl OpenCADStudio {
                     if targets.is_empty() {
                         targets = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .entities()
                             .filter_map(|entity| match entity {
                                 document::EntityType::Insert(_) => Some(entity.common().handle),
@@ -256,7 +256,7 @@ impl OpenCADStudio {
                         }
                         if let Some(document::EntityType::Insert(ins)) = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .entities_mut()
                             .find(|e| e.common().handle == *handle)
                         {
@@ -307,7 +307,7 @@ impl OpenCADStudio {
                     if targets.is_empty() {
                         targets = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .entities()
                             .filter_map(|entity| match entity {
                                 document::EntityType::Insert(_) => Some(entity.common().handle),
@@ -327,7 +327,7 @@ impl OpenCADStudio {
                     let on_screen: std::collections::HashSet<document::Handle> = if visible_only {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .entities()
                             .filter_map(|entity| match entity {
                                 document::EntityType::Insert(insert)
@@ -360,7 +360,7 @@ impl OpenCADStudio {
                         }
                         if let Some(document::EntityType::Insert(ins)) = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .entities_mut()
                             .find(|e| e.common().handle == *handle)
                         {
@@ -415,7 +415,7 @@ impl OpenCADStudio {
                     let mut found_any = false;
                     for handle in &targets {
                         if let Some(document::EntityType::Insert(ins)) =
-                            self.tabs[i].scene.document.get_entity(*handle)
+                            self.tabs[i].scene.session.document.get_entity(*handle)
                         {
                             found_any = true;
                             if args.is_empty() {
@@ -469,7 +469,7 @@ impl OpenCADStudio {
                             }
                             if let Some(document::EntityType::Insert(ins)) = self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .entities_mut()
                                 .find(|e| e.common().handle == *handle)
                             {
@@ -514,7 +514,7 @@ impl OpenCADStudio {
             // visible ones, 2 shows them all. The definitions are not touched.
             "ATTDISP" => {
                 let command = crate::modules::draw::draw::attdef::AttdispCommand::new(
-                    self.tabs[i].scene.document.header.attribute_visibility,
+                    self.tabs[i].scene.session.document.header.attribute_visibility,
                 );
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
@@ -529,9 +529,9 @@ impl OpenCADStudio {
                         return Some(Task::none());
                     }
                 };
-                if self.tabs[i].scene.document.header.attribute_visibility != mode {
+                if self.tabs[i].scene.session.document.header.attribute_visibility != mode {
                     self.push_undo_snapshot(i, "ATTDISP");
-                    self.tabs[i].scene.document.header.attribute_visibility = mode;
+                    self.tabs[i].scene.session.document.header.attribute_visibility = mode;
                     self.tabs[i].dirty = true;
                     self.tabs[i].scene.bump_geometry();
                 }
@@ -569,7 +569,7 @@ impl OpenCADStudio {
                 let seed = self.cont_anchor.or_else(|| {
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .entities()
                         .filter_map(|e| continue_anchor(e, None))
                         .last()
@@ -642,7 +642,7 @@ impl OpenCADStudio {
                 use crate::modules::draw::draw::face3d::FaceEdgeCommand;
                 let faces = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter_map(|entity| match entity {
                         document::EntityType::Face3D(face) => {
@@ -783,7 +783,7 @@ impl OpenCADStudio {
 
             "SKETCH" => {
                 use crate::modules::draw::draw::sketch::SketchCommand;
-                let header = &self.tabs[i].scene.document.header;
+                let header = &self.tabs[i].scene.session.document.header;
                 let new_cmd = SketchCommand::new(
                     header.sketch_type,
                     header.sketch_increment,
@@ -936,7 +936,7 @@ impl OpenCADStudio {
                         .filter_map(|&h| {
                             self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .get_entity(h)
                                 .cloned()
                                 .map(|e| (h, e))
@@ -1008,11 +1008,11 @@ impl OpenCADStudio {
                     .collect::<Vec<_>>();
                 let inherited = selected.iter().find_map(|handle| {
                     let model = self.tabs[i].scene.models.hatches.get(handle)?.clone();
-                    let common = self.tabs[i].scene.document.get_entity(*handle)?.common();
+                    let common = self.tabs[i].scene.session.document.get_entity(*handle)?.common();
                     Some((model, common.color, common.transparency))
                 });
                 let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
-                    .with_origin(self.tabs[i].scene.document.hatch_origin())
+                    .with_origin(self.tabs[i].scene.session.document.hatch_origin())
                     .with_associative(self.hatch_associative)
                     .with_gap_tolerance(self.hatch_gap_tolerance)
                     .with_prefs(self.hatch_prefs);
@@ -1039,10 +1039,10 @@ impl OpenCADStudio {
                 if sel.len() == 1 {
                     let (h, _) = sel[0];
                     if let Some(model) = self.tabs[i].scene.models.hatches.get(&h).cloned() {
-                        let entity = self.tabs[i].scene.document.get_entity(h);
+                        let entity = self.tabs[i].scene.session.document.get_entity(h);
                         let annotative = entity.is_some_and(|entity| {
                             crate::scene::annotative::is_annotative(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                                 entity,
                             )
                         });
@@ -1062,10 +1062,10 @@ impl OpenCADStudio {
                         )
                         .with_appearance(
                             entity,
-                            self.tabs[i].scene.document.header.current_entity_color,
-                            self.tabs[i].scene.document.current_entity_transparency(),
+                            self.tabs[i].scene.session.document.header.current_entity_color,
+                            self.tabs[i].scene.session.document.current_entity_transparency(),
                         )
-                        .with_origin(self.tabs[i].scene.document.hatch_origin());
+                        .with_origin(self.tabs[i].scene.session.document.hatch_origin());
                         self.command_line.push_info(&cmd.prompt());
                         self.tabs[i].active_cmd = Some(Box::new(cmd));
                     } else {
@@ -1077,10 +1077,10 @@ impl OpenCADStudio {
                     let cmd = HatcheditCommand::new()
                         .with_appearance(
                             None,
-                            self.tabs[i].scene.document.header.current_entity_color,
-                            self.tabs[i].scene.document.current_entity_transparency(),
+                            self.tabs[i].scene.session.document.header.current_entity_color,
+                            self.tabs[i].scene.session.document.current_entity_transparency(),
                         )
-                        .with_origin(self.tabs[i].scene.document.hatch_origin());
+                        .with_origin(self.tabs[i].scene.session.document.hatch_origin());
                     self.command_line.push_info(&cmd.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(cmd));
                 }
@@ -1092,7 +1092,7 @@ impl OpenCADStudio {
                 let boundary_sources = self.tabs[i].scene.boundary_sources_on_screen(plane, 1.0e-6);
                 let new_cmd = HatchCommand::new(boundary_sources, Vec::new(), None, plane)
                     .gradient()
-                    .with_origin(self.tabs[i].scene.document.hatch_origin())
+                    .with_origin(self.tabs[i].scene.session.document.hatch_origin())
                     .with_associative(self.hatch_associative)
                     .with_gap_tolerance(self.hatch_gap_tolerance)
                     .with_prefs(self.hatch_prefs);
@@ -1130,7 +1130,7 @@ impl OpenCADStudio {
                 use crate::modules::draw::draw::ellipse::EllipseCommand;
                 let pellipse = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .create_ellipse_as_polyline;
                 crate::modules::draw::defaults::set_pellipse(pellipse);
@@ -1143,7 +1143,7 @@ impl OpenCADStudio {
                 use crate::modules::draw::draw::ellipse::EllipseAxisCommand;
                 let pellipse = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .create_ellipse_as_polyline;
                 crate::modules::draw::defaults::set_pellipse(pellipse);
@@ -1156,7 +1156,7 @@ impl OpenCADStudio {
                 use crate::modules::draw::draw::ellipse::EllipseArcCommand;
                 let pellipse = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .create_ellipse_as_polyline;
                 crate::modules::draw::defaults::set_pellipse(pellipse);
@@ -1172,7 +1172,7 @@ impl OpenCADStudio {
                 } else {
                     SplineCommand::new()
                 }
-                .with_document(&self.tabs[i].scene.document);
+                .with_document(&self.tabs[i].scene.session.document);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -1213,7 +1213,7 @@ impl OpenCADStudio {
                 } else {
                     use crate::modules::draw::modify::mirror::MirrorCommand;
                     let (wires, text_ghosts) = self.tabs[i].scene.mirror_preview_parts(&handles);
-                    let mirror_text = self.tabs[i].scene.document.header.mirror_text;
+                    let mirror_text = self.tabs[i].scene.session.document.header.mirror_text;
                     let new_cmd = MirrorCommand::new(handles, wires, text_ghosts, mirror_text);
                     self.command_line.push_info(&new_cmd.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -1243,7 +1243,7 @@ impl OpenCADStudio {
                     // Erasing an associative hatch drops its link to its boundary.
                     let associative_hatch = handles.iter().any(|h| {
                         matches!(
-                            self.tabs[i].scene.document.get_entity(*h),
+                            self.tabs[i].scene.session.document.get_entity(*h),
                             Some(document::EntityType::Hatch(hatch)) if hatch.is_associative
                         )
                     });
@@ -1590,8 +1590,8 @@ impl OpenCADStudio {
                     self.command_line.push_info(&command.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(command));
                 } else {
-                    let first = self.tabs[i].scene.document.get_entity(handles[0]);
-                    let second = self.tabs[i].scene.document.get_entity(handles[1]);
+                    let first = self.tabs[i].scene.session.document.get_entity(handles[0]);
+                    let second = self.tabs[i].scene.session.document.get_entity(handles[1]);
                     let refs = first.zip(second).and_then(|(first, second)| {
                         SmoothConstraintCommand::preselected_refs(
                             (first, handles[0]),
@@ -1667,7 +1667,7 @@ impl OpenCADStudio {
                     }
                     let Some((kind, refs, value)) =
                         crate::scene::dimension_assoc::constraint_from_associative_dimension(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             handle,
                         )
                     else {
@@ -1755,7 +1755,7 @@ impl OpenCADStudio {
                         matches!(kind, ConstraintKind::Angle | ConstraintKind::Angle3Point);
                     let decimals = angular.then(|| {
                         crate::scene::parametric_constraints::angle_decimals(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             None,
                         )
                     });
@@ -1769,9 +1769,9 @@ impl OpenCADStudio {
                         decimals,
                     );
                     if let Some(document::EntityType::Dimension(mut dimension)) =
-                        self.tabs[i].scene.document.get_entity(handle).cloned()
+                        self.tabs[i].scene.session.document.get_entity(handle).cloned()
                     {
-                        let before = self.tabs[i].scene.document.get_entity_arc(handle);
+                        let before = self.tabs[i].scene.session.document.get_entity_arc(handle);
                         self.tabs[i].scene.record_undo_before(handle, before);
                         crate::entities::dimension::set_dimension_text_override(
                             dimension.base_mut(),
@@ -1866,7 +1866,7 @@ impl OpenCADStudio {
                     let reference =
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(handle)
                             .and_then(|entity| {
                                 HorizontalConstraintCommand::preselected_reference(entity, handle)
@@ -1910,7 +1910,7 @@ impl OpenCADStudio {
                     let reference =
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(*handle)
                             .and_then(|entity| {
                                 FixConstraintCommand::preselected_reference(entity, *handle)
@@ -2160,7 +2160,7 @@ impl OpenCADStudio {
                     let picks = handles
                         .iter()
                         .filter_map(|handle| {
-                            let entity = self.tabs[i].scene.document.get_entity(*handle)?;
+                            let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
                             PerpendicularConstraintCommand::preselected_reference(entity, *handle)
                         })
                         .collect::<Vec<_>>();
@@ -2200,7 +2200,7 @@ impl OpenCADStudio {
                     let refs = handles
                         .iter()
                         .filter_map(|handle| {
-                            let entity = self.tabs[i].scene.document.get_entity(*handle)?;
+                            let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
                             TangentConstraintCommand::preselected_reference(entity, *handle)
                         })
                         .collect::<Vec<_>>();
@@ -2233,7 +2233,7 @@ impl OpenCADStudio {
                     let refs = handles
                         .iter()
                         .filter_map(|handle| {
-                            let entity = self.tabs[i].scene.document.get_entity(*handle)?;
+                            let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
                             EqualConstraintCommand::preselected_reference(entity, *handle)
                         })
                         .collect::<Vec<_>>();
@@ -2310,7 +2310,7 @@ impl OpenCADStudio {
                     let refs = handles
                         .iter()
                         .filter_map(|handle| {
-                            let entity = self.tabs[i].scene.document.get_entity(*handle)?;
+                            let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
                             ConcentricConstraintCommand::preselected_reference(entity, *handle)
                         })
                         .collect::<Vec<_>>();
@@ -2352,9 +2352,9 @@ impl OpenCADStudio {
 
                     let refs = (handles.len() == 3)
                         .then(|| {
-                            let first = self.tabs[i].scene.document.get_entity(handles[0])?;
-                            let second = self.tabs[i].scene.document.get_entity(handles[1])?;
-                            let axis = self.tabs[i].scene.document.get_entity(handles[2])?;
+                            let first = self.tabs[i].scene.session.document.get_entity(handles[0])?;
+                            let second = self.tabs[i].scene.session.document.get_entity(handles[1])?;
+                            let axis = self.tabs[i].scene.session.document.get_entity(handles[2])?;
                             SymmetricConstraintCommand::preselected_refs(
                                 (first, handles[0]),
                                 (second, handles[1]),
@@ -2509,7 +2509,7 @@ impl OpenCADStudio {
                 };
                 self.dim_constraint_last = "ANgular";
                 let name = next_angular_parameter_name(self.tabs[i].scene.named_parameters());
-                let decimals = angle_decimals(&self.tabs[i].scene.document, None);
+                let decimals = angle_decimals(&self.tabs[i].scene.session.document, None);
                 // Both sides are picked inside the command.
                 self.tabs[i].scene.deselect_all();
                 let command = DimConstraintCommand::new(DimConstraintAxis::Angular, name)
@@ -2534,7 +2534,7 @@ impl OpenCADStudio {
                     .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
                     .filter(|handle| {
                         matches!(
-                            self.tabs[i].scene.document.get_entity(*handle),
+                            self.tabs[i].scene.session.document.get_entity(*handle),
                             Some(document::EntityType::Solid3D(_))
                         )
                     })
@@ -2616,7 +2616,7 @@ impl OpenCADStudio {
                         .filter(|handle| !scene.is_layer_locked(*handle))
                         .filter(|handle| {
                             matches!(
-                                scene.document.get_entity(*handle),
+                                scene.session.document.get_entity(*handle),
                                 Some(
                                     document::EntityType::Solid3D(_)
                                         | document::EntityType::Region(_)
@@ -2630,7 +2630,7 @@ impl OpenCADStudio {
                         .collect::<Vec<_>>();
                     let bases_have_mesh = bases.iter().any(|handle| {
                         matches!(
-                            scene.document.get_entity(*handle),
+                            scene.session.document.get_entity(*handle),
                             Some(
                                 document::EntityType::Mesh(_)
                                     | document::EntityType::PolygonMesh(_)
@@ -2882,7 +2882,7 @@ impl OpenCADStudio {
                 let (bounds, next_name) = {
                     let scene = &mut self.tabs[i].scene;
                     let solid_handles = scene
-                        .document
+                        .session.document
                         .entities()
                         .filter_map(|entity| {
                             matches!(
@@ -2909,7 +2909,7 @@ impl OpenCADStudio {
                             })
                         });
                     let next_name = scene
-                        .document
+                        .session.document
                         .entities()
                         .filter_map(|entity| {
                             let document::EntityType::Extended(extended) = entity else {
@@ -3046,7 +3046,7 @@ impl OpenCADStudio {
                         .filter(|handle| !scene.is_layer_locked(*handle))
                         .filter(|handle| {
                             matches!(
-                                scene.document.get_entity(*handle),
+                                scene.session.document.get_entity(*handle),
                                 Some(
                                     document::EntityType::Solid3D(_)
                                         | document::EntityType::Surface(_)
@@ -3059,7 +3059,7 @@ impl OpenCADStudio {
                         .collect::<Vec<_>>();
                     scene.restore_solid_models(&targets);
                     let mesh_extent = |handle: &document::Handle| {
-                        let entity = scene.document.get_entity(*handle)?;
+                        let entity = scene.session.document.get_entity(*handle)?;
                         let (vertices, _) = crate::entities::mesh::mesh_polygons(entity)?;
                         vertices.iter().fold(None, |bounds, point| {
                             let (mut min, mut max) = bounds.unwrap_or((*point, *point));
@@ -3146,8 +3146,8 @@ impl OpenCADStudio {
                     let scene = &self.tabs[i].scene;
                     let annotation_multiplier = scene.creation_annotation_multiplier();
                     let defaults =
-                        crate::scene::creation_style::current_text_defaults(&scene.document);
-                    let styles = scene.document.text_styles.iter().cloned().collect();
+                        crate::scene::creation_style::current_text_defaults(&scene.session.document);
+                    let styles = scene.session.document.text_styles.iter().cloned().collect();
                     (defaults, styles, annotation_multiplier)
                 };
                 let new_cmd = TextCommand::with_defaults(
@@ -3166,7 +3166,7 @@ impl OpenCADStudio {
                 // editor directly; otherwise prompt for a pick.
                 let sel = self.tabs[i].scene.selected_entities();
                 let editable = (sel.len() == 1).then(|| sel[0].0).filter(|h| {
-                    self.tabs[i].scene.document.get_entity(*h).is_some_and(|e| {
+                    self.tabs[i].scene.session.document.get_entity(*h).is_some_and(|e| {
                         super::super::text_inline::read_text_field(e).is_some()
                             || matches!(e, document::EntityType::Leader(_))
                     })
@@ -3187,19 +3187,19 @@ impl OpenCADStudio {
             "MTEXT" => {
                 use crate::modules::annotate::mtext::MTextCommand;
                 let height = crate::scene::creation_style::current_text_defaults(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 )
                 .height;
                 let style = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .current_text_style_name
                     .clone();
                 // An annotative style's default height is on paper; the editor
                 // and the entity work in the model height of this scale.
                 let height = if crate::scene::annotative::text_style_is_annotative(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &style,
                 ) {
                     height * self.tabs[i].scene.creation_annotation_multiplier()
@@ -3207,7 +3207,7 @@ impl OpenCADStudio {
                     height
                 };
                 let annotative = crate::scene::annotative::text_style_is_annotative(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &style,
                 );
                 let new_cmd =
@@ -3257,7 +3257,7 @@ mod region_tests {
             let i = app.active_tab;
             let sources: Vec<_> = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .map(|entity| {
                     (
@@ -3275,13 +3275,13 @@ mod region_tests {
 
             for (handle, is_circle) in &sources {
                 assert_eq!(
-                    app.tabs[i].scene.document.get_entity(*handle).is_some(),
+                    app.tabs[i].scene.session.document.get_entity(*handle).is_some(),
                     !delete_sources || !is_circle,
                 );
             }
             let region_count = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|entity| matches!(entity, document::EntityType::Region(_)))
                 .count();
@@ -3289,9 +3289,9 @@ mod region_tests {
 
             app.automation_op(r#"{"op":"undo"}"#);
             for (handle, _) in &sources {
-                assert!(app.tabs[i].scene.document.get_entity(*handle).is_some());
+                assert!(app.tabs[i].scene.session.document.get_entity(*handle).is_some());
             }
-            assert_eq!(app.tabs[i].scene.document.entities().count(), 2);
+            assert_eq!(app.tabs[i].scene.session.document.entities().count(), 2);
         }
     }
 }
@@ -3752,7 +3752,7 @@ impl OpenCADStudio {
         // Stash the erased entities so OOPS can restore them.
         self.oops_cache = handles
             .iter()
-            .filter_map(|h| self.tabs[i].scene.document.get_entity_arc(*h))
+            .filter_map(|h| self.tabs[i].scene.session.document.get_entity_arc(*h))
             .collect();
         self.tabs[i].scene.erase_entities(handles);
         for piece in remains {

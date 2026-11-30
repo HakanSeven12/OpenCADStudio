@@ -17,9 +17,9 @@ fn fixture() -> (Scene, Handle, Handle) {
             base + Vector3::UNIT_X,
         ))],
     );
-    let definition = scene.document.block_records.get("ALIGN").unwrap().handle;
+    let definition = scene.session.document.block_records.get("ALIGN").unwrap().handle;
     let parameter = orientation::create(
-        &mut scene.document,
+        &mut scene.session.document,
         definition,
         orientation::Kind::Alignment,
         base,
@@ -28,7 +28,7 @@ fn fixture() -> (Scene, Handle, Handle) {
     )
     .unwrap();
     block_grips::config::set_location(
-        &mut scene.document,
+        &mut scene.session.document,
         definition,
         parameter,
         0,
@@ -36,7 +36,7 @@ fn fixture() -> (Scene, Handle, Handle) {
     )
     .unwrap();
     let insert = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new(
             "ALIGN",
             Vector3::new(100., 200., 30.),
@@ -51,15 +51,15 @@ fn block_alignment_reference_pose_preserves_native_frames_and_attributes() {
         for normal in [Vector3::UNIT_Z, Vector3::new(0., 0.6, 0.8)] {
             for perpendicular in [false, true] {
                 let (mut scene, definition, insert) = fixture();
-                let parameter = grips(&scene.document, definition, insert)[0].parameter;
+                let parameter = grips(&scene.session.document, definition, insert)[0].parameter;
                 orientation::set_alignment_type(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     definition,
                     parameter,
                     perpendicular,
                 )
                 .unwrap();
-                let EntityType::Insert(reference) = scene.document.get_entity_mut(insert).unwrap()
+                let EntityType::Insert(reference) = scene.session.document.get_entity_mut(insert).unwrap()
                 else {
                     panic!()
                 };
@@ -72,17 +72,17 @@ fn block_alignment_reference_pose_preserves_native_frames_and_attributes() {
                 attribute.insertion_point = Vector3::new(105., 207., 30.);
                 attribute.alignment_point = attribute.insertion_point;
                 reference.attributes.push(attribute);
-                let alignment = grips(&scene.document, definition, insert).remove(0);
+                let alignment = grips(&scene.session.document, definition, insert).remove(0);
                 let a = alignment.plane.to_world(DVec3::new(50., -20., 0.));
                 let b = alignment.plane.to_world(DVec3::new(50., 20., 0.));
                 scene
-                    .document
+                    .session.document
                     .add_entity(EntityType::Line(NativeLine::from_points(
                         actions::native(a),
                         actions::native(b),
                     )))
                     .unwrap();
-                let before = scene.document.clone();
+                let before = scene.session.document.clone();
                 let targets = Targets::from_scene(&scene, insert, alignment.plane);
                 assert_eq!(targets.curves.len(), 1, "exclude moving reference geometry");
                 let cursor = alignment.plane.to_world(DVec3::new(50., 7., 0.));
@@ -108,8 +108,8 @@ fn block_alignment_reference_pose_preserves_native_frames_and_attributes() {
                 let attribute_world = document::types::Matrix3::arbitrary_axis(attribute.normal)
                     * attribute.insertion_point;
                 assert!(actions::v(attribute_world).distance(expected_attribute) < 1e-8);
-                *scene.document.get_entity_mut(insert).unwrap() = changed;
-                let after = grips(&scene.document, definition, insert).remove(0);
+                *scene.session.document.get_entity_mut(insert).unwrap() = changed;
+                let after = grips(&scene.session.document, definition, insert).remove(0);
                 assert!(after.anchor.distance(cursor) < 1e-8);
                 let tangent = (b - a).normalize();
                 if perpendicular {
@@ -117,13 +117,13 @@ fn block_alignment_reference_pose_preserves_native_frames_and_attributes() {
                 } else {
                     assert!(after.direction.cross(tangent).length() < 1e-9);
                 }
-                assert_eq!(scene.document.objects, before.objects);
+                assert_eq!(scene.session.document.objects, before.objects);
                 for entity in before
                     .entities()
                     .filter(|entity| entity.common().handle != insert)
                 {
                     assert_eq!(
-                        scene.document.get_entity(entity.common().handle),
+                        scene.session.document.get_entity(entity.common().handle),
                         Some(entity)
                     );
                 }
@@ -170,11 +170,11 @@ fn block_alignment_exact_curve_targets_cover_native_curve_families() {
     ];
     for entity in entities {
         let (mut scene, definition, insert) = fixture();
-        let EntityType::Insert(reference) = scene.document.get_entity_mut(insert).unwrap() else {
+        let EntityType::Insert(reference) = scene.session.document.get_entity_mut(insert).unwrap() else {
             panic!()
         };
         reference.insert_point.z = 0.;
-        let alignment = grips(&scene.document, definition, insert).remove(0);
+        let alignment = grips(&scene.session.document, definition, insert).remove(0);
         let native = crate::entities::curve::entity_curve(&entity).unwrap();
         let segments = native.curve.segments();
         let curve = segments.first().unwrap_or(&native.curve);
@@ -183,7 +183,7 @@ fn block_alignment_exact_curve_targets_cover_native_curve_families() {
         let cursor = DVec3::from_array(native.plane.point_at(point));
         let direction = DVec3::from_array(native.plane.point_at(tangent))
             - DVec3::from_array(native.plane.origin);
-        scene.document.add_entity(entity).unwrap();
+        scene.session.document.add_entity(entity).unwrap();
         let targets = Targets::from_scene(&scene, insert, alignment.plane);
         assert!(!targets.curves.is_empty());
         let (destination, angle) = targets.pose(&alignment, cursor, None, false).unwrap();
@@ -199,11 +199,11 @@ fn block_alignment_exact_curve_targets_cover_native_curve_families() {
 #[test]
 fn block_alignment_nested_targets_respect_visibility_and_clips() {
     let (mut scene, definition, insert) = fixture();
-    let EntityType::Insert(reference) = scene.document.get_entity_mut(insert).unwrap() else {
+    let EntityType::Insert(reference) = scene.session.document.get_entity_mut(insert).unwrap() else {
         panic!()
     };
     reference.insert_point.z = 0.;
-    let alignment = grips(&scene.document, definition, insert).remove(0);
+    let alignment = grips(&scene.session.document, definition, insert).remove(0);
     let mut polyline = LwPolyline::default();
     polyline.vertices = vec![
         LwVertex::with_bulge(Vector2::new(0., 0.), 1.),
@@ -215,7 +215,7 @@ fn block_alignment_nested_targets_respect_visibility_and_clips() {
         vec![EntityType::LwPolyline(polyline)],
     );
     let target = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(
             Insert::new("TARGET", Vector3::ZERO).with_scale(2., 3., 1.),
         ))
@@ -230,7 +230,7 @@ fn block_alignment_nested_targets_respect_visibility_and_clips() {
     let (_, angle) = targets.pose(&alignment, cursor, None, false).unwrap();
     assert!(angle.abs() < 1e-7);
     assert!(super::super::pick::xclip::set_insert_clip(
-        &mut scene.document,
+        &mut scene.session.document,
         target,
         &[[0., -20.], [9., -20.], [9., 1.], [0., 1.]],
         false,
@@ -255,11 +255,11 @@ fn block_alignment_nested_targets_respect_visibility_and_clips() {
 #[test]
 fn block_alignment_aperture_projection_fallback_and_invalid_input() {
     let (mut scene, definition, insert) = fixture();
-    let alignment = grips(&scene.document, definition, insert).remove(0);
+    let alignment = grips(&scene.session.document, definition, insert).remove(0);
     let a = alignment.plane.to_world(DVec3::new(50., -20., 0.));
     let b = alignment.plane.to_world(DVec3::new(50., 20., 0.));
     scene
-        .document
+        .session.document
         .add_entity(EntityType::Line(NativeLine::from_points(
             actions::native(a),
             actions::native(b),

@@ -15,7 +15,7 @@ impl OpenCADStudio {
                     .filter(|handle| {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(*handle)
                             .is_some_and(crate::scene::annotative::supports_annotation_context)
                     })
@@ -28,7 +28,7 @@ impl OpenCADStudio {
                 } else {
                     self.anno_object_scale_target = Some(handles[0]);
                     self.anno_object_scale_extra = handles[1..].to_vec();
-                    let document = &self.tabs[i].scene.document;
+                    let document = &self.tabs[i].scene.session.document;
                     self.anno_object_scale = crate::ui::style::anno_object_scale::State {
                         staged: handles
                             .iter()
@@ -132,7 +132,7 @@ impl OpenCADStudio {
                     let mut targets = vec![entity];
                     targets.extend(self.anno_object_scale_extra.iter().copied());
                     targets.retain(|handle| !self.tabs[i].scene.is_layer_locked(*handle));
-                    let doc = &mut self.tabs[i].scene.document;
+                    let doc = &mut self.tabs[i].scene.session.document;
                     let has = |doc: &document::Document, handle| {
                         crate::scene::annotative::object_scale_memberships(doc, handle)
                             .iter()

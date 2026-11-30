@@ -21,7 +21,7 @@ impl OpenCADStudio {
         {
             return None;
         }
-        assoc_array::array_of_insert(&tab.scene.document, handle)
+        assoc_array::array_of_insert(&tab.scene.session.document, handle)
     }
 
     pub(super) fn refresh_array_grips(&mut self, wo: [f64; 3]) {
@@ -33,7 +33,7 @@ impl OpenCADStudio {
             return;
         };
         let origin = glam::DVec3::from_array(wo);
-        let grips = array_grips::grips(&self.tabs[i].scene.document, &array);
+        let grips = array_grips::grips(&self.tabs[i].scene.session.document, &array);
         for grip in grips {
             self.tabs[i].selected_grips.push(GripDef {
                 id: grip.kind.id(),
@@ -56,7 +56,7 @@ impl OpenCADStudio {
             return false;
         };
         let i = self.active_tab;
-        let Some(drag) = array_grips::drag(&self.tabs[i].scene.document, &array, kind) else {
+        let Some(drag) = array_grips::drag(&self.tabs[i].scene.session.document, &array, kind) else {
             return false;
         };
         let command =
@@ -71,7 +71,7 @@ impl OpenCADStudio {
     /// Tooltip of an array arrow.
     pub(in crate::app) fn array_grip_tip(&self, handle: Handle, id: usize) -> Option<String> {
         let kind = Kind::from_id(id)?;
-        assoc_array::array_of_insert(&self.tabs[self.active_tab].scene.document, handle)?;
+        assoc_array::array_of_insert(&self.tabs[self.active_tab].scene.session.document, handle)?;
         Some(kind.label())
     }
 }
@@ -111,7 +111,7 @@ mod tests {
             .find(|grip| grip.id == id)
             .expect("column count arrow")
             .world;
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let depth = app.tabs[i].history.undo_stack.len();
 
         assert!(app.start_array_grip(insert, id));
@@ -124,7 +124,7 @@ mod tests {
         let _ = app.apply_cmd_result(result);
 
         assert!(app.tabs[i].active_cmd.is_none());
-        let document = &app.tabs[i].scene.document;
+        let document = &app.tabs[i].scene.session.document;
         let array = assoc_array::array_of_insert(document, insert).unwrap();
         let params = assoc_array::value_params(document, &array);
         assert_eq!(assoc_array::param_value(params, "Items"), Some(6.0));
@@ -139,7 +139,7 @@ mod tests {
         assert!(moved.distance(cursor) < 1e-6, "{moved:?}");
 
         let _ = app.update(Message::Undo);
-        let document = &app.tabs[i].scene.document;
+        let document = &app.tabs[i].scene.session.document;
         let array = assoc_array::array_of_insert(document, insert).unwrap();
         let params = assoc_array::value_params(document, &array);
         assert_eq!(assoc_array::param_value(params, "Items"), Some(3.0));
@@ -161,13 +161,13 @@ mod tests {
         let insert =
             assoc_array::create_from_spec(&mut app.tabs[i].scene, &[source], DVec3::ZERO, &spec)
                 .unwrap();
-        let layer = match app.tabs[i].scene.document.get_entity(insert) {
+        let layer = match app.tabs[i].scene.session.document.get_entity(insert) {
             Some(EntityType::Insert(reference)) => reference.common.layer.clone(),
             _ => unreachable!(),
         };
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut(&layer)
             .unwrap()

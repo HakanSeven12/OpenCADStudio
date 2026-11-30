@@ -143,7 +143,7 @@ mod measurement_tests {
     fn measurement_result_persists_without_document_changes() {
         let mut app = app();
         let i = app.active_tab;
-        let count = app.tabs[i].scene.document.entity_count();
+        let count = app.tabs[i].scene.session.document.entity_count();
         let dirty = app.tabs[i].dirty;
         let revision = app.tabs[i].edit_revision;
         let _ = app.update(Message::ViewportMove(Point::new(350.0, 250.0)));
@@ -156,7 +156,7 @@ mod measurement_tests {
         let retained = app.measurement_readout(i).unwrap();
         assert_eq!(result.text, retained.text);
         assert_eq!(result.anchor, retained.anchor);
-        assert_eq!(app.tabs[i].scene.document.entity_count(), count);
+        assert_eq!(app.tabs[i].scene.session.document.entity_count(), count);
         assert_eq!(app.tabs[i].dirty, dirty);
         assert_eq!(app.tabs[i].edit_revision, revision);
     }

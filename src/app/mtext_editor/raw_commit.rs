@@ -280,7 +280,7 @@ impl crate::app::OpenCADStudio {
         let annotative = mt.is_annotative
             || editing.is_none()
                 && crate::scene::annotative::text_style_is_annotative(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &mt.style,
                 );
         mt.is_annotative = annotative;
@@ -291,7 +291,7 @@ impl crate::app::OpenCADStudio {
                 );
                 return false;
             }
-            let (unchanged, annotation_changed) = match self.tabs[i].scene.document.get_entity(h) {
+            let (unchanged, annotation_changed) = match self.tabs[i].scene.session.document.get_entity(h) {
                 Some(EntityType::MText(t)) => (
                     t.value == mt.value
                         && t.height == mt.height
@@ -332,7 +332,7 @@ impl crate::app::OpenCADStudio {
             if !unchanged {
                 let mut pending_fields = None;
                 self.push_undo_snapshot(i, "MTEXT");
-                match self.tabs[i].scene.document.get_entity_mut(h) {
+                match self.tabs[i].scene.session.document.get_entity_mut(h) {
                     Some(EntityType::MText(t)) => {
                         if let Some(host) = &field_host {
                             // The fields' container gets the new template and
@@ -368,19 +368,19 @@ impl crate::app::OpenCADStudio {
                     _ => unreachable!("target checked before the change"),
                 }
                 if let Some((host, value)) = pending_fields {
-                    host.save(&mut self.tabs[i].scene.document, h, &value);
+                    host.save(&mut self.tabs[i].scene.session.document, h, &value);
                 }
                 // The annotation scales change only with the annotative flag.
                 if annotation_changed {
                     crate::scene::annotative::set_entity_annotative(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         h,
                         annotative,
                     );
                     if annotative {
                         if let Some(scale) = self.tabs[i].scene.creation_annotation_scale_handle() {
                             crate::scene::annotative::create_annotation_context(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 h,
                                 scale,
                             );
@@ -400,7 +400,7 @@ impl crate::app::OpenCADStudio {
                 .unwrap_or_else(|| self.tabs[i].active_layer.clone());
             if self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get(&layer)
                 .is_some_and(|l| l.is_locked())
@@ -431,14 +431,14 @@ impl crate::app::OpenCADStudio {
             if annotative {
                 if let Some(scale) = self.tabs[i].scene.creation_annotation_scale_handle() {
                     crate::scene::annotative::create_annotation_context(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         h,
                         scale,
                     );
                 }
                 // A style that matches orientation to the layout passes it on.
                 crate::scene::annotative::apply_style_orientation(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     h,
                     &style_name,
                 );
@@ -449,7 +449,7 @@ impl crate::app::OpenCADStudio {
         if keep_open {
             // The editor now edits what was saved: the next Apply compares
             // against it, and undo starts over from it.
-            let original = match self.tabs[i].scene.document.get_entity(handle) {
+            let original = match self.tabs[i].scene.session.document.get_entity(handle) {
                 Some(EntityType::MText(t)) => Some((**t).clone()),
                 _ => None,
             };
@@ -472,7 +472,7 @@ impl crate::app::OpenCADStudio {
             ed.undo.clear();
             ed.redo.clear();
             self.rebuild_mtext_preview();
-            if matches!(self.tabs[i].scene.document.get_entity(handle), Some(EntityType::MText(_))) {
+            if matches!(self.tabs[i].scene.session.document.get_entity(handle), Some(EntityType::MText(_))) {
                 self.tabs[i].scene.set_mtext_editor_hidden(Some(handle));
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.hidden_source_tab = Some(self.tabs[i].id);
@@ -507,14 +507,14 @@ mod tests {
         mt.height = 2.5;
         let h = app.tabs[1]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::MText(Box::new(mt)))
             .unwrap();
         app.open_mtext_editor(DVec3::ZERO, Some(h), raw, 2.5, None);
         (app, h)
     }
     fn mt_of(app: &OpenCADStudio, h: Handle) -> &MText {
-        let Some(EntityType::MText(mt)) = app.tabs[1].scene.document.get_entity(h) else {
+        let Some(EntityType::MText(mt)) = app.tabs[1].scene.session.document.get_entity(h) else {
             panic!()
         };
         mt
@@ -522,7 +522,7 @@ mod tests {
     fn mtexts(app: &OpenCADStudio) -> usize {
         app.tabs[1]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| matches!(e, EntityType::MText(_)))
             .count()
@@ -546,7 +546,7 @@ mod tests {
         mt.line_spacing_factor = 1.1;
         let h = app.tabs[1]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::MText(Box::new(mt)))
             .unwrap();
         app.open_mtext_editor(DVec3::ZERO, Some(h), "ab", 2.123456789, None);
@@ -675,7 +675,7 @@ mod tests {
         let layer = mt_of(&app, h).common.layer.clone();
         app.tabs[1]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut(&layer)
             .unwrap()

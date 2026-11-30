@@ -335,7 +335,7 @@ impl OpenCADStudio {
 
     fn graphic_handles(&self, i: usize, part: Part) -> Vec<Handle> {
         let selected = self.tabs[i].scene.selected_handles_in_order();
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         match part {
             Part::Line => palette::line_handles(document, &selected),
             Part::Fill => palette::fill_handles(document, &selected),
@@ -366,7 +366,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let handles = self.unlocked_graphic_handles(i, part);
         self.apply_property_op(i, label, &handles, |app, handle| {
-            if let Some(entity) = app.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                 edit(entity);
             }
         });
@@ -380,7 +380,7 @@ impl OpenCADStudio {
     }
 
     fn current_graphic_attributes(&self, i: usize) -> ConcreteGraphicAttributes {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let handles = self.graphic_handles(i, Part::Both);
         let draw_depth = self.tabs[i].scene.draw_depth_map();
         if let Some(entity) = palette::top_handle(&handles, &draw_depth)
@@ -423,19 +423,19 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let linetype_handle = self.tabs[i]
             .scene
-            .document
+            .session.document
             .line_types
             .iter()
             .find(|line_type| line_type.name.eq_ignore_ascii_case(&linetype))
             .map_or(Handle::NULL, |line_type| line_type.handle);
-        let header = &mut self.tabs[i].scene.document.header;
+        let header = &mut self.tabs[i].scene.session.document.header;
         header.current_entity_color = color;
         header.current_linetype_name = linetype;
         header.current_linetype_handle = linetype_handle;
         header.current_line_weight = lineweight.value();
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .set_current_entity_transparency(transparency);
         self.tabs[i].dirty = true;
         self.sync_ribbon_from_selection();
@@ -489,7 +489,7 @@ impl OpenCADStudio {
             return Task::none();
         }
 
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let values: FxHashMap<_, _> = self
             .unlocked_graphic_handles(i, Part::Both)
             .into_iter()
@@ -515,7 +515,7 @@ impl OpenCADStudio {
             |app, handle| {
                 let (Some(values), Some(entity)) = (
                     values.get(&handle),
-                    app.tabs[i].scene.document.get_entity_mut(handle),
+                    app.tabs[i].scene.session.document.get_entity_mut(handle),
                 ) else {
                     return;
                 };
@@ -544,7 +544,7 @@ impl OpenCADStudio {
         }
         if self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .any(|layer| layer.name.eq_ignore_ascii_case(name))
@@ -563,12 +563,12 @@ impl OpenCADStudio {
             std::slice::from_ref(&layer_name),
         );
         let mut layer = document::tables::Layer::new(name);
-        layer.handle = self.tabs[i].scene.document.allocate_handle();
+        layer.handle = self.tabs[i].scene.session.document.allocate_handle();
         layer.color = values.color;
         layer.line_type = values.linetype;
         layer.line_weight = values.lineweight;
         layer.transparency = values.transparency;
-        if self.tabs[i].scene.document.layers.add(layer).is_err() {
+        if self.tabs[i].scene.session.document.layers.add(layer).is_err() {
             self.command_line.push_error(
                 crate::t!("Graphic Attributes: the layer could not be created.").as_ref(),
             );
@@ -587,7 +587,7 @@ impl OpenCADStudio {
     fn open_hatch_editor(&mut self) -> Task<Message> {
         self.graphic_attributes.gradient_editor = None;
         let i = self.active_tab;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let selected = self.tabs[i].scene.selected_handles_in_order();
         let current = palette::fill_handles(document, &selected)
             .into_iter()
@@ -636,7 +636,7 @@ impl OpenCADStudio {
 
     pub(super) fn open_gradient_editor(&mut self) {
         let i = self.active_tab;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let selected = self.tabs[i].scene.selected_handles_in_order();
         let gradient = palette::fill_handles(document, &selected)
             .into_iter()
@@ -655,7 +655,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let i = self.active_tab;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let targets: Vec<_> = palette::fill_handles(document, &state.handles)
             .into_iter()
             .filter(|handle| {
@@ -683,7 +683,7 @@ impl OpenCADStudio {
             true,
         );
         for handle in &targets {
-            let Some(mut entity) = self.tabs[i].scene.document.get_entity(*handle).cloned() else {
+            let Some(mut entity) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() else {
                 continue;
             };
             if let EntityType::Hatch(hatch) = &mut entity {
@@ -740,7 +740,7 @@ impl OpenCADStudio {
                     !self.tabs[i].scene.is_layer_locked(*handle)
                         && self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(*handle)
                             .is_some_and(is_open_fill_boundary)
                 })
@@ -803,7 +803,7 @@ impl OpenCADStudio {
         );
         let mut changed = false;
         for handle in to_close {
-            let Some(mut entity) = self.tabs[i].scene.document.get_entity(*handle).cloned() else {
+            let Some(mut entity) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() else {
                 continue;
             };
             if close_fill_boundary(&mut entity) {
@@ -830,7 +830,7 @@ impl OpenCADStudio {
         value: GraphicAttribute,
         selected: &[Handle],
     ) -> bool {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let (associated, new_hatches, updated_hatches, skipped) = if value == GraphicAttribute::None
         {
             (
@@ -1020,7 +1020,7 @@ impl OpenCADStudio {
             let i = self.active_tab;
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_entity_linetype_scale = scale;
             self.tabs[i].dirty = true;
@@ -1038,7 +1038,7 @@ impl OpenCADStudio {
             let i = self.active_tab;
             if self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .set_current_entity_transparency(transparency)
             {
                 self.tabs[i].dirty = true;
@@ -1092,7 +1092,7 @@ mod tests {
     fn hatches(app: &OpenCADStudio) -> Vec<&document::entities::Hatch> {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::Hatch(hatch) => Some(&**hatch),
@@ -1104,14 +1104,14 @@ mod tests {
     fn common(app: &OpenCADStudio, handle: Handle) -> &document::entities::EntityCommon {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .expect("entity")
             .common()
     }
 
     fn fill_kind(app: &OpenCADStudio, handle: Handle) -> GraphicAttribute {
-        palette::current(&app.tabs[app.active_tab].scene.document, &[handle])
+        palette::current(&app.tabs[app.active_tab].scene.session.document, &[handle])
     }
 
     /// A closed square with a fill of `kind`; the fill HATCH is selected.
@@ -1224,7 +1224,7 @@ mod tests {
     fn a_selected_hatch_is_converted_in_place() {
         let mut app = fresh();
         let (boundary, hatch) = filled_square(&mut app, GraphicAttribute::Gradient);
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         assert_eq!(palette::line_handles(document, &[hatch]), vec![boundary]);
         assert_eq!(fill_kind(&app, hatch), GraphicAttribute::Gradient);
 
@@ -1301,7 +1301,7 @@ mod tests {
         let (_, hatch) = filled_square(&mut app, GraphicAttribute::Solid);
         let undo_before = app.tabs[i].history.undo_stack.len();
         let _ = app.on_graphic_attribute(GraphicAttribute::None);
-        assert!(app.tabs[i].scene.document.get_entity(hatch).is_none());
+        assert!(app.tabs[i].scene.session.document.get_entity(hatch).is_none());
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before + 1);
     }
 
@@ -1322,17 +1322,17 @@ mod tests {
         assert!(app.graphic_attributes.pending_fill_close.is_some());
         assert!(!app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .any(|entity| { matches!(entity, EntityType::Hatch(_)) }));
 
         let _ = app.update(Message::CommandOptionPick("Y".to_string()));
         assert!(app.graphic_attributes.pending_fill_close.is_none());
         assert!(matches!(
-            app.tabs[i].scene.document.get_entity(boundary),
+            app.tabs[i].scene.session.document.get_entity(boundary),
             Some(EntityType::LwPolyline(polyline)) if polyline.is_closed
         ));
-        assert!(app.tabs[i].scene.document.entities().any(|entity| {
+        assert!(app.tabs[i].scene.session.document.entities().any(|entity| {
             matches!(entity, EntityType::Hatch(hatch) if hatch.is_solid && hatch.is_associative)
         }));
     }
@@ -1349,7 +1349,7 @@ mod tests {
         let _ = app.on_line_linetype_scale(2.5);
         let _ = app.on_line_transparency(document::types::Transparency::from_percent(0.3));
 
-        let header = &app.tabs[i].scene.document.header;
+        let header = &app.tabs[i].scene.session.document.header;
         assert_eq!(
             header.current_entity_color,
             document::types::Color::Index(2)
@@ -1360,7 +1360,7 @@ mod tests {
         assert!(
             (app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .current_entity_transparency()
                 .as_percent()
                 - 0.3)
@@ -1376,7 +1376,7 @@ mod tests {
         {
             let layer = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get_mut("0")
                 .expect("default layer");
@@ -1391,7 +1391,7 @@ mod tests {
         let _ = app.on_graphic_attributes_set_all(false);
         let common = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .expect("line")
             .common();
@@ -1404,7 +1404,7 @@ mod tests {
         let _ = app.on_graphic_attributes_remove_references();
         let common = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .expect("line")
             .common();
@@ -1427,7 +1427,7 @@ mod tests {
         let _ = app.create_graphic_attributes_layer("Invalid\nLayer");
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("Invalid\nLayer")
             .is_none());
@@ -1445,7 +1445,7 @@ mod tests {
 
         let layer = app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("Graphic Settings")
             .expect("created layer");
@@ -1471,14 +1471,14 @@ mod tests {
     fn has_hatch(app: &OpenCADStudio) -> bool {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .any(|entity| matches!(entity, EntityType::Hatch(_)))
     }
 
     fn is_closed(app: &OpenCADStudio, handle: Handle) -> bool {
         matches!(
-            app.tabs[app.active_tab].scene.document.get_entity(handle),
+            app.tabs[app.active_tab].scene.session.document.get_entity(handle),
             Some(EntityType::LwPolyline(polyline)) if polyline.is_closed
         )
     }
@@ -1553,7 +1553,7 @@ mod tests {
             let _ = app.update(ga(GraphicAttributesMsg::LineLinetypeScale(scale)));
             let stored = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(line)
                 .expect("line")
                 .common()
@@ -1564,7 +1564,7 @@ mod tests {
         let _ = app.update(ga(GraphicAttributesMsg::LineLinetypeScale(0.25 + 0.1)));
         let stored = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(line)
             .expect("line")
             .common()
@@ -1575,7 +1575,7 @@ mod tests {
         }
         let stored = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(line)
             .expect("line")
             .common()
@@ -1603,13 +1603,13 @@ mod tests {
 
     fn closed_square_on(app: &mut OpenCADStudio, layer: &str) -> Handle {
         let i = app.active_tab;
-        if app.tabs[i].scene.document.layers.get(layer).is_none() {
+        if app.tabs[i].scene.session.document.layers.get(layer).is_none() {
             let mut new_layer = document::tables::Layer::new(layer);
-            new_layer.handle = app.tabs[i].scene.document.allocate_handle();
-            let _ = app.tabs[i].scene.document.layers.add(new_layer);
+            new_layer.handle = app.tabs[i].scene.session.document.allocate_handle();
+            let _ = app.tabs[i].scene.session.document.layers.add(new_layer);
         }
         let handle = open_square(app);
-        if let Some(entity) = app.tabs[i].scene.document.get_entity_mut(handle) {
+        if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
             if let EntityType::LwPolyline(polyline) = entity {
                 polyline.is_closed = true;
             }
@@ -1621,7 +1621,7 @@ mod tests {
     fn fill_layers(app: &OpenCADStudio) -> Vec<String> {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::Hatch(hatch) => Some(hatch.common.layer.clone()),
@@ -1654,7 +1654,7 @@ mod tests {
         closed_square_on(&mut app, "Open");
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut("Locked")
             .expect("locked layer")

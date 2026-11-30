@@ -53,7 +53,7 @@ impl OpenCADStudio {
         crate::scene::parametric_constraints::ConstraintKind,
         Vec<crate::scene::parametric_constraints::ParametricRef>,
     )> {
-        if self.tabs[i].scene.current_layout != "Model" {
+        if self.tabs[i].scene.session.current_layout != "Model" {
             return None;
         }
         let vp_size = self.tabs[i].scene.selection.borrow().view.vp_size;
@@ -124,7 +124,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            self.tabs[i].scene.document.header.lineweight_display,
+            self.tabs[i].scene.session.document.header.lineweight_display,
             pick_aperture,
             &self.tabs[i].scene.draw_depth_map(),
         )
@@ -188,7 +188,7 @@ impl OpenCADStudio {
         }
         let hit_hatch = hit.is_some_and(|handle| {
             matches!(
-                self.tabs[i].scene.document.get_entity(handle),
+                self.tabs[i].scene.session.document.get_entity(handle),
                 Some(document::EntityType::Hatch(_))
             )
         });
@@ -262,7 +262,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            scene.document.header.lineweight_display,
+            scene.session.document.header.lineweight_display,
             aperture,
             &scene.draw_depth_map(),
         )

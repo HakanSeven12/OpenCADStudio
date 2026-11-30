@@ -11,7 +11,7 @@ fn sheet_width(limits: ((f64, f64), (f64, f64))) -> f64 {
 #[test]
 fn page_setup_scale_change_refreshes_cached_sheet_bounds() {
     let mut scene = Scene::new();
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
 
     let mut ps = scene

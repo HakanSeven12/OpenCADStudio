@@ -1,0 +1,13 @@
+[package]
+name = "ocs_session"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Open CAD Studio's drawing session: the document being edited and the layout and viewport the user works in, without the renderer, the commands or the UI."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "8f6f3c746c73477e59e4b27aadf9999e374c6418", features = ["serde", "mline-pilot"] }

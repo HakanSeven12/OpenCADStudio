@@ -32,7 +32,7 @@ fn line(app: &mut OpenCADStudio, a: [f64; 2], b: [f64; 2]) -> Handle {
 }
 
 fn ends(app: &OpenCADStudio, handle: Handle) -> [[f64; 2]; 2] {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Line(line)) => [[line.start.x, line.start.y], [line.end.x, line.end.y]],
         other => panic!("expected a line, found {other:?}"),
     }
@@ -197,7 +197,7 @@ fn an_arc_end_is_trimmed_along_its_circle() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].kind, ErrorType::Overshoot);
     fix(&mut app, EndErrorKind::Overshoot, Fix::Trim);
-    match app.tabs[i].scene.document.get_entity(arc) {
+    match app.tabs[i].scene.session.document.get_entity(arc) {
         Some(EntityType::Arc(arc)) => {
             let end = std::f64::consts::PI;
             assert!((arc.end_angle.rem_euclid(std::f64::consts::TAU) - end).abs() < 1e-9);
@@ -228,7 +228,7 @@ fn a_polyline_arc_end_keeps_its_circle_when_extended() {
     assert_eq!(found[0].kind, ErrorType::Undershoot);
     assert!(near(found[0].target, [0.0, 10.0]), "{found:?}");
     fix(&mut app, EndErrorKind::Undershoot, Fix::Extend);
-    match app.tabs[i].scene.document.get_entity(handle) {
+    match app.tabs[i].scene.session.document.get_entity(handle) {
         Some(EntityType::LwPolyline(polyline)) => {
             let last = polyline.vertices[2].location;
             assert!(near([last.x, last.y], [0.0, 10.0]));
@@ -244,7 +244,7 @@ fn locked_layers_and_lines_off_the_xy_plane_are_not_scanned() {
     let (mut app, i) = app();
     let objects = errors_drawing(&mut app);
     {
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         let mut layer = document::tables::Layer::new("Locked");
         layer.handle = document.allocate_handle();
         layer.flags.locked = true;
@@ -316,7 +316,7 @@ fn open_and_scan(app: &mut OpenCADStudio, objects: &[Handle]) {
 /// Move a line by hand, outside the palette.
 fn shift(app: &mut OpenCADStudio, handle: Handle, dx: f64) {
     let i = app.active_tab;
-    if let Some(EntityType::Line(line)) = app.tabs[i].scene.document.get_entity_mut(handle) {
+    if let Some(EntityType::Line(line)) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
         line.start.x += dx;
         line.end.x += dx;
     }
@@ -450,7 +450,7 @@ fn a_repair_that_fails_keeps_the_pick() {
     // The overshoot is gone before its repair is pressed; the list is not
     // scanned again in between, as in a palette that waits for a command.
     let i = app.active_tab;
-    if let Some(EntityType::Line(line)) = app.tabs[i].scene.document.get_entity_mut(objects[1]) {
+    if let Some(EntityType::Line(line)) = app.tabs[i].scene.session.document.get_entity_mut(objects[1]) {
         line.end.x = 10.0;
     }
     app.tabs[i]
@@ -563,7 +563,7 @@ fn a_two_point_polyline_is_extended_at_its_end() {
         .collect();
     assert_eq!(kinds, [ErrorType::Undershoot]);
     fix(&mut app, EndErrorKind::Undershoot, Fix::Extend);
-    match app.tabs[i].scene.document.get_entity(handle) {
+    match app.tabs[i].scene.session.document.get_entity(handle) {
         Some(EntityType::LwPolyline(polyline)) => {
             let last = polyline.vertices[1].location;
             assert!(near([last.x, last.y], [10.0, 0.0]), "{last:?}");
@@ -1482,7 +1482,7 @@ fn path(app: &mut OpenCADStudio, points: &[[f64; 2]], closed: bool) -> Handle {
 }
 
 fn vertices(app: &OpenCADStudio, handle: Handle) -> Vec<[f64; 2]> {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::LwPolyline(polyline)) => polyline
             .vertices
             .iter()
@@ -1572,7 +1572,7 @@ fn the_closing_segment_of_a_closed_polyline_turns_both_its_vertices() {
     let handle = path(&mut app, &points, true);
     let entity = app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .unwrap()
         .clone();
@@ -1609,7 +1609,7 @@ fn elliptical(app: &mut OpenCADStudio, start: f64, end: f64) -> Handle {
 }
 
 fn parameters(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Ellipse(ellipse)) => (ellipse.start_parameter, ellipse.end_parameter),
         other => panic!("{other:?}"),
     }
@@ -1680,7 +1680,7 @@ fn an_elliptical_arc_off_the_xy_plane_is_not_read() {
         (raised, Vector3::new(0.0, 0.0, 2.0)),
         (tilted, Vector3::new(0.0, 1.0, 0.0)),
     ] {
-        let Some(EntityType::Ellipse(ellipse)) = app.tabs[i].scene.document.get_entity_mut(handle)
+        let Some(EntityType::Ellipse(ellipse)) = app.tabs[i].scene.session.document.get_entity_mut(handle)
         else {
             panic!("an ellipse")
         };
@@ -1690,7 +1690,7 @@ fn an_elliptical_arc_off_the_xy_plane_is_not_read() {
             ellipse.normal = change;
         }
     }
-    let document = &app.tabs[i].scene.document;
+    let document = &app.tabs[i].scene.session.document;
     for handle in [raised, tilted] {
         assert!(!crate::modules::manage::geometry_cleanup::is_candidate(
             document, handle
@@ -1702,7 +1702,7 @@ fn an_elliptical_arc_off_the_xy_plane_is_not_read() {
 fn a_whole_ellipse_is_not_read() {
     let (mut app, i) = app();
     let whole = elliptical(&mut app, 0.0, std::f64::consts::TAU);
-    let document = &app.tabs[i].scene.document;
+    let document = &app.tabs[i].scene.session.document;
     assert!(!crate::modules::manage::geometry_cleanup::is_candidate(
         document, whole
     ));
@@ -1723,7 +1723,7 @@ fn heavy(app: &mut OpenCADStudio, points: &[[f64; 2]], fit: bool) -> Handle {
 }
 
 fn heavy_vertices(app: &OpenCADStudio, handle: Handle) -> Vec<[f64; 2]> {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Polyline2D(polyline)) => polyline
             .vertices
             .iter()
@@ -1765,7 +1765,7 @@ fn a_2d_polyline_segment_off_an_angle_turns_about_its_vertex() {
 fn a_fit_2d_polyline_is_not_read() {
     let (mut app, i) = app();
     let handle = heavy(&mut app, &bent_points(), true);
-    let document = &app.tabs[i].scene.document;
+    let document = &app.tabs[i].scene.session.document;
     assert!(!crate::modules::manage::geometry_cleanup::is_candidate(
         document, handle
     ));
@@ -1840,13 +1840,13 @@ fn keep_picks_the_next_error() {
 #[test]
 fn keep_gives_a_drawing_with_no_fingerprint_one() {
     let (mut app, i) = app();
-    app.tabs[i].scene.document.header.fingerprint_guid.clear();
+    app.tabs[i].scene.session.document.header.fingerprint_guid.clear();
     app.tabs[i].dirty = false;
     let objects = errors_drawing(&mut app);
     scan(&mut app, &objects);
     let index = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Keep(index));
-    let id = app.tabs[i].scene.document.header.fingerprint_guid.clone();
+    let id = app.tabs[i].scene.session.document.header.fingerprint_guid.clone();
     assert!(!id.is_empty());
     assert!(
         app.tabs[i].dirty,
@@ -1870,8 +1870,8 @@ fn a_kept_error_is_kept_only_in_its_own_drawing() {
     let others = errors_drawing(&mut app);
     assert_eq!(others, objects, "the same handles");
     assert_ne!(
-        app.tabs[first].scene.document.header.fingerprint_guid,
-        app.tabs[second].scene.document.header.fingerprint_guid
+        app.tabs[first].scene.session.document.header.fingerprint_guid,
+        app.tabs[second].scene.session.document.header.fingerprint_guid
     );
     let found = scan(&mut app, &others);
     assert!(found.iter().any(|f| f.kind == ErrorType::Overshoot));
@@ -1914,7 +1914,7 @@ fn restore_all_lists_every_kept_error_of_the_drawing_again() {
     cleanup_msg(&mut app, GeometryCleanupMsg::RestoreAll);
     assert_eq!(findings(&app).len(), listed);
     assert!(kept(&app).is_empty());
-    let id = &app.tabs[i].scene.document.header.fingerprint_guid;
+    let id = &app.tabs[i].scene.session.document.header.fingerprint_guid;
     assert!(!app.geometry_cleanup.kept.contains_key(id));
     assert!(
         app.geometry_cleanup.kept.contains_key("{OTHER DRAWING}"),
@@ -1946,7 +1946,7 @@ fn the_mark_of_an_erased_object_is_dropped_at_the_next_scan() {
     let over = objects[1];
     app.tabs[i].scene.erase_entities(&[over]);
     scan(&mut app, &objects);
-    let id = &app.tabs[i].scene.document.header.fingerprint_guid;
+    let id = &app.tabs[i].scene.session.document.header.fingerprint_guid;
     assert!(!app.geometry_cleanup.kept.contains_key(id));
 }
 
@@ -1959,11 +1959,11 @@ fn the_kept_errors_are_in_the_user_profile() {
     cleanup_msg(&mut app, GeometryCleanupMsg::Keep(index));
     let json = serde_json::to_string(&app.current_config()).unwrap();
     let loaded: crate::app::config::AppConfig = serde_json::from_str(&json).unwrap();
-    let id = app.tabs[i].scene.document.header.fingerprint_guid.clone();
+    let id = app.tabs[i].scene.session.document.header.fingerprint_guid.clone();
     assert_eq!(loaded.geometry_cleanup_kept[&id].len(), 1);
     let (mut other, j) = self::app();
     other.apply_config(loaded);
-    other.tabs[j].scene.document.header.fingerprint_guid = id;
+    other.tabs[j].scene.session.document.header.fingerprint_guid = id;
     let others = errors_drawing(&mut other);
     let found = scan(&mut other, &others);
     assert!(found.iter().all(|f| f.kind != ErrorType::Overshoot));
@@ -2829,7 +2829,7 @@ fn a_repair_or_a_keep_while_a_scan_runs_does_nothing() {
     cleanup_msg(&mut app, GeometryCleanupMsg::Fix(over, Fix::Trim));
     cleanup_msg(&mut app, GeometryCleanupMsg::Keep(over));
     assert_eq!(drawing_state(&app, &objects), before);
-    let id = &app.tabs[i].scene.document.header.fingerprint_guid;
+    let id = &app.tabs[i].scene.session.document.header.fingerprint_guid;
     assert!(
         !app.geometry_cleanup.kept.contains_key(id),
         "nothing is kept"

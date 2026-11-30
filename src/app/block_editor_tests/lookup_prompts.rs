@@ -38,7 +38,7 @@ fn lookup_parameter_asks_for_a_grip_count_after_its_location() {
     let i = app.active_tab;
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let placed = |app: &OpenCADStudio| {
-        crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .map(|(handle, parameter)| (handle, parameter.parameter.definition_point))
             .collect::<Vec<_>>()
@@ -63,11 +63,11 @@ fn lookup_parameter_asks_for_a_grip_count_after_its_location() {
         placed(&app).is_empty(),
         "the parameter waits for the grip count"
     );
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for invalid in ["2", "-1", "four", "5,5"] {
         app.command_line.last_error = None;
         feed(&mut app, invalid);
-        assert_eq!(app.tabs[i].scene.document, before, "{invalid}");
+        assert_eq!(app.tabs[i].scene.session.document, before, "{invalid}");
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some("Enter the number of grips: 0 or 1."),
@@ -80,7 +80,7 @@ fn lookup_parameter_asks_for_a_grip_count_after_its_location() {
     let (first, location) = placed(&app)[0];
     assert_eq!(location, Vector3::new(1.0, 1.0, 0.0));
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, first),
+        config::count(&app.tabs[i].scene.session.document, definition, first),
         Some(0)
     );
 
@@ -91,7 +91,7 @@ fn lookup_parameter_asks_for_a_grip_count_after_its_location() {
     let (second, location) = placed(&app)[1];
     assert_eq!(location, Vector3::new(3.0, 3.0, 0.0));
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, second),
+        config::count(&app.tabs[i].scene.session.document, definition, second),
         Some(1)
     );
 
@@ -130,7 +130,7 @@ fn alignment_visibility_and_lookup_name_their_labels_without_asking() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let alignment = orientation::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == Kind::Alignment)
@@ -176,7 +176,7 @@ fn a_lookup_takes_its_name_description_and_palette_switch_at_the_placement_promp
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let lookups = crate::scene::block_lookup::parameters(doc, definition);
     assert_eq!(lookups.len(), 1);
     assert_eq!(
@@ -214,7 +214,7 @@ fn a_lookup_takes_its_property_label_at_the_placement_prompt() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let lookups = crate::scene::block_lookup::parameters(doc, definition);
     assert_eq!(lookups.len(), 1);
     assert_eq!(lookups[0].1.lookup_name, "Size");
@@ -254,7 +254,7 @@ fn a_point_takes_its_chain_and_palette_answers_at_the_placement_prompt() {
     feed(&mut app, "6,7");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let points = crate::scene::block_point_parameter::parameters(doc, definition);
     assert_eq!(points.len(), 1);
     assert!(points[0].1.parameter.parameter.chain_actions);
@@ -301,7 +301,7 @@ fn a_rotation_takes_its_chain_description_and_palette_answers_at_the_base_prompt
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let rotation = crate::scene::block_orientation_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| {
@@ -343,7 +343,7 @@ fn a_rotation_keeps_the_defaults_shown_at_each_question() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let rotation = crate::scene::block_orientation_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| {
@@ -401,7 +401,7 @@ fn a_linear_takes_its_chain_description_and_palette_answers_at_the_base_prompt()
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let linear = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::Linear)

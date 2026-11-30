@@ -18,9 +18,9 @@ fn synthetic_fixture() -> (Document, Handle, Vec<Handle>) {
             )),
         ],
     );
-    let block = scene.document.block_records.get("ACTIONS").unwrap();
+    let block = scene.session.document.block_records.get("ACTIONS").unwrap();
     let (definition, handles) = (block.handle, block.entity_handles.clone());
-    (scene.document, definition, handles)
+    (scene.session.document, definition, handles)
 }
 
 #[test]

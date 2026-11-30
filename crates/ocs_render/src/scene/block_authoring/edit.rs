@@ -690,7 +690,7 @@ mod tests {
     fn authoring_edit_all_parameter_kinds_keep_native_grips_and_graph_identity() {
         let mut scene = Scene::new();
         scene.define_block_raw("EDIT", Vector3::ZERO, vec![]);
-        let doc = &mut scene.document;
+        let doc = &mut scene.session.document;
         let def = doc.block_records.get("EDIT").unwrap().handle;
         let b = Vector3::new(2., 3., 0.);
         let e = Vector3::new(6., 7., 0.);

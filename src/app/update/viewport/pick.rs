@@ -310,7 +310,7 @@ impl OpenCADStudio {
     /// the user accepts the dialog.
     pub(in crate::app) fn begin_point_style_dialog(&mut self) {
         let i = self.active_tab;
-        let header = &self.tabs[i].scene.document.header;
+        let header = &self.tabs[i].scene.session.document.header;
         let mode = header.point_display_mode;
         let size = header.point_display_size;
         self.point_style_tab_id = Some(self.tabs[i].id);
@@ -376,14 +376,14 @@ impl OpenCADStudio {
         };
         let next_mode = self
             .point_mode_buf
-            .unwrap_or(self.tabs[i].scene.document.header.point_display_mode);
-        let header = &self.tabs[i].scene.document.header;
+            .unwrap_or(self.tabs[i].scene.session.document.header.point_display_mode);
+        let header = &self.tabs[i].scene.session.document.header;
         if header.point_display_mode == next_mode && header.point_display_size == next_size {
             return true;
         }
 
         self.push_undo_snapshot(i, "DDPTYPE");
-        let header = &mut self.tabs[i].scene.document.header;
+        let header = &mut self.tabs[i].scene.session.document.header;
         header.point_display_mode = next_mode;
         header.point_display_size = next_size;
         self.tabs[i].scene.invalidate_point_dependencies();
@@ -452,7 +452,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn sync_render_mode_to_active_tile(&mut self, i: usize) {
         use document::entities::ViewportRenderMode as M;
-        if self.tabs[i].scene.current_layout != "Model" {
+        if self.tabs[i].scene.session.current_layout != "Model" {
             return;
         }
         let mode = self.tabs[i].scene.active_model_tile_render_mode();
@@ -537,7 +537,7 @@ impl OpenCADStudio {
         cursor: iced::Point,
         bounds: iced::Rectangle,
     ) -> Option<glam::DVec3> {
-        let entity = self.tabs[i].scene.document.get_entity(handle)?;
+        let entity = self.tabs[i].scene.session.document.get_entity(handle)?;
         let (plane, _, _) = crate::scene::model::presspull_model::profile_geometry(entity)?;
         let normal = glam::DVec3::from_array(plane.normal()?).as_vec3();
         let origin = glam::DVec3::from_array(plane.origin);
@@ -724,7 +724,7 @@ impl OpenCADStudio {
         // broad-phase guarantees needed to update a previous result safely.
         let eligible = flat
             && edit_cam.is_none()
-            && self.tabs[i].scene.current_layout == "Model"
+            && self.tabs[i].scene.session.current_layout == "Model"
             && self.tabs[i].active_ucs.is_none()
             && self.tabs[i]
                 .active_cmd
@@ -1042,7 +1042,7 @@ impl OpenCADStudio {
     ) {
         match edit_cam {
             Some(cam) => {
-                let wires = match self.tabs[i].scene.active_viewport {
+                let wires = match self.tabs[i].scene.session.active_viewport {
                     Some(h) => self.tabs[i]
                         .scene
                         .model_wires_for_viewport_arc(h, bounds.height),
@@ -1254,7 +1254,7 @@ impl OpenCADStudio {
             [target] if !target.is_translate
                 && (1..=4).contains(&target.grip_id)
                 && matches!(
-                    self.tabs[i].scene.document.get_entity(target.handle),
+                    self.tabs[i].scene.session.document.get_entity(target.handle),
                     Some(document::EntityType::Circle(_))
                 )
         );
@@ -1314,7 +1314,7 @@ impl OpenCADStudio {
             width: vw,
             height: vh,
         };
-        let is_paper = self.tabs[i].scene.current_layout != "Model";
+        let is_paper = self.tabs[i].scene.session.current_layout != "Model";
         // In-viewport grips are model-space — project with the viewport camera
         // at the viewport's own rect; the cursor is mapped into that rect.
         let edit_frame = self.tabs[i].scene.viewport_edit_frame((vw, vh));
@@ -1395,7 +1395,7 @@ impl OpenCADStudio {
                         .as_ref()
                         .is_some_and(|h| h.started.elapsed().as_millis() >= HOVER_OPEN_MS)
                 {
-                    let entity_opt = self.tabs[i].scene.document.get_entity(handle);
+                    let entity_opt = self.tabs[i].scene.session.document.get_entity(handle);
                     if let Some(e) = entity_opt {
                         use crate::entities::traits::EntityTypeOps;
                         let items = e.grip_menu(grip_id);

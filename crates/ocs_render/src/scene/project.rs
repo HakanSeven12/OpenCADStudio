@@ -20,7 +20,7 @@ impl Scene {
         let (_, _, viewport_handles) = self.paper_viewport_handles();
         let viewports: Vec<&Viewport> = viewport_handles
             .iter()
-            .filter_map(|handle| match self.document.get_entity(*handle) {
+            .filter_map(|handle| match self.session.document.get_entity(*handle) {
                 Some(EntityType::Viewport(vp)) => Some(&**vp),
                 _ => None,
             })
@@ -513,7 +513,7 @@ impl Scene {
                 // normally scales them with the geometry; PSLTSCALE instead
                 // keeps dash sizes constant in paper units (the on-screen path
                 // applies the same factor through its viewport uniform).
-                let dash_scale = if self.document.header.paper_space_linetype_scaling {
+                let dash_scale = if self.session.document.header.paper_space_linetype_scaling {
                     1.0
                 } else {
                     scale
@@ -549,7 +549,7 @@ impl Scene {
         use document::entities::Viewport;
         use model::hatch_model::HatchPattern;
 
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         }
         let paper_block = self.current_layout_block_handle();
@@ -557,7 +557,7 @@ impl Scene {
         let (_, _, viewport_handles) = self.paper_viewport_handles();
         let viewports: Vec<&Viewport> = viewport_handles
             .iter()
-            .filter_map(|handle| match self.document.get_entity(*handle) {
+            .filter_map(|handle| match self.session.document.get_entity(*handle) {
                 Some(EntityType::Viewport(viewport))
                     if viewport.common.owner_handle == paper_block && viewport.is_on() =>
                 {
@@ -795,7 +795,7 @@ impl Scene {
         vs: f32,
     ) -> Vec<[f32; 2]> {
         use document::entities::Viewport;
-        let Some(EntityType::Viewport(vp)) = self.document.get_entity(vp_handle) else {
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(vp_handle) else {
             return vec![];
         };
         let vp: &Viewport = vp;
@@ -847,7 +847,7 @@ impl Scene {
     /// entity, in paper coordinates. Closed polylines are sampled directly
     /// because their normal tessellation is a `Contour`, not `Lines`.
     pub fn clip_boundary_polygon(&self, handle: Handle, z: f32) -> Vec<[f32; 3]> {
-        clip_boundary_polygon_for_document(&self.document, handle, z)
+        clip_boundary_polygon_for_document(&self.session.document, handle, z)
     }
 
     /// Plot wires for 3-D solids, surfaces and regions, which draw on screen as
@@ -952,11 +952,11 @@ impl Scene {
             let color = set.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]);
             let mut wire = WireModel::solid_f64(handle.value().to_string(), points, color, false);
             wire.effective_layer = set.effective_layer.clone();
-            if let Some(entity) = self.document.get_entity(handle) {
+            if let Some(entity) = self.session.document.get_entity(handle) {
                 wire.line_weight_px =
-                    view::render::render_style_for_viewport(&self.document, entity, viewport).3;
+                    view::render::render_style_for_viewport(&self.session.document, entity, viewport).3;
                 wire.plot_visible = self
-                    .document
+                    .session.document
                     .layers
                     .get(&entity.common().layer)
                     .is_none_or(|layer| layer.is_plottable);
@@ -985,9 +985,9 @@ impl Scene {
             let Some(mesh) = set.geometry_lods().first() else {
                 continue;
             };
-            if let Some(entity) = self.document.get_entity(handle) {
+            if let Some(entity) = self.session.document.get_entity(handle) {
                 let plotted = self
-                    .document
+                    .session.document
                     .layers
                     .get(&entity.common().layer)
                     .is_none_or(|layer| layer.is_plottable);

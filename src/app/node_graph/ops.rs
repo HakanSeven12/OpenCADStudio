@@ -369,7 +369,7 @@ impl AppHost<'_> {
             }
             // A viewport in the layout on screen; model space has none.
             "Viewport" => one(match (vec3(&a[0]), vec3(&a[1])) {
-                (Some(first), Some(second)) if self.scene().current_layout != "Model" => {
+                (Some(first), Some(second)) if self.scene().session.current_layout != "Model" => {
                     match crate::modules::layout::mview::MviewCommand::viewport_from_corners(
                         first, second,
                     ) {
@@ -420,7 +420,7 @@ impl AppHost<'_> {
                 );
                 let before: std::collections::HashSet<Handle> = self
                     .scene()
-                    .document
+                    .session.document
                     .entities()
                     .map(|e| e.common().handle)
                     .collect();
@@ -431,7 +431,7 @@ impl AppHost<'_> {
                     .attach_pdf_pages(i, "PDFATTACH".into(), kind, &path, pages, false);
                 let added: Vec<Handle> = self
                     .scene()
-                    .document
+                    .session.document
                     .entities()
                     .map(|e| e.common().handle)
                     .filter(|h| !before.contains(h))
@@ -459,7 +459,7 @@ impl AppHost<'_> {
             "Jogged Radius Dimension" => one(match (vec3(&a[1]), vec3(&a[2]), vec3(&a[3])) {
                 (Some(center), Some(location), Some(jog)) => {
                     let defaults = crate::scene::creation_style::current_dimension_defaults(
-                        &self.scene().document,
+                        &self.scene().session.document,
                     );
                     let multiplier = self.scene().creation_annotation_multiplier();
                     self.drive(
@@ -890,7 +890,7 @@ impl AppHost<'_> {
     }
 
     fn entity(&self, value: &Value) -> Option<&EntityType> {
-        self.scene().document.get_entity(handle(value)?)
+        self.scene().session.document.get_entity(handle(value)?)
     }
 
     fn curve(&self, value: &Value) -> Option<ocs_geom::space::PlanarCurve> {
@@ -902,7 +902,7 @@ impl AppHost<'_> {
         let scene = self.scene();
         let block = scene.interaction_block_handle();
         scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.handle == block)
@@ -911,7 +911,7 @@ impl AppHost<'_> {
                     .entity_handles
                     .iter()
                     .copied()
-                    .filter(|h| scene.document.get_entity(*h).is_some_and(&keep))
+                    .filter(|h| scene.session.document.get_entity(*h).is_some_and(&keep))
                     .collect()
             })
             .unwrap_or_default()
@@ -955,11 +955,11 @@ impl AppHost<'_> {
         app.tabs[i].scene.deselect_all();
         let before: rustc_hash::FxHashMap<Handle, std::sync::Arc<EntityType>> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| {
                 let handle = entity.common().handle;
-                Some((handle, app.tabs[i].scene.document.get_entity_arc(handle)?))
+                Some((handle, app.tabs[i].scene.session.document.get_entity_arc(handle)?))
             })
             .collect();
         // Solids keep a construction history beside them; their records go
@@ -1003,7 +1003,7 @@ impl AppHost<'_> {
         app.tabs[i].scene.deselect_all();
         app.tabs[i].scene.select_entities(&selected);
         let tab = &mut app.tabs[i];
-        let (document, graph) = (&tab.scene.document, &mut tab.graph);
+        let (document, graph) = (&tab.scene.session.document, &mut tab.graph);
         let mut changed = Vec::new();
         for (handle, entity) in &before {
             match document.get_entity_arc(*handle) {
@@ -1114,7 +1114,7 @@ impl AppHost<'_> {
 
     /// [`create`](Self::create) from an `entities_create` definition.
     fn build(&mut self, definition: Value) -> Value {
-        let built = crate::entity_creation::build_entity(&definition, Some(&self.scene().document));
+        let built = crate::entity_creation::build_entity(&definition, Some(&self.scene().session.document));
         built.map_or(Value::Null, |entity| self.create(entity))
     }
 
@@ -1125,7 +1125,7 @@ impl AppHost<'_> {
             return Value::Null;
         };
         let tab = &mut self.app.tabs[self.i];
-        let Some(before) = tab.scene.document.get_entity(h).cloned() else {
+        let Some(before) = tab.scene.session.document.get_entity(h).cloned() else {
             return Value::Null;
         };
         tab.graph.applied.push((h, before));

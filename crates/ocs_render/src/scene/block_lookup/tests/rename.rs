@@ -82,7 +82,7 @@ fn block_lookup_rename_preserves_opaque_rows_and_other_definition_tables() {
     t.expressions[4] = "foreign(Distance1)".into();
     let opaque = t.expressions[4].clone();
     let mut scene = Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     scene.define_block_raw(
         "OTHER",
         Vector3::ZERO,
@@ -91,7 +91,7 @@ fn block_lookup_rename_preserves_opaque_rows_and_other_definition_tables() {
             Vector3::UNIT_X,
         ))],
     );
-    doc = scene.document;
+    doc = scene.session.document;
     let other_def = doc.block_records.get("OTHER").unwrap().handle;
     add_distance(&mut doc, other_def);
     distance::create(

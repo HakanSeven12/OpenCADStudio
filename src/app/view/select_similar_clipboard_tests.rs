@@ -297,7 +297,7 @@ fn copied_blocks_follow_cursor_when_pasted_via_iced_keyboard() {
     // the committed document rather than relying on a post-command selection.
     let pasted: Vec<_> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter_map(|entity| match entity {
             EntityType::Insert(insert) if !handles.contains(&insert.common.handle) => Some(insert),

@@ -839,7 +839,7 @@ fn named_visual_style(
     scene: &crate::scene::Scene,
     mode: document::entities::ViewportRenderMode,
 ) -> Option<String> {
-    match scene.document.objects.get(&scene.active_visual_style()) {
+    match scene.session.document.objects.get(&scene.active_visual_style()) {
         Some(document::objects::ObjectType::VisualStyle(style)) => {
             match crate::modules::view::visual_style::mode_for_style_name(&style.description) {
                 Some((named_mode, true)) if named_mode == mode => {
@@ -964,7 +964,7 @@ impl OpenCADStudio {
         // so seed its shared formatter here rather than relying on either of
         // those later views to have done it for this drawing/thread.
         crate::entities::common::set_unit_context(
-            crate::entities::common::UnitContext::from_header(&tab.scene.document.header),
+            crate::entities::common::UnitContext::from_header(&tab.scene.session.document.header),
         );
         crate::ui::properties::set_light_canvas(crate::ui::style::common::canvas_is_light(
             tab.scene.current_bg(),
@@ -973,7 +973,7 @@ impl OpenCADStudio {
         let thumbnail_capture_clean = self.thumbnail_capture_clean;
         let theme_text = self.active_theme.palette().background.base.text;
         let viewcube_text_color = [theme_text.r, theme_text.g, theme_text.b, theme_text.a];
-        let is_paper = tab.scene.current_layout != "Model";
+        let is_paper = tab.scene.session.current_layout != "Model";
         let committed_render_mode = if is_paper {
             tab.scene
                 .active_viewport_render_mode()
@@ -1000,7 +1000,7 @@ impl OpenCADStudio {
             f32::from_bits(self.render_bar_w.load(std::sync::atomic::Ordering::Relaxed));
         let active_vp_w = if is_paper {
             tab.scene
-                .active_viewport
+                .session.active_viewport
                 .and_then(|h| {
                     let (cw, ch) = tab.scene.selection.borrow().view.vp_size;
                     tab.scene.viewport_screen_rect(h, (cw, ch))
@@ -1321,7 +1321,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         .then_some(sel_h)
                         .flatten()
                         .and_then(|h| {
-                            let indexed = match tab.scene.document.get_entity(h) {
+                            let indexed = match tab.scene.session.document.get_entity(h) {
                                 Some(document::EntityType::LwPolyline(_))
                                 | Some(document::EntityType::Polyline2D(_))
                                 | Some(document::EntityType::Polyline3D(_))
@@ -1371,7 +1371,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 _ => tab.selected_grips.clone(),
                             };
                             // A circle's quadrant stretches from its centre.
-                            let base = match tab.scene.document.get_entity(edit.handle) {
+                            let base = match tab.scene.session.document.get_entity(edit.handle) {
                                 Some(document::EntityType::Circle(circle)) => {
                                     let centre = circle.center_wcs();
                                     glam::DVec3::new(centre.x, centre.y, centre.z)
@@ -1421,7 +1421,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     if let Some(handle) = tab.selected_grip_handles.first().copied().filter(|h| {
                         tab.selected_grip_handles.iter().all(|owner| owner == h)
                     }) {
-                        if let Some(document::EntityType::MText(mt)) = tab.scene.document.get_entity(handle) {
+                        if let Some(document::EntityType::MText(mt)) = tab.scene.session.document.get_entity(handle) {
                             // Layout is independent of the camera. Reuse it while the
                             // document revision and selected entity stay unchanged.
                             thread_local! {
@@ -1434,7 +1434,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                         return bounds;
                                     }
                                 }
-                                let bounds = crate::entities::mtext::layout_of(mt, &tab.scene.document, false).local_bounds;
+                                let bounds = crate::entities::mtext::layout_of(mt, &tab.scene.session.document, false).local_bounds;
                                 *cache.borrow_mut() = Some((key.0, key.1, key.2, bounds));
                                 bounds
                             });
@@ -1563,7 +1563,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let control_polygons: Vec<(Vec<iced::Point>, bool, bool)> = framed
                 .into_iter()
                 .filter_map(|handle| {
-                    let (closed, dotted, grip_shape) = match tab.scene.document.get_entity(handle) {
+                    let (closed, dotted, grip_shape) = match tab.scene.session.document.get_entity(handle) {
                         Some(document::EntityType::Spline(spline))
                             if crate::entities::spline::shows_control_vertices(spline) =>
                         {
@@ -1951,11 +1951,11 @@ bg={bg_ms:.1}ms n={view_count}"
                 .collect();
             let authoring_visibility = tab.active_block_edit_session().and_then(|session| {
                 let parameter = crate::scene::block_visibility::parameter(
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                     session.br_handle,
                 )?;
                 let native_point = crate::scene::block_grips::config::locations(
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                     session.br_handle,
                     parameter.handle,
                 )
@@ -1979,7 +1979,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 tab.active_block_edit_session()
                     .map(|session| {
                         crate::scene::block_point_parameter::parameters(
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             session.br_handle,
                         )
                         .into_iter()
@@ -2012,14 +2012,14 @@ bg={bg_ms:.1}ms n={view_count}"
                 .map(|session| {
                     let action_handles: std::collections::HashSet<_> =
                         crate::scene::block_actions::actions(
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             session.br_handle,
                         )
                         .into_iter()
                         .map(|(handle, _, _, _)| handle)
                         .collect();
                     crate::scene::block_distance_parameter::parameters(
-                        &tab.scene.document,
+                        &tab.scene.session.document,
                         session.br_handle,
                     )
                     .iter()
@@ -2030,12 +2030,12 @@ bg={bg_ms:.1}ms n={view_count}"
                             p.native.definition_base_point,
                         )
                     })
-                    .chain(crate::scene::block_point_parameter::parameters(&tab.scene.document, session.br_handle).into_iter().map(|(handle, p)| {
+                    .chain(crate::scene::block_point_parameter::parameters(&tab.scene.session.document, session.br_handle).into_iter().map(|(handle, p)| {
                         (handle, crate::scene::block_distance_parameter::Graphic::default(), p.parameter.definition_point)
                     }))
                     .chain(
                         crate::scene::block_orientation_parameter::parameters(
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             session.br_handle,
                         )
                         .iter()
@@ -2049,14 +2049,14 @@ bg={bg_ms:.1}ms n={view_count}"
                     )
                     .chain(
                         crate::scene::block_basepoint::parameter(
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             session.br_handle,
                         )
                         .map(|(handle, p)| (handle, p.parameter.definition_point))
                         .or_else(|| {
                             let name = tab
                                 .scene
-                                .document
+                                .session.document
                                 .block_records
                                 .iter()
                                 .find(|record| record.handle == session.br_handle)?
@@ -2065,7 +2065,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             Some((
                                 session.br_handle,
                                 crate::scene::render_graph::block_base_point(
-                                    &tab.scene.document,
+                                    &tab.scene.session.document,
                                     name,
                                 ),
                             ))
@@ -2074,7 +2074,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             (
                                 handle,
                                 crate::scene::block_basepoint::marker_graphic(
-                                    &tab.scene.document,
+                                    &tab.scene.session.document,
                                     session.br_handle,
                                     point,
                                 ),
@@ -2084,7 +2084,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     )
                     .chain(
                         crate::scene::block_lookup::parameters(
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             session.br_handle,
                         )
                         .into_iter()
@@ -2096,22 +2096,22 @@ bg={bg_ms:.1}ms n={view_count}"
                             (handle, g, p.parameter.definition_point)
                         }),
                     )
-                    .chain(crate::scene::block_authoring::edit::items(&tab.scene.document, session.br_handle).into_iter().filter_map(|item| {
-                        let native = tab.scene.document.objects.get(&item.handle)?;
+                    .chain(crate::scene::block_authoring::edit::items(&tab.scene.session.document, session.br_handle).into_iter().filter_map(|item| {
+                        let native = tab.scene.session.document.objects.get(&item.handle)?;
                         if matches!(native, document::objects::ObjectType::DynamicBlock(object) if matches!(object.data, document::objects::DynamicBlockData::PropertiesTable(_))) {
                             Some((item.handle, item.graphic, item.grips.first()?.1))
                         } else { None }
                     }))
                     .chain(
                         crate::scene::block_actions::actions(
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             session.br_handle,
                         )
                         .into_iter()
                         .map(|(handle, action, _, _)| {
                             let mut g = crate::scene::block_distance_parameter::Graphic::default();
                             let frame = crate::scene::block_actions::frame_outline(
-                                &tab.scene.document,
+                                &tab.scene.session.document,
                                 handle,
                             );
                             g.lines.extend(
@@ -2131,7 +2131,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         }),
                     )
                     .filter_map(|(handle, mut graphic, marker_tail)| {
-                        let native_grips = crate::scene::block_grips::config::apply_graphic(&tab.scene.document, session.br_handle, handle, &mut graphic);
+                        let native_grips = crate::scene::block_grips::config::apply_graphic(&tab.scene.session.document, session.br_handle, handle, &mut graphic);
                         let project = |p: document::types::Vector3| {
                             let p = tab
                                 .scene
@@ -2296,7 +2296,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 authoring_dimensions,
                 crate::ui::overlay::authoring::AuthoringVisualOptions::new(
                     &self.block_editor_preferences,
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                     crosshair_background(tab, is_paper),
                 ),
                 self.block_feedback(vp_bounds),
@@ -2748,7 +2748,7 @@ bg={bg_ms:.1}ms n={view_count}"
             mark("active_vp_rect");
             let active_vp_rect: Option<(document::Handle, iced::Rectangle)> =
                 if is_paper && !tab.is_start {
-                    tab.scene.active_viewport.and_then(|h| {
+                    tab.scene.session.active_viewport.and_then(|h| {
                         let (cw, ch) = tab.scene.selection.borrow().view.vp_size;
                         tab.scene
                             .viewport_screen_rect(h, (cw, ch))
@@ -2922,7 +2922,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 {
                     let mut layers: Vec<String> = tab
                         .scene
-                        .document
+                        .session.document
                         .layers
                         .iter()
                         .map(|layer| layer.name.clone())
@@ -2938,7 +2938,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let bar_bounds = tab.scene.active_model_tile_bounds(vw, vh);
             let bar_color = crate::ui::overlay::authoring::AuthoringVisualOptions::new(
                 &self.block_editor_preferences,
-                &tab.scene.document,
+                &tab.scene.session.document,
                 crosshair_background(tab, is_paper),
             )
             .action;
@@ -3194,7 +3194,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // The civil Create Points menu, over the right-edge toolbars.
             if self.points_menu.open && !tab.is_start {
                 let groups: Vec<(String, usize)> = if self.points_menu.groups_open {
-                    crate::app::commands::point_tools::point_groups(&tab.scene.document)
+                    crate::app::commands::point_tools::point_groups(&tab.scene.session.document)
                         .into_iter()
                         .map(|g| (g.0, g.2.len()))
                         .collect()
@@ -3245,7 +3245,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 viewport_stack = viewport_stack.push(crate::ui::window::count_palette::border());
                 viewport_stack = viewport_stack.push(crate::ui::window::count_palette::toolbar(
                     mode,
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                 ));
             }
 
@@ -3428,9 +3428,9 @@ bg={bg_ms:.1}ms n={view_count}"
                         .handles
                         .iter()
                         .filter_map(|&h| {
-                            tab.scene.document.get_entity(h).map(|e| {
+                            tab.scene.session.document.get_entity(h).map(|e| {
                                 let style = crate::scene::view::render::render_style_for_viewport(
-                                    &tab.scene.document,
+                                    &tab.scene.session.document,
                                     e,
                                     None,
                                 );
@@ -3529,7 +3529,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 {
                     let styles: Vec<String> = tab
                         .scene
-                        .document
+                        .session.document
                         .text_styles
                         .iter()
                         .map(|s| s.name.clone())
@@ -3848,9 +3848,9 @@ bg={bg_ms:.1}ms n={view_count}"
                 col
             } else {
                 col.push({
-                    let is_model = tab.scene.current_layout == "Model";
+                    let is_model = tab.scene.session.current_layout == "Model";
                     let scale_pill_enabled = is_model
-                        || tab.scene.active_viewport.is_some()
+                        || tab.scene.session.active_viewport.is_some()
                         || tab.scene.has_selected_viewport();
                     // The cursor is tracked in local render space; re-add the
                     // model-space world offset so the readout shows true
@@ -3870,7 +3870,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     // The last picked point (same UCS as the cursor) drives the
                     // static ($COORDS 0) and polar ($COORDS 2) readouts.
                     let last_coord = self.last_point.map(to_readout);
-                    let coords_mode = tab.scene.document.header.coords_mode;
+                    let coords_mode = tab.scene.session.document.header.coords_mode;
                     let picking = tab.active_cmd.is_some();
                     // Cached Arcs are moved (refcount bump only), never deep-cloned:
                     // `StatusBar::view` / `StatusMenuData` take ownership of the
@@ -3897,7 +3897,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     // and cannot rely on that having happened.
                     crate::entities::common::set_unit_context(
                         crate::entities::common::UnitContext::from_header(
-                            &tab.scene.document.header,
+                            &tab.scene.session.document.header,
                         ),
                     );
                     let status_menu_data = crate::ui::statusbar::StatusMenuData {
@@ -3916,13 +3916,13 @@ bg={bg_ms:.1}ms n={view_count}"
                         crate::ui::statusbar::StatusBarLayoutState {
                             layouts: layout_names,
                             block_tabs,
-                            current_layout: &tab.scene.current_layout,
+                            current_layout: &tab.scene.session.current_layout,
                             active_block,
                             is_start: tab.is_start,
                             rename_state: self.layout_rename_state.as_ref(),
                             viewport_scale: tab.scene.first_viewport_scale(),
                             viewport_count: tab.scene.viewport_count(),
-                            in_mspace: tab.scene.active_viewport.is_some(),
+                            in_mspace: tab.scene.session.active_viewport.is_some(),
                             show_layout_tabs: self.show_layout_tabs,
                             annotation_scale: tab.scene.display_settings.annotation_scale,
                             scale_pill_enabled,
@@ -3930,7 +3930,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             annotation_auto_add: self.annotation_auto_scale > 0,
                             viewport_scale_synced: tab.scene.viewport_annotation_scale_synced(),
                             viewport_locked: tab.scene.viewports_display_locked(),
-                            lineweight_display: tab.scene.document.header.lineweight_display,
+                            lineweight_display: tab.scene.session.document.header.lineweight_display,
                             constraint_status: tab
                                 .active_block_edit_session()
                                 .map(|_| tab.scene.block_edit.block_constraint_status_mode),
@@ -3952,7 +3952,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             isometric_drafting: self.isometric_drafting,
                             iso_plane: self.iso_plane,
                             clean_screen: self.clean_screen,
-                            linear_format: tab.scene.document.header.linear_unit_format,
+                            linear_format: tab.scene.session.document.header.linear_unit_format,
                             isolation_active: tab.scene.has_hidden_objects(),
                             transparency_display: tab.scene.display_settings.transparency_display,
                             quick_properties: self.quick_properties,
@@ -3967,7 +3967,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             modemacro: if self.modemacro.is_empty() {
                                 String::new()
                             } else {
-                                crate::app::commands::diesel(&tab.scene.document, &self.modemacro)
+                                crate::app::commands::diesel(&tab.scene.session.document, &self.modemacro)
                             },
                         },
                         &self.statusbar_config,
@@ -4934,7 +4934,7 @@ fn doc_tab_layout_items(
                 name.clone()
             };
             Item::new(label, Message::DocTabLayout(idx, name.clone()))
-                .mark(Mark::Check(active && *name == tab.scene.current_layout))
+                .mark(Mark::Check(active && *name == tab.scene.session.current_layout))
         })
         .collect()
 }
@@ -6762,7 +6762,7 @@ fn refedit_working_set_count(
 ) -> usize {
     let space = scene.current_layout_block_handle_pub();
     scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| {
             entity.common().owner_handle == space && session.in_working_set(entity.common().handle)

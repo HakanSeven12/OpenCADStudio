@@ -191,7 +191,7 @@ impl OpenCADStudio {
             .set_filter_preview_highlights(if show { &matches } else { &[] });
         let mut by_type = std::collections::BTreeMap::<String, usize>::new();
         for h in &matches {
-            if let Some(entity) = self.tabs[i].scene.document.get_entity(*h) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*h) {
                 *by_type
                     .entry(crate::entities::traits::entity_type_name(entity).to_string())
                     .or_default() += 1;

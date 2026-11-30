@@ -82,7 +82,7 @@ fn group_expansion_snapshot_follows_group_edits() {
         .map(|y| scene.add_entity(line((0.0, y as f64), (1.0, y as f64))))
         .collect();
     let other = scene.add_entity(line((5.0, 5.0), (6.0, 6.0)));
-    scene.document.header.pick_style |= 1; // PICKSTYLE group selection on
+    scene.session.document.header.pick_style |= 1; // PICKSTYLE group selection on
 
     scene.create_group("G".into(), vec![members[0], members[1]]);
     let expanded = scene.handles_expanded_for_selectable_groups(&[members[0]]);

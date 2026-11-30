@@ -1280,11 +1280,11 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
         app.ribbon
             .set_collapse_mode(crate::ui::ribbon::CollapseMode::Compact);
         let i = app.active_tab;
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let point = authoring_control(&app, "BVSTATE_MANAGER");
         authoring_click(&mut app, point);
         assert!(app.block_visibility.is_none());
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         authoring_capture(&app, "visibility-ribbon-disabled");
         let _ = app.run_command_line("BPARAMETER VISIBILITY 0.5,0.5");
         let target = app.block_visibility_context().unwrap().target;
@@ -1368,7 +1368,7 @@ fn point_parameter_placement_starts_from_the_actual_palette_row() {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
         let i = app.active_tab;
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let point = authoring_control(&app, "authoring-tool-point");
         authoring_click(&mut app, point);
         assert_eq!(
@@ -1377,7 +1377,7 @@ fn point_parameter_placement_starts_from_the_actual_palette_row() {
         );
         let _ = app.update(Message::CommandInput("0.25,0.25".into()));
         let _ = app.update(Message::CommandSubmit);
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         let _ = app.update(Message::CommandInput("0.65,0.15".into()));
         let _ = app.update(Message::CommandSubmit);
         assert!(
@@ -1387,7 +1387,7 @@ fn point_parameter_placement_starts_from_the_actual_palette_row() {
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
         assert_eq!(
             crate::scene::block_point_parameter::parameters(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 definition
             )
             .len(),
@@ -1419,11 +1419,11 @@ fn distance_parameter_batch_starts_from_actual_palette_rows() {
             let point = authoring_control(&app, id);
             authoring_click(&mut app, point);
             let i = app.active_tab;
-            let before = app.tabs[i].scene.document.clone();
+            let before = app.tabs[i].scene.session.document.clone();
             for text in ["0.25,-0.15", "0.65,0.15"] {
                 let _ = app.update(Message::CommandInput(text.into()));
                 let _ = app.update(Message::CommandSubmit);
-                assert_eq!(app.tabs[i].scene.document, before);
+                assert_eq!(app.tabs[i].scene.session.document, before);
             }
             // XY asks for its grip count and labels itself; Polar takes the
             // label point; Linear takes the label point and then its grip count.
@@ -1436,7 +1436,7 @@ fn distance_parameter_batch_starts_from_actual_palette_rows() {
             }
             let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
             let found = crate::scene::block_distance_parameter::parameters(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 definition,
             );
             assert_eq!(found.len(), 1);
@@ -1474,17 +1474,17 @@ fn orientation_parameter_batch_starts_from_actual_palette_rows() {
             let point = authoring_control(&app, id);
             authoring_click(&mut app, point);
             let i = app.active_tab;
-            let before = app.tabs[i].scene.document.clone();
+            let before = app.tabs[i].scene.session.document.clone();
             for text in &inputs[..inputs.len() - 1] {
                 let _ = app.update(Message::CommandInput((*text).into()));
                 let _ = app.update(Message::CommandSubmit);
-                assert_eq!(app.tabs[i].scene.document, before);
+                assert_eq!(app.tabs[i].scene.session.document, before);
             }
             let _ = app.update(Message::CommandInput(inputs.last().unwrap().to_string()));
             let _ = app.update(Message::CommandSubmit);
             let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
             let found = crate::scene::block_orientation_parameter::parameters(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 definition,
             );
             assert_eq!(found.len(), 1);
@@ -1515,7 +1515,7 @@ pub(super) fn authoring_app() -> OpenCADStudio {
     );
     let reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new("AUTHOR", Vector3::ZERO)))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
@@ -1558,7 +1558,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
         let i = app.active_tab;
         let targets = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("AUTHOR")
             .unwrap()
@@ -1646,7 +1646,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
         let _ = app.update(Message::CommandSubmit);
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities_in_block("AUTHOR")
             .find_map(|e| {
                 if let document::EntityType::Line(l) = e {
@@ -1669,17 +1669,17 @@ fn block_actions_set_ribbon_flyout_starts_action_selection_and_uses_preselected_
         let i = app.active_tab;
         let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,2");
         let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-        let p = actions::parameters(&app.tabs[i].scene.document, def, Kind::Move)[0].handle;
+        let p = actions::parameters(&app.tabs[i].scene.session.document, def, Kind::Move)[0].handle;
         let targets = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("AUTHOR")
             .unwrap()
             .entity_handles
             .clone();
         let a = actions::create(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             def,
             Kind::Move,
             p,
@@ -1724,9 +1724,9 @@ fn block_actions_set_ribbon_flyout_starts_action_selection_and_uses_preselected_
             .as_ref()
             .unwrap()
             .is_selection_gathering());
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let _ = app.update(Message::CommandEscape);
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
     });
 }
 
@@ -1789,7 +1789,7 @@ fn block_actions_lookup_palette_asks_for_the_parameter_before_the_table() {
         let i = app.active_tab;
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
         let placed = |app: &OpenCADStudio| {
-            crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)
+            crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)
                 .into_iter()
                 .map(|(handle, _)| handle)
                 .collect::<Vec<_>>()
@@ -1799,7 +1799,7 @@ fn block_actions_lookup_palette_asks_for_the_parameter_before_the_table() {
         let all = placed(&app);
         assert_eq!(all.len(), 2, "the fixture places two lookup parameters");
         let second = *all.iter().find(|handle| **handle != first).unwrap();
-        let name = crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)
+        let name = crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .find(|(handle, _)| *handle == second)
             .map(|(_, parameter)| parameter.lookup_name.clone())
@@ -1892,7 +1892,7 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
         let _ = app.dispatch_command("BAUTHORPALETTE");
         let _ = app.run_command_line("BPARAMETER LINEAR 0,0 1,0 0,0.3");
         let i = app.active_tab;
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let history = app.tabs[i].history.undo_stack.len();
         let _ = app.dispatch_command("BPROPERTIESTABLE");
         assert!(
@@ -1943,7 +1943,7 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
         let _ = app.update(Message::BlockPropertiesTable(A::DiscardClose));
         assert!(app.block_properties_table.is_none());
         assert!(app.active_modal.is_none(), "the dialog actually leaves");
-        assert!(app.tabs[i].scene.document == before, "nothing was applied");
+        assert!(app.tabs[i].scene.session.document == before, "nothing was applied");
         assert_eq!(app.tabs[i].history.undo_stack.len(), history);
     });
 }
@@ -1982,7 +1982,7 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
         authoring_click(&mut app, point);
         let i = app.active_tab;
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-        let name = crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)
+        let name = crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .next()
             .map(|(_, parameter)| parameter.lookup_name.clone())
@@ -2019,9 +2019,9 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
         let i = app.active_tab;
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
         let parameter =
-            crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)[0].0;
+            crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)[0].0;
         assert!(crate::scene::block_lookup::table(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             definition,
             parameter
         )
@@ -2059,7 +2059,7 @@ fn block_properties_table_palette_dialog_authors_rows() {
         let i = app.active_tab;
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
         let view =
-            crate::scene::block_properties_table::table(&app.tabs[i].scene.document, definition)
+            crate::scene::block_properties_table::table(&app.tabs[i].scene.session.document, definition)
                 .unwrap()
                 .expect("the table was written");
         assert_eq!(view.columns.len(), 1);
@@ -2109,7 +2109,7 @@ fn authoring_palettes_ribbon_toggle_and_dock_close_leave_document_and_history_un
     use crate::ui::dock::{DockMsg, PanelId};
     let mut app = authoring_app();
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let history = app.tabs[i].history.undo_stack.len();
     let click = || Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: "BAUTHORPALETTE".into(),
@@ -2131,7 +2131,7 @@ fn authoring_palettes_ribbon_toggle_and_dock_close_leave_document_and_history_un
     let _ = app.update(Message::Tick(std::time::Instant::now()));
     assert!(!app.show_authoring_palettes);
     assert!(!app.ribbon.show_authoring_palettes);
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), history);
     assert!(!app.block_edit_dirty(i));
 }
@@ -2209,7 +2209,7 @@ fn authoring_palettes_unwired_move_action_does_not_start_a_command() {
         let _ = app.dispatch_command("BAUTHORPALETTE");
         app.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
         let point = find_in_view(&app, "Move");
-        let before = app.tabs[app.active_tab].scene.document.clone();
+        let before = app.tabs[app.active_tab].scene.session.document.clone();
         drive_view(
             &mut app,
             point,
@@ -2220,7 +2220,7 @@ fn authoring_palettes_unwired_move_action_does_not_start_a_command() {
                 )),
             ],
         );
-        assert_eq!(app.tabs[app.active_tab].scene.document, before);
+        assert_eq!(app.tabs[app.active_tab].scene.session.document, before);
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
     });
 }
@@ -2303,7 +2303,7 @@ fn authoring_palettes_real_tabs_start_supported_rows_without_placing_until_picke
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
         let i = app.active_tab;
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let history = app.tabs[i].history.undo_stack.len();
         let _ = app.dispatch_command("LINE");
         for (tab, row) in [
@@ -2348,7 +2348,7 @@ fn authoring_palettes_real_tabs_start_supported_rows_without_placing_until_picke
                 })
             );
         }
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), history);
         assert!(!app.block_edit_dirty(i));
     });
@@ -2455,21 +2455,21 @@ fn visibility_parameter_placement_starts_from_the_actual_palette_row() {
     with_stack(|| {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        let before = app.tabs[app.active_tab].scene.document.clone();
+        let before = app.tabs[app.active_tab].scene.session.document.clone();
         let point = authoring_control(&app, "authoring-tool-visibility");
         authoring_click(&mut app, point);
         assert_eq!(
             app.tabs[app.active_tab].active_cmd.as_ref().unwrap().name(),
             "BPARAMETER"
         );
-        assert_eq!(app.tabs[app.active_tab].scene.document, before);
+        assert_eq!(app.tabs[app.active_tab].scene.session.document, before);
         let _ = app.update(Message::CommandInput("0.25,0.25,0".into()));
         let _ = app.update(Message::CommandSubmit);
         assert!(app
             .visibility_placement_error()
             .unwrap()
             .contains("already"));
-        let before = app.tabs[app.active_tab].scene.document.clone();
+        let before = app.tabs[app.active_tab].scene.session.document.clone();
         let _ = app.dispatch_command("LINE");
         let point = authoring_control(&app, "authoring-tool-visibility");
         authoring_click(&mut app, point);
@@ -2477,7 +2477,7 @@ fn visibility_parameter_placement_starts_from_the_actual_palette_row() {
             app.tabs[app.active_tab].active_cmd.as_ref().unwrap().name(),
             "LINE"
         );
-        assert_eq!(app.tabs[app.active_tab].scene.document, before);
+        assert_eq!(app.tabs[app.active_tab].scene.session.document, before);
         authoring_capture(&app, "visibility-parameter-placed");
     });
 }
@@ -2581,7 +2581,7 @@ fn authoring_clean_screen(open: &str, close: &str, manager: bool) {
     for initially_open in [false, true] {
         let mut app = authoring_app();
         let i = app.active_tab;
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let history = app.tabs[i].history.undo_stack.len();
         let _ = app.dispatch_command(other_open);
         if initially_open {
@@ -2645,7 +2645,7 @@ fn authoring_clean_screen(open: &str, close: &str, manager: bool) {
             !app.dock_panel_visible(other),
             "a new clean-screen session hides reopened panes"
         );
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), history);
         assert!(!app.block_edit_dirty(i));
     }
@@ -2743,7 +2743,7 @@ fn layer_tree_node_menu_items_act() {
     step(&mut app, item, &left, None);
     let zulu = app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .iter()
         .find(|l| l.name == "ZULU")
@@ -2756,7 +2756,7 @@ fn layer_tree_node_menu_items_act() {
 fn toolpalettes_commands_transparency_and_distinct_from_authoring_palettes() {
     let mut app = authoring_app();
     let i = app.active_tab;
-    let before_doc = app.tabs[i].scene.document.clone();
+    let before_doc = app.tabs[i].scene.session.document.clone();
     let before_history = app.tabs[i].history.undo_stack.len();
 
     // Start an active command (e.g. LINE)
@@ -2831,7 +2831,7 @@ fn toolpalettes_commands_transparency_and_distinct_from_authoring_palettes() {
     assert!(!app.dock_panel_visible(crate::ui::dock::PanelId::AuthoringPalettes));
 
     // Document, undo stack, and dirty state must be pristine
-    assert_eq!(app.tabs[i].scene.document, before_doc);
+    assert_eq!(app.tabs[i].scene.session.document, before_doc);
     assert_eq!(app.tabs[i].history.undo_stack.len(), before_history);
     assert!(!app.block_edit_dirty(i));
 }

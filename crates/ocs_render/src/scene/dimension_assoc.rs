@@ -465,12 +465,12 @@ pub fn resolve_reference_chain(
     if !reference.xref_paths.is_empty() || !reference.intersection_xref_paths.is_empty() {
         return Err(ReferenceStatus::Unresolved);
     }
-    let walked = match chain::walk_chain(&scene.document, &reference.xrefs) {
+    let walked = match chain::walk_chain(&scene.session.document, &reference.xrefs) {
         Ok(walked) => walked,
         Err(ChainError::Missing(handle)) => return Err(ReferenceStatus::Broken(handle)),
         Err(ChainError::Empty | ChainError::Invalid) => return Err(ReferenceStatus::Unresolved),
     };
-    let Some(entity) = scene.document.get_entity(walked.entity) else {
+    let Some(entity) = scene.session.document.get_entity(walked.entity) else {
         return Err(ReferenceStatus::Broken(walked.entity));
     };
     let map = chain_map(scene, &walked);
@@ -482,7 +482,7 @@ pub fn resolve_reference_chain(
         reference.osnap_type,
         chain::osnap::INTERSEC | chain::osnap::APPARENT_INT
     ) {
-        match chain::walk_chain(&scene.document, &reference.intersection_objects) {
+        match chain::walk_chain(&scene.session.document, &reference.intersection_objects) {
             Err(ChainError::Missing(handle)) => return Err(ReferenceStatus::Broken(handle)),
             Err(_) => return Err(ReferenceStatus::Unresolved),
             Ok(_) => {}
@@ -516,7 +516,7 @@ pub fn resolve_reference_chain(
         };
         let from = from_space.map(|point| inverse.apply(map.space_to_model(point)));
         chain::feature_point(
-            &scene.document,
+            &scene.session.document,
             entity,
             reference,
             FeatureContext { hint, from },
@@ -853,7 +853,7 @@ impl Scene {
         dimension: Handle,
         sources: Vec<Option<DimensionAssociationSource>>,
     ) {
-        let Some(EntityType::Dimension(dimension_entity)) = self.document.get_entity(dimension)
+        let Some(EntityType::Dimension(dimension_entity)) = self.session.document.get_entity(dimension)
         else {
             return;
         };
@@ -879,7 +879,7 @@ impl Scene {
             let Some(source) = sources.iter().flatten().next().copied() else {
                 return;
             };
-            let Some(source_entity) = self.document.get_entity(source.handle) else {
+            let Some(source_entity) = self.session.document.get_entity(source.handle) else {
                 return;
             };
             let radial = source
@@ -922,7 +922,7 @@ impl Scene {
             .enumerate()
             .map(|(index, point)| {
                 let source = sources.get(index).copied().flatten()?;
-                let entity = self.document.get_entity(source.handle)?;
+                let entity = self.session.document.get_entity(source.handle)?;
                 let (marker, parameter) = match source.marker {
                     Some(marker) => (marker, source.parameter),
                     None => source_reference(entity, *point)?,
@@ -1015,26 +1015,26 @@ impl Scene {
         trans_space: bool,
         reactor_targets: Vec<Handle>,
     ) {
-        let association_handle = self.document.allocate_handle();
+        let association_handle = self.session.document.allocate_handle();
         let mut object = AssociativeObject::new("DIMASSOC", "AcDbDimAssoc");
         object.handle = association_handle;
         self.content_hints.has_dimension_associations.set(Some(true));
         // The association lives in the dimension's extension dictionary,
         // under ACAD_DIMASSOC and owned by it, as the file format keeps it.
-        let existing = self.document.extension_dictionary_handle(dimension);
+        let existing = self.session.document.extension_dictionary_handle(dimension);
         if self.is_recording_undo() {
-            let before = self.document.get_entity_arc(dimension);
+            let before = self.session.document.get_entity_arc(dimension);
             self.record_undo_before(dimension, before);
         }
         if let Some(dictionary) = existing {
-            let before = self.document.objects.get(&dictionary).cloned();
+            let before = self.session.document.objects.get(&dictionary).cloned();
             self.record_undo_object_before(dictionary, before);
         }
-        let dictionary = self.document.ensure_extension_dictionary(dimension);
+        let dictionary = self.session.document.ensure_extension_dictionary(dimension);
         if existing.is_none() {
             self.record_undo_object_before(dictionary, None);
         }
-        if let Some(ObjectType::Dictionary(entries)) = self.document.objects.get_mut(&dictionary) {
+        if let Some(ObjectType::Dictionary(entries)) = self.session.document.objects.get_mut(&dictionary) {
             if let Some((_, handle)) = entries
                 .entries
                 .iter_mut()
@@ -1057,7 +1057,7 @@ impl Scene {
         });
         // A brand-new object: its before-image is "absent", so undo erases it.
         self.record_undo_object_before(association_handle, None);
-        self.document
+        self.session.document
             .objects
             .insert(association_handle, ObjectType::Associative(object));
 
@@ -1068,15 +1068,15 @@ impl Scene {
         reactor_targets.dedup();
         for handle in reactor_targets {
             if self
-                .document
+                .session.document
                 .get_entity(handle)
                 .is_some_and(|entity| !entity.common().reactors.contains(&association_handle))
             {
                 if self.is_recording_undo() {
-                    let before = self.document.get_entity_arc(handle);
+                    let before = self.session.document.get_entity_arc(handle);
                     self.record_undo_before(handle, before);
                 }
-                if let Some(entity) = self.document.get_entity_mut(handle) {
+                if let Some(entity) = self.session.document.get_entity_mut(handle) {
                     entity.common_mut().reactors.push(association_handle);
                 }
             }
@@ -1100,7 +1100,7 @@ impl Scene {
         dimension: Handle,
         snaps: &[Option<AcceptedSnap>],
     ) {
-        let Some(EntityType::Dimension(dimension_entity)) = self.document.get_entity(dimension)
+        let Some(EntityType::Dimension(dimension_entity)) = self.session.document.get_entity(dimension)
         else {
             return;
         };
@@ -1124,7 +1124,7 @@ impl Scene {
                 continue;
             };
             let entity_handle = source.source.handle;
-            let Some(entity) = self.document.get_entity(entity_handle) else {
+            let Some(entity) = self.session.document.get_entity(entity_handle) else {
                 continue;
             };
             // dimension -> [viewport] -> [insert ...] -> entity
@@ -1134,7 +1134,7 @@ impl Scene {
             }
             xrefs.extend(source.block_path.iter().copied());
             xrefs.push(entity_handle);
-            let Ok(walked) = chain::walk_chain(&self.document, &xrefs) else {
+            let Ok(walked) = chain::walk_chain(&self.session.document, &xrefs) else {
                 continue;
             };
             let Some(inverse) = chain::invert(&walked.transform) else {
@@ -1166,7 +1166,7 @@ impl Scene {
                 intersection_objects.extend(snap.viewport);
                 intersection_objects.extend(other.block_path.iter().copied());
                 intersection_objects.push(other.source.handle);
-                if chain::walk_chain(&self.document, &intersection_objects).is_err() {
+                if chain::walk_chain(&self.session.document, &intersection_objects).is_err() {
                     continue;
                 }
                 reactor_targets.extend(intersection_objects.iter().copied());
@@ -1215,14 +1215,14 @@ impl Scene {
         };
         let source = snap.source.as_ref().expect("filtered above");
         let entity_handle = source.source.handle;
-        let Some(entity) = self.document.get_entity(entity_handle) else {
+        let Some(entity) = self.session.document.get_entity(entity_handle) else {
             return;
         };
         let mut xrefs = Vec::new();
         xrefs.extend(snap.viewport);
         xrefs.extend(source.block_path.iter().copied());
         xrefs.push(entity_handle);
-        let Ok(walked) = chain::walk_chain(&self.document, &xrefs) else {
+        let Ok(walked) = chain::walk_chain(&self.session.document, &xrefs) else {
             return;
         };
         let Some(inverse) = chain::invert(&walked.transform) else {
@@ -1268,7 +1268,7 @@ impl Scene {
     /// the accepted snaps: slot `k` of that array must describe the feature
     /// sitting at `dimension_association_slot_points()[k]`.
     pub fn dimension_association_slot_points(&self, dimension: Handle) -> Vec<Vector3> {
-        let Some(EntityType::Dimension(entity)) = self.document.get_entity(dimension) else {
+        let Some(EntityType::Dimension(entity)) = self.session.document.get_entity(dimension) else {
             return Vec::new();
         };
         match &**entity {
@@ -1295,7 +1295,7 @@ impl Scene {
                     continue;
                 };
                 if matches!(
-                    self.document.get_entity(*root),
+                    self.session.document.get_entity(*root),
                     Some(EntityType::Viewport(_))
                 ) {
                     if viewport.is_some_and(|previous| previous != *root) {
@@ -1313,7 +1313,7 @@ impl Scene {
             };
         };
         let owner = self
-            .document
+            .session.document
             .get_entity(association.dimension)
             .ok_or(())?
             .common()
@@ -1324,7 +1324,7 @@ impl Scene {
                     continue;
                 };
                 if self
-                    .document
+                    .session.document
                     .get_entity(*root)
                     .ok_or(())?
                     .common()
@@ -1344,14 +1344,14 @@ impl Scene {
             return Vec::new();
         };
         let measurement_supported = !association.trans_space
-            || self.document.get_entity(dimension).is_some_and(|entity| {
+            || self.session.document.get_entity(dimension).is_some_and(|entity| {
                 matches!(
                     crate::entities::dimension::as_dimension(entity),
                     Some(Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_))
-                ) || persisted_measurement_scale(&self.document, entity).is_some()
+                ) || persisted_measurement_scale(&self.session.document, entity).is_some()
             });
         let measurement_supported = measurement_supported
-            && self.document.get_entity(dimension).is_some_and(|entity| {
+            && self.session.document.get_entity(dimension).is_some_and(|entity| {
                 if !matches!(
                     crate::entities::dimension::as_dimension(entity),
                     Some(Dimension::Radius(_) | Dimension::Diameter(_) | Dimension::LargeRadial(_))
@@ -1361,8 +1361,8 @@ impl Scene {
                 association.references[0]
                     .first()
                     .and_then(|reference| {
-                        let walked = chain::walk_chain(&self.document, &reference.xrefs).ok()?;
-                        let source = self.document.get_entity(walked.entity)?;
+                        let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
+                        let source = self.session.document.get_entity(walked.entity)?;
                         chain_map(self, &walked)
                             .map_radial(radial_source_for_marker(source, reference.main_gs_marker)?)
                     })
@@ -1418,7 +1418,7 @@ impl Scene {
         let mut sources = Vec::new();
         for reference in association.references.iter().flatten() {
             for xrefs in [&reference.xrefs, &reference.intersection_objects] {
-                let Ok(walked) = chain::walk_chain(&self.document, xrefs) else {
+                let Ok(walked) = chain::walk_chain(&self.session.document, xrefs) else {
                     continue;
                 };
                 sources.extend(walked.viewport);
@@ -1433,7 +1433,7 @@ impl Scene {
 
     /// The DIMASSOC payload attached to `dimension`, if there is one.
     pub fn dimension_association(&self, dimension: Handle) -> Option<&AssocDimensionAssociation> {
-        self.document.objects.values().find_map(|object| {
+        self.session.document.objects.values().find_map(|object| {
             let ObjectType::Associative(object) = object else {
                 return None;
             };
@@ -1471,7 +1471,7 @@ impl Scene {
         dimensions: &rustc_hash::FxHashSet<Handle>,
     ) -> usize {
         let found: Vec<(Handle, Handle)> = self
-            .document
+            .session.document
             .objects
             .iter()
             .filter_map(|(handle, object)| {
@@ -1489,23 +1489,23 @@ impl Scene {
             return 0;
         }
         for &(association, owner) in &found {
-            let before = self.document.objects.get(&association).cloned();
+            let before = self.session.document.objects.get(&association).cloned();
             self.record_undo_object_before(association, before);
-            if let Some(ObjectType::Dictionary(dictionary)) = self.document.objects.get(&owner) {
+            if let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get(&owner) {
                 let before = ObjectType::Dictionary(dictionary.clone());
                 self.record_undo_object_before(owner, Some(before));
             }
-            if let Some(ObjectType::Dictionary(dictionary)) = self.document.objects.get_mut(&owner)
+            if let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get_mut(&owner)
             {
                 dictionary
                     .entries
                     .retain(|(_, handle)| *handle != association);
             }
-            self.document.objects.remove(&association);
+            self.session.document.objects.remove(&association);
         }
         let removed: rustc_hash::FxHashSet<Handle> = found.iter().map(|(h, _)| *h).collect();
         let holders: Vec<Handle> = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| {
                 entity
@@ -1518,10 +1518,10 @@ impl Scene {
             .collect();
         for handle in holders {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(handle);
+                let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
-            if let Some(entity) = self.document.get_entity_mut(handle) {
+            if let Some(entity) = self.session.document.get_entity_mut(handle) {
                 entity
                     .common_mut()
                     .reactors
@@ -1542,7 +1542,7 @@ impl Scene {
             return;
         }
         let copies: Vec<_> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|object| {
@@ -1615,7 +1615,7 @@ impl Scene {
     /// Refresh dimensions when their viewport moves, pans, zooms, or twists.
     pub fn notify_viewport_changed(&mut self, viewport: Handle) {
         if matches!(
-            self.document.get_entity(viewport),
+            self.session.document.get_entity(viewport),
             Some(EntityType::Viewport(_))
         ) {
             self.bump_entities(&[(viewport, ChangeKind::Modified)]);
@@ -1632,14 +1632,14 @@ impl Scene {
     ) -> bool {
         use crate::scene::dimension_assoc::ReassociateTarget as T;
         let Some(owner) = self
-            .document
+            .session.document
             .get_entity(dimension)
             .map(|entity| entity.common().owner_handle)
         else {
             return false;
         };
         let object = |handle: Handle| {
-            self.document
+            self.session.document
                 .get_entity(handle)
                 .filter(|entity| entity.common().owner_handle == owner && handle != dimension)
                 .cloned()
@@ -1657,7 +1657,7 @@ impl Scene {
             T::Point { index, point: at } => {
                 let at = point(*at);
                 let tolerance = (at.x.abs() + at.y.abs() + at.z.abs()).max(1.0) * 1e-9;
-                let found = self.document.entities().any(|entity| {
+                let found = self.session.document.entities().any(|entity| {
                     entity.common().owner_handle == owner
                         && entity.common().handle != dimension
                         && !matches!(entity, EntityType::Dimension(_))
@@ -1701,7 +1701,7 @@ impl Scene {
                 _ => return false,
             },
         }
-        let Some(EntityType::Dimension(entity)) = self.document.get_entity_mut(dimension) else {
+        let Some(EntityType::Dimension(entity)) = self.session.document.get_entity_mut(dimension) else {
             return false;
         };
         let along = |from: Vector3, to: Vector3| {
@@ -1764,7 +1764,7 @@ impl Scene {
             .into_iter()
             .map(|source| {
                 source.filter(|source| {
-                    self.document
+                    self.session.document
                         .get_entity(*source)
                         .is_some_and(|entity| entity.common().owner_handle == owner)
                 })
@@ -1779,14 +1779,14 @@ impl Scene {
     }
 
     pub fn infer_dimension_sources(&self, dimension: Handle) -> Vec<Option<Handle>> {
-        let Some(found @ EntityType::Dimension(entity)) = self.document.get_entity(dimension) else {
+        let Some(found @ EntityType::Dimension(entity)) = self.session.document.get_entity(dimension) else {
             return Vec::new();
         };
         // Only geometry of the dimension's own space: a block definition's
         // member at the same point is not a source (#3502).
         let owner = found.common().owner_handle;
         let candidates = || {
-            self.document.entities().filter(move |candidate| {
+            self.session.document.entities().filter(move |candidate| {
                 candidate.common().handle != dimension && candidate.common().owner_handle == owner
             })
         };
@@ -1849,7 +1849,7 @@ impl Scene {
         if let Some(known) = self.content_hints.has_dimension_associations.get() {
             return known;
         }
-        let any = self.document.objects.values().any(|object| {
+        let any = self.session.document.objects.values().any(|object| {
             matches!(
                 object,
                 ObjectType::Associative(associative)
@@ -1872,7 +1872,7 @@ impl Scene {
         }
         let changed: rustc_hash::FxHashSet<_> = changes.iter().map(|(handle, _)| *handle).collect();
         let associations: Vec<_> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|object| {
@@ -1928,7 +1928,7 @@ impl Scene {
                 resolve_reference_chain(self, reference, None).ok()
             });
             let previous = self
-                .document
+                .session.document
                 .get_entity(association.dimension)
                 .and_then(|entity| match entity {
                     EntityType::Dimension(dimension) => Some(dimension_reference_points(dimension)),
@@ -1979,8 +1979,8 @@ impl Scene {
                 std::array::from_fn(|index| resolved[index].map(|value| value.space));
 
             let radial_source = association.references[0].first().and_then(|reference| {
-                let walked = chain::walk_chain(&self.document, &reference.xrefs).ok()?;
-                let entity = self.document.get_entity(walked.entity)?;
+                let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
+                let entity = self.session.document.get_entity(walked.entity)?;
                 let radial = radial_source_for_marker(entity, reference.main_gs_marker)?;
                 // Mapped once, here: everything the match arms below build out
                 // of it then lands in the dimension's own space.
@@ -1990,8 +1990,8 @@ impl Scene {
                 ))
             });
             let arc_source = association.references[0].first().and_then(|reference| {
-                let walked = chain::walk_chain(&self.document, &reference.xrefs).ok()?;
-                let entity = self.document.get_entity(walked.entity)?;
+                let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
+                let entity = self.session.document.get_entity(walked.entity)?;
                 let segment = match reference.main_gs_marker {
                     -3 => 0,
                     POLYLINE_ARC_CENTER_MARKER => reference.osnap_distance.round().max(0.0) as i32,
@@ -2003,7 +2003,7 @@ impl Scene {
             if radial_source.is_none() && resolved.iter().all(Option::is_none) {
                 continue;
             }
-            let Some(before) = self.document.get_entity(association.dimension).cloned() else {
+            let Some(before) = self.session.document.get_entity(association.dimension).cloned() else {
                 continue;
             };
             let angular = matches!(
@@ -2011,7 +2011,7 @@ impl Scene {
                 Some(Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_))
             );
             let measurement_scale = if let Some(frame) = map.frame.filter(|_| !angular) {
-                let Some(mut scale) = persisted_measurement_scale(&self.document, &before) else {
+                let Some(mut scale) = persisted_measurement_scale(&self.session.document, &before) else {
                     continue;
                 };
                 scale.viewport_compensation = frame.paper_to_model_length_factor();
@@ -2020,14 +2020,14 @@ impl Scene {
                 None
             };
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(association.dimension);
+                let before = self.session.document.get_entity_arc(association.dimension);
                 self.record_undo_before(association.dimension, before);
             }
             if measurement_scale.is_some() {
                 self.ensure_app_id(MeasurementScale::APP_ID);
             }
             let Some(EntityType::Dimension(dimension)) =
-                self.document.get_entity_mut(association.dimension)
+                self.session.document.get_entity_mut(association.dimension)
             else {
                 continue;
             };
@@ -2292,7 +2292,7 @@ impl Scene {
                 }
             }
             let entity = self
-                .document
+                .session.document
                 .get_entity_mut(association.dimension)
                 .expect("dimension exists");
             if let Some(scale) = measurement_scale {
@@ -2313,7 +2313,7 @@ impl Scene {
     }
     pub fn sync_diameter_association_angle(&mut self, dimension: Handle) {
         let chord = match self
-            .document
+            .session.document
             .get_entity(dimension)
             .and_then(crate::entities::dimension::as_dimension)
         {
@@ -2321,7 +2321,7 @@ impl Scene {
             _ => return,
         };
 
-        let association_handle = self.document.objects.iter().find_map(|(handle, object)| {
+        let association_handle = self.session.document.objects.iter().find_map(|(handle, object)| {
             let ObjectType::Associative(object) = object else {
                 return None;
             };
@@ -2340,7 +2340,7 @@ impl Scene {
         // Resolve the radial source while the association is borrowed immutably.
         let angle = {
             let Some(ObjectType::Associative(object)) =
-                self.document.objects.get(&association_handle)
+                self.session.document.objects.get(&association_handle)
             else {
                 return;
             };
@@ -2353,11 +2353,11 @@ impl Scene {
                 return;
             };
 
-            let Ok(walked) = chain::walk_chain(&self.document, &reference.xrefs) else {
+            let Ok(walked) = chain::walk_chain(&self.session.document, &reference.xrefs) else {
                 return;
             };
 
-            let Some(entity) = self.document.get_entity(walked.entity) else {
+            let Some(entity) = self.session.document.get_entity(walked.entity) else {
                 return;
             };
 
@@ -2373,12 +2373,12 @@ impl Scene {
         };
 
         if self.is_recording_undo() {
-            let before = self.document.objects.get(&association_handle).cloned();
+            let before = self.session.document.objects.get(&association_handle).cloned();
             self.record_undo_object_before(association_handle, before);
         }
 
         let Some(ObjectType::Associative(object)) =
-            self.document.objects.get_mut(&association_handle)
+            self.session.document.objects.get_mut(&association_handle)
         else {
             return;
         };
@@ -2428,7 +2428,7 @@ mod tests {
         ))));
         scene.attach_dimension_association(dimension, vec![Some(circle)]);
         let association = scene
-            .document
+            .session.document
             .objects
             .iter()
             .find_map(|(handle, object)| match object {
@@ -2447,7 +2447,7 @@ mod tests {
 
         scene.begin_undo_recording();
         let Some(Dimension::Diameter(diameter)) = scene
-            .document
+            .session.document
             .get_entity_mut(dimension)
             .and_then(crate::entities::dimension::as_dimension_mut)
         else {
@@ -2471,8 +2471,8 @@ mod tests {
         let mut scene = Scene::new();
         let mut walls = document::tables::BlockRecord::new("WALLS");
         walls.flags.is_xref = true;
-        walls.handle = scene.document.allocate_handle();
-        scene.document.block_records.add(walls).unwrap();
+        walls.handle = scene.session.document.allocate_handle();
+        scene.session.document.block_records.add(walls).unwrap();
         let insert = scene.add_entity(EntityType::Insert(document::entities::Insert::new(
             "WALLS",
             Vector3::new(40.0, 10.0, 0.0),
@@ -2541,22 +2541,22 @@ mod tests {
         ))));
         scene.attach_dimension_association(dimension, vec![Some(circle)]);
         let dictionary = scene
-            .document
+            .session.document
             .extension_dictionary_handle(dimension)
             .expect("the dimension gets an extension dictionary");
-        let Some(ObjectType::Dictionary(entries)) = scene.document.objects.get(&dictionary) else {
+        let Some(ObjectType::Dictionary(entries)) = scene.session.document.objects.get(&dictionary) else {
             panic!("expected the extension dictionary");
         };
         let association = entries.get("ACAD_DIMASSOC").expect("ACAD_DIMASSOC entry");
-        let Some(ObjectType::Associative(object)) = scene.document.objects.get(&association) else {
+        let Some(ObjectType::Associative(object)) = scene.session.document.objects.get(&association) else {
             panic!("expected the DIMASSOC object");
         };
         assert_eq!(object.owner, dictionary);
 
         scene.erase_entities(&[dimension]);
-        assert!(scene.document.objects.get(&association).is_none());
+        assert!(scene.session.document.objects.get(&association).is_none());
         assert!(scene
-            .document
+            .session.document
             .get_entity(circle)
             .is_some_and(|c| !c.common().reactors.contains(&association)));
     }

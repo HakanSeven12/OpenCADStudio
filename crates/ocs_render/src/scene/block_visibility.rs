@@ -26,7 +26,7 @@ impl Scene {
     /// BVMODE and BVSHOW picking reveal only state-controlled members of BEDIT.
     pub fn visibility_revealed(&self, handle: Handle) -> bool {
         if self
-            .document
+            .session.document
             .get_entity(handle)
             .is_some_and(|entity| super::block_construction::is_construction(entity.common()))
         {
@@ -34,9 +34,9 @@ impl Scene {
         }
         self.visibility.block_visibility_reveal
             && self.block_edit.block_edit_block.is_some_and(|definition| {
-                self.document.get_entity(handle).is_some_and(|entity| {
+                self.session.document.get_entity(handle).is_some_and(|entity| {
                     entity.common().owner_handle == definition && entity.common().invisible
-                }) && parameter(&self.document, definition)
+                }) && parameter(&self.session.document, definition)
                     .is_some_and(|parameter| parameter.all_blocks.contains(&handle))
             })
     }
@@ -44,7 +44,7 @@ impl Scene {
     pub fn visibility_reveal_handles(&self) -> rustc_hash::FxHashSet<Handle> {
         let mut handles: rustc_hash::FxHashSet<Handle> = self
             .block_edit.block_edit_block
-            .and_then(|definition| parameter(&self.document, definition))
+            .and_then(|definition| parameter(&self.session.document, definition))
             .filter(|_| self.visibility.block_visibility_reveal)
             .map(|parameter| {
                 parameter
@@ -57,7 +57,7 @@ impl Scene {
             .unwrap_or_default();
         if let Some(definition) = self.block_edit.block_edit_block {
             if let Some(record) = self
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .find(|record| record.handle == definition)
@@ -88,7 +88,7 @@ impl Scene {
         let Some(definition) = self.block_edit.block_edit_block else {
             return Vec::new();
         };
-        let Some(param) = parameter(&self.document, definition) else {
+        let Some(param) = parameter(&self.session.document, definition) else {
             return Vec::new();
         };
         param
@@ -96,7 +96,7 @@ impl Scene {
             .iter()
             .copied()
             .filter(|&handle| {
-                self.document.get_entity(handle).is_some_and(|entity| {
+                self.session.document.get_entity(handle).is_some_and(|entity| {
                     let common = entity.common();
                     common.owner_handle == definition
                         && common.invisible
@@ -723,8 +723,8 @@ impl Scene {
     /// again with its current state. Returns the copy's name; a reference
     /// already showing its own copy, or not dynamic, gets `None`.
     pub fn visibility_representation(&mut self, insert: Handle) -> Option<String> {
-        let definition = self.document.dynamic_definition_for_insert(insert)?;
-        parameter(&self.document, definition)?;
+        let definition = self.session.document.dynamic_definition_for_insert(insert)?;
+        parameter(&self.session.document, definition)?;
         let name = self.dynamic_representation(insert)?;
         self.bump_block_visibility(insert, &name);
         Some(name)
@@ -733,18 +733,18 @@ impl Scene {
     /// Isolate an evaluated dynamic reference, including copies sharing a
     /// representation. The caller publishes the edit to the live scene.
     pub fn dynamic_representation(&mut self, insert: Handle) -> Option<String> {
-        let Some(EntityType::Insert(reference)) = self.document.get_entity(insert) else {
+        let Some(EntityType::Insert(reference)) = self.session.document.get_entity(insert) else {
             return None;
         };
         let source = self
-            .document
+            .session.document
             .block_records
             .get(&reference.block_name)?
             .handle;
-        let definition = self.document.dynamic_definition_for_insert(insert)?;
+        let definition = self.session.document.dynamic_definition_for_insert(insert)?;
         let direct = source == definition;
         let shared = || {
-            self.document.entities().any(|entity| {
+            self.session.document.entities().any(|entity| {
                 matches!(entity, EntityType::Insert(other)
                     if other.common.handle != insert
                         && other.block_name == reference.block_name)
@@ -755,7 +755,7 @@ impl Scene {
         }
         let name = {
             let next = self
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .filter_map(|record| record.name.strip_prefix("*U")?.parse::<u64>().ok())
@@ -763,25 +763,25 @@ impl Scene {
                 .map_or(1, |n| n + 1);
             format!("*U{next}")
         };
-        let base = super::render_graph::block_base_point(&self.document, &reference.block_name);
-        let originals = members(&self.document, source);
+        let base = super::render_graph::block_base_point(&self.session.document, &reference.block_name);
+        let originals = members(&self.session.document, source);
         let copies: Vec<EntityType> = originals
             .iter()
-            .filter_map(|handle| self.document.get_entity(*handle).cloned())
+            .filter_map(|handle| self.session.document.get_entity(*handle).cloned())
             .collect();
         self.define_block_raw_unbumped(&name, base, copies);
-        let record = self.document.block_records.get_mut(&name)?;
+        let record = self.session.document.block_records.get_mut(&name)?;
         record.flags.anonymous = true;
         let copy = record.handle;
-        let copies = members(&self.document, copy);
+        let copies = members(&self.session.document, copy);
         self.own_copied_xdicts(originals, copies);
         // The copies keep their element ids, now naming themselves.
-        super::block_authoring::retag_members(&mut self.document, copy);
+        super::block_authoring::retag_members(&mut self.session.document, copy);
         let mut tag = ExtendedDataRecord::new(REPRESENTATION_TAG);
         tag.add_value(XDataValue::Integer16(1));
         tag.add_value(XDataValue::Handle(definition));
-        self.document.set_object_xdata_record(copy, tag);
-        self.document.ensure_extension_dictionary(copy);
+        self.session.document.set_object_xdata_record(copy, tag);
+        self.session.document.ensure_extension_dictionary(copy);
         if !direct {
             // Already linked to its definition; only its block changes.
             self.repoint_representation(insert, source, copy, &name);
@@ -790,8 +790,8 @@ impl Scene {
 
         // The reference: AcDbBlockRepresentation / AcDbRepData names the
         // definition it was evaluated from.
-        let holder = self.document.ensure_extension_dictionary(insert);
-        let existing = match self.document.objects.get(&holder) {
+        let holder = self.session.document.ensure_extension_dictionary(insert);
+        let existing = match self.session.document.objects.get(&holder) {
             Some(ObjectType::Dictionary(d)) => d
                 .entries
                 .iter()
@@ -799,22 +799,22 @@ impl Scene {
                 .map(|(_, handle)| *handle),
             _ => None,
         };
-        let representation = existing.unwrap_or_else(|| self.document.allocate_handle());
-        let data = self.document.allocate_handle();
+        let representation = existing.unwrap_or_else(|| self.session.document.allocate_handle());
+        let data = self.session.document.allocate_handle();
         if existing.is_none() {
             let mut dictionary = document::objects::Dictionary::new();
             dictionary.handle = representation;
             dictionary.owner = holder;
             dictionary.reactors.push(holder);
-            self.document
+            self.session.document
                 .objects
                 .insert(representation, ObjectType::Dictionary(dictionary));
-            if let Some(ObjectType::Dictionary(holder)) = self.document.objects.get_mut(&holder) {
+            if let Some(ObjectType::Dictionary(holder)) = self.session.document.objects.get_mut(&holder) {
                 holder.add_entry("AcDbBlockRepresentation", representation);
             }
         }
         if let Some(ObjectType::Dictionary(dictionary)) =
-            self.document.objects.get_mut(&representation)
+            self.session.document.objects.get_mut(&representation)
         {
             dictionary
                 .entries
@@ -832,10 +832,10 @@ impl Scene {
             }),
         );
         link.reactors.push(representation);
-        self.document
+        self.session.document
             .objects
             .insert(data, ObjectType::DynamicBlock(link));
-        self.document.block_representations.insert(data, definition);
+        self.session.document.block_representations.insert(data, definition);
         self.repoint_representation(insert, source, copy, &name);
         Some(name)
     }
@@ -847,13 +847,13 @@ impl Scene {
         to: Handle,
         name: &str,
     ) {
-        if let Some(EntityType::Insert(reference)) = self.document.get_entity_mut(insert) {
+        if let Some(EntityType::Insert(reference)) = self.session.document.get_entity_mut(insert) {
             reference.block_name = name.to_string();
         }
         if from == to {
             return;
         }
-        for record in self.document.block_records.iter_mut() {
+        for record in self.session.document.block_records.iter_mut() {
             if record.handle == from {
                 record.insert_handles.retain(|handle| *handle != insert);
             } else if record.handle == to && !record.insert_handles.contains(&insert) {
@@ -879,10 +879,10 @@ mod tests {
                 Vector3::UNIT_X,
             ))],
         );
-        let nested = scene.document.block_records.get("nested").unwrap().handle;
-        let child = members(&scene.document, nested)[0];
+        let nested = scene.session.document.block_records.get("nested").unwrap().handle;
+        let child = members(&scene.session.document, nested)[0];
         scene
-            .document
+            .session.document
             .get_entity_mut(child)
             .unwrap()
             .common_mut()
@@ -899,20 +899,20 @@ mod tests {
                 EntityType::Insert(Insert::new("nested", Vector3::ZERO)),
             ],
         );
-        let definition = scene.document.block_records.get("editor").unwrap().handle;
-        let controlled = members(&scene.document, definition)[0];
-        let independent = members(&scene.document, definition)[1];
+        let definition = scene.session.document.block_records.get("editor").unwrap().handle;
+        let controlled = members(&scene.session.document, definition)[0];
+        let independent = members(&scene.session.document, definition)[1];
         scene
-            .document
+            .session.document
             .get_entity_mut(independent)
             .unwrap()
             .common_mut()
             .invisible = true;
-        let parameter = create(&mut scene.document, definition, Vector3::ZERO).unwrap();
-        set_visible(&mut scene.document, parameter, 0, &[controlled], false);
-        apply_state(&mut scene.document, parameter, 0);
+        let parameter = create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
+        set_visible(&mut scene.session.document, parameter, 0, &[controlled], false);
+        apply_state(&mut scene.session.document, parameter, 0);
         scene.block_edit.block_edit_block = Some(definition);
-        let before = scene.document.clone();
+        let before = scene.session.document.clone();
         scene.set_block_visibility_reveal(true);
         let wires = scene.entity_wires();
         assert!(wires
@@ -928,16 +928,16 @@ mod tests {
         );
         let color = scene.count_color(controlled, [1.0; 4], [0.0, 0.0, 0.0, 1.0]);
         assert_eq!(color, [0.5, 0.5, 0.5, 1.0]);
-        scene.document.layers.get_mut("0").unwrap().flags.off = true;
+        scene.session.document.layers.get_mut("0").unwrap().flags.off = true;
         scene.bump_geometry();
         assert_eq!(
             scene.select_all_visible(),
             0,
             "mode never overrides a hidden layer"
         );
-        scene.document.layers.get_mut("0").unwrap().flags.off = false;
+        scene.session.document.layers.get_mut("0").unwrap().flags.off = false;
         scene.set_block_visibility_reveal(false);
-        assert_eq!(scene.document, before);
+        assert_eq!(scene.session.document, before);
         assert!(!scene.visibility_revealed(controlled));
     }
 
@@ -956,17 +956,17 @@ mod tests {
                 EntityType::Circle(Circle::from_center_radius(Vector3::new(1.0, 2.0, 0.0), 0.5)),
             ],
         );
-        let definition = scene.document.block_records.get("cabinet").unwrap().handle;
-        let hidden = members(&scene.document, definition)[2];
+        let definition = scene.session.document.block_records.get("cabinet").unwrap().handle;
+        let hidden = members(&scene.session.document, definition)[2];
         scene
-            .document
+            .session.document
             .get_entity_mut(hidden)
             .unwrap()
             .common_mut()
             .invisible = true;
-        create(&mut scene.document, definition, Vector3::ZERO).unwrap();
-        let parameter = parameter(&scene.document, definition).unwrap();
-        let shown: Vec<Handle> = members(&scene.document, definition)
+        create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
+        let parameter = parameter(&scene.session.document, definition).unwrap();
+        let shown: Vec<Handle> = members(&scene.session.document, definition)
             .into_iter()
             .filter(|handle| *handle != hidden)
             .collect();
@@ -1005,29 +1005,29 @@ mod tests {
                 EntityType::Line(Line::from_coords(0.0, 2.0, 0.0, 1.0, 2.0, 0.0)),
             ],
         );
-        let definition = scene.document.block_records.get("opening").unwrap().handle;
-        let parameter = create(&mut scene.document, definition, Vector3::ZERO).unwrap();
-        let hidden = add_state(&mut scene.document, parameter, "WindowHidden", 0).unwrap();
-        let frame = members(&scene.document, definition)[1];
-        set_visible(&mut scene.document, parameter, hidden, &[frame], false);
+        let definition = scene.session.document.block_records.get("opening").unwrap().handle;
+        let parameter = create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
+        let hidden = add_state(&mut scene.session.document, parameter, "WindowHidden", 0).unwrap();
+        let frame = members(&scene.session.document, definition)[1];
+        set_visible(&mut scene.session.document, parameter, hidden, &[frame], false);
 
-        let handles = members(&scene.document, definition);
-        let shown = state_visibility(&scene.document, parameter, hidden);
+        let handles = members(&scene.session.document, definition);
+        let shown = state_visibility(&scene.session.document, parameter, hidden);
         assert_eq!(
             shown,
             vec![Some(true), Some(false), Some(true)],
             "the frame is the only object the state does not list"
         );
         assert_eq!(
-            state_visibility(&scene.document, parameter, 0),
+            state_visibility(&scene.session.document, parameter, 0),
             vec![Some(true); 3],
             "the first state shows everything the set governs"
         );
 
-        apply_state(&mut scene.document, parameter, hidden);
+        apply_state(&mut scene.session.document, parameter, hidden);
         let visible = |handle: Handle| {
             !scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .expect("member")
                 .common()
@@ -1054,19 +1054,19 @@ mod tests {
                 )),
             ],
         );
-        let definition = scene.document.block_records.get("door").unwrap().handle;
-        let parameter = create(&mut scene.document, definition, Vector3::ZERO).unwrap();
-        let open = add_state(&mut scene.document, parameter, "Open", 0).unwrap();
-        let circle = members(&scene.document, definition)[1];
-        set_visible(&mut scene.document, parameter, open, &[circle], false);
-        finish_editing(&mut scene.document, definition);
+        let definition = scene.session.document.block_records.get("door").unwrap().handle;
+        let parameter = create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
+        let open = add_state(&mut scene.session.document, parameter, "Open", 0).unwrap();
+        let circle = members(&scene.session.document, definition)[1];
+        set_visible(&mut scene.session.document, parameter, open, &[circle], false);
+        finish_editing(&mut scene.session.document, definition);
 
         let insert = scene.add_entity(EntityType::Insert(Insert::new("door", Vector3::ZERO)));
         let copy = scene.visibility_representation(insert).expect("a copy");
         assert!(copy.starts_with("*U"));
 
         for ext in ["dwg", "dxf"] {
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|error| panic!("save {ext}: {error}"));
             let read = crate::io::load_bytes(&format!("door.{ext}"), bytes)
                 .unwrap_or_else(|error| panic!("load {ext}: {error}"));
@@ -1122,9 +1122,9 @@ mod tests {
                 0.0, 0.0, 0.0, 4.0, 0.0, 0.0,
             ))],
         );
-        let definition = scene.document.block_records.get("shutter").unwrap().handle;
-        let handle = create(&mut scene.document, definition, Vector3::ZERO).unwrap();
-        let second = add_state(&mut scene.document, handle, "Open", 0).unwrap();
+        let definition = scene.session.document.block_records.get("shutter").unwrap().handle;
+        let handle = create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
+        let second = add_state(&mut scene.session.document, handle, "Open", 0).unwrap();
         scene.block_edit.block_edit_block = Some(definition);
         scene.visibility.visibility_states.insert(definition, second);
         let drawn = scene.add_entity(EntityType::Circle(Circle::from_center_radius(
@@ -1132,11 +1132,11 @@ mod tests {
             0.5,
         )));
         assert_eq!(
-            members(&scene.document, definition).last(),
+            members(&scene.session.document, definition).last(),
             Some(&drawn),
             "the drawn object is a definition member"
         );
-        let parameter = parameter(&scene.document, definition).unwrap();
+        let parameter = parameter(&scene.session.document, definition).unwrap();
         assert!(
             parameter.all_blocks.contains(&drawn),
             "the drawn object joins the state set"
@@ -1149,14 +1149,14 @@ mod tests {
             !parameter.states[0].visible_blocks.contains(&drawn),
             "no other state shows it"
         );
-        apply_state(&mut scene.document, handle, 0);
+        apply_state(&mut scene.session.document, handle, 0);
         assert!(
-            scene.document.get_entity(drawn).unwrap().common().invisible,
+            scene.session.document.get_entity(drawn).unwrap().common().invisible,
             "switching to the other state hides it"
         );
-        apply_state(&mut scene.document, handle, second);
+        apply_state(&mut scene.session.document, handle, second);
         assert!(
-            !scene.document.get_entity(drawn).unwrap().common().invisible,
+            !scene.session.document.get_entity(drawn).unwrap().common().invisible,
             "the creation state shows it again"
         );
     }
@@ -1178,27 +1178,27 @@ mod placement_fixtures {
                 Vector3::UNIT_X,
             ))],
         );
-        let a = scene.document.block_records.get("BLOCK_A").unwrap().handle;
+        let a = scene.session.document.block_records.get("BLOCK_A").unwrap().handle;
         crate::scene::block_point_parameter::create(
-            &mut scene.document,
+            &mut scene.session.document,
             a,
             Vector3::ZERO,
             Vector3::UNIT_X,
         )
         .unwrap();
-        let a_graph = super::super::block_authoring::graph(&scene.document, a)
+        let a_graph = super::super::block_authoring::graph(&scene.session.document, a)
             .unwrap()
             .unwrap();
-        if let Some(ObjectType::DynamicBlock(object)) = scene.document.objects.get_mut(&a_graph) {
+        if let Some(ObjectType::DynamicBlock(object)) = scene.session.document.objects.get_mut(&a_graph) {
             if let DynamicBlockData::EvaluationGraph(graph) = &mut object.data {
                 graph.first_node_id = i32::MAX;
             }
         }
-        assert!(parameter(&scene.document, a).is_none());
-        assert!(placement_error(&scene.document, a).is_some());
-        let before = scene.document.clone();
-        assert!(create(&mut scene.document, a, Vector3::ZERO).is_none());
-        assert_eq!(scene.document, before, "existing graphs remain untouched");
+        assert!(parameter(&scene.session.document, a).is_none());
+        assert!(placement_error(&scene.session.document, a).is_some());
+        let before = scene.session.document.clone();
+        assert!(create(&mut scene.session.document, a, Vector3::ZERO).is_none());
+        assert_eq!(scene.session.document, before, "existing graphs remain untouched");
 
         scene.define_block_raw(
             "BLOCK_B",
@@ -1208,19 +1208,19 @@ mod placement_fixtures {
                 Vector3::UNIT_Y,
             ))],
         );
-        let b = scene.document.block_records.get("BLOCK_B").unwrap().handle;
+        let b = scene.session.document.block_records.get("BLOCK_B").unwrap().handle;
         let loc = Vector3::new(3.25, -4.5, 0.0);
-        create(&mut scene.document, b, loc).unwrap();
+        create(&mut scene.session.document, b, loc).unwrap();
         for (handle, object) in &before.objects {
             assert_eq!(
-                scene.document.objects.get(handle),
+                scene.session.document.objects.get(handle),
                 Some(object),
                 "preserved object {handle}"
             );
         }
         for ext in ["dwg", "dxf"] {
             let bytes =
-                crate::io::save_to_bytes(&scene.document, ext, scene.document.version).unwrap();
+                crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version).unwrap();
             let read = crate::io::load_bytes(&format!("multi.{ext}"), bytes).unwrap();
             let owner = read.block_records.get("BLOCK_B").unwrap().handle;
             assert_eq!(parameter(&read, owner).unwrap().def_point, loc);
@@ -1245,11 +1245,11 @@ mod representation_xdict_tests {
                 EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::UNIT_Y)),
             ],
         );
-        let definition = scene.document.block_records.get("V").unwrap().handle;
-        let originals = members(&scene.document, definition);
+        let definition = scene.session.document.block_records.get("V").unwrap().handle;
+        let originals = members(&scene.session.document, definition);
         let source = originals[0];
-        let root = scene.document.ensure_extension_dictionary(source);
-        let record = scene.document.allocate_handle();
+        let root = scene.session.document.ensure_extension_dictionary(source);
+        let record = scene.session.document.allocate_handle();
         let mut xrecord = XRecord::named("TEST");
         xrecord.handle = record;
         xrecord.owner = root;
@@ -1259,48 +1259,48 @@ mod representation_xdict_tests {
         xrecord.add_handle(340, source);
         xrecord.add_handle(350, originals[1]);
         scene
-            .document
+            .session.document
             .objects
             .insert(record, ObjectType::XRecord(xrecord));
-        if let Some(ObjectType::Dictionary(dictionary)) = scene.document.objects.get_mut(&root) {
+        if let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get_mut(&root) {
             dictionary.add_entry("TEST", record);
             dictionary.reactors.push(source);
         }
-        let parameter = create(&mut scene.document, definition, Vector3::ZERO).unwrap();
-        let other = add_state(&mut scene.document, parameter, "Other", 0).unwrap();
+        let parameter = create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
+        let other = add_state(&mut scene.session.document, parameter, "Other", 0).unwrap();
         set_visible(
-            &mut scene.document,
+            &mut scene.session.document,
             parameter,
             other,
             &[originals[1]],
             false,
         );
-        finish_editing(&mut scene.document, definition);
+        finish_editing(&mut scene.session.document, definition);
         let insert = scene.add_entity(EntityType::Insert(Insert::new("V", Vector3::ZERO)));
         scene
-            .document
+            .session.document
             .get_entity_mut(source)
             .unwrap()
             .common_mut()
             .reactors = vec![originals[1], insert];
-        let before = scene.document.get_entity(source).unwrap().clone();
-        let root_before = scene.document.objects[&root].clone();
-        let record_before = scene.document.objects[&record].clone();
+        let before = scene.session.document.get_entity(source).unwrap().clone();
+        let root_before = scene.session.document.objects[&root].clone();
+        let record_before = scene.session.document.objects[&record].clone();
         scene.begin_undo_recording();
         let name = scene
             .visibility_representation(insert)
             .expect("anonymous representation");
         assert!(name.starts_with("*U"));
-        let copy_definition = scene.document.block_records.get(&name).unwrap().handle;
-        let copies = members(&scene.document, copy_definition);
-        let copy = scene.document.get_entity(copies[0]).unwrap();
+        let copy_definition = scene.session.document.block_records.get(&name).unwrap().handle;
+        let copies = members(&scene.session.document, copy_definition);
+        let copy = scene.session.document.get_entity(copies[0]).unwrap();
         let copy_root = copy.common().xdictionary_handle.expect("copied dictionary");
         assert_ne!(
             copy_root, root,
             "copy must not share the source extension dictionary"
         );
         assert_eq!(copy.common().reactors, vec![copies[1]]);
-        let Some(ObjectType::Dictionary(dictionary)) = scene.document.objects.get(&copy_root)
+        let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&copy_root)
         else {
             panic!("copied extension dictionary must exist");
         };
@@ -1314,7 +1314,7 @@ mod representation_xdict_tests {
             .unwrap()
             .1;
         assert_ne!(copy_record, record);
-        let Some(ObjectType::XRecord(xrecord)) = scene.document.objects.get(&copy_record) else {
+        let Some(ObjectType::XRecord(xrecord)) = scene.session.document.objects.get(&copy_record) else {
             panic!("copied TEST XRECORD must exist");
         };
         assert_eq!(xrecord.handle, copy_record);
@@ -1327,9 +1327,9 @@ mod representation_xdict_tests {
                 .iter()
                 .any(|entry| entry.code == code && entry.value == XRecordValue::Handle(handle)));
         }
-        assert_eq!(scene.document.get_entity(source), Some(&before));
-        assert_eq!(scene.document.objects.get(&root), Some(&root_before));
-        assert_eq!(scene.document.objects.get(&record), Some(&record_before));
+        assert_eq!(scene.session.document.get_entity(source), Some(&before));
+        assert_eq!(scene.session.document.objects.get(&root), Some(&root_before));
+        assert_eq!(scene.session.document.objects.get(&record), Some(&record_before));
         assert!(scene.take_undo_recording().unwrap().is_poisoned());
     }
 }

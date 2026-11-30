@@ -24,7 +24,7 @@ mod viewport_properties_tests {
         let i = app.active_tab;
         {
             let scene = &mut app.tabs[i].scene;
-            scene.document.add_layout("Sheet").unwrap();
+            scene.session.document.add_layout("Sheet").unwrap();
             scene.set_current_layout("Sheet".into());
             let mut viewport = Viewport::new();
             viewport.id = 2;
@@ -35,14 +35,14 @@ mod viewport_properties_tests {
             scene.add_entity(EntityType::Viewport(Box::new(viewport)));
             for name in ["1:100", "1:50", "1:200"] {
                 crate::scene::annotative::ensure_scale_object(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     &Scale::new(name.into(), 1.0, 100.0),
                 );
             }
         }
         let handle = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 EntityType::Viewport(viewport) if viewport.id == 2 => Some(viewport.common.handle),
@@ -71,7 +71,7 @@ mod viewport_properties_tests {
             .unwrap();
         app.finish_pending_history(i);
         let document::EntityType::Viewport(before) =
-            app.tabs[i].scene.document.get_entity(handle).unwrap()
+            app.tabs[i].scene.session.document.get_entity(handle).unwrap()
         else {
             panic!("the viewport stays a Viewport")
         };
@@ -82,7 +82,7 @@ mod viewport_properties_tests {
         app.finish_pending_history(i);
 
         let document::EntityType::Viewport(viewport) =
-            app.tabs[i].scene.document.get_entity(handle).unwrap()
+            app.tabs[i].scene.session.document.get_entity(handle).unwrap()
         else {
             panic!("the viewport stays a Viewport")
         };
@@ -98,7 +98,7 @@ mod viewport_properties_tests {
             .unwrap();
         app.finish_pending_history(i);
         let document::EntityType::Viewport(locked) =
-            app.tabs[i].scene.document.get_entity(handle).unwrap()
+            app.tabs[i].scene.session.document.get_entity(handle).unwrap()
         else {
             panic!("the viewport stays a Viewport")
         };
@@ -109,7 +109,7 @@ mod viewport_properties_tests {
             .unwrap();
         app.finish_pending_history(i);
         let document::EntityType::Viewport(after) =
-            app.tabs[i].scene.document.get_entity(handle).unwrap()
+            app.tabs[i].scene.session.document.get_entity(handle).unwrap()
         else {
             panic!("the viewport stays a Viewport")
         };

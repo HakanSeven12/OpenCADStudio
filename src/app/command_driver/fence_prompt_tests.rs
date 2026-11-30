@@ -39,7 +39,7 @@ fn feed(app: &mut OpenCADStudio, text: &str) {
 fn exists(app: &OpenCADStudio, h: Handle) -> bool {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .get_entity(h)
         .is_some()
 }

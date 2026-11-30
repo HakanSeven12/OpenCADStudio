@@ -6,7 +6,7 @@ impl OpenCADStudio {
         use document::EntityType;
         let scene = &mut self.tabs[i].scene;
         let targets: Vec<(document::Handle, bool)> = scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| {
                 let EntityType::Solid3D(solid) = entity else {
@@ -55,7 +55,7 @@ impl OpenCADStudio {
                     })
                     .collect()
             });
-            if let Some(EntityType::Solid3D(solid)) = scene.document.get_entity_mut(h) {
+            if let Some(EntityType::Solid3D(solid)) = scene.session.document.get_entity_mut(h) {
                 if let Some(sat) = sat {
                     solid.set_sat_document(&sat);
                 }
@@ -73,7 +73,7 @@ impl OpenCADStudio {
     ) {
         let i = self.active_tab;
         if let Some(tab) = self.tabs.get_mut(i) {
-            write(&mut tab.scene.document.header);
+            write(&mut tab.scene.session.document.header);
             tab.dirty = true;
         }
     }
@@ -725,13 +725,13 @@ impl OpenCADStudio {
             return;
         }
         let (ortho, osmode) = {
-            let h = &self.tabs[i].scene.document.header;
+            let h = &self.tabs[i].scene.session.document.header;
             (h.ortho_mode, h.object_snap_mode)
         };
         // Header dimension variables that differ from the current style are
         // its overrides.
         self.tabs[i].scene.annotation_edits.dim_overrides =
-            crate::scene::creation_style::header_dim_overrides(&self.tabs[i].scene.document);
+            crate::scene::creation_style::header_dim_overrides(&self.tabs[i].scene.session.document);
         self.ortho_mode = ortho;
         // Ortho and Polar are mutually exclusive (ToggleOrtho clears Polar).
         if ortho {
@@ -759,14 +759,14 @@ impl OpenCADStudio {
             self.snapper.enabled.iter(),
             self.snapper.snap_enabled,
         );
-        let h = &mut self.tabs[i].scene.document.header;
+        let h = &mut self.tabs[i].scene.session.document.header;
         h.ortho_mode = self.ortho_mode;
         h.object_snap_mode = osmode;
         // The header's dimension variables are the current style with its
         // overrides, so the overrides stay with the drawing.
         let scene = &mut self.tabs[i].scene;
         crate::scene::creation_style::stamp_header_dim_overrides(
-            &mut scene.document,
+            &mut scene.session.document,
             scene.annotation_edits.dim_overrides.as_ref(),
         );
     }

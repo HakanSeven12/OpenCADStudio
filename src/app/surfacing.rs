@@ -136,7 +136,7 @@ impl OpenCADStudio {
         if let Some(body) = self.tabs[i].scene.models.solid_models.get(&handle) {
             return Some(body.clone());
         }
-        match self.tabs[i].scene.document.get_entity(handle)? {
+        match self.tabs[i].scene.session.document.get_entity(handle)? {
             EntityType::Surface(surface) => crate::scene::convert::solid3d_tess::surface_record(surface),
             _ => None,
         }
@@ -149,7 +149,7 @@ impl OpenCADStudio {
             .map(|h| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(*h)
                     .and_then(entity_record_curves)
                     .ok_or_else(|| crate::t!("An object is not a curve these surfaces are made through.").into_owned())
@@ -171,7 +171,7 @@ impl OpenCADStudio {
         else {
             return false;
         };
-        let Some(entity) = self.tabs[i].scene.document.get_entity(handle).cloned() else {
+        let Some(entity) = self.tabs[i].scene.session.document.get_entity(handle).cloned() else {
             return false;
         };
         let Some(mut entity) = super::model_ops::entity_with_boolean_body(entity, &body) else {
@@ -265,7 +265,7 @@ impl OpenCADStudio {
                     for handle in &req.objects[0] {
                         let Some(planar) = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(*handle)
                             .and_then(crate::entities::curve::entity_curve)
                         else {
@@ -521,7 +521,7 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(i, name);
                 // SURFACEAUTOTRIM: a surface loses the area the projected curves enclose.
                 let trimmed = crate::modules::mesh::var("SURFACEAUTOTRIM") != 0.0
-                    && matches!(self.tabs[i].scene.document.get_entity(handle), Some(EntityType::Surface(_)))
+                    && matches!(self.tabs[i].scene.session.document.get_entity(handle), Some(EntityType::Surface(_)))
                     && {
                         let middle = projected
                             .iter()

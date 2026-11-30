@@ -195,7 +195,7 @@ mod drawing_properties_loss {
 
     fn app_with_properties() -> OpenCADStudio {
         let mut app = OpenCADStudio::new_for_test();
-        let info = &mut app.tabs[0].scene.document.summary_info;
+        let info = &mut app.tabs[0].scene.session.document.summary_info;
         info.custom_properties = vec![
             ("Project".into(), "Bridge".into()),
             ("Client".into(), "ACME, Inc.".into()),
@@ -226,7 +226,7 @@ mod drawing_properties_loss {
         let scratch = Scratch::new("stamped");
         let path = scratch.0.join("old.dwg");
         let mut app = OpenCADStudio::new_for_test();
-        app.tabs[0].scene.document.summary_info.last_saved_by = "someone".into();
+        app.tabs[0].scene.session.document.summary_info.last_saved_by = "someone".into();
         let _ = run(save_as(&mut app, &path, document::DxfVersion::AC1015));
         assert_ne!(app.active_modal, Some(ModalKind::ConversionLoss));
         assert!(path.exists(), "the save went ahead");
@@ -279,12 +279,12 @@ mod drawing_properties_loss {
         let scratch = Scratch::new("proceed");
         let path = scratch.0.join("old.dwg");
         let mut app = app_with_properties();
-        let before = app.tabs[0].scene.document.summary_info.clone();
+        let before = app.tabs[0].scene.session.document.summary_info.clone();
         let _ = save_as(&mut app, &path, document::DxfVersion::AC1015);
         let _ = run(app.update(Message::ConversionLossProceed));
         assert_eq!(app.active_modal, None);
         assert!(path.exists(), "the held-back save is replayed");
-        assert_eq!(app.tabs[0].scene.document.summary_info, before);
+        assert_eq!(app.tabs[0].scene.session.document.summary_info, before);
     }
 
     // S5
@@ -300,7 +300,7 @@ mod drawing_properties_loss {
         assert!(
             app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .summary_info
                 .custom_properties
                 .len()
@@ -327,7 +327,7 @@ mod drawing_properties_loss {
         let mut app = app_with_properties();
         let expected = app.tabs[0]
             .scene
-            .document
+            .session.document
             .summary_info
             .custom_properties
             .clone();
@@ -346,7 +346,7 @@ mod drawing_properties_loss {
         let mut app = app_with_properties();
         let expected = app.tabs[0]
             .scene
-            .document
+            .session.document
             .summary_info
             .custom_properties
             .clone();

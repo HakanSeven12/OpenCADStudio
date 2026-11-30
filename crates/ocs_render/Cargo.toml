@@ -20,6 +20,7 @@ workspace = true
 ocs_base = { path = "../ocs_base" }
 ocs_model = { path = "../ocs_model" }
 ocs_io = { path = "../ocs_io" }
+ocs_session = { path = "../ocs_session" }
 ocs_geom = { path = "../ocs_geom" }
 ocs_solid = { path = "../ocs_solid" }
 ocs_constraints = { path = "../ocs_constraints" }

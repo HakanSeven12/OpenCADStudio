@@ -28,10 +28,10 @@ fn paper_layout_name(document: &Document) -> String {
 
 fn scene_on(layout: Option<&str>) -> Scene {
     let mut scene = Scene::new();
-    scene.document = Document::new();
-    scene.current_layout = match layout {
+    scene.session.document = Document::new();
+    scene.session.current_layout = match layout {
         Some(name) => name.to_string(),
-        None => paper_layout_name(&scene.document),
+        None => paper_layout_name(&scene.session.document),
     };
     scene
 }
@@ -40,7 +40,7 @@ fn scene_on(layout: Option<&str>) -> Scene {
 fn model_shows_every_annotative_object_unless_the_drawing_says_otherwise() {
     let mut scene = scene_on(Some("Model"));
     assert!(scene.annotation_all_visible());
-    assert!(scene.document.set_drawing_variable("ANNOALLVISIBLE", "0"));
+    assert!(scene.session.document.set_drawing_variable("ANNOALLVISIBLE", "0"));
     assert!(!scene.annotation_all_visible());
 }
 
@@ -49,7 +49,7 @@ fn a_paper_layout_filters_annotative_objects_unless_it_says_otherwise() {
     let mut scene = scene_on(None);
     assert!(!scene.annotation_all_visible());
     // The drawing's variable belongs to Model.
-    assert!(scene.document.set_drawing_variable("ANNOALLVISIBLE", "1"));
+    assert!(scene.session.document.set_drawing_variable("ANNOALLVISIBLE", "1"));
     assert!(!scene.annotation_all_visible());
 }
 
@@ -58,9 +58,9 @@ fn a_paper_layout_reads_its_value_from_its_xdata() {
     use document::xdata::{ExtendedData, ExtendedDataRecord, XDataValue};
 
     let mut scene = scene_on(None);
-    let name = scene.current_layout.clone();
+    let name = scene.session.current_layout.clone();
     let layout = scene
-        .document
+        .session.document
         .objects
         .iter()
         .find_map(|(handle, object)| match object {
@@ -72,18 +72,18 @@ fn a_paper_layout_reads_its_value_from_its_xdata() {
     record.add_value(XDataValue::Integer16(1));
     let mut xdata = ExtendedData::new();
     xdata.add_record(record);
-    scene.document.object_xdata.insert(layout, xdata);
+    scene.session.document.object_xdata.insert(layout, xdata);
     assert!(scene.annotation_all_visible());
 }
 
 #[test]
 fn setting_the_value_on_a_layout_survives_a_dxf_save() {
     let mut scene = scene_on(None);
-    let name = scene.current_layout.clone();
+    let name = scene.session.current_layout.clone();
     scene.set_annotation_all_visible(true);
     assert!(scene.annotation_all_visible());
 
-    let bytes = crate::io::save_to_bytes(&scene.document, "dxf", document::DxfVersion::AC1027)
+    let bytes = crate::io::save_to_bytes(&scene.session.document, "dxf", document::DxfVersion::AC1027)
         .expect("save");
     let reopened = crate::io::load_bytes("drawing.dxf", bytes).expect("open");
     let layout = reopened
@@ -150,41 +150,41 @@ fn block_with_retained_context(annotative: Option<bool>) -> (Scene, Handle, Hand
         );
     }
     let definition = scene
-        .document
+        .session.document
         .block_records
         .get("CONDUCTOR")
         .unwrap()
         .handle;
     if let Some(value) = annotative {
-        super::block_metadata::set_annotation_flags(&mut scene.document, definition, value, false);
+        super::block_metadata::set_annotation_flags(&mut scene.session.document, definition, value, false);
     }
-    let representation = scene.document.block_records.get("*U1").unwrap().handle;
+    let representation = scene.session.document.block_records.get("*U1").unwrap().handle;
     let mut app = document::tables::AppId::new("AcDbBlockRepBTag");
-    app.handle = scene.document.allocate_handle();
-    scene.document.app_ids.add(app).unwrap();
+    app.handle = scene.session.document.allocate_handle();
+    scene.session.document.app_ids.add(app).unwrap();
     let mut tag = ExtendedDataRecord::new("AcDbBlockRepBTag");
     tag.add_value(XDataValue::Integer16(1));
     tag.add_value(XDataValue::Handle(definition));
-    scene.document.set_object_xdata_record(representation, tag);
+    scene.session.document.set_object_xdata_record(representation, tag);
 
-    let stored = ensure_scale_object(&mut scene.document, &Scale::new("1:50", 1., 50.));
-    let displayed = ensure_scale_object(&mut scene.document, &Scale::new("1:25", 1., 25.));
+    let stored = ensure_scale_object(&mut scene.session.document, &Scale::new("1:50", 1., 50.));
+    let displayed = ensure_scale_object(&mut scene.session.document, &Scale::new("1:25", 1., 25.));
     let insert = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new(
             "*U1",
             Vector3::new(10., 10., 0.),
         )))
         .unwrap();
     assert!(create_annotation_context(
-        &mut scene.document,
+        &mut scene.session.document,
         insert,
         stored
     ));
     // Imported references can have context dictionaries without an entity-level
     // flag. The effective definition carries the explicit annotation state.
-    super::view::dispatch::set_entity_xdata(&mut scene.document, insert, "AcadAnnotative", None);
-    for object in scene.document.objects.values_mut() {
+    super::view::dispatch::set_entity_xdata(&mut scene.session.document, insert, "AcadAnnotative", None);
+    for object in scene.session.document.objects.values_mut() {
         if let ObjectType::ObjectContextData(context) = object {
             if let ObjectContextKind::BlkRef { insertion, .. } = &mut context.kind {
                 *insertion = Vector3::new(80., 80., 0.);
@@ -199,14 +199,14 @@ fn block_with_retained_context(annotative: Option<bool>) -> (Scene, Handle, Hand
     viewport.view_height = 100.;
     viewport.view_center = Vector3::new(50., 50., 0.);
     let viewport = scene
-        .document
+        .session.document
         .add_entity_to_layout(
             EntityType::Viewport(Box::new(viewport)),
-            &scene.current_layout,
+            &scene.session.current_layout,
         )
         .unwrap();
     scene
-        .document
+        .session.document
         .set_viewport_annotation_scale(viewport, displayed);
     (scene, insert, viewport, displayed)
 }
@@ -224,10 +224,10 @@ fn a_non_annotative_dynamic_block_stays_visible_in_a_paper_viewport() {
 #[test]
 fn a_non_annotative_dynamic_block_keeps_its_stored_placement() {
     let (scene, insert, _, displayed) = block_with_retained_context(Some(false));
-    let entity = scene.document.get_entity(insert).unwrap();
-    assert!(!super::annotative::is_annotative(&scene.document, entity));
+    let entity = scene.session.document.get_entity(insert).unwrap();
+    assert!(!super::annotative::is_annotative(&scene.session.document, entity));
     let placed =
-        super::annotative::entity_for_annotation_context(&scene.document, entity, Some(displayed));
+        super::annotative::entity_for_annotation_context(&scene.session.document, entity, Some(displayed));
     let EntityType::Insert(placed) = placed.as_ref() else {
         panic!("expected INSERT")
     };
@@ -238,10 +238,10 @@ fn a_non_annotative_dynamic_block_keeps_its_stored_placement() {
 fn active_and_unmarked_dynamic_block_contexts_still_filter_by_scale() {
     for flag in [Some(true), None] {
         let (scene, insert, viewport, displayed) = block_with_retained_context(flag);
-        let entity = scene.document.get_entity(insert).unwrap();
-        assert!(super::annotative::is_annotative(&scene.document, entity));
+        let entity = scene.session.document.get_entity(insert).unwrap();
+        assert!(super::annotative::is_annotative(&scene.session.document, entity));
         assert!(annotative_offscale_for(
-            &scene.document,
+            &scene.session.document,
             entity.common(),
             Some(displayed),
             false
@@ -288,16 +288,16 @@ fn an_explicitly_disabled_object_ignores_retained_scale_contexts() {
 fn non_annotative_dynamic_block_visibility_survives_dwg_and_dxf_roundtrips() {
     for format in ["dwg", "dxf"] {
         let (mut scene, insert, viewport, displayed) = block_with_retained_context(Some(false));
-        let bytes = crate::io::save_to_bytes(&scene.document, format, document::DxfVersion::AC1032)
+        let bytes = crate::io::save_to_bytes(&scene.session.document, format, document::DxfVersion::AC1032)
             .expect("save synthetic drawing");
-        scene.document = crate::io::load_bytes(&format!("synthetic.{format}"), bytes)
+        scene.session.document = crate::io::load_bytes(&format!("synthetic.{format}"), bytes)
             .expect("reopen synthetic drawing");
-        let entity = scene.document.get_entity(insert).unwrap();
+        let entity = scene.session.document.get_entity(insert).unwrap();
         // The obsolete data is preserved for round-trip fidelity, but has no
         // effect on display or placement while annotation scaling is off.
-        assert!(!super::annotative::object_scale_memberships(&scene.document, insert).is_empty());
+        assert!(!super::annotative::object_scale_memberships(&scene.session.document, insert).is_empty());
         assert!(
-            !annotative_offscale_for(&scene.document, entity.common(), Some(displayed), false),
+            !annotative_offscale_for(&scene.session.document, entity.common(), Some(displayed), false),
             "{format}: definition metadata must survive the round trip"
         );
         assert!(
@@ -321,16 +321,16 @@ fn attributes_of_a_non_annotative_dynamic_block_ignore_obsolete_placement() {
     attribute.insertion_point = Vector3::new(11., 12., 0.);
     attribute.alignment_point = attribute.insertion_point;
     let handle = scene
-        .document
+        .session.document
         .add_entity(EntityType::AttributeEntity(attribute))
         .unwrap();
     assert!(create_annotation_context(
-        &mut scene.document,
+        &mut scene.session.document,
         handle,
         displayed
     ));
-    super::view::dispatch::set_entity_xdata(&mut scene.document, handle, "AcadAnnotative", None);
-    for object in scene.document.objects.values_mut() {
+    super::view::dispatch::set_entity_xdata(&mut scene.session.document, handle, "AcadAnnotative", None);
+    for object in scene.session.document.objects.values_mut() {
         if let ObjectType::ObjectContextData(context) = object {
             if let ObjectContextKind::MTextAttribute(context) = &mut context.kind {
                 context.insertion = Vector2::new(90., 90.);
@@ -339,14 +339,14 @@ fn attributes_of_a_non_annotative_dynamic_block_ignore_obsolete_placement() {
         }
     }
     let EntityType::AttributeEntity(mut attribute) =
-        scene.document.get_entity(handle).unwrap().clone()
+        scene.session.document.get_entity(handle).unwrap().clone()
     else {
         panic!("expected ATTRIB")
     };
-    scene.document.remove_entity(handle);
+    scene.session.document.remove_entity(handle);
     attribute.common.owner_handle = insert;
     assert!(!super::annotative::place_attribute_for_annotation_scale(
-        &scene.document,
+        &scene.session.document,
         &mut attribute,
         Some(displayed),
     ));
@@ -379,17 +379,17 @@ fn a_reference_with_no_scale_representation_does_not_ask_for_its_definitions_fla
         vec![EntityType::Line(Line::from_coords(0., 0., 0., 2., 0., 0.))],
     );
     let insert = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new(
             "PLAIN",
             Vector3::new(10., 10., 0.),
         )))
         .unwrap();
-    let entity = scene.document.get_entity(insert).unwrap();
+    let entity = scene.session.document.get_entity(insert).unwrap();
 
     let lookups = insert_flag_lookups(|| {
-        assert!(active_object_context_for_scale(&scene.document, insert, None).is_none());
-        let placed = entity_for_annotation_context(&scene.document, entity, None);
+        assert!(active_object_context_for_scale(&scene.session.document, insert, None).is_none());
+        let placed = entity_for_annotation_context(&scene.session.document, entity, None);
         assert!(matches!(placed, std::borrow::Cow::Borrowed(_)));
     });
     assert_eq!(lookups, 0);
@@ -406,7 +406,7 @@ fn a_reference_with_a_scale_representation_still_obeys_its_definitions_flag() {
         let (scene, insert, _, _) = block_with_retained_context(flag);
         let mut found = false;
         let lookups = insert_flag_lookups(|| {
-            found = active_object_context_for_scale(&scene.document, insert, None).is_some();
+            found = active_object_context_for_scale(&scene.session.document, insert, None).is_some();
         });
         assert_eq!(found, kept, "flag {flag:?}");
         assert_eq!(lookups, 1, "flag {flag:?}");

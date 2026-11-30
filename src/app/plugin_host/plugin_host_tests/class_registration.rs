@@ -261,7 +261,7 @@ fn plugin_class_instance_stages_reference_only_with_identity_stamp() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 1);
     app.undo_steps(1);
     for handle in &handles {
-        assert!(app.tabs[0].scene.document.get_entity(*handle).is_none());
+        assert!(app.tabs[0].scene.session.document.get_entity(*handle).is_none());
     }
 }
 
@@ -336,14 +336,14 @@ fn class_stamp_and_display_set_survive_dxf_and_dwg_round_trips() {
     }
     round_trip(
         &Dxf,
-        &app.tabs[0].scene.document,
+        &app.tabs[0].scene.session.document,
         &handles,
         &read_stamp,
         "DXF",
     );
     round_trip(
         &Dwg,
-        &app.tabs[0].scene.document,
+        &app.tabs[0].scene.session.document,
         &handles,
         &read_stamp,
         "DWG",

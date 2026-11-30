@@ -98,7 +98,7 @@ impl<'a> HostSession<'a> {
                 // Resolve the picks the way the interactive TANGENT command
                 // does, against the live document and the tab's scope.
                 let scope = self.app.tabs[tab].current_parametric_scope();
-                let document = &self.app.tabs[tab].scene.document;
+                let document = &self.app.tabs[tab].scene.session.document;
                 let resolve = |pick: &ocs_plugin_api::host::PluginConstraintPick,
                                exclude: Option<Handle>| {
                     let point =

@@ -2422,7 +2422,7 @@ impl super::Scene {
                     continue;
                 };
                 let world = |reference: &ParametricRef| {
-                    let entity = self.document.get_entity(reference.entity)?;
+                    let entity = self.session.document.get_entity(reference.entity)?;
                     resolve_point(entity, reference.marker?)
                 };
                 let points = match constraint.refs.as_slice() {
@@ -2439,7 +2439,7 @@ impl super::Scene {
                     ConstraintKind::Radius | ConstraintKind::Diameter
                 );
                 let radial_now = radial
-                    .then(|| radial_geometry(&self.document, constraint))
+                    .then(|| radial_geometry(&self.session.document, constraint))
                     .flatten();
                 let radial_measured = radial_now.map(|(_, radius)| {
                     if constraint.kind == ConstraintKind::Diameter {
@@ -2451,7 +2451,7 @@ impl super::Scene {
                 let measured = points.filter(|_| !angular).map(|(first, second)| {
                     let delta = second - first;
                     let axis = match self
-                        .document
+                        .session.document
                         .get_entity(*dimension)
                         .and_then(crate::entities::dimension::as_dimension)
                     {
@@ -2491,14 +2491,14 @@ impl super::Scene {
                 };
                 let annotational = self.dimension_is_annotational(*dimension);
                 let decimals = angular.then(|| {
-                    let style = match self.document.get_entity(*dimension) {
+                    let style = match self.session.document.get_entity(*dimension) {
                         Some(document::EntityType::Dimension(d)) => d.base().style_name.clone(),
                         _ => String::new(),
                     };
-                    angle_decimals(&self.document, Some(&style))
+                    angle_decimals(&self.session.document, Some(&style))
                 });
                 let angle_points = angular
-                    .then(|| angular_follow_points(&self.document, constraint))
+                    .then(|| angular_follow_points(&self.session.document, constraint))
                     .flatten();
                 updates.push((
                     *dimension,
@@ -2528,7 +2528,7 @@ impl super::Scene {
         }
         for (handle, text, points, angle_points, radial) in updates {
             let Some(document::EntityType::Dimension(mut dimension)) =
-                self.document.get_entity(handle).cloned()
+                self.session.document.get_entity(handle).cloned()
             else {
                 continue;
             };
@@ -2636,14 +2636,14 @@ impl super::Scene {
     /// Makes sure the reference's dynamic dimension layer exists: hidden
     /// from the layer lists (the `*` prefix) and never plotted.
     pub fn ensure_dynamic_dimension_layer(&mut self) {
-        if self.document.layers.contains(DYNAMIC_DIMENSION_LAYER) {
+        if self.session.document.layers.contains(DYNAMIC_DIMENSION_LAYER) {
             return;
         }
         let mut layer = document::tables::Layer::new(DYNAMIC_DIMENSION_LAYER);
         layer.color = document::types::Color::from_index(7);
         layer.is_plottable = false;
-        layer.handle = self.document.allocate_handle();
-        let _ = self.document.layers.add(layer);
+        layer.handle = self.session.document.allocate_handle();
+        let _ = self.session.document.layers.add(layer);
     }
 
     /// Replace an entity in place inside an open undo recording, keeping the
@@ -2652,7 +2652,7 @@ impl super::Scene {
     #[inline(never)]
     pub fn replace_entity_recorded(&mut self, entity: Box<document::EntityType>) {
         let handle = entity.common().handle;
-        let before = self.document.get_entity_arc(handle);
+        let before = self.session.document.get_entity_arc(handle);
         self.record_undo_before(handle, before);
         self.update_entity(*entity);
     }
@@ -2675,7 +2675,7 @@ impl super::Scene {
             return "**".to_string();
         };
         if self.parameter_is_angular(name) {
-            let decimals = angle_decimals(&self.document, None);
+            let decimals = angle_decimals(&self.session.document, None);
             format!("{:.decimals$}", normalize_angle_display(value))
         } else {
             format!("{value:.4}")
@@ -2696,7 +2696,7 @@ impl super::Scene {
     /// form: on an ordinary layer instead of the reference's constraints
     /// layer, drawn with its style, plotted, never rescaled to the screen.
     pub fn dimension_is_annotational(&self, handle: Handle) -> bool {
-        self.document
+        self.session.document
             .get_entity(handle)
             .is_some_and(|entity| !is_dynamic_dimension_layer(&entity.common().layer))
     }
@@ -2704,7 +2704,7 @@ impl super::Scene {
     /// The form a dimensional constraint's dimension uses, or `None` when the
     /// dimension no longer resolves.
     pub fn dimension_form(&self, handle: Handle) -> Option<&'static str> {
-        self.document.get_entity(handle)?;
+        self.session.document.get_entity(handle)?;
         Some(if self.dimension_is_annotational(handle) {
             "Annotational"
         } else {
@@ -2747,7 +2747,7 @@ impl super::Scene {
         if !is_dimensional || self.dimension_is_annotational(handle) == annotational {
             return false;
         }
-        let Some(mut entity) = self.document.get_entity(handle).cloned() else {
+        let Some(mut entity) = self.session.document.get_entity(handle).cloned() else {
             return false;
         };
         if !matches!(entity, document::EntityType::Dimension(_)) {
@@ -2798,7 +2798,7 @@ impl super::Scene {
         strip_xrefs: fn(&mut document::Document),
     ) -> document::Document {
         use crate::entities::dim_override as ov;
-        let mut document = self.document.clone();
+        let mut document = self.session.document.clone();
         for set in &self.parametrics.parametric_constraints {
             for handle in set.dimensions.values().copied() {
                 if self.dimension_is_annotational(handle) {
@@ -2877,7 +2877,7 @@ impl super::Scene {
             .collect();
         let mut changes = Vec::new();
         for handle in handles {
-            let Some(document::EntityType::Dimension(dimension)) = self.document.get_entity(handle)
+            let Some(document::EntityType::Dimension(dimension)) = self.session.document.get_entity(handle)
             else {
                 continue;
             };
@@ -2886,7 +2886,7 @@ impl super::Scene {
                 continue;
             }
             let style_name = dimension.base().style_name.clone();
-            let style = self.document.dim_styles.iter().find(|style| {
+            let style = self.session.document.dim_styles.iter().find(|style| {
                 style.name.eq_ignore_ascii_case(&style_name)
                     || (style_name.trim().is_empty() && style.name.eq_ignore_ascii_case("Standard"))
             });
@@ -2944,14 +2944,14 @@ impl super::Scene {
             }
             if radial && !centred {
                 ov::set(
-                    &mut self.document,
+                    &mut self.session.document,
                     handle,
                     ov::DIMTAD,
                     Some(document::xdata::XDataValue::Integer16(0)),
                 );
             }
             ov::set(
-                &mut self.document,
+                &mut self.session.document,
                 handle,
                 ov::DIMSCALE,
                 Some(document::xdata::XDataValue::Real(scale)),
@@ -2959,7 +2959,7 @@ impl super::Scene {
             if !sizes_set {
                 for (code, size) in sizes {
                     ov::set(
-                        &mut self.document,
+                        &mut self.session.document,
                         handle,
                         code,
                         Some(document::xdata::XDataValue::Real(size)),
@@ -2969,7 +2969,7 @@ impl super::Scene {
             if !horizontal {
                 for code in [ov::DIMTIH, ov::DIMTOH] {
                     ov::set(
-                        &mut self.document,
+                        &mut self.session.document,
                         handle,
                         code,
                         Some(document::xdata::XDataValue::Integer16(1)),
@@ -2981,7 +2981,7 @@ impl super::Scene {
             // mark is placed for the new one. Only the reference goes: the
             // next save draws the picture again.
             if let Some(document::EntityType::Dimension(dimension)) =
-                self.document.get_entity_mut(handle)
+                self.session.document.get_entity_mut(handle)
             {
                 dimension.base_mut().block_name.clear();
             }
@@ -3007,7 +3007,7 @@ impl super::Scene {
         // A dynamic dimension whose constraint did not load cannot be driven
         // or placed on screen; like a viewer, leave it undrawn.
         let orphans: Vec<Handle> = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| {
                 matches!(entity, document::EntityType::Dimension(_))
@@ -3100,7 +3100,7 @@ impl super::Scene {
         }
         let mut sources = Vec::new();
         for handle in handles {
-            match self.document.get_entity(*handle) {
+            match self.session.document.get_entity(*handle) {
                 Some(document::EntityType::Line(line)) => sources.push(Source {
                     handle: *handle,
                     primitive: ParametricPrimitive::Line(Line {
@@ -3309,14 +3309,14 @@ impl super::Scene {
         scope: ParametricScope,
         handles: &[Handle],
     ) -> Vec<Vec<ParametricRef>> {
-        let owner = scope.owner_handle(&self.document);
+        let owner = scope.owner_handle(&self.session.document);
         let mut sources = Vec::new();
         let mut seen_handles = std::collections::HashSet::new();
         for handle in handles.iter().copied() {
             if !seen_handles.insert(handle) {
                 continue;
             }
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
             };
             if entity.common().owner_handle != owner {
@@ -3468,7 +3468,7 @@ impl super::Scene {
                 } else {
                     c.kind.glyph_symbol().to_string()
                 };
-                let hover_points: Vec<iced::Point> = constraint_hover_points(&self.document, c)
+                let hover_points: Vec<iced::Point> = constraint_hover_points(&self.session.document, c)
                     .into_iter()
                     .filter_map(|hover_point| {
                         let projected = crate::scene::pick::grip::project_rte(
@@ -3482,7 +3482,7 @@ impl super::Scene {
                         (point.x.is_finite() && point.y.is_finite()).then_some(point)
                     })
                     .collect();
-                glyph_placements(&self.document, c)
+                glyph_placements(&self.session.document, c)
                     .into_iter()
                     .enumerate()
                     .filter_map(|(index, (anchor, outward))| {
@@ -3558,12 +3558,12 @@ impl super::Scene {
                 continue;
             }
             let Some(document::EntityType::Dimension(entity)) =
-                self.document.get_entity(*dimension)
+                self.session.document.get_entity(*dimension)
             else {
                 continue;
             };
             let Some((anchor, outward)) = crate::entities::dimension::dynamic_dimension_lock_anchor(
-                &self.document,
+                &self.session.document,
                 entity,
                 self.display_settings.annotation_scale as f64,
             ) else {
@@ -3713,8 +3713,8 @@ impl super::Scene {
             c_epoch: self.parametrics.constraints_epoch,
             g_epoch: self.epochs.geometry_epoch,
             cam_gen: self.epochs.camera_generation,
-            active_vp: self.active_viewport,
-            layout_is_model: self.current_layout == "Model",
+            active_vp: self.session.active_viewport,
+            layout_is_model: self.session.current_layout == "Model",
             vp_bits: (vp_size.0.to_bits(), vp_size.1.to_bits()),
             show_values,
             disp: display_mode,
@@ -3908,7 +3908,7 @@ mod tests {
         );
         line.common.handle = h(1);
         scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .unwrap();
         let dimension = crate::entities::dimension::build::linear::linear_dimension_entity(
@@ -3925,7 +3925,7 @@ mod tests {
         dimension.base_mut().common.handle = h(2);
         dimension.base_mut().common.layer = DYNAMIC_DIMENSION_LAYER.to_string();
         scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Dimension(dimension))
             .unwrap();
         let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
@@ -3939,22 +3939,22 @@ mod tests {
 
         // (override scale, drawn from a picture, the picture's text height)
         let state = |scene: &super::super::Scene| {
-            let entity = scene.document.get_entity(h(2)).expect("the dimension");
+            let entity = scene.session.document.get_entity(h(2)).expect("the dimension");
             let base = crate::entities::dimension::as_dimension(entity)
                 .expect("a dimension")
                 .base();
             let scale = ov::real(&base.common.extended_data, ov::DIMSCALE).expect("a scale");
             let from_picture =
-                crate::entities::block_ref::entity_render_block_uses(&scene.document, entity, 1.0)
+                crate::entities::block_ref::entity_render_block_uses(&scene.session.document, entity, 1.0)
                     .iter()
                     .any(|block_use| block_use.active);
             let picture_text = scene
-                .document
+                .session.document
                 .block_records
                 .get(base.block_name.trim())
                 .and_then(|record| {
                     record.entity_handles.iter().find_map(|handle| {
-                        match scene.document.get_entity(*handle) {
+                        match scene.session.document.get_entity(*handle) {
                             Some(document::EntityType::Text(text)) => Some(text.height),
                             Some(document::EntityType::MText(text)) => Some(text.height),
                             _ => None,
@@ -3970,7 +3970,7 @@ mod tests {
         };
 
         zoom(&mut scene, 0.1);
-        crate::scene::explode::bake_dimension_blocks(&mut scene.document);
+        crate::scene::explode::bake_dimension_blocks(&mut scene.session.document);
         let (scale, from_picture, picture_text) = state(&scene);
         assert!(from_picture, "a stored picture draws the dimension");
         let picture_text = picture_text.expect("the picture holds the text");
@@ -3999,7 +3999,7 @@ mod tests {
         );
 
         // A picture stored now is drawn at the size of this view.
-        crate::scene::explode::bake_dimension_blocks(&mut scene.document);
+        crate::scene::explode::bake_dimension_blocks(&mut scene.session.document);
         let (_, from_picture, picture_text) = state(&scene);
         assert!(from_picture);
         let picture_text = picture_text.expect("the picture holds the text");
@@ -4090,7 +4090,7 @@ mod tests {
         );
         line.common.handle = h(1);
         scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .unwrap();
         let dimension = crate::entities::dimension::build::linear::linear_dimension_entity(
@@ -4109,7 +4109,7 @@ mod tests {
         // reads as annotational and prints four decimals.
         dimension.base_mut().common.layer = DYNAMIC_DIMENSION_LAYER.to_string();
         scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Dimension(dimension))
             .unwrap();
         let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
@@ -4129,7 +4129,7 @@ mod tests {
         scene.refresh_dynamic_dimension_texts();
         let label = |scene: &super::super::Scene| {
             scene
-                .document
+                .session.document
                 .get_entity(h(2))
                 .and_then(crate::entities::dimension::as_dimension)
                 .expect("the dimension is still there")
@@ -4142,7 +4142,7 @@ mod tests {
         assert_eq!(before, "(d1=40)");
 
         let mut moved = scene
-            .document
+            .session.document
             .get_entity(h(1))
             .cloned()
             .expect("the line is there");
@@ -4999,7 +4999,7 @@ mod tests {
 
         assert_eq!(
             parametric_curve_ref_for_pick(
-                &scene.document,
+                &scene.session.document,
                 ParametricScope::ModelSpace,
                 handle,
                 Vector3::new(5.0, -5.0, 0.0),

@@ -352,7 +352,7 @@ pub fn ensure_pasted_image_reactors(
     let mut images = handles.to_vec();
     for block in &deps.blocks {
         if let Some(record) = scene
-            .document
+            .session.document
             .block_records
             .get(&block.name)
             .filter(|record| record.handle.value() >= first_new_handle)
@@ -360,19 +360,19 @@ pub fn ensure_pasted_image_reactors(
             // Only newly imported members; existing definitions belong to the
             // target drawing and COPY of an INSERT keeps their images intact.
             images.extend(crate::scene::block_authoring::members(
-                &scene.document,
+                &scene.session.document,
                 record.handle,
             ));
         }
     }
     for handle in images {
-        let Some(document::EntityType::RasterImage(image)) = scene.document.get_entity(handle)
+        let Some(document::EntityType::RasterImage(image)) = scene.session.document.get_entity(handle)
         else {
             continue;
         };
         let mut entity = document::EntityType::RasterImage(image.clone());
         scene.ensure_image_definition(&mut entity);
-        *scene.document.get_entity_mut(handle).expect("pasted image") = entity;
+        *scene.session.document.get_entity_mut(handle).expect("pasted image") = entity;
     }
 }
 
@@ -401,8 +401,8 @@ pub fn finish_paste_in_scene(
     // the per-entity bump like any other pasted entity.
     let mut extra_block_handles: Vec<Handle> = Vec::new();
     let mut changes = Vec::new();
-    if scene.document.block_records.len() != block_records_before {
-        for record in scene.document.block_records.iter() {
+    if scene.session.document.block_records.len() != block_records_before {
+        for record in scene.session.document.block_records.iter() {
             if record.handle.value() >= first_new_handle {
                 extra_block_handles.push(record.handle);
                 for &member in &record.entity_handles {
@@ -420,7 +420,7 @@ pub fn finish_paste_in_scene(
         // add does not, so a pasted hatch without an association
         // to rebuild it was never drawn. (#1807)
         if matches!(
-            scene.document.get_entity(handle),
+            scene.session.document.get_entity(handle),
             Some(
                 document::EntityType::Hatch(_)
                     | document::EntityType::Solid(_)
@@ -431,7 +431,7 @@ pub fn finish_paste_in_scene(
         ) {
             scene.reseed_derived_caches(handle);
         }
-        if let Some(entity) = scene.document.get_entity(handle) {
+        if let Some(entity) = scene.session.document.get_entity(handle) {
             if matches!(
                 entity,
                 document::EntityType::Block(_) | document::EntityType::BlockEnd(_)
@@ -471,7 +471,7 @@ pub fn finish_paste_in_scene(
     // displayed annotation context now that the relink ran in the kernel.
     for &handle in by_index.iter().filter(|h| !h.is_null()) {
         if matches!(
-            scene.document.get_entity(handle),
+            scene.session.document.get_entity(handle),
             Some(document::EntityType::Leader(_))
         ) {
             let _ = scene.sync_displayed_annotation_context(handle);

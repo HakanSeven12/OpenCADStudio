@@ -197,15 +197,15 @@ fn bench_explode_scene_apply(runner: &mut BenchmarkRunner) {
 
     for _ in 0..sample_count {
         let mut scene = Scene::new();
-        add_bench_block(&mut scene.document);
-        let handles = push_fixture_entities(&mut scene.document, quick);
+        add_bench_block(&mut scene.session.document);
+        let handles = push_fixture_entities(&mut scene.session.document, quick);
 
         let (replacements, pieces_count) = {
             let items: Vec<(Handle, &EntityType)> = handles
                 .iter()
-                .filter_map(|&h| scene.document.get_entity(h).map(|e| (h, e)))
+                .filter_map(|&h| scene.session.document.get_entity(h).map(|e| (h, e)))
                 .collect();
-            let per_entity = explode_batch(&items, &scene.document);
+            let per_entity = explode_batch(&items, &scene.session.document);
             let reps: Vec<(Handle, Vec<EntityType>)> = handles
                 .into_iter()
                 .zip(per_entity)
@@ -352,7 +352,7 @@ fn bench_flatten_plan(runner: &mut BenchmarkRunner) {
 
     for _ in 0..sample_count {
         let mut scene = Scene::new();
-        push_flatten_fixture(&mut scene.document, quick);
+        push_flatten_fixture(&mut scene.session.document, quick);
 
         let t0 = Instant::now();
         let candidates = black_box(flatten::collect_flatten_handles(&scene));
@@ -389,7 +389,7 @@ fn bench_flatten_scene_apply(runner: &mut BenchmarkRunner) {
 
     for _ in 0..sample_count {
         let mut scene = Scene::new();
-        let handles = push_flatten_fixture(&mut scene.document, quick);
+        let handles = push_flatten_fixture(&mut scene.session.document, quick);
         let updates = flatten::plan_flatten(&scene, &handles);
         assert_eq!(updates.len(), moved_expected);
 

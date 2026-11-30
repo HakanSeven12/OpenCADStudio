@@ -480,7 +480,7 @@ impl OpenCADStudio {
             FilterMsg::Saved(name) => {
                 let i = self.active_tab;
                 if let Some((saved, filter)) =
-                    super::saved_filters::find_saved_filter(&self.tabs[i].scene.document, &name)
+                    super::saved_filters::find_saved_filter(&self.tabs[i].scene.session.document, &name)
                 {
                     if let Some(state) = self.filter_dialog.as_mut() {
                         state.filter = filter;
@@ -713,7 +713,7 @@ impl OpenCADStudio {
     fn export_saved_filters(&mut self, path: &std::path::Path) {
         let i = self.active_tab;
         let filters: Vec<serde_json::Value> =
-            super::saved_filters::saved_filters(&self.tabs[i].scene.document)
+            super::saved_filters::saved_filters(&self.tabs[i].scene.session.document)
                 .into_iter()
                 .map(|(name, filter)| serde_json::json!({ "name": name, "filter": filter }))
                 .collect();
@@ -919,7 +919,7 @@ impl OpenCADStudio {
             .filter_matches(state.scope, &state.filter, state.invert);
         let mut layers: Vec<String> = found
             .iter()
-            .filter_map(|h| self.tabs[i].scene.document.get_entity(*h))
+            .filter_map(|h| self.tabs[i].scene.session.document.get_entity(*h))
             .map(|e| e.common().layer.clone())
             .collect();
         layers.sort_by_key(|name| name.to_lowercase());
@@ -1007,7 +1007,7 @@ impl OpenCADStudio {
         linetypes.extend(
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .line_types
                 .iter()
                 .map(|lt| lt.name.clone())
@@ -1044,7 +1044,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let Some(layer) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .find(|l| l.name.eq_ignore_ascii_case(name))
@@ -1168,7 +1168,7 @@ impl OpenCADStudio {
         };
         if state.layer_filter.is_some() {
             let properties = self.layer_filter_properties();
-            let count = self.tabs[i].scene.document.layers.iter().count();
+            let count = self.tabs[i].scene.session.document.layers.iter().count();
             if let Some(state) = self.filter_dialog.as_mut() {
                 state.types.clear();
                 state.properties = vec![(None, properties)];
@@ -1242,7 +1242,7 @@ impl OpenCADStudio {
             let counts = &self.tabs[i].layers.counts;
             let layers: Vec<(String, usize)> = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .iter()
                 .filter(|layer| !layer.name.starts_with('*'))
@@ -1256,7 +1256,7 @@ impl OpenCADStudio {
                 .collect();
             let all_layers: Vec<String> = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .iter()
                 .filter(|layer| !layer.name.starts_with('*'))
@@ -1281,7 +1281,7 @@ impl OpenCADStudio {
             let reasons: Vec<String> = layers
                 .iter()
                 .map(|(name, objects)| {
-                    let layer = self.tabs[i].scene.document.layers.get(name);
+                    let layer = self.tabs[i].scene.session.document.layers.get(name);
                     match (&reason_field, &label, layer) {
                         (Some(field), Some(label), Some(layer)) => {
                             use crate::filter::PropertySource;
@@ -1315,7 +1315,7 @@ impl OpenCADStudio {
         let mut by_layer = std::collections::BTreeMap::<String, usize>::new();
         let mut focused: Vec<Handle> = Vec::new();
         for h in &matches {
-            let Some(entity) = scene.document.get_entity(*h) else {
+            let Some(entity) = scene.session.document.get_entity(*h) else {
                 continue;
             };
             let type_name = crate::entities::traits::entity_type_name(entity).to_string();
@@ -1543,7 +1543,7 @@ mod tests {
         for name in ["FAL-KULSO", "AJTO"] {
             let _ = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .add(document::tables::Layer::new(name));
         }
@@ -2000,7 +2000,7 @@ mod tests {
         assert!(app.filter_dialog.is_none());
         assert!(app.tabs[i].active_cmd.is_some(), "ERASE is back");
         let _ = app.update(Message::CommandFinalize);
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         assert!(doc.get_entity(handles[1]).is_none(), "the circle is erased");
         assert!(doc.get_entity(handles[0]).is_some() && doc.get_entity(handles[2]).is_some());
     }

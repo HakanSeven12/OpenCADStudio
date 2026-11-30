@@ -24,7 +24,7 @@ use crate::ui::style::anno_object_scale::AnnoObjectMsg;
         let (mut app, i) = app_with_target();
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut("0")
             .expect("layer 0 exists")

@@ -5630,18 +5630,18 @@ mod picture_preview_tests {
         let mut table = document::entities::Table::new(document::types::Vector3::ZERO, 1, 1);
         table.set_cell_text(0, 0, "original");
         let handle = scene
-            .document
+            .session.document
             .add_entity(EntityType::Table(Box::new(table)))
             .unwrap();
-        let before: Vec<_> = scene.document.entities().cloned().collect();
+        let before: Vec<_> = scene.session.document.entities().cloned().collect();
         scene.set_command_preview_hidden(&[handle]);
         assert_eq!(
-            scene.document.entities().cloned().collect::<Vec<_>>(),
+            scene.session.document.entities().cloned().collect::<Vec<_>>(),
             before
         );
         scene.set_command_preview_hidden(&[]);
         assert_eq!(
-            scene.document.entities().cloned().collect::<Vec<_>>(),
+            scene.session.document.entities().cloned().collect::<Vec<_>>(),
             before
         );
     }

@@ -15,7 +15,7 @@ mod mission_m025_tests {
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_annotation_scale,
             "1:75"
@@ -112,12 +112,12 @@ mod mission_m027_tests {
             )));
         app.tabs[tab].scene.select_entity(line, false);
 
-        let before = format!("{:?}", app.tabs[tab].scene.document.get_entity(line));
+        let before = format!("{:?}", app.tabs[tab].scene.session.document.get_entity(line));
         let _ = app.run_command_line("ANNOUPDATE");
         let output = all_output(&app);
         assert!(output.contains("Select objects:"), "{output}");
         assert_eq!(
-            format!("{:?}", app.tabs[tab].scene.document.get_entity(line)),
+            format!("{:?}", app.tabs[tab].scene.session.document.get_entity(line)),
             before
         );
     }
@@ -176,7 +176,7 @@ mod mission_m029_tests {
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_annotation_scale,
             "1:75"
@@ -222,7 +222,7 @@ mod mission_m051_tests {
     fn masks(app: &OpenCADStudio) -> Vec<document::Handle> {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, document::EntityType::Wipeout(_)))
             .map(|entity| entity.common().handle)
@@ -265,7 +265,7 @@ mod mission_m051_tests {
         app.tabs[i].scene.select_entity(text, false);
         let record = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(text)
             .unwrap()
             .common()
@@ -294,7 +294,7 @@ mod mission_m051_tests {
             all_output(&app)
         );
         assert_eq!(
-            crate::io::drawing_variable(&app.tabs[i].scene.document, "TEXTMASKOFFSET").as_deref(),
+            crate::io::drawing_variable(&app.tabs[i].scene.session.document, "TEXTMASKOFFSET").as_deref(),
             Some("0.5")
         );
         app.tabs[i].scene.select_entity(text, false);
@@ -429,7 +429,7 @@ mod mission_m062_tests {
                 Vector3::ZERO,
                 Vector3::new(100.0, 100.0, 0.0),
             )));
-        let layout = app.tabs[i].scene.current_layout.clone();
+        let layout = app.tabs[i].scene.session.current_layout.clone();
         let (_path_guard, path) = temp_dwf("current");
 
         let _ = app.run_command_line(&format!("EXPORTDWF {}", path.display()));
@@ -611,7 +611,7 @@ mod mission_m042_tests {
     }
 
     fn text_value(app: &OpenCADStudio, handle: document::Handle) -> String {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Text(text)) => text.value.clone(),
             Some(document::EntityType::MText(text)) => text.value.clone(),
             _ => panic!("text host disappeared"),
@@ -623,7 +623,7 @@ mod mission_m042_tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.tabs[i].scene.document.source_path = Some(r"C:\work\TITLEBLOCK.dwg".to_string());
+        app.tabs[i].scene.session.document.source_path = Some(r"C:\work\TITLEBLOCK.dwg".to_string());
         let text = add_text(&mut app);
 
         let _ = app.run_command_line(&format!("-FIELD {:X} FILENAME", text.value()));
@@ -631,13 +631,13 @@ mod mission_m042_tests {
         let output = all_output(&app);
         assert!(output.contains(r"\AcVar Filename"), "{output}");
         assert_eq!(text_value(&app, text), "TITLEBLOCK.dwg", "{output}");
-        let (code, _) = crate::entities::field::whole_text_field(&app.tabs[i].scene.document, text)
+        let (code, _) = crate::entities::field::whole_text_field(&app.tabs[i].scene.session.document, text)
             .expect("the text must carry a field expression");
         assert!(code.contains("Filename"), "{code}");
 
-        app.tabs[i].scene.document.source_path = Some(r"C:\work\PLAN.dwg".to_string());
+        app.tabs[i].scene.session.document.source_path = Some(r"C:\work\PLAN.dwg".to_string());
         let (changed, _) = crate::entities::field::update_fields(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             32,
             Some(&[text]),
         );
@@ -705,7 +705,7 @@ mod mission_m055_tests {
         let layout_block = app.tabs[i].scene.current_layout_block_handle_pub();
         let mut rects: Vec<(i64, i64, i64, i64)> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Viewport(vp)
@@ -742,7 +742,7 @@ mod mission_m055_tests {
         let layout_block = app.tabs[i].scene.current_layout_block_handle_pub();
         let two: Vec<document::Handle> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Viewport(vp)
@@ -833,7 +833,7 @@ mod mission_m058_tests {
         let layout_block = app.tabs[i].scene.current_layout_block_handle_pub();
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Viewport(vp)
@@ -847,7 +847,7 @@ mod mission_m058_tests {
     }
 
     fn vp(app: &OpenCADStudio, handle: document::Handle) -> &document::entities::Viewport {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Viewport(vp)) => vp,
             _ => panic!("viewport missing"),
         }
@@ -867,13 +867,13 @@ mod mission_m058_tests {
 
         let ((x0, y0), (x1, y1)) = app.tabs[i].scene.printable_area_limits().unwrap();
         if let Some(document::EntityType::Viewport(vp)) =
-            app.tabs[i].scene.document.get_entity_mut(target)
+            app.tabs[i].scene.session.document.get_entity_mut(target)
         {
             vp.custom_scale = 0.02; // 1:50
             vp.view_height = 0.0;
             vp.status.locked = true;
         }
-        app.tabs[i].scene.active_viewport = Some(target);
+        app.tabs[i].scene.session.active_viewport = Some(target);
         let before = vp(&app, target).clone();
         let other_before = vp(&app, other).clone();
 
@@ -914,7 +914,7 @@ mod mission_m058_tests {
                 .abs()
                 < 1e-9
         );
-        assert_eq!(app.tabs[i].scene.active_viewport, Some(target));
+        assert_eq!(app.tabs[i].scene.session.active_viewport, Some(target));
         let other_after = vp(&app, other);
         assert!((other_after.width - other_before.width).abs() < 1e-9);
         assert!((other_after.center.x - other_before.center.x).abs() < 1e-9);
@@ -957,7 +957,7 @@ mod mission_m059_tests {
 
     fn set_sheet(app: &mut OpenCADStudio, width: f64, height: f64, style: &str) {
         let i = app.active_tab;
-        let layout = app.tabs[i].scene.current_layout.clone();
+        let layout = app.tabs[i].scene.session.current_layout.clone();
         let mut ps = app.tabs[i]
             .scene
             .effective_plot_settings()
@@ -1121,7 +1121,7 @@ mod mission_m061_tests {
         app.tabs[i].scene.initialize_layout_page_setup("Sheet1");
         app.tabs[i].scene.set_current_layout("Sheet1".into());
         app.tabs[i].scene.load_current_layout_state();
-        let layout = app.tabs[i].scene.current_layout.clone();
+        let layout = app.tabs[i].scene.session.current_layout.clone();
         let mut ps = app.tabs[i].scene.effective_plot_settings().unwrap();
         ps.paper_size = "ISO_A3_(297.00_x_420.00_MM)".to_string();
         ps.paper_width = 297.0;
@@ -1204,11 +1204,11 @@ mod mission_m070_tests {
         let mut record = document::tables::BlockRecord::new("PLAN");
         record.flags.is_xref = true;
         record.xref_path = "plan.dwg".to_string();
-        record.handle = app.tabs[i].scene.document.allocate_handle();
+        record.handle = app.tabs[i].scene.session.document.allocate_handle();
         let key = record.handle.value();
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .add(record)
             .unwrap();
@@ -1229,20 +1229,20 @@ mod mission_m070_tests {
         assert!(output.contains("layer WALLS -> PLAN$0$WALLS"), "{output}");
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("PLAN$0$WALLS")
             .is_some());
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("PLAN$0$HIDDEN")
             .is_none());
         assert!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get("PLAN")
                 .unwrap()
@@ -1255,21 +1255,21 @@ mod mission_m070_tests {
         assert!(output.contains("block TITLE -> PLAN$0$TITLE"), "{output}");
         let block = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PLAN$0$TITLE")
             .expect("bound block")
             .clone();
         let owned = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| entity.common().owner_handle == block.handle)
             .count();
         assert_eq!(owned, 2, "{output}");
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .text_styles
             .get("PLAN$0$NOTE")
             .is_some());
@@ -1299,7 +1299,7 @@ mod mission_m070_tests {
         assert!(all_output(&app).contains("no reference matches 'GHOST'"));
         assert!(!app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .names()
             .any(|name| name.contains("$0$")));
@@ -1317,14 +1317,14 @@ mod mission_m076_tests {
     fn add_layer(app: &mut OpenCADStudio, name: &str) {
         let i = app.active_tab;
         let mut layer = document::tables::Layer::new(name);
-        layer.handle = app.tabs[i].scene.document.allocate_handle();
-        app.tabs[i].scene.document.layers.add(layer).unwrap();
+        layer.handle = app.tabs[i].scene.session.document.allocate_handle();
+        app.tabs[i].scene.session.document.layers.add(layer).unwrap();
     }
 
     fn layer_off(app: &OpenCADStudio, name: &str) -> bool {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get(name)
             .expect("layer")
@@ -1336,7 +1336,7 @@ mod mission_m076_tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut(name)
             .expect("layer")
@@ -1348,7 +1348,7 @@ mod mission_m076_tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut(name)
             .expect("layer")
@@ -1358,7 +1358,7 @@ mod mission_m076_tests {
     fn layer_color(app: &OpenCADStudio, name: &str) -> document::types::Color {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get(name)
             .expect("layer")
@@ -1435,26 +1435,26 @@ mod mission_m076_tests {
         let _ = app.run_command_line("-LAYERSTATE RENAME OLD-NAME NEW-NAME");
         assert!(app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layer_state("NEW-NAME")
             .is_some());
         assert!(app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layer_state("OLD-NAME")
             .is_none());
 
         let _ = app.run_command_line("-LAYERSTATE DELETE NEW-NAME");
         assert!(app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layer_state("NEW-NAME")
             .is_none());
         let task = app.run_command_line(&format!("-LAYERSTATE IMPORT {}", path.display()));
         app.drive_headless_task(task).expect("the read task");
         let imported = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layer_state("OLD-NAME")
             .expect("the exported state returns from the file");
         assert_eq!(imported.layers.len(), 2, "layer 0 and WALLS");
@@ -1486,8 +1486,8 @@ mod mission_m078_tests {
     fn add_layer(app: &mut OpenCADStudio, name: &str) {
         let i = app.active_tab;
         let mut layer = document::tables::Layer::new(name);
-        layer.handle = app.tabs[i].scene.document.allocate_handle();
-        app.tabs[i].scene.document.layers.add(layer).unwrap();
+        layer.handle = app.tabs[i].scene.session.document.allocate_handle();
+        app.tabs[i].scene.session.document.layers.add(layer).unwrap();
     }
 
     fn add_line(app: &mut OpenCADStudio, layer: &str) {
@@ -1502,7 +1502,7 @@ mod mission_m078_tests {
     fn line_layers(app: &OpenCADStudio) -> Vec<String> {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Line(_) => Some(entity.common().layer.clone()),
@@ -1553,9 +1553,9 @@ mod mission_m078_tests {
             line_layers(&app),
             vec!["WALLS".to_string(), "0".to_string()]
         );
-        assert!(app.tabs[i].scene.document.layers.get("WALLS").is_some());
+        assert!(app.tabs[i].scene.session.document.layers.get("WALLS").is_some());
         assert!(
-            app.tabs[i].scene.document.layers.get("A-WALL").is_none(),
+            app.tabs[i].scene.session.document.layers.get("A-WALL").is_none(),
             "the empty source layer is purged"
         );
         assert!(
@@ -1632,7 +1632,7 @@ mod mission_m078_tests {
         assert_eq!(line_layers(&app), vec!["A-WALL".to_string()]);
         assert!(app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get("A-WALL")
             .is_some());

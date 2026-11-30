@@ -35,7 +35,7 @@ impl super::Scene {
     pub fn construction_revealed(&self, handle: Handle) -> bool {
         self.block_edit.block_edit_block.is_some_and(|definition| {
             !self.visibility.block_construction_hidden.contains(&definition)
-                && self.document.get_entity(handle).is_some_and(|entity| {
+                && self.session.document.get_entity(handle).is_some_and(|entity| {
                     entity.common().owner_handle == definition && is_construction(entity.common())
                 })
         })
@@ -43,7 +43,7 @@ impl super::Scene {
 
     fn construction_member_handles(&self, definition: Handle) -> Vec<Handle> {
         if let Some(record) = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|r| r.handle == definition && !r.entity_handles.is_empty())
@@ -53,14 +53,14 @@ impl super::Scene {
                 .iter()
                 .copied()
                 .filter(|&h| {
-                    self.document.get_entity(h).is_some_and(|e| {
+                    self.session.document.get_entity(h).is_some_and(|e| {
                         let common = e.common();
                         common.owner_handle == definition && is_construction(common)
                     })
                 })
                 .collect()
         } else {
-            self.document
+            self.session.document
                 .entities()
                 .filter_map(|e| {
                     let common = e.common();

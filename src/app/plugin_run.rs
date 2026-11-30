@@ -343,11 +343,11 @@ mod tests {
     #[test]
     fn new_commands_are_refused_while_a_plugin_command_runs() {
         let mut app = app_running("EX_RUN ALL");
-        let entities = app.tabs[app.active_tab].scene.document.entities().count();
+        let entities = app.tabs[app.active_tab].scene.session.document.entities().count();
         let _ = app.run_command_line("CIRCLE 0,0 5");
         assert!(last_error(&app).contains("EX_RUN"), "{}", last_error(&app));
         assert_eq!(
-            app.tabs[app.active_tab].scene.document.entities().count(),
+            app.tabs[app.active_tab].scene.session.document.entities().count(),
             entities,
             "the refused command drew nothing"
         );
@@ -389,13 +389,13 @@ mod tests {
     fn the_lines_after_the_command_run_once_it_ends() {
         let mut app = app_running("EX_RUN");
         app.plugin_run_then(VecDeque::from(["CIRCLE 0,0 5".to_string()]), false);
-        let before = app.tabs[app.active_tab].scene.document.entities().count();
+        let before = app.tabs[app.active_tab].scene.session.document.entities().count();
         let tab = app.active_tab;
         let _ = app.finish_plugin_run(tab, Some(true));
         assert!(!app.plugin_running());
         assert!(!app.script_busy());
         assert_eq!(
-            app.tabs[app.active_tab].scene.document.entities().count(),
+            app.tabs[app.active_tab].scene.session.document.entities().count(),
             before + 1,
             "the waiting line ran"
         );

@@ -13,11 +13,11 @@ fn orientation_parameter_batch_numeric_rotation_local_history_save_and_parent_un
     .into_iter()
     .enumerate()
     {
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let _ = app.dispatch_command(&format!("BPARAMETER {kind}"));
         for text in &inputs[..inputs.len() - 1] {
             feed(&mut app, text);
-            assert_eq!(app.tabs[i].scene.document, before, "incomplete placement");
+            assert_eq!(app.tabs[i].scene.session.document, before, "incomplete placement");
         }
         feed(&mut app, inputs.last().unwrap());
         assert_eq!(orientation_parameter_count(&app), index + 1, "{kind}");
@@ -30,12 +30,12 @@ fn orientation_parameter_batch_numeric_rotation_local_history_save_and_parent_un
     }
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let p = &crate::scene::block_orientation_parameter::parameters(
-        &app.tabs[i].scene.document,
+        &app.tabs[i].scene.session.document,
         definition,
     )[0];
     assert!((p.native.definition_end_point - Vector3::new(0.0, 2.0, 0.0)).length() < 1e-10);
     assert_eq!(p.reference, Vector3::new(2.0, 0.0, 0.0));
-    let editor = app.tabs[i].scene.document.clone();
+    let editor = app.tabs[i].scene.session.document.clone();
     let _ = app.dispatch_command("BTESTBLOCK");
     assert!(app.tabs[app.active_tab]
         .active_block_edit_session()
@@ -43,16 +43,16 @@ fn orientation_parameter_batch_numeric_rotation_local_history_save_and_parent_un
     assert_eq!(
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities_in_block("EDIT_ME")
             .count(),
         1
     );
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
-    assert_eq!(app.tabs[i].scene.document, editor);
+    assert_eq!(app.tabs[i].scene.session.document, editor);
     let _ = app.run_command_line("UCS ORIGIN 1,2,0");
     for p in crate::scene::block_orientation_parameter::parameters(
-        &app.tabs[i].scene.document,
+        &app.tabs[i].scene.session.document,
         definition,
     ) {
         assert_eq!(
@@ -74,7 +74,7 @@ fn orientation_parameter_chooser_cancels_invalid_picks_and_rotation_default_angl
     let (mut app, reference) = fixture();
     begin(&mut app, reference);
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for (kind, maximum) in [("R", 2), ("A", 1), ("F", 2)] {
         for picks in 0..=maximum {
             let _ = app.dispatch_command("BPARAMETER");
@@ -82,20 +82,20 @@ fn orientation_parameter_chooser_cancels_invalid_picks_and_rotation_default_angl
             if picks > 0 {
                 feed(&mut app, "0,0");
                 feed(&mut app, "0,0");
-                assert_eq!(app.tabs[i].scene.document, before);
+                assert_eq!(app.tabs[i].scene.session.document, before);
             }
             if picks > 1 {
                 feed(&mut app, "0,2");
             }
             let _ = app.update(Message::CommandEscape);
-            assert_eq!(app.tabs[i].scene.document, before);
+            assert_eq!(app.tabs[i].scene.session.document, before);
             assert!(app.tabs[i].history.undo_stack.is_empty());
         }
     }
     let _ = app.dispatch_command("BPARAMETER ROTATION");
     feed(&mut app, "0,0");
     feed(&mut app, "-2");
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     feed(&mut app, "2");
     feed(&mut app, "");
     feed(&mut app, "5,5");
@@ -127,7 +127,7 @@ fn rotation_parameter_accepts_a_base_angle_option() {
     let near = |value: Vector3, x: f64, y: f64| (value - Vector3::new(x, y, 0.0)).length() < 1e-9;
     let parameter = |app: &OpenCADStudio, index: usize| {
         let mut all = crate::scene::block_orientation_parameter::parameters(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             definition,
         );
         let placed = all.swap_remove(index);
@@ -167,14 +167,14 @@ fn rotation_parameter_accepts_a_base_angle_option() {
         .unwrap()
         .options()
         .is_empty());
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for (invalid, error) in [
         ("inf", "Specify a finite base angle."),
         ("0,0", "Specify a finite nonzero base angle direction."),
     ] {
         app.command_line.last_error = None;
         feed(&mut app, invalid);
-        assert_eq!(app.tabs[i].scene.document, before, "{invalid}");
+        assert_eq!(app.tabs[i].scene.session.document, before, "{invalid}");
         assert_eq!(app.command_line.last_error.as_deref(), Some(error));
         assert!(
             prompt(&app).contains("Specify base angle <0>:"),
@@ -184,7 +184,7 @@ fn rotation_parameter_accepts_a_base_angle_option() {
     }
     feed(&mut app, "30");
     assert_eq!(
-        app.tabs[i].scene.document, before,
+        app.tabs[i].scene.session.document, before,
         "the base angle alone does not place the parameter"
     );
     assert!(
@@ -293,7 +293,7 @@ fn rotation_parameter_takes_a_label_location_and_a_grip_count() {
     };
     let placed = |app: &OpenCADStudio| {
         crate::scene::block_orientation_parameter::parameters(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             definition,
         )
         .into_iter()
@@ -311,10 +311,10 @@ fn rotation_parameter_takes_a_label_location_and_a_grip_count() {
     let _ = app.dispatch_command("BPARAMETER ROTATION");
     feed(&mut app, "0,0");
     feed(&mut app, "2");
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     feed(&mut app, "");
     assert_eq!(
-        app.tabs[i].scene.document, before,
+        app.tabs[i].scene.session.document, before,
         "the default angle asks for the label"
     );
     assert!(
@@ -323,7 +323,7 @@ fn rotation_parameter_takes_a_label_location_and_a_grip_count() {
         prompt(&app)
     );
     feed(&mut app, "-4,0");
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert!(
         prompt(&app).contains("Enter number of grips [0/1] <1>:"),
         "{}",
@@ -332,7 +332,7 @@ fn rotation_parameter_takes_a_label_location_and_a_grip_count() {
     for invalid in ["2", "-1", "four", "1,8"] {
         app.command_line.last_error = None;
         feed(&mut app, invalid);
-        assert_eq!(app.tabs[i].scene.document, before, "{invalid}");
+        assert_eq!(app.tabs[i].scene.session.document, before, "{invalid}");
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some("Enter the number of grips: 0 or 1."),
@@ -345,7 +345,7 @@ fn rotation_parameter_takes_a_label_location_and_a_grip_count() {
     assert_eq!(orientation_parameter_count(&app), 1);
     let first = placed(&app)[0];
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, first.0),
+        config::count(&app.tabs[i].scene.session.document, definition, first.0),
         Some(1)
     );
     assert!(
@@ -369,7 +369,7 @@ fn rotation_parameter_takes_a_label_location_and_a_grip_count() {
     assert_eq!(orientation_parameter_count(&app), 2);
     let second = placed(&app)[1];
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, second.0),
+        config::count(&app.tabs[i].scene.session.document, definition, second.0),
         Some(0)
     );
     assert!(
@@ -392,7 +392,7 @@ fn orientation_parameter_stale_context_and_invalid_result_do_not_start_history()
     let i = app.active_tab;
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let id = app.tabs[i].id;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for (document_id, end) in [
         (id + 1, glam::DVec3::Y),
         (id, glam::DVec3::ZERO),
@@ -412,7 +412,7 @@ fn orientation_parameter_stale_context_and_invalid_result_do_not_start_history()
                 options: Default::default(),
             },
         );
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         assert!(app.tabs[i].history.undo_stack.is_empty());
     }
 }

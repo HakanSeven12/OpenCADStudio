@@ -28,7 +28,7 @@ impl OpenCADStudio {
         let path = match extent {
             ExtrudeExtent::Path(handle) => self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .cloned()
                 .map(|entity| (handle, entity)),
@@ -47,7 +47,7 @@ impl OpenCADStudio {
         let mut consumed = Vec::new();
         let mut failed = 0usize;
         for handle in &handles {
-            let Some(entity) = self.tabs[i].scene.document.get_entity(*handle).cloned() else {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() else {
                 failed += 1;
                 continue;
             };
@@ -127,7 +127,7 @@ impl OpenCADStudio {
                         _ => (direction.length(), Some(direction)),
                     };
                     link_surface_sources(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         created,
                         &SurfaceSources::Extrude {
                             profile: *handle,
@@ -240,7 +240,7 @@ impl OpenCADStudio {
         let mut self_intersections = 0usize;
         for handle in handles {
             let Some(document::EntityType::Surface(surface)) =
-                self.tabs[i].scene.document.get_entity(handle)
+                self.tabs[i].scene.session.document.get_entity(handle)
             else {
                 failed += 1;
                 continue;
@@ -373,7 +373,7 @@ impl OpenCADStudio {
         let mut associative_sources = Vec::new();
         let mut consumed = Vec::new();
         for handle in &editable_handles {
-            let Some(entity) = self.tabs[i].scene.document.get_entity(*handle).cloned() else {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() else {
                 failed += 1;
                 continue;
             };
@@ -399,7 +399,7 @@ impl OpenCADStudio {
                         link_surface_sources, SurfaceSources,
                     };
                     link_surface_sources(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         created,
                         &SurfaceSources::Revolve {
                             profile: *handle,
@@ -497,7 +497,7 @@ impl OpenCADStudio {
         use crate::scene::model::sweep_model;
         let delete_objects = self.delete_objects;
         let delete_profiles = delete_objects != 0;
-        let path = self.tabs[i].scene.document.get_entity(path_handle).cloned();
+        let path = self.tabs[i].scene.session.document.get_entity(path_handle).cloned();
         let mut profiles = Vec::new();
         let mut failed = 0usize;
         for handle in handles {
@@ -505,7 +505,7 @@ impl OpenCADStudio {
                 failed += 1;
                 continue;
             }
-            if let Some(entity) = self.tabs[i].scene.document.get_entity(handle).cloned() {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity(handle).cloned() {
                 profiles.push((handle, entity));
             } else {
                 failed += 1;
@@ -587,7 +587,7 @@ impl OpenCADStudio {
                 let created =
                     self.add_surface_model(sweep_model::swept_surface_entity(&record), body);
                 sweep_model::link_sweep_expressions(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     created,
                     &expressions,
                 );
@@ -602,7 +602,7 @@ impl OpenCADStudio {
                         ..picked
                     };
                     sweep_model::link_sweep_sources(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         created,
                         handle,
                         path_handle,
@@ -698,7 +698,7 @@ impl OpenCADStudio {
             .filter_map(|handle| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handle)
                     .cloned()
                     .map(|entity| (handle, entity))
@@ -761,7 +761,7 @@ impl OpenCADStudio {
                                 && path.is_none()
                         }) {
                             crate::scene::model::surface_sources::link_surface_sources(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 handle,
                                 &crate::scene::model::surface_sources::SurfaceSources::Loft {
                                     sections: single,

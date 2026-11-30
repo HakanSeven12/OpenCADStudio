@@ -124,7 +124,7 @@ impl OpenCADStudio {
     ) -> usize {
         // Clone + dep-capture live in the shared kernel; storage stays here.
         let (entities, deps) = super::super::command_driver::copy_to_clipboard_kernel(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             handles,
         );
         let count = entities.len();
@@ -237,7 +237,7 @@ impl OpenCADStudio {
         picture: Option<crate::io::ole_embed::EmbeddedImage>,
     ) -> Box<dyn CadCommand> {
         use crate::modules::draw::clipboard::pastespec;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let defaults = crate::scene::creation_style::current_text_defaults(document);
         let table = text
             .and_then(pastespec::grid_cells)
@@ -272,12 +272,12 @@ impl OpenCADStudio {
             state.empty_prompt = false;
             let mut wires = Vec::new();
             for handle in &state.selected_handles {
-                match scene.document.get_entity(*handle) {
+                match scene.session.document.get_entity(*handle) {
                     // A reference is drawn from its definition, placed by the
                     // reference's transform.
                     Some(document::EntityType::Insert(insert)) => {
                         let base = crate::scene::render_graph::block_base_point(
-                            &scene.document,
+                            &scene.session.document,
                             &insert.block_name,
                         );
                         let xform =
@@ -327,19 +327,19 @@ impl OpenCADStudio {
                     if nums.len() >= 2 {
                         let z = nums.get(2).copied().unwrap_or(0.0);
                         let pt = document::types::Vector3::new(nums[0], nums[1], z);
-                        let is_paper = self.tabs[i].scene.current_layout != "Model";
+                        let is_paper = self.tabs[i].scene.session.current_layout != "Model";
                         self.push_undo_snapshot(i, "BASE");
                         if is_paper {
                             self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .header
                                 .paper_space_insertion_base = pt;
                             self.tabs[i].scene.persist_current_layout_state();
                         } else {
                             self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .header
                                 .model_space_insertion_base = pt;
                         }
@@ -382,7 +382,7 @@ impl OpenCADStudio {
                     self.tabs[i].active_cmd = Some(Box::new(cmd));
                 } else {
                     let base = super::super::helpers::entities_lower_left_by_bbox(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &handles,
                     );
                     let count = self.copy_entities_to_clipboard(i, &handles, base);
@@ -470,7 +470,7 @@ impl OpenCADStudio {
                     self.tabs[i].active_cmd = Some(Box::new(cmd));
                 } else {
                     let base = super::super::helpers::entities_lower_left_by_bbox(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &handles,
                     );
                     let (count, svg) = self.cut_entities_to_clipboard(i, &handles, base, "CUTCLIP");
@@ -515,7 +515,7 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("ARRAYEDIT_SOURCE:") => {
                 let handle =
                     document::Handle::new(cmd["ARRAYEDIT_SOURCE:".len()..].parse().unwrap_or(0));
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let source = crate::scene::assoc_array::array_of_insert(document, handle).and_then(
                     |array| {
                         document
@@ -551,7 +551,7 @@ impl OpenCADStudio {
                     })
                     .collect();
                 let Some(array) =
-                    assoc_array::array_of_insert(&self.tabs[i].scene.document, handle)
+                    assoc_array::array_of_insert(&self.tabs[i].scene.session.document, handle)
                 else {
                     self.command_line.push_error(
                         crate::t!("ARRAYEDIT: the selected object is not an associative array.")
@@ -560,7 +560,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 };
                 let location = points.first().and_then(|p| {
-                    assoc_array::nearest_item(&self.tabs[i].scene.document, &array, *p)
+                    assoc_array::nearest_item(&self.tabs[i].scene.session.document, &array, *p)
                 });
                 self.push_undo_snapshot(i, "ARRAYEDIT");
                 let scene = &mut self.tabs[i].scene;
@@ -671,13 +671,13 @@ impl OpenCADStudio {
                             let scene = &mut self.tabs[i].scene;
                             for (root, source, target) in remaps {
                                 super::super::command_driver::remap_ext_subtree_reference(
-                                    &mut scene.document,
+                                    &mut scene.session.document,
                                     root,
                                     source,
                                     target,
                                 );
                                 crate::scene::annotative::translate_annotation_contexts(
-                                    &mut scene.document,
+                                    &mut scene.session.document,
                                     target,
                                     -base,
                                 );
@@ -719,8 +719,8 @@ impl OpenCADStudio {
                     .map(|(h, _)| h)
                     .collect();
                 let existing_names = self.tabs[i].scene.custom_block_names();
-                let default_unit = self.tabs[i].scene.document.header.insertion_units;
-                let precision = self.tabs[i].scene.document.header.linear_unit_precision;
+                let default_unit = self.tabs[i].scene.session.document.header.insertion_units;
+                let precision = self.tabs[i].scene.session.document.header.linear_unit_precision;
                 self.block_definition = Some(
                     crate::ui::window::block_definition::BlockDefinitionState::new(
                         existing_names,
@@ -854,8 +854,8 @@ impl OpenCADStudio {
                         let preview = self.tabs[i].scene.block_preview_wires(&name);
                         let mut cmd =
                             InsertBlockCommand::classic_for_block(name.clone(), preview, units);
-                        if let Some(record) = self.tabs[i].scene.document.block_records.get(&name) {
-                            let doc = &self.tabs[i].scene.document;
+                        if let Some(record) = self.tabs[i].scene.session.document.block_records.get(&name) {
+                            let doc = &self.tabs[i].scene.session.document;
                             cmd.set_insertion_points(
                                 crate::scene::render_graph::block_base_point(doc, &name),
                                 crate::scene::block_grips::insertion_points(doc, record.handle),
@@ -893,7 +893,7 @@ impl OpenCADStudio {
             // ATTSYNC <block>: the named block, without prompts.
             cmd if cmd.starts_with("ATTSYNC ") => {
                 let arg = cmd.trim_start_matches("ATTSYNC").trim().to_string();
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let table = crate::modules::insert::block_cmdline::BlockTable::of(document);
                 match table
                     .attributed
@@ -1019,7 +1019,7 @@ impl OpenCADStudio {
                     XclipCommand::new()
                 } else {
                     let clipped = inserts.iter().any(|h| {
-                        crate::scene::pick::xclip::filter_handle(&self.tabs[i].scene.document, *h)
+                        crate::scene::pick::xclip::filter_handle(&self.tabs[i].scene.session.document, *h)
                             .is_some()
                     });
                     XclipCommand::for_inserts(inserts, clipped)
@@ -1045,7 +1045,7 @@ impl OpenCADStudio {
                 if verb == "PDFATTACH" && rest.is_empty() && crate::sys::file_dia() {
                     return Some(Task::done(Message::PdfAttachPick));
                 }
-                let insunits = self.tabs[i].scene.document.header.insertion_units;
+                let insunits = self.tabs[i].scene.session.document.header.insertion_units;
                 let mut command =
                     crate::modules::insert::pdf_attach::PdfAttachCommand::new(insunits);
                 if !rest.is_empty() {
@@ -1076,8 +1076,8 @@ impl OpenCADStudio {
                     .map(|(h, _)| h)
                     .collect();
                 let existing_blocks = self.tabs[i].scene.custom_block_names();
-                let default_unit = self.tabs[i].scene.document.header.insertion_units;
-                let precision = self.tabs[i].scene.document.header.linear_unit_precision;
+                let default_unit = self.tabs[i].scene.session.document.header.insertion_units;
+                let precision = self.tabs[i].scene.session.document.header.linear_unit_precision;
                 // "new block" in the drawing's folder, or in Documents for an
                 // unsaved drawing; the file type is added when it is written.
                 let folder = self.tabs[i]
@@ -1187,7 +1187,7 @@ impl OpenCADStudio {
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                     .unwrap_or_else(|| std::path::PathBuf::from("."));
                 let entries = crate::io::xref::collect_entries_with_prev(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &base_dir,
                     self.tabs[i].xref_unloaded.as_set(),
                     &self.tabs[i].xref_stat_cache.0,
@@ -1269,7 +1269,7 @@ impl OpenCADStudio {
                 }
                 if requests.is_empty() {
                     match crate::io::xref::xbind_list(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         entry.key,
                         &base_dir,
                     ) {
@@ -1296,7 +1296,7 @@ impl OpenCADStudio {
                 }
                 self.push_undo_snapshot(i, "XBIND");
                 match crate::io::xref::xbind_symbols(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     entry.key,
                     &base_dir,
                     &requests,
@@ -1433,7 +1433,7 @@ impl OpenCADStudio {
                             .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                             .unwrap_or_else(|| std::path::PathBuf::from("."));
                         let entries = crate::io::xref::collect_entries_with_prev(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             &base_dir,
                             self.tabs[i].xref_unloaded.as_set(),
                             &self.tabs[i].xref_stat_cache.0,
@@ -1456,7 +1456,7 @@ impl OpenCADStudio {
                             let mut image_keys: Vec<u64> = Vec::new();
                             let reload_keys: Vec<u64> = {
                                 let entries = crate::io::xref::collect_entries_with_prev(
-                                    &self.tabs[i].scene.document,
+                                    &self.tabs[i].scene.session.document,
                                     base_dir,
                                     self.tabs[i].xref_unloaded.as_set(),
                                     &self.tabs[i].xref_stat_cache.0,
@@ -1514,7 +1514,7 @@ impl OpenCADStudio {
                             let handles: rustc_hash::FxHashSet<document::types::Handle> = self.tabs
                                 [i]
                                 .scene
-                                .document
+                                .session.document
                                 .block_records
                                 .iter()
                                 .filter(|br| reload_keys.contains(&br.handle.value()))
@@ -1522,7 +1522,7 @@ impl OpenCADStudio {
                                 .collect();
                             let xref_session = self.tabs[i].ifccad_session.clone();
                             let infos = crate::io::xref::resolve_xrefs_for_keys_in_session(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 base_dir,
                                 &handles,
                                 xref_session.as_ref(),
@@ -1530,7 +1530,7 @@ impl OpenCADStudio {
                             // Targeted reload updates only the selected rows.
                             {
                                 let fresh = crate::io::xref::collect_entries_with_prev(
-                                    &self.tabs[i].scene.document,
+                                    &self.tabs[i].scene.session.document,
                                     base_dir,
                                     self.tabs[i].xref_unloaded.as_set(),
                                     &self.tabs[i].xref_stat_cache.0,
@@ -1586,7 +1586,7 @@ impl OpenCADStudio {
                         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                         .unwrap_or_else(|| std::path::PathBuf::from("."));
                     let entries = crate::io::xref::collect_entries_with_prev(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &base_dir,
                         self.tabs[i].xref_unloaded.as_set(),
                         &self.tabs[i].xref_stat_cache.0,
@@ -1615,7 +1615,7 @@ impl OpenCADStudio {
                                 continue;
                             }
                             match crate::io::xref::unload_reference(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 e.key,
                             ) {
                                 Ok(name) => {
@@ -1643,7 +1643,7 @@ impl OpenCADStudio {
                         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                         .unwrap_or_else(|| std::path::PathBuf::from("."));
                     let entries = crate::io::xref::collect_entries_with_prev(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &base_dir,
                         self.tabs[i].xref_unloaded.as_set(),
                         &self.tabs[i].xref_stat_cache.0,
@@ -1672,7 +1672,7 @@ impl OpenCADStudio {
                                 continue;
                             }
                             match crate::io::xref::detach_reference(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 e.key,
                             ) {
                                 Ok(name) => {
@@ -1723,7 +1723,7 @@ impl OpenCADStudio {
                         } else {
                             self.push_undo_snapshot(i, "XREF-PATH");
                             let n = crate::io::xref::replace_path_prefix(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 &old,
                                 &new,
                             );
@@ -1756,7 +1756,7 @@ impl OpenCADStudio {
                                 .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                                 .unwrap_or_else(|| std::path::PathBuf::from("."));
                             let entries = crate::io::xref::collect_entries_with_prev(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                                 &base_dir,
                                 self.tabs[i].xref_unloaded.as_set(),
                                 &self.tabs[i].xref_stat_cache.0,
@@ -1776,7 +1776,7 @@ impl OpenCADStudio {
                                 let mut done = 0usize;
                                 for e in matched {
                                     match crate::io::xref::set_ref_path(
-                                        &mut self.tabs[i].scene.document,
+                                        &mut self.tabs[i].scene.session.document,
                                         e.key,
                                         &new_raw,
                                     ) {
@@ -1833,7 +1833,7 @@ impl OpenCADStudio {
                         .map(|p| p.to_path_buf())
                         .unwrap_or_else(|| std::path::PathBuf::from("."));
                     let entries = crate::io::xref::collect_entries_with_prev(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &base_dir,
                         self.tabs[i].xref_unloaded.as_set(),
                         &self.tabs[i].xref_stat_cache.0,
@@ -1859,7 +1859,7 @@ impl OpenCADStudio {
                         let mut done = 0usize;
                         for e in matched {
                             match crate::io::xref::apply_pathtype(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 e.key,
                                 pathtype,
                                 &host,
@@ -1893,7 +1893,7 @@ impl OpenCADStudio {
                         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                         .unwrap_or_else(|| std::path::PathBuf::from("."));
                     let entries = crate::io::xref::collect_entries_with_prev(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &base_dir,
                         self.tabs[i].xref_unloaded.as_set(),
                         &self.tabs[i].xref_stat_cache.0,
@@ -1935,7 +1935,7 @@ impl OpenCADStudio {
                                 continue;
                             }
                             match crate::io::xref::bind_reference(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 e.key,
                                 &base_dir,
                                 &host_dir,
@@ -1972,7 +1972,7 @@ impl OpenCADStudio {
                         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                         .unwrap_or_else(|| std::path::PathBuf::from("."));
                     let entries = crate::io::xref::collect_entries_with_prev(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &base_dir,
                         self.tabs[i].xref_unloaded.as_set(),
                         &self.tabs[i].xref_stat_cache.0,
@@ -1994,7 +1994,7 @@ impl OpenCADStudio {
                         let mut done = 0usize;
                         for e in matched {
                             match crate::io::xref::set_ref_type(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 e.key,
                                 crate::io::xref_model::RefType::Overlay,
                             ) {
@@ -2055,7 +2055,7 @@ impl OpenCADStudio {
                     {
                         let base_dir: &std::path::Path = &base_dir;
                         let reload_keys: Vec<u64> = crate::io::xref::collect_entries_with_prev(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             base_dir,
                             self.tabs[i].xref_unloaded.as_set(),
                             &self.tabs[i].xref_stat_cache.0,
@@ -2069,7 +2069,7 @@ impl OpenCADStudio {
                             self.tabs[i].xref_stat_cache.remove(key);
                         }
                         let infos = crate::io::xref::resolve_xrefs(
-                            &mut self.tabs[i].scene.document,
+                            &mut self.tabs[i].scene.session.document,
                             base_dir,
                         );
                         // `resolve_xrefs` re-merges ALL references — refresh stat
@@ -2077,7 +2077,7 @@ impl OpenCADStudio {
                         // reports false Stale.
                         {
                             let fresh = crate::io::xref::collect_entries_with_prev(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                                 base_dir,
                                 self.tabs[i].xref_unloaded.as_set(),
                                 &self.tabs[i].xref_stat_cache.0,
@@ -2134,7 +2134,7 @@ impl OpenCADStudio {
                 {
                     return Some(
                         match xref_source_path(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             &insert.block_name,
                             &base_dir,
                         ) {
@@ -2159,12 +2159,12 @@ impl OpenCADStudio {
                 }
                 let references: std::collections::HashSet<document::Handle> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter_map(|entity| match entity {
                         document::EntityType::Insert(insert) => self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .block_records
                             .get(&insert.block_name)
                             .filter(|record| record.flags.is_xref || record.flags.is_xref_overlay)
@@ -2192,7 +2192,7 @@ impl OpenCADStudio {
                     .as_deref()
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                     .unwrap_or_else(|| std::path::PathBuf::from("."));
-                let insert = match self.tabs[i].scene.document.get_entity(handle) {
+                let insert = match self.tabs[i].scene.session.document.get_entity(handle) {
                     Some(document::EntityType::Insert(insert)) => insert,
                     _ => {
                         self.command_line
@@ -2202,7 +2202,7 @@ impl OpenCADStudio {
                 };
                 return Some(
                     match xref_source_path(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &insert.block_name,
                         &base_dir,
                     ) {
@@ -2222,7 +2222,7 @@ impl OpenCADStudio {
 
             "NCOPY" | "NCOPYALL" => {
                 let command = crate::modules::draw::modify::ncopy::NcopyCommand::new(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     self.ncopy_bind,
                 );
                 self.command_line.push_info(&command.prompt());
@@ -2264,7 +2264,7 @@ mod tests {
     fn write_block_dialog_prints_coordinates_at_the_drawing_precision() {
         let mut app = fresh_app();
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.linear_unit_precision = 2;
+        app.tabs[i].scene.session.document.header.linear_unit_precision = 2;
         let _ = app.run_command_line("WBLOCK");
         let state = app.wblock.as_ref().expect("the dialog opens");
         assert_eq!(state.base_point_x, "0.00", "bare zero at LUPREC 2");
@@ -2281,7 +2281,7 @@ mod tests {
     fn block_dialog_prints_coordinates_at_the_drawing_precision() {
         let mut app = fresh_app();
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.linear_unit_precision = 2;
+        app.tabs[i].scene.session.document.header.linear_unit_precision = 2;
         app.tabs[i].scene.define_block_raw(
             "PRE_BASE",
             document::Vector3::new(10.0, 5.0, 0.0),
@@ -2450,14 +2450,14 @@ mod tests {
             source.tabs[s]
                 .scene
                 .add_entity(document::EntityType::Line(line));
-            source.tabs[s].scene.document.header.insertion_units = units;
+            source.tabs[s].scene.session.document.header.insertion_units = units;
             let dir = tempfile::tempdir().expect("a temporary directory");
             let path = dir.path().join(format!("{name}.dwg"));
-            crate::io::save(&source.tabs[s].scene.document, &path).expect("write the source drawing");
+            crate::io::save(&source.tabs[s].scene.session.document, &path).expect("write the source drawing");
 
             let mut app = fresh_app();
             let i = app.active_tab;
-            app.tabs[i].scene.document.header.insertion_units = MILLIMETERS;
+            app.tabs[i].scene.session.document.header.insertion_units = MILLIMETERS;
             let _ = app.run_command_line(&format!("-INSERT {} 0,0 1 1 0", path.display()));
             let transcript = app
                 .command_line
@@ -2468,7 +2468,7 @@ mod tests {
                 .join(" | ");
             let scale = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .find_map(|entity| match entity {
                     document::EntityType::Insert(insert) => Some(insert.x_scale()),
@@ -2893,8 +2893,8 @@ mod tests {
         let mut br = document::tables::BlockRecord::new(name);
         br.flags.is_xref = true;
         br.xref_path = saved.to_string();
-        br.handle = app.tabs[i].scene.document.allocate_handle();
-        app.tabs[i].scene.document.block_records.add(br).unwrap();
+        br.handle = app.tabs[i].scene.session.document.allocate_handle();
+        app.tabs[i].scene.session.document.block_records.add(br).unwrap();
     }
 
     #[test]
@@ -2907,7 +2907,7 @@ mod tests {
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get("PLAN")
                 .unwrap()
@@ -2931,12 +2931,12 @@ mod tests {
         use document::objects::{ImageDefinition, ObjectType};
         let mut app = fresh_app();
         let i = app.active_tab;
-        let h = app.tabs[i].scene.document.allocate_handle();
+        let h = app.tabs[i].scene.session.document.allocate_handle();
         let mut def = ImageDefinition::with_dimensions("img.png", 8, 8);
         def.handle = h;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .insert(h, ObjectType::ImageDefinition(def));
         // Reference it so collect_entries lists it.
@@ -2949,7 +2949,7 @@ mod tests {
         img.definition_handle = Some(h);
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(document::EntityType::RasterImage(img))
             .unwrap();
         let out = run_capture(&mut app, "XREF Overlay img.png");
@@ -2966,12 +2966,12 @@ mod tests {
         use document::objects::{ImageDefinition, ObjectType};
         let mut app = fresh_app();
         let i = app.active_tab;
-        let h = app.tabs[i].scene.document.allocate_handle();
+        let h = app.tabs[i].scene.session.document.allocate_handle();
         let mut def = ImageDefinition::with_dimensions("img.png", 8, 8);
         def.handle = h;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .insert(h, ObjectType::ImageDefinition(def));
         let mut img = document::entities::RasterImage::new(
@@ -2983,7 +2983,7 @@ mod tests {
         img.definition_handle = Some(h);
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(document::EntityType::RasterImage(img))
             .unwrap();
         app.tabs[i].current_path = Some(std::path::PathBuf::from("C:/Drawings/host.dwg"));
@@ -3010,7 +3010,7 @@ mod tests {
         let i = app.active_tab;
         let key = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PLAN")
             .unwrap()
@@ -3093,7 +3093,7 @@ mod tests {
         app.tabs[i].current_path = Some(dir.join("app.dwg"));
         let out = run_capture(&mut app, "XREF Bind PLAN");
         assert!(out.contains("bound \"PLAN\""), "got: {out:?}");
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         assert!(doc.layers.get("PLAN$0$WALLS").is_some());
         let br = doc.block_records.get("PLAN").unwrap();
         assert!(!br.flags.is_xref && br.xref_path.is_empty());
@@ -3139,12 +3139,12 @@ mod tests {
         use document::objects::{ObjectType, UnderlayDefinition};
         let mut app = fresh_app();
         let i = app.active_tab;
-        let h = app.tabs[i].scene.document.allocate_handle();
+        let h = app.tabs[i].scene.session.document.allocate_handle();
         let mut def = UnderlayDefinition::pdf("doc.pdf", "1");
         def.handle = h;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .insert(h, ObjectType::UnderlayDefinition(def));
         app.tabs[i].current_path = Some(std::env::temp_dir().join("ocs_xref_bind_host.dwg"));
@@ -3203,7 +3203,7 @@ mod tests {
         assert!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get(&name)
                 .is_some(),
@@ -3214,7 +3214,7 @@ mod tests {
         assert!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get(&name)
                 .is_none(),
@@ -3313,7 +3313,7 @@ mod tests {
         app.tabs[i].current_path = Some(dir.join("app.dwg"));
         let key_a = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PLAN-A")
             .unwrap()
@@ -3321,7 +3321,7 @@ mod tests {
             .value();
         let key_b = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PLAN-B")
             .unwrap()
@@ -3375,7 +3375,7 @@ mod tests {
         assert!(out.contains("Reloaded"), "got: {out:?}");
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("PLAN|WALLS")
             .is_some());
@@ -3383,13 +3383,13 @@ mod tests {
         assert!(out.contains("bound \"PLAN\""), "got: {out:?}");
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("PLAN$0$WALLS")
             .is_some());
 
         app.undo_active_tab();
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let br = doc.block_records.get("PLAN").unwrap();
         assert!(br.flags.is_xref, "undo must restore the xref flag");
         assert_eq!(br.xref_path, saved, "undo must restore the xref path");

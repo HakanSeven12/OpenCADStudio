@@ -32,7 +32,7 @@ fn mtext_size_fixture(rotation: f64) -> (OpenCADStudio, Handle) {
 
 fn mtext_size_value(app: &OpenCADStudio, handle: Handle) -> &document::entities::MText {
     let Some(document::EntityType::MText(text)) =
-        app.tabs[app.active_tab].scene.document.get_entity(handle)
+        app.tabs[app.active_tab].scene.session.document.get_entity(handle)
     else {
         panic!("expected MTEXT")
     };
@@ -82,7 +82,7 @@ fn mtext_size_width_drag_rewraps_and_undo_restores() {
         let before = mtext_size_value(&app, handle).clone();
         let line_count = crate::entities::mtext::layout_of(
             &before,
-            &app.tabs[app.active_tab].scene.document,
+            &app.tabs[app.active_tab].scene.session.document,
             false,
         )
         .line_count;
@@ -107,7 +107,7 @@ fn mtext_size_width_drag_rewraps_and_undo_restores() {
         assert!(
             crate::entities::mtext::layout_of(
                 text,
-                &app.tabs[app.active_tab].scene.document,
+                &app.tabs[app.active_tab].scene.session.document,
                 false,
             )
             .line_count
@@ -270,7 +270,7 @@ fn lower_endpoint_drag_previews_connected_tangent_profile_and_keeps_top_fixed() 
         handles.map(|handle| {
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .unwrap()
                 .clone()
@@ -351,7 +351,7 @@ fn lower_endpoint_drag_previews_connected_tangent_profile_and_keeps_top_fixed() 
             .unwrap();
         let _ = app.on_viewport_move(Point::new(cursor.x, cursor.y));
         check_profile(&app);
-        let EntityType::Line(line) = app.tabs[i].scene.document.get_entity(inner).unwrap() else {
+        let EntityType::Line(line) = app.tabs[i].scene.session.document.get_entity(inner).unwrap() else {
             panic!("line")
         };
         assert!((line.start - Vector3::new(target[0], target[1], 0.0)).length() < 1e-5);
@@ -414,7 +414,7 @@ fn grip_moves_keep_perpendicular_constraints_live_and_undoable() {
     });
     let geometry = |app: &OpenCADStudio| {
         [a, b].map(
-            |handle| match app.tabs[i].scene.document.get_entity(handle).unwrap() {
+            |handle| match app.tabs[i].scene.session.document.get_entity(handle).unwrap() {
                 EntityType::Line(line) => [line.start, line.end],
                 _ => panic!("expected line"),
             },
@@ -527,7 +527,7 @@ fn constrained_rectangle_grips_distinguish_perpendicular_corner_and_free_ends() 
     };
     let vertices = |app: &OpenCADStudio| {
         let EntityType::LwPolyline(polyline) =
-            app.tabs[i].scene.document.get_entity(handle).unwrap()
+            app.tabs[i].scene.session.document.get_entity(handle).unwrap()
         else {
             panic!("expected polyline")
         };
@@ -671,7 +671,7 @@ fn axis_constrained_line_grip_changes_length_and_translates_normal_to_axis() {
                 )
                 .unwrap();
             let _ = app.on_viewport_move(Point::new(cursor.x, cursor.y));
-            let EntityType::Line(line) = app.tabs[i].scene.document.get_entity(handle).unwrap()
+            let EntityType::Line(line) = app.tabs[i].scene.session.document.get_entity(handle).unwrap()
             else {
                 panic!("line")
             };
@@ -715,7 +715,7 @@ fn a_point_step_takes_the_point_where_the_button_went_down() {
     let _ = app.feed_command(crate::command::StepInput::Enter);
     let lines: Vec<_> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter_map(|entity| match entity {
             EntityType::Line(line) => Some(line.clone()),
@@ -781,7 +781,7 @@ fn xline_direction_grip_drag_changes_direction() {
         .project(dir_target, bounds)
         .unwrap();
     let _ = app.on_viewport_move(iced::Point::new(dir_cursor.x, dir_cursor.y));
-    let EntityType::XLine(moved) = app.tabs[i].scene.document.get_entity(handle).unwrap() else {
+    let EntityType::XLine(moved) = app.tabs[i].scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected xline")
     };
     assert!(
@@ -974,7 +974,7 @@ fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
         let _ = app.run_command_line("ZOOM EXTENTS");
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get_mut("0")
             .expect("the layer of the line exists")

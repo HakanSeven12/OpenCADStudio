@@ -16,7 +16,7 @@ fn app_with_an_image(stem: &str) -> (OpenCADStudio, XrefRowId) {
     let path = path.to_string_lossy().into_owned();
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.automation_op(r#"{"op":"new"}"#);
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     let h = doc.allocate_handle();
     let mut def = ImageDefinition::with_dimensions(path.clone(), 8, 8);
     def.handle = h;

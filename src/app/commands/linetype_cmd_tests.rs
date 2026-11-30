@@ -32,12 +32,12 @@ fn run(app: &mut OpenCADStudio, line: &str) {
 }
 
 fn doc(app: &OpenCADStudio) -> &Document {
-    &app.tabs[app.active_tab].scene.document
+    &app.tabs[app.active_tab].scene.session.document
 }
 
 fn doc_mut(app: &mut OpenCADStudio) -> &mut Document {
     let i = app.active_tab;
-    &mut app.tabs[i].scene.document
+    &mut app.tabs[i].scene.session.document
 }
 
 fn output(app: &OpenCADStudio) -> String {

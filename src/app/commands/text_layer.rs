@@ -10,7 +10,7 @@ const NAME: &str = "TEXTLAYER";
 impl OpenCADStudio {
     /// TEXTLAYER of drawing `i`, `None` for the current layer.
     pub(crate) fn text_layer(&self, i: usize) -> Option<String> {
-        crate::io::drawing_variable(&self.tabs[i].scene.document, NAME)
+        crate::io::drawing_variable(&self.tabs[i].scene.session.document, NAME)
             .filter(|layer| !layer.trim().is_empty())
     }
 
@@ -23,7 +23,7 @@ impl OpenCADStudio {
         if self.text_layer(i).as_deref().unwrap_or("") == value {
             return;
         }
-        crate::io::set_drawing_variable(&mut self.tabs[i].scene.document, NAME, value);
+        crate::io::set_drawing_variable(&mut self.tabs[i].scene.session.document, NAME, value);
         self.tabs[i].dirty = true;
     }
 

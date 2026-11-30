@@ -220,7 +220,7 @@ mod tests {
             ))],
         );
         let definition = scene
-            .document
+            .session.document
             .block_records
             .get("PARAMETERS")
             .unwrap()
@@ -248,48 +248,48 @@ mod tests {
         for visibility_first in [false, true] {
             let (mut scene, definition) = fixture();
             if visibility_first {
-                block_visibility::create(&mut scene.document, definition, Vector3::ZERO).unwrap();
+                block_visibility::create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
             } else {
                 create(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     definition,
                     Vector3::ZERO,
                     Vector3::UNIT_X,
                 )
                 .unwrap();
             }
-            let before = scene.document.clone();
+            let before = scene.session.document.clone();
             let graph = graph_handle(&before, definition).unwrap();
             let nodes = graph_data(&before, definition).nodes.clone();
             let edges = graph_data(&before, definition).edges.clone();
             create(
-                &mut scene.document,
+                &mut scene.session.document,
                 definition,
                 Vector3::new(2.0, 3.0, 4.0),
                 Vector3::new(5.0, 6.0, 4.0),
             )
             .unwrap();
             if !visibility_first {
-                block_visibility::create(&mut scene.document, definition, Vector3::UNIT_Y).unwrap();
+                block_visibility::create(&mut scene.session.document, definition, Vector3::UNIT_Y).unwrap();
             }
             for (handle, object) in &before.objects {
                 if *handle != graph {
                     assert_eq!(
-                        scene.document.objects.get(handle),
+                        scene.session.document.objects.get(handle),
                         Some(object),
                         "preserved {handle}"
                     );
                 }
             }
-            let after = graph_data(&scene.document, definition);
+            let after = graph_data(&scene.session.document, definition);
             assert_eq!(&after.nodes[..nodes.len()], &nodes);
             assert_eq!(&after.edges[..edges.len()], &edges);
-            assert!(block_visibility::parameter(&scene.document, definition).is_some());
+            assert!(block_visibility::parameter(&scene.session.document, definition).is_some());
             assert_eq!(
-                parameters(&scene.document, definition).len(),
+                parameters(&scene.session.document, definition).len(),
                 if visibility_first { 1 } else { 2 }
             );
-            assert!(authoring::graph(&scene.document, definition).is_ok());
+            assert!(authoring::graph(&scene.session.document, definition).is_ok());
         }
     }
 
@@ -298,18 +298,18 @@ mod tests {
         let (mut scene, definition) = fixture();
         let location = Vector3::new(3.25, -4.5, 6.0);
         let label = Vector3::new(7.0, 8.0, 6.0);
-        create(&mut scene.document, definition, location, label).unwrap();
+        create(&mut scene.session.document, definition, location, label).unwrap();
         create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Vector3::ZERO,
             Vector3::UNIT_X,
         )
         .unwrap();
-        block_visibility::create(&mut scene.document, definition, Vector3::ZERO).unwrap();
+        block_visibility::create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
         for extension in ["dwg", "dxf"] {
             let bytes =
-                crate::io::save_to_bytes(&scene.document, extension, scene.document.version)
+                crate::io::save_to_bytes(&scene.session.document, extension, scene.session.document.version)
                     .unwrap();
             let document =
                 crate::io::load_bytes(&format!("parameters.{extension}"), bytes).unwrap();
@@ -349,22 +349,22 @@ mod tests {
     fn point_parameter_reframe_moves_position_label_and_own_grip() {
         let (mut scene, definition) = fixture();
         create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Vector3::new(3.0, 4.0, 5.0),
             Vector3::new(6.0, 7.0, 5.0),
         )
         .unwrap();
         let transform = Transform::from_translation(Vector3::new(-1.0, -2.0, -3.0));
-        assert_eq!(reframe(&mut scene.document, definition, &transform), 2);
-        let point = parameters(&scene.document, definition)[0].1;
+        assert_eq!(reframe(&mut scene.session.document, definition, &transform), 2);
+        let point = parameters(&scene.session.document, definition)[0].1;
         assert_eq!(
             point.parameter.definition_point,
             Vector3::new(2.0, 2.0, 2.0)
         );
         assert_eq!(point.definition_label_point, Vector3::new(5.0, 5.0, 2.0));
         let grip = scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -382,7 +382,7 @@ mod tests {
     fn point_parameter_positions_contribute_to_editor_extents_only() {
         let (mut scene, definition) = fixture();
         create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Vector3::new(30.0, 40.0, 0.0),
             Vector3::new(60.0, 70.0, 0.0),
@@ -404,38 +404,38 @@ mod tests {
     #[test]
     fn point_parameter_rejects_invalid_graph_and_locations_without_mutation() {
         let (mut scene, definition) = fixture();
-        let before = scene.document.clone();
+        let before = scene.session.document.clone();
         assert!(create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Vector3::new(f64::NAN, 0.0, 0.0),
             Vector3::ZERO
         )
         .is_err());
-        assert_eq!(scene.document, before);
+        assert_eq!(scene.session.document, before);
         create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Vector3::ZERO,
             Vector3::UNIT_X,
         )
         .unwrap();
-        let handle = graph_handle(&scene.document, definition).unwrap();
-        if let Some(ObjectType::DynamicBlock(object)) = scene.document.objects.get_mut(&handle) {
+        let handle = graph_handle(&scene.session.document, definition).unwrap();
+        if let Some(ObjectType::DynamicBlock(object)) = scene.session.document.objects.get_mut(&handle) {
             if let DynamicBlockData::EvaluationGraph(graph) = &mut object.data {
                 graph.first_node_id = i32::MAX;
             }
         }
-        let before = scene.document.clone();
+        let before = scene.session.document.clone();
         assert!(create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Vector3::ZERO,
             Vector3::ZERO
         )
         .is_err());
-        assert_eq!(scene.document, before);
-        assert!(block_visibility::create(&mut scene.document, definition, Vector3::ZERO).is_none());
-        assert_eq!(scene.document, before);
+        assert_eq!(scene.session.document, before);
+        assert!(block_visibility::create(&mut scene.session.document, definition, Vector3::ZERO).is_none());
+        assert_eq!(scene.session.document, before);
     }
 }

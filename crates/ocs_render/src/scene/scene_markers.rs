@@ -175,7 +175,7 @@ impl Scene {
     /// resident wire set. No-op for any block other than model space.
     pub(super) fn append_scene_markers(&self, wires: &mut Vec<WireModel>, _bg: [f32; 4]) {
         // Geographic-location daisy (one per GEODATA object; normally one).
-        for obj in self.document.objects.values() {
+        for obj in self.session.document.objects.values() {
             if let ObjectType::GeoData(g) = obj {
                 let c = [g.design_point.x, g.design_point.y, g.design_point.z];
                 let north = [g.north_direction.x, g.north_direction.y];
@@ -196,11 +196,11 @@ impl Scene {
         // bit), shown only while CAMERADISPLAY is 1. A view that already has
         // a CAMERA entity is drawn by that entity. The camera sits at target
         // + direction and looks back toward the target.
-        if !self.document.header.camera_display {
+        if !self.session.document.header.camera_display {
             return;
         }
         let entity_views: std::collections::HashSet<_> = self
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Extended(extended) => match &extended.data {
@@ -212,7 +212,7 @@ impl Scene {
                 _ => None,
             })
             .collect();
-        for view in self.document.views.iter() {
+        for view in self.session.document.views.iter() {
             if !view.perspective || entity_views.contains(&view.handle) {
                 continue;
             }

@@ -145,7 +145,7 @@ impl OpenCADStudio {
     /// POINTCLOUDCOLORMAP after the prompt: the dialog for `cloud`, or for
     /// the drawing's default schemes.
     pub(in crate::app) fn open_point_cloud_color_map(&mut self, i: usize, cloud: Option<Handle>) {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let ramps: Vec<MapRamp> = crate::scene::model::point_cloud::schemes(document)
             .into_iter()
             .map(|(id, name, colors)| MapRamp { id, name, colors })
@@ -410,7 +410,7 @@ impl OpenCADStudio {
         let (extents, make_current, elevation_tab) =
             (state.extents, state.make_current, state.elevation_tab);
         self.push_undo_snapshot(i, "POINTCLOUDCOLORMAP");
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         if let Some(handle) = ensure_color_map(document) {
             if let Some(ObjectType::ClassObject(object)) = document.objects.get_mut(&handle) {
                 if let ClassObjectData::PointCloudColorMap(map) = &mut object.data {
@@ -448,7 +448,7 @@ impl OpenCADStudio {
         // Every cloud colours from the schemes: redraw them all.
         let changes: Vec<_> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| crate::scene::is_point_cloud(entity))
             .map(|entity| (entity.common().handle, crate::scene::ChangeKind::Modified))

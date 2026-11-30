@@ -189,7 +189,7 @@ impl crate::app::OpenCADStudio {
         let i = self.active_tab;
         let Some(source) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .text_styles
             .get(&ed.style)
             .cloned()
@@ -218,7 +218,7 @@ impl crate::app::OpenCADStudio {
         }
         let mut style = values.apply_to(&source);
         self.style_stage_begin();
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         if let Some(new) = &name {
             style.name = new.clone();
             style.handle = doc.allocate_handle();
@@ -245,7 +245,7 @@ impl crate::app::OpenCADStudio {
         let Some(ed) = self.mtext_editor.as_ref() else {
             return;
         };
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         if raw_style::ObjectStyle::of(doc, &ed.style) != ed.object_style {
             self.mtext_object_style(ed.style.clone());
         }
@@ -259,7 +259,7 @@ impl crate::app::OpenCADStudio {
         };
         let Some(style) = self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .text_styles
             .get(&ed.style)
         else {
@@ -284,7 +284,7 @@ impl crate::app::OpenCADStudio {
             out = step(out, &|r| patch_font(r, None, object.font_flags));
         }
         if out != raw && self.set_object_source(Ok(out)) {
-            let doc = &self.tabs[self.active_tab].scene.document;
+            let doc = &self.tabs[self.active_tab].scene.session.document;
             if let Some(ed) = self.mtext_editor.as_mut() {
                 ed.seed_object_values(doc);
             }

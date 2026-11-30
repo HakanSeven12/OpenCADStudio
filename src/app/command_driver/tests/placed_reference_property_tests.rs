@@ -28,20 +28,20 @@ mod placed_reference_visibility_property_tests {
         );
         let owner = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("WINDOW")
             .unwrap()
             .handle;
         let members: Vec<_> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("WINDOW")
             .unwrap()
             .entity_handles
             .clone();
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let parameter = block_visibility::create(doc, owner, Vector3::ZERO).unwrap();
         let hidden = block_visibility::add_state(doc, parameter, "WindowHidden", 0).unwrap();
         block_visibility::set_visible(doc, parameter, hidden, &[members[0]], false);
@@ -56,7 +56,7 @@ mod placed_reference_visibility_property_tests {
         app.tabs[i].selected_handle = Some(reference);
         app.refresh_properties();
 
-        let row = OpenCADStudio::visibility_property(&app.tabs[i].scene.document, reference)
+        let row = OpenCADStudio::visibility_property(&app.tabs[i].scene.session.document, reference)
             .expect("the reference exposes its visibility state in Properties");
         let crate::scene::model::object::PropValue::ChoiceWithTooltip { ref options, .. } =
             row.value
@@ -70,7 +70,7 @@ mod placed_reference_visibility_property_tests {
             .unwrap();
         app.finish_pending_history(i);
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let document::EntityType::Insert(insert) = doc.get_entity(reference).unwrap() else {
             panic!("the reference remains an INSERT")
         };
@@ -128,19 +128,19 @@ mod placed_reference_lookup_property_tests {
         );
         let definition = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("SCALEBLK")
             .unwrap()
             .handle;
         let member = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("SCALEBLK")
             .unwrap()
             .entity_handles[0];
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let linear = distance::create(
             doc,
             definition,
@@ -187,7 +187,7 @@ mod placed_reference_lookup_property_tests {
         app.tabs[i].selected_handle = Some(reference);
         app.refresh_properties();
 
-        let row = block_lookup::reference_property(&app.tabs[i].scene.document, reference)
+        let row = block_lookup::reference_property(&app.tabs[i].scene.session.document, reference)
             .expect("the placed reference offers a Lookup choice row");
         assert_eq!(row.field, "dyn_lookup");
         assert!(
@@ -202,7 +202,7 @@ mod placed_reference_lookup_property_tests {
         app.finish_pending_history(i);
 
         assert!(app.command_line.last_error.is_none());
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let original = doc.get_entity(member).cloned();
         let document::EntityType::Insert(insert) = doc.get_entity(reference).unwrap() else {
             panic!("the reference remains an INSERT")

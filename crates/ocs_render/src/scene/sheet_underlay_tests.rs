@@ -17,10 +17,10 @@ fn sheet_with_underlay(name: &str) -> (Scene, Handle) {
     let path = format!("memory://sheet-underlay-{name}.pdf");
     crate::scene::model::pdf_raster::register_source(&path, std::sync::Arc::new(bytes));
     let mut scene = Scene::new();
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
-    let definition = scene.document.allocate_handle();
-    scene.document.objects.insert(
+    let definition = scene.session.document.allocate_handle();
+    scene.session.document.objects.insert(
         definition,
         document::objects::ObjectType::UnderlayDefinition(
             document::objects::UnderlayDefinition::pdf(&path, "1"),
@@ -34,7 +34,7 @@ fn sheet_with_underlay(name: &str) -> (Scene, Handle) {
     underlay.z_scale = 100.0;
     let handle = scene.add_entity(EntityType::Underlay(underlay));
     let owner = scene
-        .document
+        .session.document
         .get_entity(handle)
         .expect("the underlay")
         .common()
@@ -143,7 +143,7 @@ fn the_model_view_has_no_say_in_a_sheet_underlay() {
 fn a_sheet_zoom_leaves_a_model_underlay_alone() {
     let (mut scene, on_sheet) = sheet_with_underlay("model-underlay");
     scene.set_current_layout("Model".to_string());
-    let definition = match scene.document.get_entity(on_sheet) {
+    let definition = match scene.session.document.get_entity(on_sheet) {
         Some(EntityType::Underlay(underlay)) => underlay.definition_handle,
         _ => panic!("the underlay"),
     };
@@ -188,7 +188,7 @@ fn drawn_for(
 fn a_page_on_its_way_to_a_sheet_is_drawn_for_the_sheet() {
     let (mut scene, handle) = sheet_with_underlay("on-its-way");
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
-    let Some(EntityType::Underlay(stored)) = scene.document.get_entity(handle).cloned() else {
+    let Some(EntityType::Underlay(stored)) = scene.session.document.get_entity(handle).cloned() else {
         panic!("the underlay");
     };
     let mut coming = stored.clone();
@@ -211,7 +211,7 @@ fn an_underlay_in_a_block_follows_the_model_view() {
     let (mut scene, handle) = sheet_with_underlay("in-a-block");
     scene.set_current_layout("Model".to_string());
     rest_at(&mut scene, 0.0, 0.0, 8.0, 8.0);
-    let Some(EntityType::Underlay(stored)) = scene.document.get_entity(handle).cloned() else {
+    let Some(EntityType::Underlay(stored)) = scene.session.document.get_entity(handle).cloned() else {
         panic!("the underlay");
     };
     let model = {
@@ -221,7 +221,7 @@ fn an_underlay_in_a_block_follows_the_model_view() {
     };
     assert!(model.1.is_some(), "the model view has a scale");
     let mut in_block = stored.clone();
-    in_block.common.owner_handle = scene.document.allocate_handle();
+    in_block.common.owner_handle = scene.session.document.allocate_handle();
     let block = drawn_for(&scene, in_block);
     assert_eq!((block.1, block.2), (model.1, model.2));
     // The page on the sheet that is not in view follows no view.

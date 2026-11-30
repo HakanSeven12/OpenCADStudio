@@ -413,7 +413,7 @@ pub(crate) fn plot_owner_aci(scene: &crate::scene::Scene, wire: &mut crate::scen
     let Some(handle) = crate::scene::Scene::handle_from_wire_name(&wire.name) else {
         return;
     };
-    let Some(entity) = scene.document.get_entity(handle) else {
+    let Some(entity) = scene.session.document.get_entity(handle) else {
         return;
     };
 
@@ -428,7 +428,7 @@ pub(crate) fn plot_owner_aci(scene: &crate::scene::Scene, wire: &mut crate::scen
     wire.aci = match &common.color {
         document::types::Color::Index(index) => *index,
         document::types::Color::ByLayer => scene
-            .document
+            .session.document
             .layers
             .get(&common.layer)
             .map(|layer| match &layer.color {
@@ -482,7 +482,7 @@ pub(crate) fn plot_scene_content(
     let paper_hatches = scene.paper_plot_hatches().as_ref().clone();
     let paper_wipeouts = scene.paper_plot_wipeouts().as_ref().clone();
     let paper_images = scene.paper_plot_images();
-    if scene.current_layout == "Model" {
+    if scene.session.current_layout == "Model" {
         let splits = crate::output::pdf_export::PlotGroupSplits {
             wires: paper_wires.len(),
             hatches: paper_hatches.len(),
@@ -573,7 +573,7 @@ pub(crate) fn plot_scene_content(
 /// and attributes take no part. A relative file address is taken from
 /// HYPERLINKBASE, else from the drawing's folder.
 pub(crate) fn plot_links(scene: &crate::scene::Scene) -> Vec<crate::output::plot::PlotLink> {
-    let doc = &scene.document;
+    let doc = &scene.session.document;
     let owner = scene.current_layout_block_handle();
     let base = match doc.header.hyperlink_base.trim() {
         "" => scene.models.material_base_dir.clone(),
@@ -612,7 +612,7 @@ pub(crate) fn plot_links(scene: &crate::scene::Scene) -> Vec<crate::output::plot
             ));
         }
     }
-    if scene.current_layout == "Model" {
+    if scene.session.current_layout == "Model" {
         return links;
     }
     let model = doc.header.model_space_block_handle;
@@ -780,7 +780,7 @@ pub(crate) fn plot_entity_styles(
     hatches: &[crate::scene::model::hatch_model::HatchModel],
     wipeouts: &[crate::scene::model::hatch_model::HatchModel],
 ) -> std::collections::HashMap<(document::Handle, Option<document::Handle>), String> {
-    let doc = &scene.document;
+    let doc = &scene.session.document;
     if doc.header.plotstyle_mode {
         return Default::default();
     }
@@ -855,7 +855,7 @@ pub(crate) fn plot_entity_layers(
         if layers.contains_key(&handle) {
             continue;
         }
-        if let Some(entity) = scene.document.get_entity(handle) {
+        if let Some(entity) = scene.session.document.get_entity(handle) {
             layers.insert(handle, entity.common().layer.clone());
         }
     }
@@ -868,7 +868,7 @@ pub(crate) fn plot_entity_layers(
         if layers.contains_key(&handle) {
             continue;
         }
-        if let Some(entity) = scene.document.get_entity(handle) {
+        if let Some(entity) = scene.session.document.get_entity(handle) {
             layers.insert(handle, entity.common().layer.clone());
         }
     }
@@ -1030,7 +1030,7 @@ impl OpenCADStudio {
         let scene = &self.tabs[self.active_tab].scene;
         self.plot_setup_template
             .clone()
-            .or_else(|| scene.plot_settings_for(&scene.current_layout))
+            .or_else(|| scene.plot_settings_for(&scene.session.current_layout))
             .unwrap_or_else(|| {
                 let mut settings = PlotSettings::new("");
                 settings.paper_units = PlotPaperUnits::Millimeters;
@@ -1180,7 +1180,7 @@ impl OpenCADStudio {
     /// re-tessellates the sheet. Called by the Plot dialog's Set current action.
     pub(in crate::app) fn apply_plot_page_settings(&mut self) {
         let i = self.active_tab;
-        let layout_name = self.tabs[i].scene.current_layout.clone();
+        let layout_name = self.tabs[i].scene.session.current_layout.clone();
         let ps = self.plot_settings_from_dialog(self.dialog_base_settings());
         if layout_name == "Model" {
             // Model keeps its page setup too (#1620); it has no sheet limits.
@@ -1209,7 +1209,7 @@ impl OpenCADStudio {
         );
         let (x0, y0) = (-left * units_per_mm, -bottom * units_per_mm);
         let (lw, lh) = (w * units_per_mm, h * units_per_mm);
-        for obj in self.tabs[i].scene.document.objects.values_mut() {
+        for obj in self.tabs[i].scene.session.document.objects.values_mut() {
             if let document::objects::ObjectType::Layout(layout) = obj {
                 if layout.name == layout_name {
                     // A centred window plot puts the sheet around the window.
@@ -1244,7 +1244,7 @@ impl OpenCADStudio {
     /// export continuation and the direct `EXPORTPDF <path>` form.
     pub(in crate::app) fn refresh_current_plot_context(&mut self) {
         let i = self.active_tab;
-        if self.tabs[i].scene.current_layout == "Model" {
+        if self.tabs[i].scene.session.current_layout == "Model" {
             self.plot_dialog.paper_space = false;
             // Layout is a paper-only plot area. Its saved fixed scale can put
             // every model object outside the sheet, making direct PREVIEW and
@@ -1316,7 +1316,7 @@ impl OpenCADStudio {
                 .filter(|name| name != "Model")
                 .collect()
         } else {
-            vec![scene.current_layout.clone()]
+            vec![scene.session.current_layout.clone()]
         };
         let pages = self.direct_export_pages(all_layouts)?;
         let style = self.dialog_plot_style(&self.plot_dialog);
@@ -1452,7 +1452,7 @@ impl OpenCADStudio {
         }
         let worker_path = path.clone();
         let open_when_done = self.plot_dialog.open_when_done;
-        let sheet = self.tabs[self.active_tab].scene.current_layout.clone();
+        let sheet = self.tabs[self.active_tab].scene.session.current_layout.clone();
         let work = move || {
             // SVG and DWF share the plot page with PDF: pick the writer from
             // the chosen extension.
@@ -1508,7 +1508,7 @@ impl OpenCADStudio {
         let worker_path = path.clone();
         self.close_active_modal();
         let open_when_done = self.plot_dialog.open_when_done;
-        let sheet = self.tabs[self.active_tab].scene.current_layout.clone();
+        let sheet = self.tabs[self.active_tab].scene.session.current_layout.clone();
         let work = move || {
             let result = if let Some(format) = raster {
                 plot_page_raster(&page, format, &worker_path)
@@ -1616,7 +1616,7 @@ impl OpenCADStudio {
     /// stores it; the hosts are redrawn before the plot reads the scene.
     pub(in crate::app) fn stamp_plot_fields(&mut self) {
         let i = self.active_tab;
-        let hosts = crate::entities::field::stamp_plot_fields(&mut self.tabs[i].scene.document);
+        let hosts = crate::entities::field::stamp_plot_fields(&mut self.tabs[i].scene.session.document);
         if !hosts.is_empty() {
             self.tabs[i].scene.bump_text_hosts(&hosts);
             self.tabs[i].dirty = true;
@@ -1653,14 +1653,14 @@ impl OpenCADStudio {
         sheets: &[(String, Option<document::objects::PlotSettings>)],
     ) -> Result<Vec<crate::output::pdf_export::PdfPageInput>, String> {
         let i = self.active_tab;
-        let original_layout = self.tabs[i].scene.current_layout.clone();
-        let original_viewport = self.tabs[i].scene.active_viewport;
+        let original_layout = self.tabs[i].scene.session.current_layout.clone();
+        let original_viewport = self.tabs[i].scene.session.active_viewport;
         let original_psltscale = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .paper_space_linetype_scaling;
-        let original_plimcheck = self.tabs[i].scene.document.header.paper_space_limit_check;
+        let original_plimcheck = self.tabs[i].scene.session.document.header.paper_space_limit_check;
         let original_dialog = self.plot_dialog.clone();
         let original_style = self.active_plot_style.clone();
         let original_window = self.plot_window;
@@ -1684,8 +1684,8 @@ impl OpenCADStudio {
                 };
                 {
                     let scene = &mut self.tabs[i].scene;
-                    scene.current_layout = name.clone();
-                    scene.active_viewport = None;
+                    scene.session.current_layout = name.clone();
+                    scene.session.active_viewport = None;
                     scene.load_current_layout_state();
                 }
                 if let Some(dialog) = &override_dialog {
@@ -1731,14 +1731,14 @@ impl OpenCADStudio {
             }
             Ok(pages)
         })();
-        self.tabs[i].scene.current_layout = original_layout;
-        self.tabs[i].scene.active_viewport = original_viewport;
+        self.tabs[i].scene.session.current_layout = original_layout;
+        self.tabs[i].scene.session.active_viewport = original_viewport;
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .paper_space_linetype_scaling = original_psltscale;
-        self.tabs[i].scene.document.header.paper_space_limit_check = original_plimcheck;
+        self.tabs[i].scene.session.document.header.paper_space_limit_check = original_plimcheck;
         self.plot_dialog = original_dialog;
         self.active_plot_style = original_style;
         self.plot_window = original_window;
@@ -2008,7 +2008,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn layout_plot_page_for(&self, plot_area: &str) -> PdfPageInput {
         let i = self.active_tab;
         let scene = &self.tabs[i].scene;
-        let paper_space = scene.current_layout != "Model";
+        let paper_space = scene.session.current_layout != "Model";
         let selected_sheet = plot_dialog_sheet_mm(&self.plot_dialog);
         let mut content = plot_scene_content(
             scene,
@@ -2217,7 +2217,7 @@ impl OpenCADStudio {
     /// Build direct PDF/printer output using the physical layout sheet in
     /// paper space and the selected ISO sheet/scale around Model extents.
     pub(in crate::app) fn direct_plot_page(&self) -> Option<PdfPageInput> {
-        if self.tabs[self.active_tab].scene.current_layout != "Model" {
+        if self.tabs[self.active_tab].scene.session.current_layout != "Model" {
             return Some(self.layout_plot_page_for("Layout"));
         }
         let page = self.extents_plot_job()?;
@@ -2279,7 +2279,7 @@ impl OpenCADStudio {
         handles: Vec<document::Handle>,
     ) -> Task<Message> {
         let i = self.active_tab;
-        if self.tabs[i].scene.current_layout != "Model" {
+        if self.tabs[i].scene.session.current_layout != "Model" {
             self.command_line
                 .push_error(crate::t!("Quick print works in model space.").as_ref());
             return Task::none();
@@ -2367,7 +2367,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn plot_output_target(&self) -> (String, Option<std::path::PathBuf>) {
         let tab = &self.tabs[self.active_tab];
         let drawing = self.active_stem("");
-        let layout = &tab.scene.current_layout;
+        let layout = &tab.scene.session.current_layout;
         let stem = match self.plot_dialog.output_name {
             1 => layout.clone(),
             2 => format!("{drawing}-{layout}"),
@@ -2424,7 +2424,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn on_plot_dialog_open(&mut self) -> Task<Message> {
         use crate::io::paper_catalog::Orientation;
 
-        let cur = self.tabs[self.active_tab].scene.current_layout.clone();
+        let cur = self.tabs[self.active_tab].scene.session.current_layout.clone();
         let same_context = self
             .plot_prev_context
             .as_ref()
@@ -2441,10 +2441,10 @@ impl OpenCADStudio {
         let one_to_one = scale_name_for_factor(&scales, 1.0)
             .or_else(|| scales.first().map(|(name, _)| name.clone()))
             .unwrap_or_else(|| "1:1".into());
-        let paper_space = self.tabs[self.active_tab].scene.current_layout != "Model";
+        let paper_space = self.tabs[self.active_tab].scene.session.current_layout != "Model";
         let plot_views = self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .views
             .iter()
             .filter(|view| view.paper_space == paper_space)
@@ -3153,15 +3153,15 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 let i = self.active_tab;
-                if self.tabs[i].scene.current_layout != "Model"
-                    && self.tabs[i].scene.active_viewport.is_some()
+                if self.tabs[i].scene.session.current_layout != "Model"
+                    && self.tabs[i].scene.session.active_viewport.is_some()
                 {
                     // A layout Window is selected in paper coordinates and may
                     // extend anywhere on the canvas, including outside the sheet.
                     // Leave MSPACE so the floating viewport cannot constrain the
                     // two picks to its model view.
                     self.tabs[i].scene.deselect_all();
-                    self.tabs[i].scene.active_viewport = None;
+                    self.tabs[i].scene.session.active_viewport = None;
                     self.adopt_view_display(i);
                     self.tabs[i].refresh_active_ucs();
                     self.refresh_properties();
@@ -3387,7 +3387,7 @@ impl OpenCADStudio {
         if name == SETUP_NONE {
             self.plot_setup_template = None;
             // No page setup: default geometry + PDF output.
-            let is_model = self.tabs[self.active_tab].scene.current_layout == "Model";
+            let is_model = self.tabs[self.active_tab].scene.session.current_layout == "Model";
             let d = &mut self.plot_dialog;
             d.to_file = true;
             d.file_svg = false;
@@ -3689,7 +3689,7 @@ impl OpenCADStudio {
     /// Persist the current Plot editor into a specific layout.
     ///
     /// This is needed by Print All Options because selecting `*Layout1*`,
-    /// `*Layout2*`, etc. does not switch `scene.current_layout`.
+    /// `*Layout2*`, etc. does not switch `scene.session.current_layout`.
     pub(in crate::app) fn apply_dialog_to_named_layout(&mut self, layout_name: &str) {
         use document::objects::{PlotPaperUnits, PlotSettings};
 
@@ -3712,7 +3712,7 @@ impl OpenCADStudio {
         {
             self.tabs[i].dirty = true;
 
-            if self.tabs[i].scene.current_layout == layout_name {
+            if self.tabs[i].scene.session.current_layout == layout_name {
                 self.tabs[i].scene.bump_geometry_no_blocks();
             }
         }
@@ -3924,7 +3924,7 @@ impl OpenCADStudio {
         // object. After reopening a drawing the name may be correct while the
         // in-memory table is still the previous/default one. Plotting must not
         // silently ignore the selected CTB in that state.
-        let base = crate::io::drawing_dir(&self.tabs[self.active_tab].scene.document);
+        let base = crate::io::drawing_dir(&self.tabs[self.active_tab].scene.session.document);
         crate::io::plot_style::PlotStyleTable::load_named_at(&d.style_name, base).ok()
     }
 
@@ -3935,12 +3935,12 @@ impl OpenCADStudio {
         use crate::io::plot_style::{PlotStyleTable, PlotStyleTableExt};
 
         let tab = &self.tabs[self.active_tab];
-        let doc = &tab.scene.document;
+        let doc = &tab.scene.session.document;
         let base = crate::io::drawing_dir(doc);
         let source = tab
             .ifccad_session
             .as_ref()
-            .and_then(|session| session.plot_style_source(doc, &tab.scene.current_layout, name));
+            .and_then(|session| session.plot_style_source(doc, &tab.scene.session.current_layout, name));
         let hash = source.and_then(|source| source.sha256.as_deref());
         #[cfg(target_arch = "wasm32")]
         if let Some(hash) = hash {
@@ -3999,7 +3999,7 @@ impl OpenCADStudio {
         use document::objects::ObjectType;
 
         let tab = &mut self.tabs[index];
-        let doc = &mut tab.scene.document;
+        let doc = &mut tab.scene.session.document;
         if picked.table.is_stb == doc.header.plotstyle_mode {
             return Err(format!(
                 "Plot style table {:?} is incompatible with the drawing mode.",
@@ -4044,13 +4044,13 @@ impl OpenCADStudio {
     pub(in crate::app) fn named_view_plot_job(&self, name: &str) -> Option<PdfPageInput> {
         let view = self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .views
             .iter()
             .find(|view| {
                 view.name.eq_ignore_ascii_case(name)
                     && view.paper_space
-                        == (self.tabs[self.active_tab].scene.current_layout != "Model")
+                        == (self.tabs[self.active_tab].scene.session.current_layout != "Model")
             })?;
         let half_w = view.width.abs() * 0.5;
         let half_h = view.height.abs() * 0.5;
@@ -4067,7 +4067,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn extents_plot_job(&self) -> Option<PdfPageInput> {
         let scene = &self.tabs[self.active_tab].scene;
-        if scene.current_layout == "Model" {
+        if scene.session.current_layout == "Model" {
             if let Some((min, max)) = scene.visible_block_bounds(scene.model_space_block_handle()) {
                 return self.area_plot_job(self.view_frame_box((min.x, min.y, max.x, max.y)));
             }
@@ -4093,7 +4093,7 @@ impl OpenCADStudio {
     /// plots the way it is seen.
     pub(in crate::app) fn model_plot_twist(&self) -> f64 {
         let scene = &self.tabs[self.active_tab].scene;
-        if scene.current_layout != "Model" {
+        if scene.session.current_layout != "Model" {
             return 0.0;
         }
         let camera = scene.view_state.camera.borrow();
@@ -4129,7 +4129,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn display_plot_window(&self) -> Option<(f64, f64, f64, f64)> {
         let scene = &self.tabs[self.active_tab].scene;
         let (canvas_w, canvas_h) = scene.selection.borrow().view.vp_size;
-        let viewport = if scene.current_layout == "Model" {
+        let viewport = if scene.session.current_layout == "Model" {
             scene.active_model_tile_bounds(canvas_w, canvas_h)
         } else {
             iced::Rectangle {
@@ -4182,7 +4182,7 @@ impl OpenCADStudio {
     /// plain PDF. Malformed GEODATA and unsupported plot frames remain errors.
     pub(in crate::app) fn geopdf_eligibility(&self) -> Result<Option<crate::io::crs::CrsDefinition>, String> {
         let scene = &self.tabs[self.active_tab].scene;
-        if scene.current_layout != "Model"
+        if scene.session.current_layout != "Model"
             || scene.block_edit.block_edit_block.is_some()
             || self.plot_dialog.area == "Layout"
         {
@@ -4200,11 +4200,11 @@ impl OpenCADStudio {
             return Err("GeoPDF export requires a top-down orthographic XY scene".to_string());
         }
         drop(camera);
-        let Some(crs) = crate::io::crs::document_crs(&scene.document)? else {
+        let Some(crs) = crate::io::crs::document_crs(&scene.session.document)? else {
             return Ok(None);
         };
         if !crs.is_geographic()
-            && crate::app::properties::insunits_to_mm(scene.document.header.insertion_units)
+            && crate::app::properties::insunits_to_mm(scene.session.document.header.insertion_units)
                 .is_none()
         {
             return Ok(None);
@@ -4225,7 +4225,7 @@ impl OpenCADStudio {
         let units = crate::app::properties::insunits_to_mm(
             self.tabs[self.active_tab]
                 .scene
-                .document
+                .session.document
                 .header
                 .insertion_units,
         );
@@ -4239,7 +4239,7 @@ impl OpenCADStudio {
         let scene = &self.tabs[self.active_tab].scene;
         if !self.plot_dialog.geopdf
             || self.plot_dialog.area == "Layout"
-            || scene.current_layout != "Model"
+            || scene.session.current_layout != "Model"
             || page.geopdf.is_some()
         {
             return Ok(());

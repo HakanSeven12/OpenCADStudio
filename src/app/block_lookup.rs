@@ -43,7 +43,7 @@ impl OpenCADStudio {
         }
         let location = document::types::Vector3::new(location.x, location.y, location.z);
         if kind == Kind::Basepoint
-            && block_basepoint::parameter(&self.tabs[i].scene.document, definition).is_some_and(
+            && block_basepoint::parameter(&self.tabs[i].scene.session.document, definition).is_some_and(
                 |(_, p)| {
                     p.point == location
                         && p.base_point == location
@@ -65,9 +65,9 @@ impl OpenCADStudio {
         );
         let parameter = match kind {
             Kind::Basepoint => {
-                block_basepoint::create(&mut self.tabs[i].scene.document, definition, location)
+                block_basepoint::create(&mut self.tabs[i].scene.session.document, definition, location)
             }
-            Kind::Lookup => lookup::create(&mut self.tabs[i].scene.document, definition, location),
+            Kind::Lookup => lookup::create(&mut self.tabs[i].scene.session.document, definition, location),
         }
         .expect("validated parameter placement");
         if let Some(count) = grips
@@ -75,7 +75,7 @@ impl OpenCADStudio {
             .filter(|count| *count != 1)
         {
             crate::scene::block_grips::config::set(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 definition,
                 parameter,
                 Some(count),
@@ -92,7 +92,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             if let Some(name) = options.name.as_deref() {
                 record(
                     &mut option_error,
@@ -148,10 +148,10 @@ impl OpenCADStudio {
         let Some(session) = tab.active_block_edit_session() else {
             return Some("Open a block in the Block Editor before editing a Lookup table.");
         };
-        if lookup::parameters(&tab.scene.document, session.br_handle).is_empty() {
+        if lookup::parameters(&tab.scene.session.document, session.br_handle).is_empty() {
             Some("Place a Lookup parameter before editing its property table.")
         } else {
-            lookup::placement_error(&tab.scene.document, session.br_handle)
+            lookup::placement_error(&tab.scene.session.document, session.br_handle)
         }
     }
     /// Open the property table the chosen Lookup parameter owns; the action
@@ -184,8 +184,8 @@ impl OpenCADStudio {
         let tab = &self.tabs[self.active_tab];
         let definition = tab.active_block_edit_session().unwrap().br_handle;
         let mut drafts = vec![];
-        for (handle, parameter) in lookup::parameters(&tab.scene.document, definition) {
-            let original = match lookup::table(&tab.scene.document, definition, handle) {
+        for (handle, parameter) in lookup::parameters(&tab.scene.session.document, definition) {
+            let original = match lookup::table(&tab.scene.session.document, definition, handle) {
                 Ok(value) => value,
                 Err(error) => {
                     self.command_line.push_error(crate::t!(error).as_ref());
@@ -231,7 +231,7 @@ impl OpenCADStudio {
         } else {
             let Some(index) = drafts.iter().position(|d| {
                 d.original_parameter.lookup_name.eq_ignore_ascii_case(name)
-                    || lookup::parameters(&tab.scene.document, definition)
+                    || lookup::parameters(&tab.scene.session.document, definition)
                         .into_iter()
                         .any(|(_, p)| {
                             p.lookup_name.eq_ignore_ascii_case(name)
@@ -254,7 +254,7 @@ impl OpenCADStudio {
             epoch: tab.scene.epochs.geometry_epoch,
             drafts,
             selected,
-            properties: lookup::authoring_properties(&tab.scene.document, definition),
+            properties: lookup::authoring_properties(&tab.scene.session.document, definition),
             selected_property: None,
             error: None,
             notice: None,
@@ -291,12 +291,12 @@ impl OpenCADStudio {
             || tab.active_block_edit_session().map(|s| s.br_handle) != Some(state.definition)
             || tab.scene.epochs.geometry_epoch != state.epoch
             || state.drafts.iter().any(|d| {
-                lookup::parameters(&tab.scene.document, state.definition)
+                lookup::parameters(&tab.scene.session.document, state.definition)
                     .into_iter()
                     .find(|(h, _)| *h == d.parameter)
                     .map(|(_, p)| p)
                     != Some(&d.original_parameter)
-                    || lookup::table(&tab.scene.document, state.definition, d.parameter)
+                    || lookup::table(&tab.scene.session.document, state.definition, d.parameter)
                         .ok()
                         .as_ref()
                         != Some(&d.original)
@@ -326,7 +326,7 @@ impl OpenCADStudio {
             );
             return Task::none();
         }
-        let mut working = tab.scene.document.clone();
+        let mut working = tab.scene.session.document.clone();
         let mut changed = false;
         let mut refusal = None;
         for draft in &state.drafts {

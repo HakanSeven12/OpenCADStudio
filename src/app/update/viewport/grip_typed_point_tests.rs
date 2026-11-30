@@ -93,7 +93,7 @@ fn a_typed_point_moves_a_circle_by_its_centre_grip() {
     app.dyn_input = false;
     app.sync_dyn_fields();
     submit(&mut app, "60,-20");
-    let Some(document::EntityType::Circle(circle)) = app.tabs[i].scene.document.get_entity(handle)
+    let Some(document::EntityType::Circle(circle)) = app.tabs[i].scene.session.document.get_entity(handle)
     else {
         panic!("a circle")
     };
@@ -189,7 +189,7 @@ fn a_typed_point_places_the_corner_of_a_rectangle_being_resized() {
     submit(&mut app, "40,30");
     assert!(app.tabs[i].active_grip.is_none(), "the corner was placed");
     let Some(document::EntityType::LwPolyline(rectangle)) =
-        app.tabs[i].scene.document.get_entity(handle)
+        app.tabs[i].scene.session.document.get_entity(handle)
     else {
         panic!("a polyline")
     };

@@ -587,7 +587,7 @@ pub fn update(
     changes: &[(&str, f64)],
 ) -> Result<(), String> {
     use document::objects::AssocArrayItem;
-    let document = &scene.document;
+    let document = &scene.session.document;
     let (params, placements, path) = plan(document, array, changes)?;
     let template = item_template(document, array)?;
     let old_items: Vec<Handle> = document
@@ -620,7 +620,7 @@ pub fn update(
             })
             .unwrap_or_default();
 
-    let document = &mut scene.document;
+    let document = &mut scene.session.document;
     for handle in &old_items {
         document.remove_entity(*handle);
     }
@@ -777,8 +777,8 @@ pub fn edit_item(
     location: [i32; 3],
     edit: ItemEdit,
 ) -> Result<(), String> {
-    let to_block = world_from_array_block(&scene.document, array.insert);
-    let item = body(&scene.document, array.body)
+    let to_block = world_from_array_block(&scene.session.document, array.insert);
+    let item = body(&scene.session.document, array.body)
         .and_then(|body| body.items.iter().find(|item| item.location == location))
         .cloned()
         .ok_or("no such array item")?;
@@ -797,21 +797,21 @@ pub fn edit_item(
             flags |= ITEM_RELATIVE;
         }
     }
-    set_item_state(&mut scene.document, array, location, flags, relative);
+    set_item_state(&mut scene.session.document, array, location, flags, relative);
     update(scene, array, &[])
 }
 
 /// Bring every erased or moved item back to its place in the array.
 pub fn reset_items(scene: &mut crate::scene::Scene, array: &AssocArray) -> Result<(), String> {
-    let locations: Vec<[i32; 3]> = body(&scene.document, array.body)
+    let locations: Vec<[i32; 3]> = body(&scene.session.document, array.body)
         .map(|body| body.items.iter().map(|item| item.location).collect())
         .unwrap_or_default();
     for location in locations {
-        let flags = body(&scene.document, array.body)
+        let flags = body(&scene.session.document, array.body)
             .and_then(|body| body.items.iter().find(|item| item.location == location))
             .map_or(0, |item| item.flags);
         set_item_state(
-            &mut scene.document,
+            &mut scene.session.document,
             array,
             location,
             flags & !(ITEM_ERASED | ITEM_RELATIVE),
@@ -1296,11 +1296,11 @@ impl crate::scene::Scene {
             if matches!(kind, crate::scene::ChangeKind::Removed) {
                 continue;
             }
-            let Some(entity) = self.document.get_entity(*handle) else {
+            let Some(entity) = self.session.document.get_entity(*handle) else {
                 continue;
             };
             for reactor in &entity.common().reactors {
-                let Some(ObjectType::Associative(object)) = self.document.objects.get(reactor)
+                let Some(ObjectType::Associative(object)) = self.session.document.objects.get(reactor)
                 else {
                     continue;
                 };
@@ -1311,14 +1311,14 @@ impl crate::scene::Scene {
                     continue;
                 }
                 // The array reference is what the action both reads and writes.
-                let insert = action(&self.document, object.owner).and_then(|action| {
+                let insert = action(&self.session.document, object.owner).and_then(|action| {
                     action.dependencies.iter().find_map(|link| {
-                        let link = dependency(&self.document, link.dependency)?;
+                        let link = dependency(&self.session.document, link.dependency)?;
                         (link.is_read_dependency && link.is_write_dependency)
                             .then_some(link.dependent_on)
                     })
                 });
-                let Some(array) = insert.and_then(|insert| array_of_insert(&self.document, insert))
+                let Some(array) = insert.and_then(|insert| array_of_insert(&self.session.document, insert))
                 else {
                     continue;
                 };
@@ -1414,7 +1414,7 @@ pub fn create(
         ArrayKind::Polar => polar_items(&params, DVec3::ZERO, normal),
         ArrayKind::Path => {
             let curve = path
-                .and_then(|path| scene.document.get_entity(path))
+                .and_then(|path| scene.session.document.get_entity(path))
                 .ok_or("the path is gone")?;
             path_items(&params, curve)
         }
@@ -1424,12 +1424,12 @@ pub fn create(
     }
     let mut entities: Vec<EntityType> = sources
         .iter()
-        .filter_map(|handle| scene.document.get_entity(*handle).cloned())
+        .filter_map(|handle| scene.session.document.get_entity(*handle).cloned())
         .collect();
     if entities.is_empty() {
         return Err("nothing to array".into());
     }
-    let layer = scene.document.header.current_layer_name.clone();
+    let layer = scene.session.document.header.current_layer_name.clone();
     // The source block holds the objects as the first item draws them: a
     // path array's first item sits on the path, turned to it, so the
     // objects keep where they are drawn.
@@ -1455,30 +1455,30 @@ pub fn create(
             crate::scene::view::dispatch::apply_transform(entity, transform);
         }
     }
-    register_array_classes(&mut scene.document);
+    register_array_classes(&mut scene.session.document);
 
     let originals: Vec<Handle> = sources
         .iter()
         .copied()
-        .filter(|handle| scene.document.get_entity(*handle).is_some())
+        .filter(|handle| scene.session.document.get_entity(*handle).is_some())
         .collect();
-    let source_name = next_anonymous_name(&scene.document);
+    let source_name = next_anonymous_name(&scene.session.document);
     scene.define_block_raw(&source_name, document::types::Vector3::ZERO, entities);
     // The copies must not keep the sources' extension dictionaries.
-    if let Some(record) = scene.document.block_records.get(&source_name) {
+    if let Some(record) = scene.session.document.block_records.get(&source_name) {
         let copies = record.entity_handles.clone();
         // A table in the block evaluates fields of its own: the sources,
         // which own the fields its cells name, are erased below.
         for (source, copy) in originals.iter().zip(&copies) {
-            let fields = match scene.document.get_entity(*source) {
+            let fields = match scene.session.document.get_entity(*source) {
                 Some(EntityType::Table(table)) => {
-                    super::table_fields::table_fields(&scene.document, table)
+                    super::table_fields::table_fields(&scene.session.document, table)
                 }
                 _ => Vec::new(),
             };
             if !fields.is_empty() {
                 super::table_fields::adopt_table_fields(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     *copy,
                     *source,
                     &fields,
@@ -1502,7 +1502,7 @@ pub fn create(
         insert.common.transparency = document::types::Transparency::ByBlock;
         EntityType::Insert(insert)
     };
-    let array_name = next_anonymous_name(&scene.document);
+    let array_name = next_anonymous_name(&scene.session.document);
     scene.define_block_raw(
         &array_name,
         document::types::Vector3::ZERO,
@@ -1517,16 +1517,16 @@ pub fn create(
             .get(name)
             .map(|record| (record.handle, record.entity_handles.clone()))
     };
-    let (source_block, _) = record(&scene.document, &source_name).ok_or("source block")?;
-    let (array_block, item_handles) = record(&scene.document, &array_name).ok_or("array block")?;
+    let (source_block, _) = record(&scene.session.document, &source_name).ok_or("source block")?;
+    let (array_block, item_handles) = record(&scene.session.document, &array_name).ok_or("array block")?;
     for name in [&source_name, &array_name] {
-        if let Some(record) = scene.document.block_records.get_mut(name) {
+        if let Some(record) = scene.session.document.block_records.get_mut(name) {
             record.flags.anonymous = true;
             record.explodable = true;
             record.scale_uniformly = *name == array_name;
         }
     }
-    if let Some(record) = scene.document.block_records.get_mut(&source_name) {
+    if let Some(record) = scene.session.document.block_records.get_mut(&source_name) {
         record.insert_handles = item_handles.clone();
     }
 
@@ -1538,7 +1538,7 @@ pub fn create(
     let insert = scene.add_entity(EntityType::Insert(array_insert));
     scene.erase_entities(sources);
 
-    let document = &mut scene.document;
+    let document = &mut scene.session.document;
     let network = model_space_network(document);
     let [action, body, write_dep, read_dep, both_dep] =
         std::array::from_fn(|_| document.allocate_handle());
@@ -1829,10 +1829,10 @@ pub fn clone_array_for_copy(
     copy: Handle,
     copied: &rustc_hash::FxHashMap<Handle, Handle>,
 ) -> bool {
-    let Some(array) = array_of_insert(&scene.document, source) else {
+    let Some(array) = array_of_insert(&scene.session.document, source) else {
         return false;
     };
-    let document = &scene.document;
+    let document = &scene.session.document;
     let Some(source_action) = action(document, array.action) else {
         return false;
     };
@@ -1946,11 +1946,11 @@ pub fn clone_array_for_copy(
 
     // The source block, its objects owning their own extension dictionaries
     // and reacting only to each other.
-    let source_name = next_anonymous_name(&scene.document);
+    let source_name = next_anonymous_name(&scene.session.document);
     let (old_members, member_entities): (Vec<Handle>, Vec<EntityType>) =
         members.into_iter().unzip();
     scene.define_block_raw(&source_name, source_base, member_entities);
-    let Some(new_source) = scene.document.block_records.get(&source_name).cloned() else {
+    let Some(new_source) = scene.session.document.block_records.get(&source_name).cloned() else {
         return false;
     };
     scene.own_copied_xdicts(old_members.clone(), new_source.entity_handles.clone());
@@ -1959,10 +1959,10 @@ pub fn clone_array_for_copy(
         .copied()
         .zip(new_source.entity_handles.iter().copied())
         .collect();
-    crate::scene::modify::remap_copied_reactors(&mut scene.document, &member_map);
+    crate::scene::modify::remap_copied_reactors(&mut scene.session.document, &member_map);
 
     // The item block, its items drawing the new source block.
-    let array_name = next_anonymous_name(&scene.document);
+    let array_name = next_anonymous_name(&scene.session.document);
     let (old_items, item_entities): (Vec<Handle>, Vec<EntityType>) = items
         .into_iter()
         .map(|(handle, mut entity)| {
@@ -1975,10 +1975,10 @@ pub fn clone_array_for_copy(
         })
         .unzip();
     scene.define_block_raw(&array_name, array_base, item_entities);
-    let Some(new_array) = scene.document.block_records.get(&array_name).cloned() else {
+    let Some(new_array) = scene.session.document.block_records.get(&array_name).cloned() else {
         return false;
     };
-    let document = &mut scene.document;
+    let document = &mut scene.session.document;
     for (name, old) in [(&source_name, &source_record), (&array_name, &array_record)] {
         if let Some(record) = document.block_records.get_mut(name) {
             record.flags.anonymous = true;
@@ -2183,7 +2183,7 @@ mod tests {
         scene.sync_native_parametric_graph();
 
         let names: Vec<_> = scene
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|object| match object {
@@ -2197,7 +2197,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["ACDBASSOCNETWORK", "ACDBASSOCNETWORK"]);
 
-        let dxf = document::DxfWriter::new(&scene.document)
+        let dxf = document::DxfWriter::new(&scene.session.document)
             .write_to_vec()
             .unwrap();
         let text = String::from_utf8_lossy(&dxf).replace("\r\n", "\n");
@@ -2250,7 +2250,7 @@ mod tests {
             row_spacing: 20.0,
         };
         let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        assert_block_dependency_reactors(&scene.document, insert);
+        assert_block_dependency_reactors(&scene.session.document, insert);
     }
 
     #[test]
@@ -2271,7 +2271,7 @@ mod tests {
                 reversed: false,
             };
             let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-            assert_block_dependency_reactors(&scene.document, insert);
+            assert_block_dependency_reactors(&scene.session.document, insert);
         }
     }
 
@@ -2297,7 +2297,7 @@ mod tests {
             &crate::entities::transform::EntityTransform::Translate(DVec3::new(0.0, 20.0, 0.0)),
         );
 
-        let document = &scene.document;
+        let document = &scene.session.document;
         let array = array_of_insert(document, insert).unwrap();
         let Some(EntityType::Insert(reference)) = document.get_entity(insert) else {
             panic!("array reference");
@@ -2340,8 +2340,8 @@ mod xdict_tests {
     use document::EntityType;
 
     fn attach_test_record(scene: &mut Scene, owner: Handle, peer: Handle) -> (Handle, Handle) {
-        let root = scene.document.ensure_extension_dictionary(owner);
-        let record = scene.document.allocate_handle();
+        let root = scene.session.document.ensure_extension_dictionary(owner);
+        let record = scene.session.document.allocate_handle();
         let mut xrecord = XRecord::named("TEST");
         xrecord.handle = record;
         xrecord.owner = root;
@@ -2351,10 +2351,10 @@ mod xdict_tests {
             xrecord.add_handle(code, handle);
         }
         scene
-            .document
+            .session.document
             .objects
             .insert(record, ObjectType::XRecord(xrecord));
-        let Some(ObjectType::Dictionary(dictionary)) = scene.document.objects.get_mut(&root) else {
+        let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get_mut(&root) else {
             panic!("extension dictionary must exist");
         };
         dictionary.add_entry("TEST", record);
@@ -2363,14 +2363,14 @@ mod xdict_tests {
     }
 
     fn assert_tree(scene: &Scene, owner: Handle, root: Handle, peer: Handle) {
-        let Some(ObjectType::Dictionary(dictionary)) = scene.document.objects.get(&root) else {
+        let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&root) else {
             panic!("copied dictionary must exist");
         };
         assert_eq!(dictionary.handle, root);
         assert_eq!(dictionary.owner, owner);
         assert_eq!(dictionary.reactors, vec![owner]);
         let record = dictionary.get("TEST").expect("TEST entry preserved");
-        let Some(ObjectType::XRecord(xrecord)) = scene.document.objects.get(&record) else {
+        let Some(ObjectType::XRecord(xrecord)) = scene.session.document.objects.get(&record) else {
             panic!("copied TEST XRECORD must exist");
         };
         assert_eq!(xrecord.handle, record);
@@ -2411,18 +2411,18 @@ mod xdict_tests {
             )));
             let (root, record) = attach_test_record(&mut scene, a, b);
             scene
-                .document
+                .session.document
                 .get_entity_mut(a)
                 .unwrap()
                 .common_mut()
                 .reactors = vec![b, root];
-            let root_before = scene.document.objects[&root].clone();
-            let record_before = scene.document.objects[&record].clone();
+            let root_before = scene.session.document.objects[&root].clone();
+            let record_before = scene.session.document.objects[&record].clone();
             scene.begin_undo_recording();
             let insert = create_from_spec(&mut scene, &[a, b], DVec3::ZERO, &spec).unwrap();
-            let array = array_of_insert(&scene.document, insert).unwrap();
+            let array = array_of_insert(&scene.session.document, insert).unwrap();
             let copies = scene
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .find(|r| r.handle == array.source_block)
@@ -2430,7 +2430,7 @@ mod xdict_tests {
                 .entity_handles
                 .clone();
             assert_eq!(copies.len(), 2);
-            let copy = scene.document.get_entity(copies[0]).unwrap();
+            let copy = scene.session.document.get_entity(copies[0]).unwrap();
             let copy_root = copy.common().xdictionary_handle.expect("copied dictionary");
             assert_ne!(
                 copy_root, root,
@@ -2438,27 +2438,27 @@ mod xdict_tests {
             );
             assert_eq!(copy.common().reactors, vec![copies[1]]);
             assert_tree(&scene, copies[0], copy_root, copies[1]);
-            let Some(ObjectType::Dictionary(dictionary)) = scene.document.objects.get(&copy_root)
+            let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&copy_root)
             else {
                 unreachable!();
             };
             assert_ne!(dictionary.get("TEST"), Some(record));
-            assert!(scene.document.get_entity(a).is_none());
-            assert!(scene.document.get_entity(b).is_none());
-            assert_eq!(scene.document.objects.get(&root), Some(&root_before));
-            assert_eq!(scene.document.objects.get(&record), Some(&record_before));
+            assert!(scene.session.document.get_entity(a).is_none());
+            assert!(scene.session.document.get_entity(b).is_none());
+            assert_eq!(scene.session.document.objects.get(&root), Some(&root_before));
+            assert_eq!(scene.session.document.objects.get(&record), Some(&record_before));
             assert!(scene.take_undo_recording().unwrap().is_poisoned());
-            let copy_tree = scene.document.objects[&copy_root].clone();
+            let copy_tree = scene.session.document.objects[&copy_root].clone();
             update(&mut scene, &array, &[("Items", 3.0)]).unwrap();
-            assert_eq!(scene.document.objects.get(&copy_root), Some(&copy_tree));
+            assert_eq!(scene.session.document.objects.get(&copy_root), Some(&copy_tree));
             assert_tree(&scene, copies[0], copy_root, copies[1]);
-            for entity in scene.document.entities() {
+            for entity in scene.session.document.entities() {
                 if let Some(dictionary) = entity.common().xdictionary_handle {
                     assert_ne!(
                         dictionary, root,
                         "no live entity may claim the consumed source's dictionary"
                     );
-                    let Some(ObjectType::Dictionary(d)) = scene.document.objects.get(&dictionary)
+                    let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get(&dictionary)
                     else {
                         panic!("live extension dictionary must exist");
                     };
@@ -2473,14 +2473,14 @@ mod xdict_tests {
         let mut scene = Scene::new();
         scene.define_block_raw("B", Vector3::ZERO, vec![]);
         let source = scene.add_entity(EntityType::Insert(Insert::new("B", Vector3::ZERO)));
-        let attribute = scene.document.allocate_handle();
+        let attribute = scene.session.document.allocate_handle();
         let (root, record) = attach_test_record(&mut scene, attribute, source);
         let mut att = AttributeEntity::new("TAG".into(), "value".into());
         att.common.handle = attribute;
         att.common.owner_handle = source;
         att.common.xdictionary_handle = Some(root);
         att.common.reactors = vec![source];
-        let Some(EntityType::Insert(insert)) = scene.document.get_entity_mut(source) else {
+        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(source) else {
             unreachable!();
         };
         insert.attributes.push(att);
@@ -2496,15 +2496,15 @@ mod xdict_tests {
             },
         )
         .unwrap();
-        let array = array_of_insert(&scene.document, result).unwrap();
+        let array = array_of_insert(&scene.session.document, result).unwrap();
         let copy = scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|r| r.handle == array.source_block)
             .unwrap()
             .entity_handles[0];
-        let Some(EntityType::Insert(insert)) = scene.document.get_entity(copy) else {
+        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity(copy) else {
             unreachable!();
         };
         let att = &insert.attributes[0];
@@ -2514,13 +2514,13 @@ mod xdict_tests {
         assert_eq!(att.common.owner_handle, copy);
         assert_eq!(att.common.reactors, vec![copy]);
         assert_tree(&scene, att.common.handle, copy_root, copy);
-        let Some(ObjectType::Dictionary(dictionary)) = scene.document.objects.get(&copy_root)
+        let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&copy_root)
         else {
             unreachable!();
         };
         assert_ne!(dictionary.get("TEST"), Some(record));
         assert!(scene
-            .document
+            .session.document
             .entities()
             .all(|entity| entity.common().xdictionary_handle != Some(root)));
     }
@@ -2534,12 +2534,12 @@ mod xdict_tests {
         let mut scene = Scene::new();
         scene.define_block_raw("B", Vector3::ZERO, vec![]);
         let source = scene.add_entity(EntityType::Insert(Insert::new("B", Vector3::ZERO)));
-        let attribute = scene.document.allocate_handle();
-        let end = scene.document.allocate_handle();
+        let attribute = scene.session.document.allocate_handle();
+        let end = scene.session.document.allocate_handle();
         let mut att = AttributeEntity::new("TAG".into(), "value".into());
         att.common.handle = attribute;
         att.common.owner_handle = source;
-        let Some(EntityType::Insert(insert)) = scene.document.get_entity_mut(source) else {
+        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(source) else {
             unreachable!();
         };
         insert.attributes.push(att);
@@ -2558,14 +2558,14 @@ mod xdict_tests {
         .unwrap();
         assert!(!array.is_null());
         let mut handles: Vec<Handle> = Vec::new();
-        for record in scene.document.block_records.iter() {
+        for record in scene.session.document.block_records.iter() {
             for handle in record.entity_handles.iter() {
                 if !handles.contains(handle) {
                     handles.push(*handle);
                 }
             }
         }
-        for entity in scene.document.entities() {
+        for entity in scene.session.document.entities() {
             let handle = entity.common().handle;
             if !handles.contains(&handle) {
                 handles.push(handle);
@@ -2574,7 +2574,7 @@ mod xdict_tests {
         let mut children: Vec<(Handle, Handle)> = Vec::new();
         let mut terminators: Vec<(Handle, Handle)> = Vec::new();
         for handle in &handles {
-            let Some(EntityType::Insert(reference)) = scene.document.get_entity(*handle) else {
+            let Some(EntityType::Insert(reference)) = scene.session.document.get_entity(*handle) else {
                 continue;
             };
             for child in &reference.attributes {
@@ -2699,10 +2699,10 @@ mod copy_tests {
     fn a_copied_array_is_an_array_of_its_own() {
         let mut scene = crate::scene::Scene::new();
         let insert = rectangular(&mut scene);
-        let before = world_items(&scene.document, insert);
+        let before = world_items(&scene.session.document, insert);
         let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
 
-        let document = &scene.document;
+        let document = &scene.session.document;
         let original = array_of_insert(document, insert).unwrap();
         let copied = array_of_insert(document, copy).expect("the copy is an array");
         assert_ne!(copied.action, original.action);
@@ -2742,9 +2742,9 @@ mod copy_tests {
         let source = scene.add_entity(EntityType::Insert(Insert::new("PART", Vector3::ZERO)));
         for (tag, value) in [("NO", "1"), ("TYPE", "A")] {
             let mut att = AttributeEntity::new(tag.into(), value.into());
-            att.common.handle = scene.document.allocate_handle();
+            att.common.handle = scene.session.document.allocate_handle();
             att.common.owner_handle = source;
-            let Some(EntityType::Insert(insert)) = scene.document.get_entity_mut(source) else {
+            let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(source) else {
                 unreachable!();
             };
             insert.attributes.push(att);
@@ -2756,10 +2756,10 @@ mod copy_tests {
             row_spacing: 30.0,
         };
         let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        let before = world_items(&scene.document, insert);
+        let before = world_items(&scene.session.document, insert);
         let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
 
-        let document = &scene.document;
+        let document = &scene.session.document;
         let original = array_of_insert(document, insert).unwrap();
         let copied = array_of_insert(document, copy).expect("the copy is an array");
         assert_ne!(copied.action, original.action);
@@ -2808,27 +2808,27 @@ mod copy_tests {
         let mut scene = crate::scene::Scene::new();
         let insert = rectangular(&mut scene);
         let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
-        let original_items = world_items(&scene.document, insert);
-        let copied = array_of_insert(&scene.document, copy).unwrap();
+        let original_items = world_items(&scene.session.document, insert);
+        let copied = array_of_insert(&scene.session.document, copy).unwrap();
         update(&mut scene, &copied, &[("Items", 5.0)]).unwrap();
-        assert_eq!(world_items(&scene.document, copy).len(), 10);
-        assert_eq!(world_items(&scene.document, insert), original_items);
+        assert_eq!(world_items(&scene.session.document, copy).len(), 10);
+        assert_eq!(world_items(&scene.session.document, insert), original_items);
 
-        let copied_items = world_items(&scene.document, copy);
-        let original = array_of_insert(&scene.document, insert).unwrap();
+        let copied_items = world_items(&scene.session.document, copy);
+        let original = array_of_insert(&scene.session.document, insert).unwrap();
         update(&mut scene, &original, &[("Rows", 3.0)]).unwrap();
-        assert_eq!(world_items(&scene.document, insert).len(), 9);
-        assert_eq!(world_items(&scene.document, copy), copied_items);
+        assert_eq!(world_items(&scene.session.document, insert).len(), 9);
+        assert_eq!(world_items(&scene.session.document, copy), copied_items);
     }
 
     #[test]
     fn single_item_edits_last_through_count_changes_and_reset() {
         let mut scene = crate::scene::Scene::new();
         let insert = rectangular(&mut scene);
-        let array = array_of_insert(&scene.document, insert).unwrap();
-        assert_eq!(world_items(&scene.document, insert).len(), 6);
-        let corner = nearest_item(&scene.document, &array, DVec3::ZERO).unwrap();
-        let next = nearest_item(&scene.document, &array, DVec3::new(20.0, 0.0, 0.0)).unwrap();
+        let array = array_of_insert(&scene.session.document, insert).unwrap();
+        assert_eq!(world_items(&scene.session.document, insert).len(), 6);
+        let corner = nearest_item(&scene.session.document, &array, DVec3::ZERO).unwrap();
+        let next = nearest_item(&scene.session.document, &array, DVec3::new(20.0, 0.0, 0.0)).unwrap();
         edit_item(&mut scene, &array, corner, ItemEdit::Erase).unwrap();
         edit_item(
             &mut scene,
@@ -2837,25 +2837,25 @@ mod copy_tests {
             ItemEdit::Move(DVec3::new(0.0, 5.0, 0.0)),
         )
         .unwrap();
-        let edited = world_items(&scene.document, insert);
+        let edited = world_items(&scene.session.document, insert);
         assert_eq!(edited.len(), 5);
         assert!(!edited.contains(&(0, 0)) && edited.contains(&(20_000, 5_000)));
         // The edits are stored with the array, so they come back from DWG.
-        let bytes = document::DwgWriter::write_to_vec(&scene.document).unwrap();
+        let bytes = document::DwgWriter::write_to_vec(&scene.session.document).unwrap();
         let mut reopened = crate::scene::Scene::new();
-        reopened.document = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
+        reopened.session.document = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
             .read()
             .unwrap();
-        let again = array_of_insert(&reopened.document, insert).unwrap();
+        let again = array_of_insert(&reopened.session.document, insert).unwrap();
         update(&mut reopened, &again, &[]).unwrap();
-        assert_eq!(world_items(&reopened.document, insert), edited);
+        assert_eq!(world_items(&reopened.session.document, insert), edited);
         // A new column keeps both edits.
         update(&mut scene, &array, &[("Items", 4.0)]).unwrap();
-        let wider = world_items(&scene.document, insert);
+        let wider = world_items(&scene.session.document, insert);
         assert_eq!(wider.len(), 7);
         assert!(!wider.contains(&(0, 0)) && wider.contains(&(20_000, 5_000)));
         reset_items(&mut scene, &array).unwrap();
-        let reset = world_items(&scene.document, insert);
+        let reset = world_items(&scene.session.document, insert);
         assert_eq!(reset.len(), 8);
         assert!(reset.contains(&(0, 0)) && reset.contains(&(20_000, 0)));
     }
@@ -2865,19 +2865,19 @@ mod copy_tests {
         let mut scene = crate::scene::Scene::new();
         let insert = rectangular(&mut scene);
         let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
-        let original = array_of_insert(&scene.document, insert).unwrap();
-        let copied = array_of_insert(&scene.document, copy).unwrap();
-        let ours = block_members(&scene.document, copied.source_block);
-        let theirs = block_members(&scene.document, original.source_block);
+        let original = array_of_insert(&scene.session.document, insert).unwrap();
+        let copied = array_of_insert(&scene.session.document, copy).unwrap();
+        let ours = block_members(&scene.session.document, copied.source_block);
+        let theirs = block_members(&scene.session.document, original.source_block);
         assert_eq!(ours.len(), 1);
         assert!(ours.iter().all(|handle| !theirs.contains(handle)));
-        let Some(EntityType::Circle(mut member)) = scene.document.get_entity(ours[0]).cloned()
+        let Some(EntityType::Circle(mut member)) = scene.session.document.get_entity(ours[0]).cloned()
         else {
             panic!("copied source circle");
         };
         member.radius = 7.0;
         scene.update_entity(EntityType::Circle(member));
-        let Some(EntityType::Circle(source)) = scene.document.get_entity(theirs[0]) else {
+        let Some(EntityType::Circle(source)) = scene.session.document.get_entity(theirs[0]) else {
             panic!("original source circle");
         };
         assert_eq!(source.radius, 2.0);
@@ -2893,17 +2893,17 @@ mod copy_tests {
             fill_angle: std::f64::consts::TAU,
         };
         let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        let before = world_items(&scene.document, insert);
+        let before = world_items(&scene.session.document, insert);
         let copy = copy_by(&mut scene, &[insert], DVec3::new(0.0, 300.0, 0.0))[0];
         assert_eq!(
-            world_items(&scene.document, copy),
+            world_items(&scene.session.document, copy),
             shifted(&before, 0, 300_000)
         );
-        let copied = array_of_insert(&scene.document, copy).unwrap();
+        let copied = array_of_insert(&scene.session.document, copy).unwrap();
         assert_eq!(copied.kind, ArrayKind::Polar);
         update(&mut scene, &copied, &[("Items", 8.0)]).unwrap();
-        assert_eq!(world_items(&scene.document, copy).len(), 8);
-        assert_eq!(world_items(&scene.document, insert), before);
+        assert_eq!(world_items(&scene.session.document, copy).len(), 8);
+        assert_eq!(world_items(&scene.session.document, insert), before);
     }
 
     #[test]
@@ -2921,30 +2921,30 @@ mod copy_tests {
             reversed: false,
         };
         let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        let before = world_items(&scene.document, insert);
+        let before = world_items(&scene.session.document, insert);
         let copies = copy_by(&mut scene, &[path, insert], DVec3::new(0.0, 50.0, 0.0));
         let copy = copies
             .iter()
             .copied()
-            .find(|handle| array_of_insert(&scene.document, *handle).is_some())
+            .find(|handle| array_of_insert(&scene.session.document, *handle).is_some())
             .expect("the copy is an array");
         let copied_path = copies.iter().copied().find(|h| *h != copy).unwrap();
-        let copied = array_of_insert(&scene.document, copy).unwrap();
+        let copied = array_of_insert(&scene.session.document, copy).unwrap();
         assert_eq!(
-            path_entity(&scene.document, &copied).map(|(handle, _)| handle),
+            path_entity(&scene.session.document, &copied).map(|(handle, _)| handle),
             Some(copied_path)
         );
         assert_eq!(
-            world_items(&scene.document, copy),
+            world_items(&scene.session.document, copy),
             shifted(&before, 0, 50_000)
         );
         // Placed again, the copy stays on its own path.
         update(&mut scene, &copied, &[]).unwrap();
         assert_eq!(
-            world_items(&scene.document, copy),
+            world_items(&scene.session.document, copy),
             shifted(&before, 0, 50_000)
         );
-        assert_eq!(world_items(&scene.document, insert), before);
+        assert_eq!(world_items(&scene.session.document, insert), before);
     }
 
     #[test]
@@ -2962,9 +2962,9 @@ mod copy_tests {
             reversed: false,
         };
         let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        let before = world_items(&scene.document, insert);
+        let before = world_items(&scene.session.document, insert);
         let path_reactors = scene
-            .document
+            .session.document
             .get_entity(path)
             .unwrap()
             .common()
@@ -2972,7 +2972,7 @@ mod copy_tests {
             .clone();
         let copy = copy_by(&mut scene, &[insert], DVec3::new(0.0, 50.0, 0.0))[0];
 
-        let document = &scene.document;
+        let document = &scene.session.document;
         let copied = array_of_insert(document, copy).expect("the copy is an array");
         assert_eq!(world_items(document, copy), shifted(&before, 0, 50_000));
         // No dependency of the copy watches the original path.

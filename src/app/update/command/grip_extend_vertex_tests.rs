@@ -28,7 +28,7 @@ fn app_with_polyline() -> (OpenCADStudio, usize, Handle) {
 }
 
 fn polyline(app: &OpenCADStudio, i: usize, handle: Handle) -> LwPolyline {
-    match app.tabs[i].scene.document.get_entity(handle) {
+    match app.tabs[i].scene.session.document.get_entity(handle) {
         Some(EntityType::LwPolyline(polyline)) => polyline.clone(),
         other => panic!("expected a polyline, found {other:?}"),
     }

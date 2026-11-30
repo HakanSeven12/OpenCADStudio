@@ -121,19 +121,19 @@ impl Scene {
             }
         }
         // Complex-linetype glyphs ride the host entity's wire.
-        let lt = crate::scene::view::render::linetype_name_for(&self.document, entity);
-        crate::catalog::linetypes::resolve_complex_lt(&self.document, lt).is_some()
+        let lt = crate::scene::view::render::linetype_name_for(&self.session.document, entity);
+        crate::catalog::linetypes::resolve_complex_lt(&self.session.document, lt).is_some()
     }
 
     /// Stage the cache categories an entity belongs to before erase removes the
     /// only cheap way to classify it. The next Removed geometry delta consumes
     /// this entry; even a zero mask is meaningful ("known plain geometry").
     pub fn remember_removed_cache_categories(&self, handle: Handle) {
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return;
         };
         let mut bits = 0u16;
-        if crate::scene::annotative::is_annotative(&self.document, entity) {
+        if crate::scene::annotative::is_annotative(&self.session.document, entity) {
             bits |= CACHE_CATEGORY_ANNOTATIVE;
         }
         if self.models.hatches.contains_key(&handle) {
@@ -182,7 +182,7 @@ impl Scene {
     pub fn is_image_entity(&self, handle: Handle) -> bool {
         self.models.images.contains_key(&handle)
             || matches!(
-                self.document.get_entity(handle),
+                self.session.document.get_entity(handle),
                 Some(
                     EntityType::RasterImage(_) | EntityType::Ole2Frame(_) | EntityType::Underlay(_)
                 )
@@ -254,7 +254,7 @@ impl Scene {
     /// live entities for an add/edit, the pre-erase category mask for a removal.
     pub fn text_unchanged(&self, last_epoch: u64) -> bool {
         self.category_cache_valid(last_epoch, CACHE_CATEGORY_TEXT, |handle| {
-            self.document
+            self.session.document
                 .get_entity(handle)
                 .is_some_and(|entity| self.entity_affects_text_cache(entity))
         })
@@ -402,24 +402,24 @@ impl Scene {
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::with_capacity(entities.len());
         for (h, before, after) in entities {
             let target = if undo { before } else { after };
-            let existed = self.document.get_entity(*h).is_some();
+            let existed = self.session.document.get_entity(*h).is_some();
             match target {
                 Some(ent) => {
                     if existed {
-                        let _ = self.document.replace_entity_arc(*h, Arc::clone(ent));
+                        let _ = self.session.document.replace_entity_arc(*h, Arc::clone(ent));
                         changes.push((*h, ChangeKind::Modified));
                     } else {
                         // Removal keeps the original block membership in place;
                         // restoring only the flat storage avoids an O(all block
                         // members) scan and cannot duplicate the owner link.
-                        let _ = self.document.restore_entity_arc(Arc::clone(ent));
+                        let _ = self.session.document.restore_entity_arc(Arc::clone(ent));
                         changes.push((*h, ChangeKind::Added));
                     }
                 }
                 None => {
                     if existed {
                         self.remember_removed_cache_categories(*h);
-                        self.document.remove_entity_arc(*h);
+                        self.session.document.remove_entity_arc(*h);
                         changes.push((*h, ChangeKind::Removed));
                     }
                 }
@@ -431,7 +431,7 @@ impl Scene {
         // an entry for an absent entity; exact designations come right after
         // this from the delta's own channel.
         if !self.visibility.reference_only.is_empty() {
-            self.visibility.reference_only.retain_present(&self.document);
+            self.visibility.reference_only.retain_present(&self.session.document);
         }
         if !changes.is_empty() {
             self.invalidate_dependency_index();
@@ -443,7 +443,7 @@ impl Scene {
     /// Check changed entities and scan the document only when the hint is unknown.
     pub fn associative_centers_possible(&self, changes: &[(Handle, ChangeKind)]) -> bool {
         if changes.iter().any(|(handle, _)| {
-            self.document.get_entity(*handle).is_some_and(|entity| {
+            self.session.document.get_entity(*handle).is_some_and(|entity| {
                 crate::scene::centerline::entity_has_center_association(entity)
                     || crate::scene::centermark::entity_has_center_association(entity)
             })
@@ -456,7 +456,7 @@ impl Scene {
         }
         // Undetermined: settle it with one pass over the drawing, then never
         // again for this document.
-        let any = self.document.entities().any(|entity| {
+        let any = self.session.document.entities().any(|entity| {
             crate::scene::centerline::entity_has_center_association(entity)
                 || crate::scene::centermark::entity_has_center_association(entity)
         });
@@ -470,7 +470,7 @@ impl Scene {
             return known;
         }
         let any = self
-            .document
+            .session.document
             .entities()
             .any(|e| matches!(e, EntityType::Ole2Frame(_)));
         self.content_hints.has_ole_frames.set(Some(any));
@@ -483,7 +483,7 @@ impl Scene {
             return known;
         }
         let any = self
-            .document
+            .session.document
             .entities()
             .any(|e| matches!(e, EntityType::Underlay(_)));
         self.content_hints.has_underlays.set(Some(any));
@@ -495,7 +495,7 @@ impl Scene {
         if let Some(known) = self.content_hints.has_section_objects.get() {
             return known;
         }
-        let any = self.document.entities().any(is_section_object);
+        let any = self.session.document.entities().any(is_section_object);
         self.content_hints.has_section_objects.set(Some(any));
         any
     }
@@ -506,7 +506,7 @@ impl Scene {
             return known;
         }
         let any = self
-            .document
+            .session.document
             .entities()
             .any(|e| matches!(e, EntityType::Table(_)));
         self.content_hints.has_tables.set(Some(any));
@@ -519,7 +519,7 @@ impl Scene {
             return known;
         }
         let any = self
-            .document
+            .session.document
             .entities()
             .any(|e| matches!(e, EntityType::Face3D(_)));
         self.content_hints.has_face3d.set(Some(any));
@@ -537,7 +537,7 @@ impl Scene {
     /// has touched keeps the flag it was read with).
     pub fn note_tables_saved(&mut self) {
         for handle in std::mem::take(&mut self.table_edit.tables_modified) {
-            if let Some(EntityType::Table(table)) = self.document.get_entity_mut(handle) {
+            if let Some(EntityType::Table(table)) = self.session.document.get_entity_mut(handle) {
                 for cell in table.rows.iter_mut().flat_map(|row| row.cells.iter_mut()) {
                     cell.geometry_data_flag = 3;
                 }
@@ -555,26 +555,26 @@ impl Scene {
             }
             // Typed text read as the cells' data types and rows grown to
             // their wrapped text, whichever path wrote the cells.
-            if let Some(EntityType::Table(current)) = self.document.get_entity(*table) {
+            if let Some(EntityType::Table(current)) = self.session.document.get_entity(*table) {
                 let mut next = (**current).clone();
-                if crate::entities::table::settle_table(&mut next, &self.document) {
+                if crate::entities::table::settle_table(&mut next, &self.session.document) {
                     next.block_record_handle = None;
-                    if let Some(EntityType::Table(target)) = self.document.get_entity_mut(*table) {
+                    if let Some(EntityType::Table(target)) = self.session.document.get_entity_mut(*table) {
                         **target = next;
                     }
                 }
             }
-            let doomed = self.document.orphan_table_fields(*table);
+            let doomed = self.session.document.orphan_table_fields(*table);
             if doomed.is_empty() {
                 continue;
             }
             if self.is_recording_undo() {
                 for handle in &doomed {
-                    let before = self.document.objects.get(handle).cloned();
+                    let before = self.session.document.objects.get(handle).cloned();
                     self.record_undo_object_before(*handle, before);
                 }
                 let lists: Vec<(Handle, document::objects::ObjectType)> = self
-                    .document
+                    .session.document
                     .objects
                     .iter()
                     .filter(|(_, object)| {
@@ -586,7 +586,7 @@ impl Scene {
                     self.record_undo_object_before(handle, Some(before));
                 }
             }
-            self.document.prune_table_fields(*table);
+            self.session.document.prune_table_fields(*table);
         }
     }
 
@@ -596,7 +596,7 @@ impl Scene {
     /// table's saved picture. A table read from a file and only moved stays
     /// as the file has it.
     pub fn table_cells_rewritten(&self, handle: Handle) -> bool {
-        let Some(EntityType::Table(table)) = self.document.get_entity(handle) else {
+        let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) else {
             return false;
         };
         match self.undo_recording.as_ref() {
@@ -623,7 +623,7 @@ impl Scene {
     /// number of fields the hosts hold.
     pub fn update_fields(&mut self, event: i32, hosts: Option<&[Handle]>) -> (usize, usize) {
         let (changed, found) =
-            crate::entities::field::update_fields(&mut self.document, event, hosts);
+            crate::entities::field::update_fields(&mut self.session.document, event, hosts);
         if !changed.is_empty() {
             self.bump_text_hosts(&changed);
         }
@@ -632,7 +632,7 @@ impl Scene {
 
     /// Re-evaluate fields reading drawing/custom properties (`acvar`).
     pub fn update_summary_field_hosts(&mut self) {
-        let hosts = crate::entities::field::acvar_hosts(&self.document);
+        let hosts = crate::entities::field::acvar_hosts(&self.session.document);
         if !hosts.is_empty() {
             self.update_fields(32, Some(&hosts));
         }
@@ -654,7 +654,7 @@ impl Scene {
         // holds an entity, which INSERT draws an attribute, which tables
         // draw from a block.
         let layout_blocks: HashSet<Handle> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|object| match object {
@@ -666,7 +666,7 @@ impl Scene {
             .collect();
         let mut definitions: HashMap<Handle, (Handle, String)> = HashMap::default();
         let mut members: HashMap<Handle, Handle> = HashMap::default();
-        for record in self.document.block_records.iter() {
+        for record in self.session.document.block_records.iter() {
             let name = record.name.to_ascii_uppercase();
             if layout_blocks.contains(&record.handle)
                 || name.starts_with("*MODEL_SPACE")
@@ -681,7 +681,7 @@ impl Scene {
         }
         let mut attribute_owner: HashMap<Handle, Handle> = HashMap::default();
         let mut tables_of: HashMap<Handle, Vec<Handle>> = HashMap::default();
-        for entity in self.document.entities() {
+        for entity in self.session.document.entities() {
             match entity {
                 EntityType::Insert(insert) => {
                     for attribute in &insert.attributes {
@@ -702,7 +702,7 @@ impl Scene {
         let mut targets = DependencyTargets::default();
         for &host in hosts {
             // An attribute is drawn by its INSERT.
-            let handle = match self.document.get_entity(host) {
+            let handle = match self.session.document.get_entity(host) {
                 Some(_) => host,
                 None => match attribute_owner.get(&host) {
                     Some(insert) => *insert,
@@ -710,7 +710,7 @@ impl Scene {
                 },
             };
             let owner = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .map(|e| e.common().owner_handle);
             let record = owner.and_then(|owner| definitions.get(&owner)).or_else(|| {
@@ -914,7 +914,7 @@ impl Scene {
         let mut all_changes = changes.to_vec();
         let mut seen: HashSet<Handle> = all_changes.iter().map(|(h, _)| *h).collect();
         for dep_handle in dependent_handles {
-            if seen.insert(dep_handle) && self.document.get_entity(dep_handle).is_some() {
+            if seen.insert(dep_handle) && self.session.document.get_entity(dep_handle).is_some() {
                 all_changes.push((dep_handle, ChangeKind::Modified));
             }
         }
@@ -947,10 +947,10 @@ impl Scene {
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn active_block_cache_arc(&self) -> Arc<cache::block_cache::BlockCache> {
         let scale = crate::scene::annotative::scale_handle_by_name(
-            &self.document,
-            &self.document.header.current_annotation_scale,
+            &self.session.document,
+            &self.session.document.header.current_annotation_scale,
         );
-        self.block_cache_arc_for(scale, self.annotation_all_visible(), self.active_viewport)
+        self.block_cache_arc_for(scale, self.annotation_all_visible(), self.session.active_viewport)
     }
 
     /// Refresh display after a restyle that moved no geometry: nothing
@@ -1055,7 +1055,7 @@ impl Scene {
                         .iter()
                         .find(|(h, _)| h == handle)
                         .map(|(_, entity)| entity.clone())
-                        .or_else(|| self.document.get_entity(*handle).cloned())?;
+                        .or_else(|| self.session.document.get_entity(*handle).cloned())?;
                     Some((*handle, snapshot))
                 })
                 .collect(),
@@ -1067,7 +1067,7 @@ impl Scene {
         for (handle, kind) in changes {
             if !matches!(kind, ChangeKind::Removed)
                 && matches!(
-                    self.document.get_entity(*handle),
+                    self.session.document.get_entity(*handle),
                     Some(EntityType::Table(_))
                 )
             {
@@ -1077,7 +1077,7 @@ impl Scene {
         if changes.iter().any(|(handle, kind)| {
             matches!(kind, ChangeKind::Removed)
                 || self
-                    .document
+                    .session.document
                     .get_entity(*handle)
                     .is_some_and(|entity| matches!(entity, EntityType::Hatch(_)))
         }) {
@@ -1116,33 +1116,33 @@ impl Scene {
             for (handle, kind) in &changes {
                 if !matches!(kind, ChangeKind::Removed)
                     && matches!(
-                        self.document.get_entity(*handle),
+                        self.session.document.get_entity(*handle),
                         Some(EntityType::Table(t)) if t.block_record_handle.is_none()
                     )
                 {
                     // Cell edits request this rebuild by dropping the handle.
                     // The codec then refills the block by name: drop the name
                     // too when another table still uses that block.
-                    let name = match self.document.get_entity(*handle) {
+                    let name = match self.session.document.get_entity(*handle) {
                         Some(EntityType::Table(t)) => t.block_name.clone(),
                         _ => String::new(),
                     };
                     let from_cells = !name.is_empty();
                     let named = self
-                        .document
+                        .session.document
                         .block_records
                         .get(&name)
                         .filter(|_| from_cells)
                         .map(|record| record.handle);
                     let shared = from_cells
-                        && self.document.entities().any(|e| {
+                        && self.session.document.entities().any(|e| {
                             e.common().handle != *handle
                                 && matches!(e, EntityType::Table(o)
                                     if o.block_name.eq_ignore_ascii_case(&name)
                                         || (named.is_some() && o.block_record_handle == named))
                         });
                     if shared {
-                        if let Some(EntityType::Table(t)) = self.document.get_entity_mut(*handle) {
+                        if let Some(EntityType::Table(t)) = self.session.document.get_entity_mut(*handle) {
                             t.block_name.clear();
                         }
                     }
@@ -1151,23 +1151,23 @@ impl Scene {
                     if name.is_empty() || shared {
                         self.poison_undo_recording();
                     }
-                    rebuilt |= self.document.refresh_table_block(*handle);
+                    rebuilt |= self.session.document.refresh_table_block(*handle);
                     rebuilt |= !crate::entities::field::refresh_table_formulas(
-                        &mut self.document,
+                        &mut self.session.document,
                         *handle,
                     )
                     .is_empty();
                     // The fresh picture stores each cell's raw text; a formula
                     // cell's picture must carry its computed value instead.
                     rebuilt |= !crate::entities::table::refresh_picture_formulas(
-                        &mut self.document,
+                        &mut self.session.document,
                         *handle,
                     )
                     .is_empty();
                     // A reader may rebuild the table from its TABLECONTENT
                     // copy: keep the copy in step, with its old value on record.
                     if let Some((content, before)) =
-                        table_content::sync_table_content_object(&mut self.document, *handle)
+                        table_content::sync_table_content_object(&mut self.session.document, *handle)
                     {
                         self.record_undo_object_before(content, Some(before));
                     }
@@ -1178,7 +1178,7 @@ impl Scene {
                     // wrapping as its source does. The picture stays, found
                     // by name, for saving.
                     if from_cells {
-                        if let Some(EntityType::Table(t)) = self.document.get_entity_mut(*handle) {
+                        if let Some(EntityType::Table(t)) = self.session.document.get_entity_mut(*handle) {
                             t.block_record_handle = None;
                         }
                     }
@@ -1303,7 +1303,7 @@ impl Scene {
             if !matches!(kind, ChangeKind::Modified) || self.raster_refresh.fresh_images.contains(handle) {
                 continue;
             }
-            let seed = match self.document.get_entity(*handle) {
+            let seed = match self.session.document.get_entity(*handle) {
                 Some(
                     entity @ (EntityType::RasterImage(_)
                     | EntityType::Ole2Frame(_)
@@ -1329,14 +1329,14 @@ impl Scene {
                 .any(|(handle, _)| lights.iter().any(|light| light.handle == *handle))
         });
         let live_light_changed = changes.iter().any(|(handle, _)| {
-            self.document
+            self.session.document
                 .get_entity(*handle)
                 .is_some_and(|entity| matches!(entity, EntityType::Light(_)))
         });
         if cached_light_changed || live_light_changed {
             for &(handle, _) in &changes {
                 let exists = self
-                    .document
+                    .session.document
                     .get_entity(handle)
                     .is_some_and(|entity| matches!(entity, EntityType::Light(_)));
                 crate::entities::object_data::update_light_entity(
@@ -1355,7 +1355,7 @@ impl Scene {
                 self.content_hints.has_face3d.set(None);
             }
         } else if changes.iter().any(|(h, _)| {
-            self.document
+            self.session.document
                 .get_entity(*h)
                 .is_some_and(|e| matches!(e, EntityType::Face3D(_)))
         }) {
@@ -1370,7 +1370,7 @@ impl Scene {
             }
         } else if changes
             .iter()
-            .any(|(h, _)| self.document.get_entity(*h).is_some_and(is_section_object))
+            .any(|(h, _)| self.session.document.get_entity(*h).is_some_and(is_section_object))
         {
             self.content_hints.has_section_objects.set(Some(true));
         }
@@ -1382,7 +1382,7 @@ impl Scene {
                 self.content_hints.has_tables.set(None);
             }
         } else if changes.iter().any(|(h, _)| {
-            self.document
+            self.session.document
                 .get_entity(*h)
                 .is_some_and(|e| matches!(e, EntityType::Table(_)))
         }) {
@@ -1396,7 +1396,7 @@ impl Scene {
                 self.content_hints.has_underlays.set(None);
             }
         } else if changes.iter().any(|(h, _)| {
-            self.document
+            self.session.document
                 .get_entity(*h)
                 .is_some_and(|e| matches!(e, EntityType::Underlay(_)))
         }) {
@@ -1410,7 +1410,7 @@ impl Scene {
                 self.content_hints.has_ole_frames.set(None);
             }
         } else if changes.iter().any(|(h, _)| {
-            self.document
+            self.session.document
                 .get_entity(*h)
                 .is_some_and(|e| matches!(e, EntityType::Ole2Frame(_)))
         }) {
@@ -1433,7 +1433,7 @@ impl Scene {
         }
         self.push_geometry_delta(
             epoch,
-            Self::reported_changes(changes, &reported_before, &self.document),
+            Self::reported_changes(changes, &reported_before, &self.session.document),
             false,
         );
     }
@@ -1494,7 +1494,7 @@ impl Scene {
     /// and every INSERT that consumes it, not only that entity's direct wire.
     ///
     pub fn layout_block_handles(&self) -> HashSet<Handle> {
-        self.document
+        self.session.document
             .objects
             .values()
             .filter_map(|object| match object {
@@ -1527,7 +1527,7 @@ impl Scene {
         let mut def_by_marker: HashMap<Handle, &str> = HashMap::default();
         let mut def_records = Vec::new();
         let mut layout_names: HashSet<String> = HashSet::default();
-        for record in self.document.block_records.iter() {
+        for record in self.session.document.block_records.iter() {
             if !Self::is_block_definition_record(record, &layout_blocks) {
                 layout_names.insert(normalize_name(&record.name));
                 continue;
@@ -1567,7 +1567,7 @@ impl Scene {
                 matched_marker = true;
             }
             let owner = self
-                .document
+                .session.document
                 .get_entity(*handle)
                 .map(|entity| entity.common().owner_handle);
             if let Some(oh) = owner {
@@ -1623,7 +1623,7 @@ impl Scene {
         }
         if let Some(edited_handle) = self.block_edit.block_edit_block {
             if let Some(record) = self
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .find(|r| r.handle == edited_handle)
@@ -1631,10 +1631,10 @@ impl Scene {
                 let mut reaches_cache: HashMap<String, bool> = HashMap::default();
                 let mut visiting: HashSet<String> = HashSet::default();
                 for &entity_handle in &record.entity_handles {
-                    let Some(entity) = self.document.get_entity(entity_handle) else {
+                    let Some(entity) = self.session.document.get_entity(entity_handle) else {
                         continue;
                     };
-                    let uses = render_graph::entity_block_uses(&self.document, entity, 1.0);
+                    let uses = render_graph::entity_block_uses(&self.session.document, entity, 1.0);
                     if uses.iter().any(|u| {
                         self.block_name_reaches_any(
                             &u.insert.block_name,
@@ -1672,10 +1672,10 @@ impl Scene {
             return false;
         }
         let mut found = false;
-        if let Some(record) = self.document.block_records.get(name) {
+        if let Some(record) = self.session.document.block_records.get(name) {
             for &entity_handle in &record.entity_handles {
-                if let Some(entity) = self.document.get_entity(entity_handle) {
-                    let uses = render_graph::entity_block_uses(&self.document, entity, 1.0);
+                if let Some(entity) = self.session.document.get_entity(entity_handle) {
+                    let uses = render_graph::entity_block_uses(&self.session.document, entity, 1.0);
                     if uses.iter().any(|u| {
                         self.block_name_reaches_any(&u.insert.block_name, targets, cache, visiting)
                     }) {
@@ -1698,10 +1698,10 @@ impl Scene {
         let layout_blocks = self.layout_block_handles();
         changes.iter().any(|(handle, _)| {
             let owner = self
-                .document
+                .session.document
                 .get_entity(*handle)
                 .map(|entity| entity.common().owner_handle);
-            self.document.block_records.iter().any(|record| {
+            self.session.document.block_records.iter().any(|record| {
                 Self::is_block_definition_record(record, &layout_blocks)
                     && (owner == Some(record.handle)
                         || record.block_entity_handle == *handle
@@ -1781,7 +1781,7 @@ impl Scene {
         if let ViewportRefreshScope::All = scope {
             set.clear();
             // All: every current tile in Model, else sheet + every paper content vp.
-            if self.current_layout == "Model" {
+            if self.session.current_layout == "Model" {
                 let tiles = self.view_state.model_tiles.borrow();
                 for (t, _) in tiles.iter().enumerate() {
                     set.insert(0x1000_0000_0000_0000 | (t as u64));
@@ -1794,9 +1794,9 @@ impl Scene {
                     set.insert(0x3000_0000_0000_0000 | h.value());
                 }
             }
-        } else if self.current_layout != "Model" {
+        } else if self.session.current_layout != "Model" {
             // Active in paper: entered content vp, else the sheet (D6(a)).
-            match self.active_viewport {
+            match self.session.active_viewport {
                 Some(h) => {
                     set.insert(0x3000_0000_0000_0000 | h.value());
                 }
@@ -1941,9 +1941,9 @@ impl Scene {
         if !crate::perf::enabled() {
             return;
         }
-        let (space, mode) = if self.current_layout == "Model" {
+        let (space, mode) = if self.session.current_layout == "Model" {
             ("Model", "MODEL")
-        } else if self.active_viewport.is_some() {
+        } else if self.session.active_viewport.is_some() {
             ("Paper", "MSPACE")
         } else {
             ("Paper", "PSPACE")

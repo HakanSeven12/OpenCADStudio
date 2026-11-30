@@ -16,7 +16,7 @@ pub fn fixture(name: &str) -> Scene {
     );
     let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("read {path}"));
     let mut scene = Scene::new();
-    scene.document = crate::io::load_bytes_finalized(std::path::Path::new(name), bytes)
+    scene.session.document = crate::io::load_bytes_finalized(std::path::Path::new(name), bytes)
         .unwrap_or_else(|error| panic!("open {name}: {error}"));
     scene.load_named_parameters_from_document();
     scene.load_parametric_constraints_from_document();
@@ -60,7 +60,7 @@ pub(super) const TO_EDIT: &[Step] = &[
 ];
 
 pub(super) fn run(scene: &mut Scene, steps: &[Step]) {
-    let model = scene.document.header.model_space_block_handle;
+    let model = scene.session.document.header.model_space_block_handle;
     for (parameter, state, action, lines) in steps {
         let objects: Vec<Handle> = lines.iter().map(|n| line(*n)).collect();
         scene
@@ -267,7 +267,7 @@ fn assert_same(ours: &Document, theirs: &Document) {
 fn the_run_leaves_what_bricscad_leaves_up_to_two_selections() {
     let mut scene = fixture("authoring-start.dwg");
     run(&mut scene, TO_SELECT);
-    assert_same(&scene.document, &fixture("authoring-select.dwg").document);
+    assert_same(&scene.session.document, &fixture("authoring-select.dwg").session.document);
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn the_run_leaves_what_bricscad_leaves_through_remove_and_re_add() {
     let mut scene = fixture("authoring-start.dwg");
     run(&mut scene, &TO_SELECT[..10]);
     run(&mut scene, TO_EDIT);
-    assert_same(&scene.document, &fixture("authoring-edit.dwg").document);
+    assert_same(&scene.session.document, &fixture("authoring-edit.dwg").session.document);
 }
 
 /// What BricsCAD keeps that the run's tables do not show: every read of a
@@ -293,7 +293,7 @@ fn reads_hold_their_values_and_keys_the_number_of_their_state() {
             ("P1", "S1", Action::Select, &[]),
         ],
     );
-    let document = &scene.document;
+    let document = &scene.session.document;
     let variable = |handle: Handle| match document.objects.get(&handle) {
         Some(ObjectType::Associative(AssociativeObject {
             data: AssociativeData::Variable(variable),
@@ -375,10 +375,10 @@ fn reads_hold_their_values_and_keys_the_number_of_their_state() {
 #[test]
 fn a_new_group_takes_a_name_no_variable_has() {
     let mut scene = fixture("authoring-select.dwg");
-    let model = scene.document.header.model_space_block_handle;
-    let group_variable = features(&scene.document, model)
+    let model = scene.session.document.header.model_space_block_handle;
+    let group_variable = features(&scene.session.document, model)
         .into_iter()
-        .filter_map(|feature| super::properties(&scene.document, feature))
+        .filter_map(|feature| super::properties(&scene.session.document, feature))
         .filter(|properties| properties.text("Name") == Some("Unterdrücken_2"))
         .flat_map(|properties| {
             properties
@@ -388,10 +388,10 @@ fn a_new_group_takes_a_name_no_variable_has() {
                 .unwrap()
                 .to_vec()
         })
-        .filter_map(|reactor| super::properties(&scene.document, reactor.object()?))
+        .filter_map(|reactor| super::properties(&scene.session.document, reactor.object()?))
         .find_map(|reactor| reactor.get("var")?.object())
         .unwrap();
-    match scene.document.objects.get_mut(&group_variable) {
+    match scene.session.document.objects.get_mut(&group_variable) {
         Some(ObjectType::Associative(AssociativeObject {
             data: AssociativeData::Variable(variable),
             ..
@@ -402,7 +402,7 @@ fn a_new_group_takes_a_name_no_variable_has() {
     scene.load_named_parameters_from_document();
     scene.load_parametric_constraints_from_document();
     run(&mut scene, &[("P1", "S1", Action::Add, &[5])]);
-    let document = &scene.document;
+    let document = &scene.session.document;
     let mut names: Vec<String> = document
         .objects
         .values()
@@ -486,9 +486,9 @@ fn key_number(document: &Document, parameter: &str) -> Value {
 #[test]
 fn a_state_moves_with_its_objects_and_the_shown_state_stays_shown() {
     let mut scene = fixture("authoring-select.dwg");
-    let before = shown_by_state(&scene.document, "P1");
+    let before = shown_by_state(&scene.session.document, "P1");
     assert_eq!(
-        states_of(&scene.document, "P1"),
+        states_of(&scene.session.document, "P1"),
         (vec!["S1".into(), "S2".into(), "S3".into(), "S4".into()], 2)
     );
     let layers = |document: &Document| -> Vec<String> {
@@ -504,48 +504,48 @@ fn a_state_moves_with_its_objects_and_the_shown_state_stays_shown() {
             })
             .collect()
     };
-    let shown = layers(&scene.document);
+    let shown = layers(&scene.session.document);
     run(&mut scene, &[("P1", "S3", Action::MoveUp, &[])]);
     assert_eq!(
-        states_of(&scene.document, "P1"),
+        states_of(&scene.session.document, "P1"),
         (vec!["S1".into(), "S3".into(), "S2".into(), "S4".into()], 1)
     );
-    assert_eq!(shown_by_state(&scene.document, "P1"), before);
-    assert_eq!(layers(&scene.document), shown, "the drawing shows the same");
-    assert_eq!(key_number(&scene.document, "P1"), Value::Real(1.0));
+    assert_eq!(shown_by_state(&scene.session.document, "P1"), before);
+    assert_eq!(layers(&scene.session.document), shown, "the drawing shows the same");
+    assert_eq!(key_number(&scene.session.document, "P1"), Value::Real(1.0));
     run(&mut scene, &[("P1", "S1", Action::MoveDown, &[])]);
     assert_eq!(
-        states_of(&scene.document, "P1"),
+        states_of(&scene.session.document, "P1"),
         (vec!["S3".into(), "S1".into(), "S2".into(), "S4".into()], 0)
     );
-    assert_eq!(shown_by_state(&scene.document, "P1"), before);
+    assert_eq!(shown_by_state(&scene.session.document, "P1"), before);
     // Past either end nothing moves.
-    let model = scene.document.header.model_space_block_handle;
-    let unchanged = scene.document.clone();
+    let model = scene.session.document.header.model_space_block_handle;
+    let unchanged = scene.session.document.clone();
     for (state, action) in [("S3", Action::MoveUp), ("S4", Action::MoveDown)] {
         assert!(scene
             .edit_bricscad_visibility_named(model, "P1", state, action, &[], Naming::GERMAN)
             .is_err());
     }
-    assert!(scene.document == unchanged);
+    assert!(scene.session.document == unchanged);
 }
 
 #[test]
 fn a_new_state_hides_every_object_of_its_parameter_and_is_shown() {
     let mut scene = fixture("authoring-select.dwg");
     run(&mut scene, &[("P1", "Leer", Action::NewState, &[])]);
-    let (states, current) = states_of(&scene.document, "P1");
+    let (states, current) = states_of(&scene.session.document, "P1");
     assert_eq!(states.last().map(String::as_str), Some("Leer"));
     assert_eq!(current, states.len() - 1);
     assert_eq!(
-        shown_by_state(&scene.document, "P1")["Leer"],
+        shown_by_state(&scene.session.document, "P1")["Leer"],
         Vec::<u64>::new()
     );
     // L1 and L2 are ruled by P1 (L2 also by P2): both hidden now.
     for handle in [0x92, 0x93] {
         assert_eq!(
             scene
-                .document
+                .session.document
                 .get_entity(Handle::from(handle))
                 .unwrap()
                 .common()
@@ -553,7 +553,7 @@ fn a_new_state_hides_every_object_of_its_parameter_and_is_shown() {
             "*SUPPRESS"
         );
     }
-    let model = scene.document.header.model_space_block_handle;
+    let model = scene.session.document.header.model_space_block_handle;
     assert!(scene
         .edit_bricscad_visibility_named(model, "P1", "leer", Action::NewState, &[], Naming::GERMAN)
         .is_err());
@@ -608,16 +608,16 @@ fn key_of(
 fn a_disabled_key_is_left_alone_until_its_state_is_picked() {
     use document::objects::{AssocEvalValue, AssocEvalVariant};
     let mut scene = fixture("authoring-select.dwg");
-    let model = scene.document.header.model_space_block_handle;
+    let model = scene.session.document.header.model_space_block_handle;
     // P2 shows Sichtbar (row 0); make its key like the templates' ones.
-    for feature in features(&scene.document, model) {
-        let properties = super::properties(&scene.document, feature).unwrap();
+    for feature in features(&scene.session.document, model) {
+        let properties = super::properties(&scene.session.document, feature).unwrap();
         if properties.text("Name") != Some("P2") {
             continue;
         }
         for reactor in properties.get("Reactors").unwrap().items().unwrap() {
             let handle = reactor.object().unwrap();
-            let mut record = record(&scene.document, handle).unwrap();
+            let mut record = record(&scene.session.document, handle).unwrap();
             let reactor = record.body.properties_mut();
             if reactor.get("IsKeyVar") != Some(&Value::Flag(true)) {
                 continue;
@@ -625,9 +625,9 @@ fn a_disabled_key_is_left_alone_until_its_state_is_picked() {
             reactor.set("IsEnabled", Value::Flag(false));
             reactor.set("Value", Value::Real(1.0));
             let variable = reactor.get("VarId").unwrap().object().unwrap();
-            super::switch::store(&mut scene.document, &record);
+            super::switch::store(&mut scene.session.document, &record);
             super::switch::set_variable(
-                &mut scene.document,
+                &mut scene.session.document,
                 variable,
                 Some("1".into()),
                 AssocEvalVariant {
@@ -639,7 +639,7 @@ fn a_disabled_key_is_left_alone_until_its_state_is_picked() {
         }
     }
     scene.load_named_parameters_from_document();
-    let before = key_of(&scene.document, "P2");
+    let before = key_of(&scene.session.document, "P2");
     run(
         &mut scene,
         &[
@@ -650,18 +650,18 @@ fn a_disabled_key_is_left_alone_until_its_state_is_picked() {
         ],
     );
     assert_eq!(
-        key_of(&scene.document, "P2"),
+        key_of(&scene.session.document, "P2"),
         before,
         "P2 was not asked about"
     );
     assert_eq!(
-        states_of(&scene.document, "P2").1,
+        states_of(&scene.session.document, "P2").1,
         0,
         "still shows Sichtbar"
     );
     run(&mut scene, &[("P2", "Unsichtbar", Action::Select, &[])]);
     assert_eq!(
-        key_of(&scene.document, "P2"),
+        key_of(&scene.session.document, "P2"),
         (
             Value::Flag(true),
             Value::Real(1.0),

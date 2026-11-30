@@ -11,7 +11,7 @@ use iced::Task;
 impl OpenCADStudio {
     /// The layer DIM shows at its Layer prompt.
     fn dim_layer_label(&self, i: usize) -> String {
-        crate::io::drawing_variable(&self.tabs[i].scene.document, "DIMLAYER")
+        crate::io::drawing_variable(&self.tabs[i].scene.session.document, "DIMLAYER")
             .map(|layer| layer.trim().to_string())
             .filter(|layer| !layer.is_empty() && layer != ".")
             .unwrap_or_else(|| crate::tr!("dim-cmd", "use-current"))
@@ -31,7 +31,7 @@ impl OpenCADStudio {
     /// The offset between baseline and distributed dimensions: the
     /// drawing's DIMDLI (the current style's unless DIM's Offset changed it).
     fn current_dimdli(&self, i: usize) -> f64 {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         if !document.dim_styles.is_empty() {
             return crate::scene::creation_style::drawing_dimdli(document);
         }
@@ -56,7 +56,7 @@ impl OpenCADStudio {
         scene
             .annotation_edits.last_created_dimension
             .filter(|handle| scene.entity_belongs_to_active_space(*handle))
-            .and_then(|handle| scene.document.get_entity(handle))
+            .and_then(|handle| scene.session.document.get_entity(handle))
             .cloned()
     }
 
@@ -89,7 +89,7 @@ impl OpenCADStudio {
         };
         let style_text_move = self.tabs[i]
             .scene
-            .document
+            .session.document
             .dim_styles
             .iter()
             .map(|style| (style.name.clone(), style.dimtmove))
@@ -109,7 +109,7 @@ impl OpenCADStudio {
         &self,
         i: usize,
     ) -> crate::modules::annotate::dim_baseline::OriginPicks {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let owner = self.tabs[i]
             .current_parametric_scope()
             .owner_handle(document);
@@ -164,7 +164,7 @@ impl OpenCADStudio {
             "DIM_LAYER_LIST" => {
                 let names: Vec<String> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .map(|layer| layer.name.clone())

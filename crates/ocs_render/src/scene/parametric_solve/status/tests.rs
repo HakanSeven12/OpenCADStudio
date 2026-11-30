@@ -217,7 +217,7 @@ fn display_fixture() -> (Scene, Handle, Vec<Handle>) {
             EntityType::Circle(Circle::from_center_radius(Vector3::new(8., 0., 0.), 2.)),
         ],
     );
-    let record = scene.document.block_records.get("STATUS_DISPLAY").unwrap();
+    let record = scene.session.document.block_records.get("STATUS_DISPLAY").unwrap();
     let (definition, handles) = (record.handle, record.entity_handles.clone());
     scene.block_edit.block_edit_block = Some(definition);
     let set = scene.parametric_constraint_set_mut(ParametricScope::Block(definition));
@@ -254,7 +254,7 @@ fn wire_color(wires: &[crate::scene::WireModel], handle: Handle) -> [f32; 4] {
 #[test]
 fn block_constraint_shading_reuses_reports_and_updates_after_constraint_changes() {
     let (mut scene, definition, handles) = display_fixture();
-    let before = scene.document.clone();
+    let before = scene.session.document.clone();
     scene.set_block_constraint_display(true, colors());
     let report = scene.block_constraint_report(definition);
     assert!(std::sync::Arc::ptr_eq(
@@ -292,14 +292,14 @@ fn block_constraint_shading_reuses_reports_and_updates_after_constraint_changes(
         &report,
         &scene.block_constraint_report(definition)
     ));
-    assert_eq!(scene.document, before);
+    assert_eq!(scene.session.document, before);
 }
 
 #[test]
 fn block_constraint_shading_never_changes_reference_or_plot_colors() {
     let (mut scene, definition, handles) = display_fixture();
     let insert = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(document::entities::Insert::new(
             "STATUS_DISPLAY",
             Vector3::ZERO,
@@ -307,7 +307,7 @@ fn block_constraint_shading_never_changes_reference_or_plot_colors() {
         .unwrap();
     let baseline = scene.entity_wires();
     let reference = scene.wire_models_for(&[insert]);
-    let source = scene.document.clone();
+    let source = scene.session.document.clone();
     scene.set_block_constraint_display(true, colors());
     let colored = scene.entity_wires();
     assert_ne!(
@@ -341,7 +341,7 @@ fn block_constraint_shading_never_changes_reference_or_plot_colors() {
         wire_color(&baseline, handles[0])
     );
     assert_eq!(scene.block_edit.block_edit_block, Some(definition));
-    assert_eq!(scene.document, source);
+    assert_eq!(scene.session.document, source);
 }
 
 #[test]
@@ -419,7 +419,7 @@ fn block_constraint_shading_covers_gradient_fills_and_restores_their_colors() {
     scene.add_hatch(hatch, Some("0"), None);
     let original = scene.hatch_models_arc();
     assert!(!original.is_empty());
-    let document = scene.document.clone();
+    let document = scene.session.document.clone();
     scene.set_block_constraint_display(true, colors());
     let shaded = scene.hatch_models_arc();
     assert_eq!(shaded[0].color, scene.constraint_palette()[0]);
@@ -430,5 +430,5 @@ fn block_constraint_shading_covers_gradient_fills_and_restores_their_colors() {
     }
     scene.set_block_constraint_display(false, colors());
     assert_eq!(scene.hatch_models_arc()[0].color, original[0].color);
-    assert_eq!(scene.document, document);
+    assert_eq!(scene.session.document, document);
 }

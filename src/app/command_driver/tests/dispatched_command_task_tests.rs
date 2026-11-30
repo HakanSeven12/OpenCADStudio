@@ -55,7 +55,7 @@ mod dispatched_command_task_tests {
         let task = app.apply_cmd_result(CmdResult::Script(cmd));
         let _ = app.drive_headless_task(task);
 
-        let moved = app.tabs[i].scene.document.get_entity(handle).unwrap();
+        let moved = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
         if let document::EntityType::Line(l) = moved {
             assert!(
                 (l.start.x - 0.0).abs() < 1e-4,
@@ -104,7 +104,7 @@ mod dispatched_command_task_tests {
         let task = app.apply_cmd_result(CmdResult::Script(cmd.to_string()));
         let _ = app.drive_headless_task(task);
 
-        let moved = app.tabs[i].scene.document.get_entity(handle).unwrap();
+        let moved = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
         if let document::EntityType::Line(l) = moved {
             assert!(
                 (l.start.x - 0.0).abs() < 1e-4,

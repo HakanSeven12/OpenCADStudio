@@ -16,20 +16,20 @@ use glam::DVec3;
 fn pin_whole_degrees(app: &mut OpenCADStudio, tab: usize) {
     let current = app.tabs[tab]
         .scene
-        .document
+        .session.document
         .header
         .current_dimstyle_name
         .clone();
     let style = app.tabs[tab]
         .scene
-        .document
+        .session.document
         .dim_styles
         .iter_mut()
         .find(|style| style.name.eq_ignore_ascii_case(current.trim()))
         .expect("the drawing's current dimension style");
     style.dimadec = 0;
     assert_eq!(
-        crate::scene::parametric_constraints::angle_decimals(&app.tabs[tab].scene.document, None),
+        crate::scene::parametric_constraints::angle_decimals(&app.tabs[tab].scene.session.document, None),
         0,
         "the pin took the style the label prints through"
     );
@@ -50,7 +50,7 @@ fn two_lines() -> (OpenCADStudio, usize, Handle, Handle) {
     pin_whole_degrees(&mut app, i);
     let drawn = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| matches!(entity, EntityType::Line(_)))
         .map(|entity| entity.common().handle)
@@ -74,7 +74,7 @@ fn circles(at: &[&str], radius: &str) -> (OpenCADStudio, usize, Vec<Handle>) {
     app.tabs[i].scene.parametrics.constraint_name_format = 2;
     let drawn = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| matches!(entity, EntityType::Circle(_)))
         .map(|entity| entity.common().handle)
@@ -97,7 +97,7 @@ fn prompt(app: &OpenCADStudio, tab: usize) -> String {
 }
 
 fn line_ends(app: &OpenCADStudio, tab: usize, handle: Handle) -> (DVec3, DVec3) {
-    match app.tabs[tab].scene.document.get_entity(handle) {
+    match app.tabs[tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Line(line)) => (
             DVec3::new(line.start.x, line.start.y, line.start.z),
             DVec3::new(line.end.x, line.end.y, line.end.z),
@@ -107,7 +107,7 @@ fn line_ends(app: &OpenCADStudio, tab: usize, handle: Handle) -> (DVec3, DVec3) 
 }
 
 fn circle_state(app: &OpenCADStudio, tab: usize, handle: Handle) -> (DVec3, f64) {
-    match app.tabs[tab].scene.document.get_entity(handle) {
+    match app.tabs[tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Circle(circle)) => (
             DVec3::new(circle.center.x, circle.center.y, circle.center.z),
             circle.radius,
@@ -147,7 +147,7 @@ fn label(
 ) -> (Option<String>, String, document::types::Color) {
     let entity = app.tabs[tab]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .expect("the dimension is in the drawing");
     let dimension = crate::entities::dimension::as_dimension(entity).expect("a dimension");
@@ -398,7 +398,7 @@ fn assert_created_label_is_a_complete_record(
     dimension: Handle,
     value: f64,
 ) {
-    let document = &app.tabs[tab].scene.document;
+    let document = &app.tabs[tab].scene.session.document;
     let Some(EntityType::Dimension(printed)) = document.get_entity(dimension) else {
         panic!("the constraint's label is a dimension");
     };

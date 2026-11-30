@@ -220,7 +220,7 @@ fn a_changed_header_with_no_undo_record_is_reported() {
     let mut app = app();
     let frame = begin_request(&app, "test", &json!({"op": "header"}));
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.handle_seed += 3;
+    app.tabs[i].scene.session.document.header.handle_seed += 3;
     let report = check(&mut app, frame, &names(&[]), None).expect("a report");
     assert!(
         report.contains("0 entities added, 0 modified, 0 removed; changed: header"),
@@ -236,14 +236,14 @@ fn a_modified_and_a_removed_entity_with_no_undo_record_are_reported() {
     let i = app.active_tab;
     let handles: Vec<_> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .map(|entity| entity.common().handle)
         .collect();
     let frame = begin_request(&app, "test", &json!({"op": "edit"}));
     let first = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity_mut(handles[0])
         .expect("the first line");
     first.common_mut().layer = "Walls".to_string();

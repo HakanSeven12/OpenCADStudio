@@ -179,7 +179,7 @@ fn clipboard_block_previews_follow_cursor_after_cache_warmup() {
         for selection in [&handles[..1], &handles[..]] {
             let entities: Vec<_> = selection
                 .iter()
-                .map(|handle| scene.document.get_entity(*handle).unwrap().clone())
+                .map(|handle| scene.session.document.get_entity(*handle).unwrap().clone())
                 .collect();
             let base = DVec3::new(-10.0, -20.0, 0.0);
             let starts: Vec<f64> = selection
@@ -230,7 +230,7 @@ fn large_nested_clipboard_uses_a_complete_bounding_box_preview() {
     let (scene, handles) = repeated_blocks(true);
     // Each Parent contains two leaf wires. Expanding cached copies must happen
     // before the paste command chooses its bounded-cost preview for >20k wires.
-    let entity = scene.document.get_entity(handles[0]).unwrap().clone();
+    let entity = scene.session.document.get_entity(handles[0]).unwrap().clone();
     let entities = vec![entity; 10_001];
     let mut command = PasteCommand::new(scene.wires_for_entities(&entities), glam::Vec3::ZERO);
     let preview = command.on_preview_wires(DVec3::new(100.0, 80.0, 0.0));
@@ -256,7 +256,7 @@ fn paste_as_block_and_xref_previews_follow_cursor_after_cache_warmup() {
     scene.wire_models_for(&handles);
     let entities: Vec<_> = handles
         .iter()
-        .map(|handle| scene.document.get_entity(*handle).unwrap().clone())
+        .map(|handle| scene.session.document.get_entity(*handle).unwrap().clone())
         .collect();
     for _ in 0..3 {
         let wires = scene.wires_for_entities(&entities);
@@ -363,7 +363,7 @@ fn repeated_block_previews_render_at_the_transformed_positions() {
                     _ => {
                         let entities: Vec<_> = handles
                             .iter()
-                            .map(|handle| scene.document.get_entity(*handle).unwrap().clone())
+                            .map(|handle| scene.session.document.get_entity(*handle).unwrap().clone())
                             .collect();
                         let wires = scene.wires_for_entities(&entities);
                         match mode {

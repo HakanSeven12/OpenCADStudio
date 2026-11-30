@@ -9,8 +9,8 @@ use document::types::Vector3;
 fn fixture() -> (Document, Handle, Vec<Handle>) {
     let mut scene = Scene::new();
     scene.define_block_raw("METADATA", Vector3::ZERO, vec![]);
-    let definition = scene.document.block_records.get("METADATA").unwrap().handle;
-    let doc = &mut scene.document;
+    let definition = scene.session.document.block_records.get("METADATA").unwrap().handle;
+    let doc = &mut scene.session.document;
     let mut handles = vec![point::create(doc, definition, Vector3::ZERO, Vector3::UNIT_X).unwrap()];
     for kind in [
         distance::Kind::Linear,
@@ -49,7 +49,7 @@ fn fixture() -> (Document, Handle, Vec<Handle>) {
     handles.push(block_basepoint::create(doc, definition, Vector3::ZERO).unwrap());
     handles.push(block_lookup::create(doc, definition, Vector3::ZERO).unwrap());
     handles.push(block_visibility::create(doc, definition, Vector3::ZERO).unwrap());
-    (scene.document, definition, handles)
+    (scene.session.document, definition, handles)
 }
 fn chain(doc: &Document, handle: Handle) -> Option<bool> {
     let Some(ObjectType::DynamicBlock(object)) = doc.objects.get(&handle) else {
@@ -243,9 +243,9 @@ fn a_taken_offered_name_falls_back_to_the_first_free_number() {
 fn a_parameter_name_starts_bare_without_an_authoring_graph() {
     let mut scene = Scene::new();
     scene.define_block_raw("PLAIN", Vector3::ZERO, vec![]);
-    let definition = scene.document.block_records.get("PLAIN").unwrap().handle;
+    let definition = scene.session.document.block_records.get("PLAIN").unwrap().handle;
     assert_eq!(
-        next_parameter_name(&scene.document, definition, "Polar"),
+        next_parameter_name(&scene.session.document, definition, "Polar"),
         Ok("Polar".to_owned())
     );
 }

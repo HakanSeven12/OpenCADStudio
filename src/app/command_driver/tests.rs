@@ -40,7 +40,7 @@ mod command_replacement_tests {
             )));
         let owner = app.tabs[tab]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common()
@@ -55,7 +55,7 @@ mod command_replacement_tests {
             ))],
         );
         assert_eq!(kept, vec![handle]);
-        let edited = app.tabs[tab].scene.document.get_entity(handle).unwrap();
+        let edited = app.tabs[tab].scene.session.document.get_entity(handle).unwrap();
         assert_eq!(edited.common().owner_handle, owner);
         assert!(matches!(edited, document::EntityType::Line(line) if line.end.x == 3.0));
 
@@ -68,7 +68,7 @@ mod command_replacement_tests {
         );
         assert_eq!(allocated.len(), 1);
         assert_ne!(allocated[0], handle);
-        assert!(app.tabs[tab].scene.document.get_entity(handle).is_none());
+        assert!(app.tabs[tab].scene.session.document.get_entity(handle).is_none());
     }
 
     #[test]
@@ -83,7 +83,7 @@ mod command_replacement_tests {
                 Vector3::new(1.0, 0.0, 0.0),
             )));
         let expected = {
-            let entity = app.tabs[tab].scene.document.get_entity_mut(handle).unwrap();
+            let entity = app.tabs[tab].scene.session.document.get_entity_mut(handle).unwrap();
             entity.common_mut().layer = "LIVE".to_string();
             entity.common_mut().invisible = true;
             entity.common_mut().linetype_scale = 2.5;
@@ -99,7 +99,7 @@ mod command_replacement_tests {
             finish: false,
         });
 
-        let updated = app.tabs[tab].scene.document.get_entity(handle).unwrap();
+        let updated = app.tabs[tab].scene.session.document.get_entity(handle).unwrap();
         assert_eq!(updated.common().handle, expected.handle);
         assert_eq!(updated.common().owner_handle, expected.owner_handle);
         assert_eq!(updated.common().layer, expected.layer);
@@ -149,7 +149,7 @@ mod delobj_tests {
 
         let created = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .any(|entity| match mode {
                 crate::command::ExtrudeMode::Solid => {
@@ -161,8 +161,8 @@ mod delobj_tests {
             });
         assert!(created, "SWEEP must produce the requested result");
         (
-            app.tabs[i].scene.document.get_entity(profile).is_some(),
-            app.tabs[i].scene.document.get_entity(path).is_some(),
+            app.tabs[i].scene.session.document.get_entity(profile).is_some(),
+            app.tabs[i].scene.session.document.get_entity(path).is_some(),
         )
     }
 
@@ -308,7 +308,7 @@ mod dash_layer_properties_tests {
     fn layer(app: &OpenCADStudio) -> &document::tables::Layer {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get("WALLS")
             .expect("WALLS layer")
@@ -321,7 +321,7 @@ mod dash_layer_properties_tests {
         let _ = app.run_command_line(r#"-LAYER NEW "Power Cables""#);
         let _ = app.run_command_line(r#"-LAYER D "outer walls" WALLS"#);
         let _ = app.run_command_line(r#"-LAYER R WALLS "Main Walls""#);
-        let layers = &app.tabs[app.active_tab].scene.document.layers;
+        let layers = &app.tabs[app.active_tab].scene.session.document.layers;
         assert!(layers.get("Power Cables").is_some());
         assert!(layers.get("WALLS").is_none());
         assert_eq!(layers.get("Main Walls").expect("renamed").description, "outer walls");
@@ -395,7 +395,7 @@ mod mission_m100_tests {
     fn style(app: &OpenCADStudio, name: &str) -> document::objects::MultiLeaderStyle {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -410,7 +410,7 @@ mod mission_m100_tests {
     }
 
     fn leader(app: &OpenCADStudio, handle: document::Handle) -> document::entities::MultiLeader {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::MultiLeader(leader)) => (**leader).clone(),
             _ => panic!("multileader missing"),
         }
@@ -429,7 +429,7 @@ mod mission_m100_tests {
         let arrow = created.arrowhead_handle.expect("closed arrow block");
         let arrow_name = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.handle == arrow)
@@ -524,7 +524,7 @@ mod polygon_flow_tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::LwPolyline(polyline) => Some(
@@ -766,7 +766,7 @@ mod array_zoom_extents_tests {
         let i = app.active_tab;
         let rectangle = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .last()
             .map(|entity| entity.common().handle)
@@ -839,7 +839,7 @@ mod text_mask_tests {
 
         let wipeout = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Wipeout(wipeout) => Some(wipeout.clone()),
@@ -875,7 +875,7 @@ mod change_properties_tests {
     fn color_of(app: &OpenCADStudio, handle: document::Handle) -> Color {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .expect("the object stays")
             .common()
@@ -918,7 +918,7 @@ mod table_style_tests {
     fn style(app: &OpenCADStudio, name: &str) -> document::objects::TableStyle {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -956,7 +956,7 @@ mod table_style_tests {
         // Without a property, SET still picks the style new tables take.
         let _ = app.run_command_line("TABLESTYLE SET LEDGER");
         assert_eq!(
-            app.tabs[i].scene.document.header.current_table_style_name,
+            app.tabs[i].scene.session.document.header.current_table_style_name,
             "LEDGER"
         );
     }
@@ -970,7 +970,7 @@ mod layer_command_tests {
     fn layer_color(app: &OpenCADStudio, name: &str) -> Color {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get(name)
             .map(|layer| layer.color)
@@ -1022,7 +1022,7 @@ mod layer_tool_tests {
     fn layer(app: &OpenCADStudio, name: &str) -> document::tables::Layer {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get(name)
             .cloned()
@@ -1141,12 +1141,12 @@ mod viewport_annotation_sync_tests {
             let i = app.active_tab;
             let scene = &mut app.tabs[i].scene;
             scene.add_layout("P1").unwrap();
-            scene.current_layout = "P1".to_string();
+            scene.session.current_layout = "P1".to_string();
             let mut viewport = Viewport::new();
             viewport.width = 200.0;
             viewport.height = 100.0;
             let handle = scene
-                .document
+                .session.document
                 .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "P1")
                 .unwrap();
             assert!(scene.add_scale("1:100", 1.0, 100.0));
@@ -1154,10 +1154,10 @@ mod viewport_annotation_sync_tests {
             // Clear the link the render paths see, as a drawing from an
             // older file or a bad reference would carry.
             scene
-                .document
+                .session.document
                 .set_viewport_annotation_scale(handle, document::Handle::NULL);
             assert_eq!(
-                scene.document.viewport_annotation_scale(handle),
+                scene.session.document.viewport_annotation_scale(handle),
                 Some(document::Handle::NULL)
             );
             handle
@@ -1166,7 +1166,7 @@ mod viewport_annotation_sync_tests {
         let _ = app.update(crate::app::Message::SyncViewportAnnotationScale);
 
         let scene = &mut app.tabs[app.active_tab].scene;
-        let stored = scene.document.viewport_annotation_scale(handle);
+        let stored = scene.session.document.viewport_annotation_scale(handle);
         let named = scene
             .scale_handle_ensuring("1:100")
             .expect("the 1:100 scale exists");
@@ -1239,7 +1239,7 @@ mod data_extraction_tests {
         );
         let tables: Vec<document::entities::Table> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Table(table) => Some((**table).clone()),
@@ -1321,7 +1321,7 @@ mod attsync_order_tests {
 
         let _ = app.run_command_line("ATTSYNC PANEL");
 
-        let document = &app.tabs[i].scene.document;
+        let document = &app.tabs[i].scene.session.document;
         let EntityType::Insert(insert) = document.get_entity(reference).expect("reference")
         else {
             panic!("not an insert");
@@ -1389,7 +1389,7 @@ mod battman_tests {
             crate::ui::window::attman_dialog::AttManMsg::Apply,
         ));
 
-        let document = &app.tabs[i].scene.document;
+        let document = &app.tabs[i].scene.session.document;
         let EntityType::Insert(insert) = document.get_entity(reference).expect("reference")
         else {
             panic!("not an insert");
@@ -1539,7 +1539,7 @@ mod copy_draw_order_tests {
     fn sort_entries(app: &OpenCADStudio) -> std::collections::HashMap<u64, u64> {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|obj| match obj {
@@ -1593,7 +1593,7 @@ mod copy_draw_order_tests {
         };
         let line_starts: Vec<(document::Handle, f64)> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Line(l) => Some((e.common().handle, l.start.x)),
@@ -1674,7 +1674,7 @@ mod dim_baseline_chain_tests {
 
         let dims: Vec<_> = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Dimension(dimension) => Some(dimension.clone()),
@@ -1716,7 +1716,7 @@ mod dim_continue_chain_tests {
 
         let dims: Vec<_> = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Dimension(dimension) => Some(dimension.clone()),
@@ -1758,7 +1758,7 @@ mod dim_inspect_window_tests {
         let i = app.active_tab;
         let dim = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Dimension(_) => Some(entity.common().handle),
@@ -1782,7 +1782,7 @@ mod dim_inspect_window_tests {
 
         let entity = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(dim)
             .expect("the dimension survived");
         let inspection = crate::entities::dim_inspect::read(&entity.common().extended_data)
@@ -1833,7 +1833,7 @@ mod join_command_tests {
 
         let lines: Vec<_> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Line(line) => Some(line.clone()),
@@ -1887,12 +1887,12 @@ mod array_surface_tests {
             out(&app)
         );
         assert!(
-            app.tabs[i].scene.document.get_entity(line).is_none(),
+            app.tabs[i].scene.session.document.get_entity(line).is_none(),
             "the source line is consumed by the array"
         );
         let inserts = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, document::EntityType::Insert(_)))
             .count();
@@ -1933,7 +1933,7 @@ mod scale_rotate_copy_tests {
 
         let lengths: Vec<f64> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Line(line) => {
@@ -1970,7 +1970,7 @@ mod scale_rotate_copy_tests {
 
         let horizontal = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Line(line) => Some(line.clone()),
@@ -1980,7 +1980,7 @@ mod scale_rotate_copy_tests {
             .count();
         let vertical = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Line(line) => Some(line.clone()),
@@ -2069,7 +2069,7 @@ mod count_mode_tests {
 
         assert!(out(&app).contains("3 found"), "the count announced: {}", out(&app));
         let mode = app.tabs[i].count.as_ref().expect("count mode is on");
-        assert_eq!(mode.count(&app.tabs[i].scene.document), 3, "the mode counts the picked blocks");
+        assert_eq!(mode.count(&app.tabs[i].scene.session.document), 3, "the mode counts the picked blocks");
     }
 }
 
@@ -2164,7 +2164,7 @@ mod block_definition_dialog_tests {
 
         let record = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PANEL")
             .expect("applying defines the named block");
@@ -2173,13 +2173,13 @@ mod block_definition_dialog_tests {
             "the definition holds the converted objects"
         );
         assert!(
-            app.tabs[i].scene.document.get_entity(line).is_none(),
+            app.tabs[i].scene.session.document.get_entity(line).is_none(),
             "convert mode consumes the source objects"
         );
 
         let insert = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Insert(ins) if ins.block_name == "PANEL" => Some(ins.clone()),
@@ -2246,7 +2246,7 @@ mod dash_block_command_line_tests {
 
         let record = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("GEAR")
             .expect("the command line defines the named block");
@@ -2255,12 +2255,12 @@ mod dash_block_command_line_tests {
             "the definition holds the preselected objects"
         );
         assert!(
-            app.tabs[i].scene.document.get_entity(line).is_none(),
+            app.tabs[i].scene.session.document.get_entity(line).is_none(),
             "convert mode consumes the preselected objects"
         );
         let insert = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Insert(ins) if ins.block_name == "GEAR" => Some(ins.clone()),
@@ -2324,7 +2324,7 @@ mod dash_insert_placement_tests {
         assert!(app.command_line.last_error.is_none());
         let insert = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Insert(ins) if ins.block_name == "GEAR" => Some(ins.clone()),
@@ -2400,7 +2400,7 @@ mod dash_insert_scale_option_tests {
         assert!(app.command_line.last_error.is_none());
         let insert = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Insert(ins) if ins.block_name == "GEAR" => Some(ins.clone()),
@@ -2408,7 +2408,7 @@ mod dash_insert_scale_option_tests {
             })
             .expect("the option sequence places a reference");
         let base = crate::scene::render_graph::block_base_point(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             "GEAR",
         );
         let xform =
@@ -2446,7 +2446,7 @@ mod bedit_command_line_entry_tests {
         );
         let reference = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(Insert::new(
                 "VALVE",
                 Vector3::new(20.0, 0.0, 0.0),
@@ -2464,7 +2464,7 @@ mod bedit_command_line_entry_tests {
             session.br_handle,
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get("VALVE")
                 .unwrap()
@@ -2486,7 +2486,7 @@ mod bedit_command_line_entry_tests {
         assert!(!app.block_edit_dirty(i), "BSAVE clears the dirty flag");
         let members: Vec<_> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("VALVE")
             .unwrap()
@@ -2502,7 +2502,7 @@ mod bedit_command_line_entry_tests {
         assert_eq!(app.active_modal, None);
         let members: Vec<_> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("VALVE")
             .unwrap()
@@ -2533,7 +2533,7 @@ mod dynamic_block_command_surface_tests {
     fn authored_lines(app: &OpenCADStudio, insert: document::Handle) -> Vec<(DVec3, DVec3)> {
         let document::EntityType::Insert(reference) = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(insert)
             .unwrap()
         else {
@@ -2541,7 +2541,7 @@ mod dynamic_block_command_surface_tests {
         };
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities_in_block(&reference.block_name)
             .filter_map(|entity| match entity {
                 document::EntityType::Line(line) => {
@@ -2567,7 +2567,7 @@ mod dynamic_block_command_surface_tests {
         );
         let reference = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(Insert::new("SLIDER", Vector3::ZERO)))
             .unwrap();
         app.tabs[i].dirty = false;
@@ -2581,7 +2581,7 @@ mod dynamic_block_command_surface_tests {
             .br_handle;
         let member = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("SLIDER")
             .unwrap()
@@ -2589,7 +2589,7 @@ mod dynamic_block_command_surface_tests {
 
         let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,-2");
         let parameter = actions::parameters(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             definition,
             actions::Kind::Move,
         )[0]
@@ -2605,7 +2605,7 @@ mod dynamic_block_command_surface_tests {
         assert!(app.tabs[i].active_cmd.is_none(), "the action was authored");
         assert!(app.command_line.last_error.is_none());
         assert_eq!(
-            actions::actions(&app.tabs[i].scene.document, definition).len(),
+            actions::actions(&app.tabs[i].scene.session.document, definition).len(),
             1,
             "one Move action follows the Linear parameter"
         );
@@ -2678,7 +2678,7 @@ mod unsupported_parameter_set_tests {
         );
         let reference = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(Insert::new("PANEL", Vector3::ZERO)))
             .unwrap();
         app.tabs[i].dirty = false;
@@ -2687,7 +2687,7 @@ mod unsupported_parameter_set_tests {
         let i = app.active_tab;
         assert!(app.tabs[i].active_block_edit_session().is_some());
 
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let history = app.tabs[i].history.undo_stack.len();
 
         let _ = app.run_command_line("BPARAMETERSET Radar Set");
@@ -2697,7 +2697,7 @@ mod unsupported_parameter_set_tests {
             Some("This Parameter Set is not supported yet."),
             "the unsupported label is refused with the advertised message"
         );
-        assert_eq!(app.tabs[i].scene.document, before, "nothing was authored");
+        assert_eq!(app.tabs[i].scene.session.document, before, "nothing was authored");
         assert_eq!(
             app.tabs[i].history.undo_stack.len(),
             history,
@@ -2739,7 +2739,7 @@ mod test_block_persistence_refusal_tests {
         );
         let reference = app.tabs[source]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(Insert::new("PANEL", Vector3::ZERO)))
             .unwrap();
         app.tabs[source].dirty = false;
@@ -2756,7 +2756,7 @@ mod test_block_persistence_refusal_tests {
         let test = app.active_tab;
         assert_ne!(test, source, "the Test Block window is a separate tab");
         assert!(app.tabs[test].block_test.is_some());
-        let before = app.tabs[test].scene.document.clone();
+        let before = app.tabs[test].scene.session.document.clone();
 
         let _ = app.run_command_line("BSAVE");
 
@@ -2766,7 +2766,7 @@ mod test_block_persistence_refusal_tests {
             "the save is refused while the Test Block window is open"
         );
         assert_eq!(
-            app.tabs[test].scene.document, before,
+            app.tabs[test].scene.session.document, before,
             "the refused save changes nothing"
         );
         assert_eq!(app.active_tab, test, "the Test Block window stays in front");
@@ -2862,7 +2862,7 @@ mod block_redefinition_dialog_tests {
         );
         let old = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PANEL")
             .unwrap()
@@ -2884,7 +2884,7 @@ mod block_redefinition_dialog_tests {
         );
         assert!(app.block_definition.is_some(), "the dialog stays open");
         assert!(
-            app.tabs[i].scene.document.get_entity(old).is_some(),
+            app.tabs[i].scene.session.document.get_entity(old).is_some(),
             "the old definition is intact while the dialog waits"
         );
 
@@ -2895,14 +2895,14 @@ mod block_redefinition_dialog_tests {
             "declining clears the prompt"
         );
         assert!(app.block_definition.is_some(), "declining keeps the dialog open");
-        assert!(app.tabs[i].scene.document.get_entity(old).is_some());
+        assert!(app.tabs[i].scene.session.document.get_entity(old).is_some());
 
         let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
         let _ = app.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(true)));
 
         assert!(app.block_definition.is_none(), "confirming closes the dialog");
         assert_eq!(app.active_modal, None);
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         assert!(
             doc.get_entity(old).is_none(),
             "the old body entity was removed: old={old:?}"
@@ -2987,7 +2987,7 @@ mod attdef_dialog_automation_tests {
 
         let definition = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 EntityType::AttributeDefinition(def) => Some(def.clone()),
@@ -3074,7 +3074,7 @@ mod attsync_prompt_flow_tests {
         assert!(app.command_line.last_error.is_none());
         let document::EntityType::Insert(updated) = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(reference)
             .unwrap()
         else {
@@ -3195,7 +3195,7 @@ mod annotative_properties_row_tests {
 
         let document::EntityType::MText(text) = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
         else {
@@ -3227,22 +3227,22 @@ mod annotation_visibility_command_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let at_50 = crate::scene::annotative::ensure_scale_object(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             &Scale::new("1:50".into(), 1.0, 50.0),
         );
         let current = crate::scene::annotative::ensure_scale_object(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             &Scale::new("1:1".into(), 1.0, 1.0),
         );
         let handle = app.tabs[i].scene.add_entity(EntityType::Text(Text::new()));
         assert!(crate::scene::annotative::create_annotation_context(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             handle,
             at_50
         ));
 
         let offscale = |app: &OpenCADStudio| {
-            let doc = &app.tabs[i].scene.document;
+            let doc = &app.tabs[i].scene.session.document;
             let common = doc.get_entity(handle).unwrap().common();
             crate::scene::annotative::annotative_offscale_for(
                 doc,
@@ -3293,7 +3293,7 @@ mod annotative_block_end_to_end_tests {
         assert!(app.block_definition.is_none(), "the dialog applied");
         assert!(
             crate::scene::annotative::block_is_annotative(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 "ANNOBLOCK"
             ),
             "the Annotative checkbox marked the definition"
@@ -3362,7 +3362,7 @@ mod table_command_line_creation_tests {
         assert!(app.command_line.last_error.is_none());
         let table = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 EntityType::Table(table) => Some(table.clone()),
@@ -3407,7 +3407,7 @@ mod datalink_csv_command_tests {
         let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 10.0, 0.0)));
 
         assert!(app.command_line.last_error.is_none());
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let links = crate::app::annotation_data::data_link_entries(doc);
         assert_eq!(
             links.len(),
@@ -3486,7 +3486,7 @@ mod table_cell_block_dialog_tests {
         );
         let block = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("CELLBLK")
             .unwrap()
@@ -3514,7 +3514,7 @@ mod table_cell_block_dialog_tests {
 
         let document::EntityType::Table(table) = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(table)
             .unwrap()
         else {
@@ -3554,7 +3554,7 @@ mod vpclip_polygonal_tests {
         let i = app.active_tab;
         let handle = {
             let scene = &mut app.tabs[i].scene;
-            scene.document.add_layout("Sheet").unwrap();
+            scene.session.document.add_layout("Sheet").unwrap();
             scene.set_current_layout("Sheet".into());
             let mut viewport = Viewport::new();
             viewport.id = 2;
@@ -3604,7 +3604,7 @@ mod vpclip_polygonal_tests {
         );
         assert!(app.command_line.last_error.is_none());
         let document::EntityType::Viewport(clipped) =
-            app.tabs[i].scene.document.get_entity(handle).unwrap()
+            app.tabs[i].scene.session.document.get_entity(handle).unwrap()
         else {
             panic!("the viewport remains a Viewport")
         };
@@ -3640,7 +3640,7 @@ mod plotstyle_command_tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let layout = app.tabs[i].scene.current_layout.clone();
+        let layout = app.tabs[i].scene.session.current_layout.clone();
         let mut table = PlotStyleTable::identity("review.ctb".to_string());
         table.named_entries.insert(
             "Normal".into(),
@@ -3698,8 +3698,8 @@ mod xref_palette_op_tests {
         let mut block = BlockRecord::new("PLAN");
         block.flags.is_xref = true;
         block.xref_path = "plans/plan.dwg".to_string();
-        block.handle = app.tabs[i].scene.document.allocate_handle();
-        app.tabs[i].scene.document.block_records.add(block).unwrap();
+        block.handle = app.tabs[i].scene.session.document.allocate_handle();
+        app.tabs[i].scene.session.document.block_records.add(block).unwrap();
 
         let _ = app.run_command_line("EXTERNALREFERENCES");
         assert!(app.show_external_references, "the panel opened");
@@ -3716,7 +3716,7 @@ mod xref_palette_op_tests {
         let _ = app.update(Message::Xref(XrefMsg::ManagerOp(XrefPaletteOp::Detach)));
 
         assert!(
-            app.tabs[i].scene.document.block_records.get("PLAN").is_none(),
+            app.tabs[i].scene.session.document.block_records.get("PLAN").is_none(),
             "the palette op detached the reference"
         );
         assert!(
@@ -3772,8 +3772,8 @@ mod xref_pathtype_control_tests {
         let mut block = BlockRecord::new("PLAN");
         block.flags.is_xref = true;
         block.xref_path = "plans/plan.dwg".to_string();
-        block.handle = app.tabs[i].scene.document.allocate_handle();
-        app.tabs[i].scene.document.block_records.add(block).unwrap();
+        block.handle = app.tabs[i].scene.session.document.allocate_handle();
+        app.tabs[i].scene.session.document.block_records.add(block).unwrap();
 
         let refs = app.automation_op(r#"{"op":"xrefs"}"#);
         let id = refs["xrefs"][0]["id"].as_str().unwrap().to_string();
@@ -3783,7 +3783,7 @@ mod xref_pathtype_control_tests {
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get("PLAN")
                 .unwrap()
@@ -3796,7 +3796,7 @@ mod xref_pathtype_control_tests {
         assert_eq!(full["ok"], true, "{full}");
         let stored = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PLAN")
             .unwrap()
@@ -3825,14 +3825,14 @@ mod xref_overlay_option_tests {
         let mut block = BlockRecord::new("PLAN");
         block.flags.is_xref = true;
         block.xref_path = "plan.dwg".to_string();
-        block.handle = app.tabs[i].scene.document.allocate_handle();
-        app.tabs[i].scene.document.block_records.add(block).unwrap();
+        block.handle = app.tabs[i].scene.session.document.allocate_handle();
+        app.tabs[i].scene.session.document.block_records.add(block).unwrap();
 
         let _ = app.run_command_line("XREF Overlay PLAN");
 
         let record = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PLAN")
             .unwrap();
@@ -3851,7 +3851,7 @@ mod xref_overlay_option_tests {
         let _ = app.run_command_line("XREF Attach PLAN");
         let record = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PLAN")
             .unwrap();
@@ -3912,14 +3912,14 @@ mod clip_boundary_workflow_tests {
         assert!(app.command_line.last_error.is_none());
         assert!(
             crate::scene::pick::xclip::filter_handle(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 insert
             )
             .is_some(),
             "the reference now carries a clip filter"
         );
         assert!(
-            app.tabs[i].scene.document.get_entity(insert).is_some(),
+            app.tabs[i].scene.session.document.get_entity(insert).is_some(),
             "the reference itself stays in the drawing"
         );
     }
@@ -3950,7 +3950,7 @@ mod refclose_command_tests {
         );
         let reference = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(Insert::new("PANEL", Vector3::ZERO)))
             .unwrap();
         app.tabs[i].dirty = false;
@@ -3971,7 +3971,7 @@ mod refclose_command_tests {
         );
         let before = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PANEL")
             .unwrap()
@@ -3996,7 +3996,7 @@ mod refclose_command_tests {
         assert!(app.tabs[i].refedit_session.is_none(), "the session closed");
         let after = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PANEL")
             .unwrap()
@@ -4021,7 +4021,7 @@ mod underlay_command_tests {
         let i = app.active_tab;
         let handle = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Underlay(Underlay::new(UnderlayType::Pdf)))
             .unwrap();
         app.tabs[i].scene.select_entity(handle, true);
@@ -4038,7 +4038,7 @@ mod underlay_command_tests {
         }
 
         let document::EntityType::Underlay(underlay) =
-            app.tabs[i].scene.document.get_entity(handle).unwrap()
+            app.tabs[i].scene.session.document.get_entity(handle).unwrap()
         else {
             panic!("the underlay remains an Underlay")
         };
@@ -4081,7 +4081,7 @@ mod entity_specific_properties_tests {
         let i = app.active_tab;
         let table = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Table(Box::new(Table::new(
                 Vector3::ZERO,
                 2,
@@ -4158,13 +4158,13 @@ mod transparent_qselect_tests {
         let _ = app.run_command_line("CIRCLE 20,20 5");
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| matches!(entity, EntityType::Line(_)).then(|| entity.common().handle))
             .unwrap();
         let circle = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| matches!(entity, EntityType::Circle(_)).then(|| entity.common().handle))
             .unwrap();
@@ -4221,7 +4221,7 @@ mod dimensional_constraint_properties_tests {
         let i = app.active_tab;
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| matches!(entity, EntityType::Line(_)).then(|| entity.common().handle))
             .unwrap();
@@ -4269,7 +4269,7 @@ mod dimensional_constraint_properties_tests {
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(dimension)
                 .unwrap()
                 .common()
@@ -4284,7 +4284,7 @@ mod dimensional_constraint_properties_tests {
         assert_ne!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(dimension)
                 .unwrap()
                 .common()

@@ -487,30 +487,30 @@ fn write_new_sheet(w: &NewSheetWrite) -> Result<String, String> {
             .map(|d| (d, name.clone()))
     }) {
         Some((doc, name)) => {
-            scene.document = doc;
+            scene.session.document = doc;
             name
         }
         None => {
             scene.populate_new_drawing_defaults();
-            paper_layouts(&scene.document)
+            paper_layouts(&scene.session.document)
                 .into_iter()
                 .next()
                 .map(|(n, _)| n)
                 .unwrap_or_else(|| "Layout1".into())
         }
     };
-    for (name, _) in paper_layouts(&scene.document) {
+    for (name, _) in paper_layouts(&scene.session.document) {
         if !name.eq_ignore_ascii_case(&source_layout) {
             scene.delete_layout(&name);
         }
     }
     scene.rename_layout(&source_layout, &w.layout_name);
-    let handle = paper_layouts(&scene.document)
+    let handle = paper_layouts(&scene.session.document)
         .into_iter()
         .find(|(n, _)| *n == w.layout_name)
         .map(|(_, h)| h)
         .unwrap_or_default();
-    scene.document.set_sheet_set_data(&SheetSetData {
+    scene.session.document.set_sheet_set_data(&SheetSetData {
         layout_handle: handle.to_lowercase(),
         layout_name: w.layout_name.clone(),
         sheet_dwg_name: w.file.clone(),
@@ -519,8 +519,8 @@ fn write_new_sheet(w: &NewSheetWrite) -> Result<String, String> {
         update_count: 1,
         update_time: utc_stamp(),
     });
-    crate::entities::field::stamp_save_dates(&mut scene.document);
-    crate::io::save(&scene.document, &w.path).map_err(|e| format!("{}: {e}", w.file))?;
+    crate::entities::field::stamp_save_dates(&mut scene.session.document);
+    crate::io::save(&scene.session.document, &w.path).map_err(|e| format!("{}: {e}", w.file))?;
     Ok(handle)
 }
 
@@ -533,16 +533,16 @@ type RenameWriter = fn(&Path, &str, &str, bool) -> Result<(), String>;
 /// when `backup`, as a save over it does (run on a worker thread).
 fn write_renamed_layout(path: &Path, from: &str, to: &str, backup: bool) -> Result<(), String> {
     let mut scene = crate::scene::Scene::new();
-    scene.document = crate::io::load_file(path).map_err(|e| e.to_string())?;
+    scene.session.document = crate::io::load_file(path).map_err(|e| e.to_string())?;
     scene.rename_layout(from, to);
-    if let Some(mut link) = scene.document.sheet_set_data() {
+    if let Some(mut link) = scene.session.document.sheet_set_data() {
         link.layout_name = to.to_string();
-        scene.document.set_sheet_set_data(&link);
+        scene.session.document.set_sheet_set_data(&link);
     }
     if backup {
         crate::io::write_backup(path);
     }
-    crate::io::save(&scene.document, path).map_err(|e| e.to_string())
+    crate::io::save(&scene.session.document, path).map_err(|e| e.to_string())
 }
 
 /// Rename & Renumber: layout and file names follow the options.
@@ -1550,7 +1550,7 @@ impl OpenCADStudio {
             }
         }
         if self.sheet_set.settings.locate == 1 {
-            if let Some(data) = self.tabs[i].scene.document.sheet_set_data() {
+            if let Some(data) = self.tabs[i].scene.session.document.sheet_set_data() {
                 let named = PathBuf::from(&data.sheet_set_file_name);
                 // A moved set is looked for next to the drawing.
                 let found = if named.exists() {
@@ -1589,8 +1589,8 @@ impl OpenCADStudio {
         else {
             return;
         };
-        let layout = self.tabs[i].scene.current_layout.clone();
-        let layouts = paper_layouts(&self.tabs[i].scene.document);
+        let layout = self.tabs[i].scene.session.current_layout.clone();
+        let layouts = paper_layouts(&self.tabs[i].scene.session.document);
         for db in &self.sheet_set.sets {
             let wanted = (!layout.eq_ignore_ascii_case("Model")).then_some(layout.as_str());
             let Some(sheet) = db.sheet_for(&path, wanted) else {
@@ -1604,7 +1604,7 @@ impl OpenCADStudio {
                 .find(|(n, _)| n.eq_ignore_ascii_case(&reference.name))
                 .map(|(_, h)| h.to_lowercase())
                 .unwrap_or_else(|| reference.handle.to_lowercase());
-            let doc = &mut self.tabs[i].scene.document;
+            let doc = &mut self.tabs[i].scene.session.document;
             let previous = doc.sheet_set_data().unwrap_or_default();
             doc.set_sheet_set_data(&SheetSetData {
                 layout_handle: handle,
@@ -1874,12 +1874,12 @@ impl OpenCADStudio {
                     self.push_undo_snapshot(k, "LAYOUT RENAME");
                     let scene = &mut self.tabs[k].scene;
                     scene.rename_layout(&old.name, &new_layout);
-                    if scene.current_layout == old.name {
+                    if scene.session.current_layout == old.name {
                         scene.set_current_layout(new_layout.clone());
                     }
-                    if let Some(mut link) = scene.document.sheet_set_data() {
+                    if let Some(mut link) = scene.session.document.sheet_set_data() {
                         link.layout_name = new_layout.clone();
-                        scene.document.set_sheet_set_data(&link);
+                        scene.session.document.set_sheet_set_data(&link);
                     }
                     self.tabs[k].dirty = true;
                 }
@@ -2126,11 +2126,11 @@ impl OpenCADStudio {
         // The cached drawing is lent to a scene for tessellation, not copied.
         let (modified, doc) = self.sheet_set.drawings.take(file)?;
         let mut scene = crate::scene::Scene::new();
-        scene.document = std::sync::Arc::try_unwrap(doc).unwrap_or_else(|doc| (*doc).clone());
+        scene.session.document = std::sync::Arc::try_unwrap(doc).unwrap_or_else(|doc| (*doc).clone());
         let wires = if name.is_empty() {
-            let model = scene.document.header.model_space_block_handle;
+            let model = scene.session.document.header.model_space_block_handle;
             let entities: Vec<document::EntityType> = scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| e.common().owner_handle == model)
                 .filter(|e| {
@@ -2146,7 +2146,7 @@ impl OpenCADStudio {
         } else {
             scene.block_preview_wires(name)
         };
-        let doc = std::mem::take(&mut scene.document);
+        let doc = std::mem::take(&mut scene.session.document);
         self.sheet_set
             .drawings
             .insert(file, modified, std::sync::Arc::new(doc));
@@ -2189,7 +2189,7 @@ impl OpenCADStudio {
         let db = self.sheet_set.db()?;
         let tab = &self.tabs[self.active_tab];
         let path = tab.current_path.as_ref()?.to_string_lossy().to_string();
-        let layout = tab.scene.current_layout.clone();
+        let layout = tab.scene.session.current_layout.clone();
         let sheet = db.sheet_for(&path, Some(&layout))?;
         sheet
             .named("Layout")
@@ -2240,7 +2240,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         if self.tabs[self.active_tab]
             .scene
-            .current_layout
+            .session.current_layout
             .eq_ignore_ascii_case("Model")
         {
             self.command_line.push_error(
@@ -2384,7 +2384,7 @@ impl OpenCADStudio {
             ViewAction::Callout(_) | ViewAction::Label
                 if self.tabs[self.active_tab]
                     .scene
-                    .current_layout
+                    .session.current_layout
                     .eq_ignore_ascii_case("Model") =>
             {
                 self.command_line
@@ -2459,7 +2459,7 @@ impl OpenCADStudio {
         self.merge_dependencies(i, &deps);
         for def in deps.blocks {
             let scene = &mut self.tabs[i].scene;
-            if scene.document.block_records.get(&def.name).is_none() {
+            if scene.session.document.block_records.get(&def.name).is_none() {
                 scene.define_block_raw(&def.name, def.base_point, def.entities);
             }
         }
@@ -2469,10 +2469,10 @@ impl OpenCADStudio {
             .map(|b| b.units)
             .filter(|u| *u != 0)
             .unwrap_or(source.header.insertion_units);
-        let host = self.tabs[i].scene.document.header.insertion_units;
+        let host = self.tabs[i].scene.session.document.header.insertion_units;
         let k = crate::app::properties::insert_unit_scale(host, units).unwrap_or(1.0);
         let mut insert = document::entities::Insert::new(name.to_string(), at).with_scale(k, k, k);
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let transform = crate::scene::render_graph::insert_transform(doc, &insert);
         let attdefs: Vec<document::entities::AttributeDefinition> = doc
             .block_records
@@ -2500,7 +2500,7 @@ impl OpenCADStudio {
         };
         let (view_prefix, sheet_prefix) = (component_prefix(db, view), component_prefix(db, sheet));
         crate::entities::field::attach_attribute_fields_mapped(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
             handle,
             &|code: &str| {
                 code.replace("?View.", &view_prefix)
@@ -2563,16 +2563,16 @@ impl OpenCADStudio {
                     &crate::modules::insert::xattach::path_to_block_name(&request.path),
                     read.map(|read| *read),
                 );
-                let model = scene.document.header.model_space_block_handle;
-                let inserted = scene.document.entities().any(|e| {
+                let model = scene.session.document.header.model_space_block_handle;
+                let inserted = scene.session.document.entities().any(|e| {
                     e.common().owner_handle == model && matches!(e, document::EntityType::Insert(ins) if ins.block_name.eq_ignore_ascii_case(&xref))
                 });
                 if !inserted {
-                    let saved = std::mem::replace(&mut scene.current_layout, "Model".to_string());
+                    let saved = std::mem::replace(&mut scene.session.current_layout, "Model".to_string());
                     scene.add_entity(document::EntityType::Insert(
                         document::entities::Insert::new(xref, Vector3::ZERO),
                     ));
-                    scene.current_layout = saved;
+                    scene.session.current_layout = saved;
                 }
                 // The viewport: lower-left corner at the point, the view at the scale.
                 let (w, h) = (mv.width * scale, mv.height * scale);
@@ -2592,14 +2592,14 @@ impl OpenCADStudio {
                 scene.add_entity(document::EntityType::Viewport(Box::new(vp)));
                 // A paper-space named view of the same name frames it.
                 let mut named = document::tables::View::new(title.as_str());
-                named.handle = scene.document.allocate_handle();
+                named.handle = scene.session.document.allocate_handle();
                 named.paper_space = true;
                 named.center = Vector3::new(x + w / 2.0, y + h / 2.0, 0.0);
                 named.width = w;
                 named.height = h;
                 named.direction = Vector3::new(0.0, 0.0, 1.0);
                 let view_handle = format!("{:X}", named.handle.value());
-                scene.document.views.add_or_replace(named);
+                scene.session.document.views.add_or_replace(named);
                 let file = host
                     .map(|p| ss::native_path(&p.to_string_lossy()))
                     .unwrap_or_default();
@@ -3511,7 +3511,7 @@ fn write_properties(db: &mut SheetSetDatabase, p: &Properties) {
 /// as when the reference updates them) and redraw the hosts that changed;
 /// whether any did.
 fn refresh_sheet_fields(scene: &mut crate::scene::Scene) -> bool {
-    let changes: Vec<_> = crate::entities::field::refresh_sheet_set_fields(&mut scene.document)
+    let changes: Vec<_> = crate::entities::field::refresh_sheet_set_fields(&mut scene.session.document)
         .into_iter()
         .map(|h| (h, crate::scene::ChangeKind::Modified))
         .collect();
@@ -3585,14 +3585,14 @@ mod place_view_read_tests {
     fn reference_content(app: &OpenCADStudio) -> Option<usize> {
         let scene = &app.tabs[app.active_tab].scene;
         let record = scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|r| r.flags.is_xref && r.name.eq_ignore_ascii_case("model"))?;
         let block = record.handle;
         Some(
             scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| e.common().owner_handle == block)
                 .filter(|e| {

@@ -11,7 +11,7 @@ fn dwg_preserves_entity_layer_auto_registered_on_add() {
     use document::EntityType;
 
     let mut scene = crate::scene::Scene::new();
-    crate::io::linetypes::populate_document(&mut scene.document);
+    crate::io::linetypes::populate_document(&mut scene.session.document);
 
     let mut pt = Point::new();
     pt.common.layer = "PLUGIN-LAYER".to_string();
@@ -19,7 +19,7 @@ fn dwg_preserves_entity_layer_auto_registered_on_add() {
     assert!(!h.is_null(), "entity was not added");
 
     let path = std::env::temp_dir().join("ocs_entity_layer_rt.dwg");
-    save_as_version(&scene.document, &path, document::DxfVersion::AC1032).expect("save");
+    save_as_version(&scene.session.document, &path, document::DxfVersion::AC1032).expect("save");
     let loaded = load_file(&path).expect("load");
     let _ = std::fs::remove_file(&path);
 

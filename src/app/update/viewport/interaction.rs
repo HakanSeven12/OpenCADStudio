@@ -26,7 +26,7 @@ impl OpenCADStudio {
                 if let Some(session) = self.tabs[i].active_block_edit_session_mut() {
                     session.editor_camera = camera;
                 }
-            } else if self.tabs[i].scene.active_viewport.is_some() {
+            } else if self.tabs[i].scene.session.active_viewport.is_some() {
                 // Floating-viewport navigation writes its camera straight to
                 // the viewport entity. Syncing the separate main camera here
                 // can overwrite the saved Model/Paper view with a camera that
@@ -159,15 +159,15 @@ impl OpenCADStudio {
         // the full canvas in model space, or of the active
         // viewport's screen rectangle in a paper layout.
         let i = self.active_tab;
-        if self.tabs[i].scene.active_viewport != expected_viewport
-            || (expected_viewport.is_none() && self.tabs[i].scene.current_layout != "Model")
+        if self.tabs[i].scene.session.active_viewport != expected_viewport
+            || (expected_viewport.is_none() && self.tabs[i].scene.session.current_layout != "Model")
         {
             return Task::none();
         }
         let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
         let (ox, oy) = match self.tabs[i]
             .scene
-            .active_viewport
+            .session.active_viewport
             .and_then(|h| self.tabs[i].scene.viewport_screen_rect(h, (vw, vh)))
         {
             Some(rect) => (
@@ -195,7 +195,7 @@ impl OpenCADStudio {
         // since that's where the cube is actually drawn.
         let tile = match self.tabs[i]
             .scene
-            .active_viewport
+            .session.active_viewport
             .and_then(|h| self.tabs[i].scene.viewport_screen_rect(h, (vw, vh)))
         {
             Some(rect) => rect,

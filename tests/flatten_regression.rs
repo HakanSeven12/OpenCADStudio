@@ -122,9 +122,9 @@ fn already_flat_and_unsupported_return_none() {
 
 fn scene_with_three_lines() -> (Scene, [Handle; 3]) {
     let mut scene = Scene::new();
-    let a = scene.document.add_entity(line_with_z(1.0, 2.0)).unwrap();
-    let b = scene.document.add_entity(line_with_z(1.0, 2.0)).unwrap();
-    let c = scene.document.add_entity(line_with_z(1.0, 2.0)).unwrap();
+    let a = scene.session.document.add_entity(line_with_z(1.0, 2.0)).unwrap();
+    let b = scene.session.document.add_entity(line_with_z(1.0, 2.0)).unwrap();
+    let c = scene.session.document.add_entity(line_with_z(1.0, 2.0)).unwrap();
     (scene, [a, b, c])
 }
 
@@ -134,8 +134,8 @@ fn collect_excludes_locked_layer_and_respects_selection() {
     // Lock b's layer.
     let mut layer = document::tables::Layer::new("LOCKED");
     layer.flags.locked = true;
-    scene.document.layers.add(layer).unwrap();
-    scene.document.get_entity_mut(b).unwrap().common_mut().layer = "LOCKED".into();
+    scene.session.document.layers.add(layer).unwrap();
+    scene.session.document.get_entity_mut(b).unwrap().common_mut().layer = "LOCKED".into();
 
     // Empty selection → nothing: FLATTEN asks for objects first.
     assert!(collect_flatten_handles(&scene).is_empty());
@@ -158,13 +158,13 @@ fn collect_excludes_entities_outside_active_space() {
     // differs from the active space must be excluded.
     scene.block_edit.block_edit_block = Some(b);
     scene
-        .document
+        .session.document
         .get_entity_mut(a)
         .unwrap()
         .common_mut()
         .owner_handle = c; // wrong owner
     scene
-        .document
+        .session.document
         .get_entity_mut(c)
         .unwrap()
         .common_mut()
@@ -186,7 +186,7 @@ fn collect_excludes_entities_outside_active_space() {
 fn plan_moves_only_movable_candidates() {
     let (mut scene, [a, b, c]) = scene_with_three_lines();
     let ray = scene
-        .document
+        .session.document
         .add_entity(EntityType::Ray(document::entities::Ray::new(
             Vector3::new(0.0, 0.0, 5.0),
             Vector3::new(0.0, 0.0, 1.0),
@@ -202,14 +202,14 @@ fn plan_moves_only_movable_candidates() {
     let moved = apply_flatten_updates(&mut scene, updates);
     assert_eq!(moved, 3);
     for h in [a, b, c] {
-        let EntityType::Line(l) = scene.document.get_entity(h).unwrap() else {
+        let EntityType::Line(l) = scene.session.document.get_entity(h).unwrap() else {
             panic!("variant")
         };
         assert_eq!((l.start.z, l.end.z), (0.0, 0.0));
     }
     // Ray untouched.
     assert!(matches!(
-        scene.document.get_entity(ray).unwrap(),
+        scene.session.document.get_entity(ray).unwrap(),
         EntityType::Ray(_)
     ));
 }
@@ -221,11 +221,11 @@ fn differential_legacy_loop_vs_apply_flatten_updates() {
         let mut h = Vec::new();
         for i in 0..50 {
             let line = line_with_z(1.0 + i as f64, 2.0);
-            h.push(scene.document.add_entity(line).unwrap());
+            h.push(scene.session.document.add_entity(line).unwrap());
             if i % 10 == 0 {
                 h.push(
                     scene
-                        .document
+                        .session.document
                         .add_entity(EntityType::Ray(document::entities::Ray::new(
                             Vector3::new(0.0, 0.0, 5.0),
                             Vector3::new(0.0, 0.0, 1.0),
@@ -234,7 +234,7 @@ fn differential_legacy_loop_vs_apply_flatten_updates() {
                 );
             }
             if i % 7 == 0 {
-                h.push(scene.document.add_entity(line_with_z(0.0, 0.0)).unwrap());
+                h.push(scene.session.document.add_entity(line_with_z(0.0, 0.0)).unwrap());
             }
         }
         let handles = collect_flatten_handles(&scene);
@@ -259,8 +259,8 @@ fn differential_legacy_loop_vs_apply_flatten_updates() {
     assert_eq!(handles, handles2);
     for h in handles {
         assert_eq!(
-            format!("{:?}", legacy.document.get_entity(h)),
-            format!("{:?}", batched.document.get_entity(h)),
+            format!("{:?}", legacy.session.document.get_entity(h)),
+            format!("{:?}", batched.session.document.get_entity(h)),
             "entity {h:?} differs between legacy loop and apply_flatten_updates"
         );
     }

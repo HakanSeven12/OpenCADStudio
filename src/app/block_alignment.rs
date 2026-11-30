@@ -87,7 +87,7 @@ impl OpenCADStudio {
                     i,
                     super::tab_document::HistoryLabel::Message("Align block reference"),
                 );
-                let mut staged = self.tabs[i].scene.document.clone();
+                let mut staged = self.tabs[i].scene.session.document.clone();
                 *staged.get_entity_mut(insert).unwrap() = entity;
                 self.apply_action_document_and_bump(i, staged);
                 self.tabs[i].dirty = true;

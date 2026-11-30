@@ -199,7 +199,7 @@ fn control_save_different_existing_path_requires_explicit_overwrite() {
         let loaded = crate::io::load_file(&destination).unwrap();
         assert_eq!(
             loaded.entities().count(),
-            tab.scene.document.entities().count()
+            tab.scene.session.document.entities().count()
         );
     }
 }
@@ -216,7 +216,7 @@ fn control_save_after_native_save_as_cannot_replace_the_previous_path() {
     let task = app.queue_native_save(
         i,
         destination.clone(),
-        app.tabs[i].scene.document.version,
+        app.tabs[i].scene.session.document.version,
         SavePurpose::SaveAs,
         SaveContinuation::None,
         true,
@@ -351,13 +351,13 @@ fn control_save_file_alias_preserves_the_target_and_symlink() {
                     std::fs::read(&alias).unwrap()
                 );
                 assert!(!app.tabs[app.active_tab].dirty);
-                let count = app.tabs[app.active_tab].scene.document.entities().count();
+                let count = app.tabs[app.active_tab].scene.session.document.entities().count();
                 drop(app);
                 let reopened = reopen_drawing(source, false);
                 assert_eq!(
                     reopened.tabs[reopened.active_tab]
                         .scene
-                        .document
+                        .session.document
                         .entities()
                         .count(),
                     count
@@ -404,7 +404,7 @@ fn control_save_missing_current_file_through_directory_alias_keeps_fingerprint()
 
 #[cfg(unix)]
 fn add_relative_xref(app: &mut OpenCADStudio, saved: &str) {
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     let mut record = document::tables::BlockRecord::new("SAVE_ALIAS_REF");
     record.flags.is_xref = true;
     record.xref_path = saved.to_string();
@@ -419,7 +419,7 @@ fn assert_relative_xref(app: &OpenCADStudio, saved: &str, expected: &Path) {
     let tab = &app.tabs[app.active_tab];
     let record = tab
         .scene
-        .document
+        .session.document
         .block_records
         .get("SAVE_ALIAS_REF")
         .unwrap();

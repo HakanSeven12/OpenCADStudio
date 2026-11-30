@@ -48,7 +48,7 @@ impl OpenCADStudio {
                 let mut max_x = f64::NEG_INFINITY;
                 let mut max_y = f64::NEG_INFINITY;
                 for handle in &unit {
-                    let entity = self.tabs[i].scene.document.get_entity(*handle)?;
+                    let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
                     let bb = entity.as_entity().bounding_box();
                     min_x = min_x.min(bb.min.x);
                     min_y = min_y.min(bb.min.y);
@@ -260,7 +260,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 } else {
                     for (handle, _) in &selected {
-                        if let Some(entity) = self.tabs[i].scene.document.get_entity(*handle) {
+                        if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle) {
                             let type_name = crate::entities::names::dxf_name(entity);
                             let common = entity.common();
                             let color_str = common
@@ -310,10 +310,10 @@ impl OpenCADStudio {
                     );
                 } else {
                     use std::collections::BTreeMap;
-                    let space = if scene.current_layout == "Model" {
+                    let space = if scene.session.current_layout == "Model" {
                         crate::t!("Model space").into_owned()
                     } else {
-                        crate::tf!("Paper space '{}'", scene.current_layout).into_owned()
+                        crate::tf!("Paper space '{}'", scene.session.current_layout).into_owned()
                     };
                     let mut handles: Vec<u64> = Vec::with_capacity(selected.len());
                     let mut type_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
@@ -359,7 +359,7 @@ impl OpenCADStudio {
                 // released before writing to the command line.
                 let lines: Vec<String> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .map(|entity| {
                         let type_name = crate::entities::names::dxf_name(entity);
@@ -420,7 +420,7 @@ impl OpenCADStudio {
                 }
                 let mut cmd = JoinCommand::new();
                 if let Some(handle) = selected.first() {
-                    if let Some(entity) = self.tabs[i].scene.document.get_entity(*handle).cloned() {
+                    if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() {
                         cmd = cmd.with_source(*handle, entity);
                     }
                 }
@@ -432,7 +432,7 @@ impl OpenCADStudio {
                 use crate::modules::draw::modify::pedit::{PeditCommand, PeditTarget};
                 let info = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter_map(|e| {
                         let h = e.common().handle.value();
@@ -476,14 +476,14 @@ impl OpenCADStudio {
                 // the convert prompt) skips the select step.
                 let preselected: Vec<document::Handle> =
                     self.tabs[i].scene.selection_set.selected.iter().copied().collect();
-                let header = &self.tabs[i].scene.document.header;
+                let header = &self.tabs[i].scene.session.document.header;
                 let cmd_obj = PeditCommand::new(
                     info,
                     header.surface_type,
                     header.surface_u_density,
                     header.surface_v_density,
                 )
-                .with_entities(self.tabs[i].scene.document.entities().cloned())
+                .with_entities(self.tabs[i].scene.session.document.entities().cloned())
                 .with_preselection(&preselected);
                 self.command_line.push_info(&cmd_obj.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(cmd_obj));
@@ -491,7 +491,7 @@ impl OpenCADStudio {
 
             "MLEDIT" => {
                 use crate::modules::draw::modify::mledit::{MlineEditCommand, MlineEditTarget};
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let targets = document
                     .entities()
                     .filter_map(|entity| {
@@ -522,7 +522,7 @@ impl OpenCADStudio {
                 let selected: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                 if let [handle] = selected.as_slice() {
                     if let Some(entity @ document::EntityType::Spline(_)) =
-                        self.tabs[i].scene.document.get_entity(*handle).cloned()
+                        self.tabs[i].scene.session.document.get_entity(*handle).cloned()
                     {
                         if self.reject_locked_edit(i, *handle) {
                             return Some(Task::none());
@@ -596,7 +596,7 @@ impl OpenCADStudio {
                         return Some(Task::none());
                     }
                 };
-                if let Some(br) = self.tabs[i].scene.document.block_records.get(&block_name) {
+                if let Some(br) = self.tabs[i].scene.session.document.block_records.get(&block_name) {
                     let real_name = br.name.clone();
                     return Some(self.dispatch_command(&format!("BEDIT_OPEN:{real_name}")));
                 }
@@ -606,13 +606,13 @@ impl OpenCADStudio {
                         crate::app::block_editor::BlockEditContinuation::Create(block_name),
                     ));
                 }
-                let pre_doc = self.tabs[i].scene.document.clone();
+                let pre_doc = self.tabs[i].scene.session.document.clone();
                 self.tabs[i].scene.define_block_raw(
                     &block_name,
                     document::types::Vector3::ZERO,
                     vec![],
                 );
-                let Some(record) = self.tabs[i].scene.document.block_records.get(&block_name)
+                let Some(record) = self.tabs[i].scene.session.document.block_records.get(&block_name)
                 else {
                     return Some(Task::none());
                 };
@@ -637,11 +637,11 @@ impl OpenCADStudio {
                     if self.reject_locked_edit(i, insert_handle) {
                         return Some(Task::none());
                     }
-                    match self.tabs[i].scene.document.get_entity(insert_handle) {
+                    match self.tabs[i].scene.session.document.get_entity(insert_handle) {
                         Some(document::EntityType::Insert(ins)) => {
                             // Evaluated INSERTs point at anonymous geometry variants.
                             // Their authoring graph belongs to the original definition.
-                            let doc = &self.tabs[i].scene.document;
+                            let doc = &self.tabs[i].scene.session.document;
                             doc.dynamic_definition_for_insert(insert_handle)
                                 .and_then(|definition| {
                                     doc.block_records.iter().find(|br| br.handle == definition)
@@ -661,7 +661,7 @@ impl OpenCADStudio {
 
                 // Resolve the block record; reject external references (xrefs).
                 let (br_handle, is_xref) =
-                    match self.tabs[i].scene.document.block_records.get(&block_name) {
+                    match self.tabs[i].scene.session.document.block_records.get(&block_name) {
                         Some(br) => (br.handle, br.flags.is_xref || br.flags.is_xref_overlay),
                         None => {
                             self.command_line.push_error(
@@ -696,7 +696,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 if self.save_block_edit(i) {
                     let target = self.autosave_target(i);
-                    let version = self.tabs[i].scene.document.version;
+                    let version = self.tabs[i].scene.session.document.version;
                     return Some(self.queue_native_save(
                         i,
                         target,
@@ -787,7 +787,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 } else {
                     for (handle, _) in &selected {
-                        if let Some(entity) = self.tabs[i].scene.document.get_entity(*handle) {
+                        if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle) {
                             use crate::entities::traits::EntityTypeOps;
                             // A solid's properties come from its B-rep:
                             // integrated over its faces to about ten digits,
@@ -1035,7 +1035,7 @@ impl OpenCADStudio {
                     let mut count = 0usize;
                     let handles: Vec<document::Handle> = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .entities()
                         .filter_map(|e| {
                             use crate::entities::traits::EntityTypeOps;
@@ -1065,7 +1065,7 @@ impl OpenCADStudio {
                         } else {
                             self.push_undo_snapshot(i, "FIND/REPLACE");
                             for h in &targets {
-                                if let Some(e) = self.tabs[i].scene.document.get_entity_mut(*h) {
+                                if let Some(e) = self.tabs[i].scene.session.document.get_entity_mut(*h) {
                                     crate::entities::traits::EntityTypeOps::replace_text(
                                         e, search, rep,
                                     );
@@ -1092,7 +1092,7 @@ impl OpenCADStudio {
                             );
                         } else {
                             for h in &handles {
-                                if let Some(e) = self.tabs[i].scene.document.get_entity(*h) {
+                                if let Some(e) = self.tabs[i].scene.session.document.get_entity(*h) {
                                     use crate::entities::traits::EntityTypeOps;
                                     let txt = e.text_content().unwrap_or_default();
                                     self.command_line.push_output(
@@ -1146,14 +1146,14 @@ impl OpenCADStudio {
             } else {
                 self.tabs[i].scene.sync_camera_to_document();
                 (
-                    self.tabs[i].scene.current_layout.clone(),
+                    self.tabs[i].scene.session.current_layout.clone(),
                     None,
                     current_camera.clone(),
                 )
             };
         // A block editor renders in model style; switch to Model first so
         // the paper-space code paths stay off, then scope to the block.
-        if self.tabs[i].scene.current_layout != "Model" {
+        if self.tabs[i].scene.session.current_layout != "Model" {
             self.tabs[i].scene.set_current_layout("Model".to_string());
         }
         self.tabs[i].scene.block_edit.block_edit_block = Some(br_handle);
@@ -1257,7 +1257,7 @@ impl OpenCADStudio {
         if !saved {
             self.tabs[i].scene.bump_geometry_no_blocks();
         }
-        let layers = self.tabs[i].scene.document.layers.clone();
+        let layers = self.tabs[i].scene.session.document.layers.clone();
         let viewports = self.tabs[i].scene.viewport_list();
         self.tabs[i].layers.sync_with_viewports(&layers, viewports);
         self.sync_ribbon_layers();
@@ -1281,7 +1281,7 @@ impl OpenCADStudio {
         };
         // Pull the template's type + general properties into owned values, then
         // drop the borrow so the document can be mutated below.
-        let info = self.tabs[i].scene.document.get_entity(handle).map(|e| {
+        let info = self.tabs[i].scene.session.document.get_entity(handle).map(|e| {
             let c = e.common();
             (
                 add_selected_verb(e),
@@ -1334,33 +1334,33 @@ impl OpenCADStudio {
         let restore = crate::app::AddSelectedRestore {
             layer_name: self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_layer_name
                 .clone(),
-            layer_handle: self.tabs[i].scene.document.header.current_layer_handle,
-            color: self.tabs[i].scene.document.header.current_entity_color,
-            transparency: self.tabs[i].scene.document.current_entity_transparency(),
+            layer_handle: self.tabs[i].scene.session.document.header.current_layer_handle,
+            color: self.tabs[i].scene.session.document.header.current_entity_color,
+            transparency: self.tabs[i].scene.session.document.current_entity_transparency(),
             linetype_name: self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_linetype_name
                 .clone(),
-            linetype_handle: self.tabs[i].scene.document.header.current_linetype_handle,
-            line_weight: self.tabs[i].scene.document.header.current_line_weight,
+            linetype_handle: self.tabs[i].scene.session.document.header.current_linetype_handle,
+            line_weight: self.tabs[i].scene.session.document.header.current_line_weight,
             lt_scale: self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_entity_linetype_scale,
             dimstyle_name: self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_dimstyle_name
                 .clone(),
-            dimstyle_handle: self.tabs[i].scene.document.header.current_dimstyle_handle,
+            dimstyle_handle: self.tabs[i].scene.session.document.header.current_dimstyle_handle,
             tab_active_layer: self.tabs[i].active_layer.clone(),
             tab_layers_current: self.tabs[i].layers.current_layer.clone(),
             ribbon_layer: self.ribbon.active_layer.clone(),
@@ -1371,7 +1371,7 @@ impl OpenCADStudio {
         self.add_selected_restore = Some(restore);
         if !self.tabs[i]
             .scene
-            .document
+            .session.document
             .set_current_entity_transparency(transparency)
         {
             self.add_selected_restore = None;
@@ -1387,21 +1387,21 @@ impl OpenCADStudio {
         // CELTSCALE).
         let layer_handle = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get(&layer)
             .map(|l| l.handle)
             .unwrap_or(document::types::Handle::NULL);
         let lt_handle = self.tabs[i]
             .scene
-            .document
+            .session.document
             .line_types
             .iter()
             .find(|x| x.name.eq_ignore_ascii_case(&linetype))
             .map(|x| x.handle)
             .unwrap_or(document::types::Handle::NULL);
         {
-            let header = &mut self.tabs[i].scene.document.header;
+            let header = &mut self.tabs[i].scene.session.document.header;
             header.current_layer_name = layer.clone();
             header.current_layer_handle = layer_handle;
             header.current_entity_color = color;
@@ -1415,13 +1415,13 @@ impl OpenCADStudio {
         if let Some(ds) = &template_dimstyle {
             let ds_handle = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .dim_styles
                 .iter()
                 .find(|s| s.name.eq_ignore_ascii_case(ds))
                 .map(|s| s.handle)
                 .unwrap_or(document::types::Handle::NULL);
-            let header = &mut self.tabs[i].scene.document.header;
+            let header = &mut self.tabs[i].scene.session.document.header;
             header.current_dimstyle_name = ds.clone();
             header.current_dimstyle_handle = ds_handle;
         }
@@ -1450,7 +1450,7 @@ impl OpenCADStudio {
         };
         let i = self.active_tab;
         {
-            let h = &mut self.tabs[i].scene.document.header;
+            let h = &mut self.tabs[i].scene.session.document.header;
             h.current_layer_name = r.layer_name;
             h.current_layer_handle = r.layer_handle;
             h.current_entity_color = r.color;
@@ -1463,7 +1463,7 @@ impl OpenCADStudio {
         }
         if !self.tabs[i]
             .scene
-            .document
+            .session.document
             .set_current_entity_transparency(r.transparency)
         {
             self.command_line
@@ -1638,14 +1638,14 @@ mod align_selected_bounds_tests {
     }
 
     fn line_start_x(app: &OpenCADStudio, handle: document::Handle) -> f64 {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(EntityType::Line(l)) => l.start.x.min(l.end.x),
             other => panic!("expected a Line, got {other:?}"),
         }
     }
 
     fn line_max_y(app: &OpenCADStudio, handle: document::Handle) -> f64 {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(EntityType::Line(l)) => l.start.y.max(l.end.y),
             other => panic!("expected a Line, got {other:?}"),
         }
@@ -1775,7 +1775,7 @@ mod find_replace_command_tests {
             let _ = app.dispatch_inquiry(cmd, i);
             let entity = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .expect("the text is still there");
             assert_eq!(
@@ -1851,7 +1851,7 @@ mod cal_tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.insertion_units = 4;
+        app.tabs[i].scene.session.document.header.insertion_units = 4;
         // The prompt takes free text, spaces included; variables, ans and
         // the drawing unit carry through every CAL.
         let _ = app.dispatch_command("CAL");
@@ -1866,7 +1866,7 @@ mod cal_tests {
             let last = &app.command_line.history.last().unwrap().text;
             assert!(last.contains(expected), "{cmd}: {last}");
         }
-        app.tabs[i].scene.document.header.insertion_units = 6;
+        app.tabs[i].scene.session.document.header.insertion_units = 6;
         let _ = app.dispatch_command("CAL 1500mm");
         let last = &app.command_line.history.last().unwrap().text;
         assert!(last.ends_with("= 1.5"), "{last}");

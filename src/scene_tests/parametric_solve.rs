@@ -49,13 +49,13 @@ fn a_constraint_add_records_only_the_geometry_it_moves_outside_the_command() {
         Vector3::new(200.0, 0.0, 0.0),
     );
     line.common.handle = long;
-    scene.document.add_entity(EntityType::Line(line)).unwrap();
+    scene.session.document.add_entity(EntityType::Line(line)).unwrap();
     let mut other = document::entities::Line::from_points(
         Vector3::new(0.0, 50.0, 0.0),
         Vector3::new(10.0, 60.0, 0.0),
     );
     other.common.handle = constrained;
-    scene.document.add_entity(EntityType::Line(other)).unwrap();
+    scene.session.document.add_entity(EntityType::Line(other)).unwrap();
     // A dynamic dimension on the long line. The solve refreshes its label,
     // but a label is not geometry the solve moved.
     let dimension = linear_dimension_entity(
@@ -73,7 +73,7 @@ fn a_constraint_add_records_only_the_geometry_it_moves_outside_the_command() {
     dimension.base_mut().common.layer =
         crate::scene::parametric_constraints::DYNAMIC_DIMENSION_LAYER.to_string();
     scene
-        .document
+        .session.document
         .add_entity(EntityType::Dimension(dimension))
         .unwrap();
     let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);

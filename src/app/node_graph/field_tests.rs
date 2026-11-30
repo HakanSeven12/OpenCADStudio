@@ -218,7 +218,7 @@ impl Rig {
     /// The location of a Point object node's entity.
     fn location(&self, id: NodeId) -> [f64; 3] {
         let handle = self.app.tabs[self.i].graph.ui[&id].handles[0];
-        match self.app.tabs[self.i].scene.document.get_entity(handle) {
+        match self.app.tabs[self.i].scene.session.document.get_entity(handle) {
             Some(EntityType::Point(point)) => {
                 [point.location.x, point.location.y, point.location.z]
             }
@@ -698,7 +698,7 @@ fn every_number_row_accepts_its_own_display() {
     let mut rig = Rig::new();
     let mut refused = Vec::new();
     for kind in crate::ui::node_graph::object_kinds() {
-        let Some(_) = kind.entity(&rig.app.tabs[rig.i].scene.document) else {
+        let Some(_) = kind.entity(&rig.app.tabs[rig.i].scene.session.document) else {
             continue;
         };
         let id = rig.object(*kind, Point::new(40.0, 40.0));

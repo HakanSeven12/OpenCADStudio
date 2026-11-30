@@ -7,7 +7,7 @@ impl super::OpenCADStudio {
             return;
         }
         let text = editing
-            .and_then(|handle| self.tabs[i].scene.document.get_entity(handle))
+            .and_then(|handle| self.tabs[i].scene.session.document.get_entity(handle))
             .and_then(|entity| match entity {
                 EntityType::Tolerance(tolerance) => Some(tolerance.text.as_str()),
                 _ => None,
@@ -37,7 +37,7 @@ impl super::OpenCADStudio {
         }
         let text = state.to_text();
         let i = self.active_tab;
-        let unchanged = self.tabs[i].scene.document.get_entity(handle).is_some_and(
+        let unchanged = self.tabs[i].scene.session.document.get_entity(handle).is_some_and(
             |entity| matches!(entity, EntityType::Tolerance(tolerance) if tolerance.text == text),
         );
         if unchanged {
@@ -45,7 +45,7 @@ impl super::OpenCADStudio {
         }
         self.push_undo_snapshot(i, "TOLERANCE");
         let Some(EntityType::Tolerance(tolerance)) =
-            self.tabs[i].scene.document.get_entity_mut(handle)
+            self.tabs[i].scene.session.document.get_entity_mut(handle)
         else {
             return false;
         };
@@ -73,12 +73,12 @@ impl super::OpenCADStudio {
             text.clone(),
         ));
         crate::scene::creation_style::apply_current_creation_styles(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             &mut preview_entity,
         );
         let preview_strokes = match &preview_entity {
             EntityType::Tolerance(tolerance) => {
-                crate::entities::tolerance::preview_strokes(tolerance, &self.tabs[i].scene.document)
+                crate::entities::tolerance::preview_strokes(tolerance, &self.tabs[i].scene.session.document)
             }
             _ => Vec::new(),
         };

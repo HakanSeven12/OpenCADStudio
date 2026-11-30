@@ -13,17 +13,17 @@ fn copy_dimension_duplicates_its_block() {
     let mut scene = Scene::new();
 
     // A baked *D0 block holding one line at (0,0)-(10,0).
-    let br_h = Handle::new(scene.document.next_handle());
+    let br_h = Handle::new(scene.session.document.next_handle());
     let mut br = BlockRecord::new("*D0");
     br.handle = br_h;
-    scene.document.block_records.add(br).unwrap();
+    scene.session.document.block_records.add(br).unwrap();
 
     let mut sub = Line::new();
     sub.start = Vector3::new(0.0, 0.0, 0.0);
     sub.end = Vector3::new(10.0, 0.0, 0.0);
     let mut sub_e = EntityType::Line(sub);
     sub_e.common_mut().owner_handle = br_h; // route into *D0
-    scene.document.add_entity(sub_e).unwrap();
+    scene.session.document.add_entity(sub_e).unwrap();
 
     // A linear dimension whose drawn geometry is that baked block.
     let mut dim = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
@@ -39,7 +39,7 @@ fn copy_dimension_duplicates_its_block() {
     let copy_h = copies[0];
 
     // The copy must reference its OWN block, not the source's.
-    let copy_block = match scene.document.get_entity(copy_h) {
+    let copy_block = match scene.session.document.get_entity(copy_h) {
         Some(EntityType::Dimension(d)) => d.base().block_name.clone(),
         _ => panic!("copy is not a dimension"),
     };
@@ -48,7 +48,7 @@ fn copy_dimension_duplicates_its_block() {
 
     // The copy block's sub-line must be translated by (0, 50): (0,50)-(10,50).
     let new_br = scene
-        .document
+        .session.document
         .block_records
         .iter()
         .find(|b| b.name == copy_block)
@@ -57,7 +57,7 @@ fn copy_dimension_duplicates_its_block() {
         .entity_handles
         .first()
         .expect("copy block has a sub-entity");
-    match scene.document.get_entity(subh) {
+    match scene.session.document.get_entity(subh) {
         Some(EntityType::Line(l)) => assert!(
             (l.start.y - 50.0).abs() < 1e-6 && (l.end.y - 50.0).abs() < 1e-6,
             "copy block sub-line not translated: {:?}-{:?}",

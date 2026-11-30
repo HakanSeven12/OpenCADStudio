@@ -97,14 +97,14 @@ pub fn detach_page_setup(ps: &mut PlotSettings) {
 
 impl Scene {
     fn plotsettings_dict_handle(&self) -> Option<Handle> {
-        plotsettings_dict_handle_in(&self.document)
+        plotsettings_dict_handle_in(&self.session.document)
     }
 
     /// Names of the document's named page setups, in dictionary order.
     pub fn page_setup_names(&self) -> Vec<String> {
         match self
             .plotsettings_dict_handle()
-            .and_then(|h| self.document.objects.get(&h))
+            .and_then(|h| self.session.document.objects.get(&h))
         {
             Some(ObjectType::Dictionary(d)) => d.entries.iter().map(|(k, _)| k.clone()).collect(),
             _ => Vec::new(),
@@ -121,11 +121,11 @@ impl Scene {
     /// Clone the named page setup's `PlotSettings`, or `None` if absent.
     pub fn page_setup_get(&self, name: &str) -> Option<PlotSettings> {
         let dh = self.plotsettings_dict_handle()?;
-        let ObjectType::Dictionary(d) = self.document.objects.get(&dh)? else {
+        let ObjectType::Dictionary(d) = self.session.document.objects.get(&dh)? else {
             return None;
         };
         let h = d.entries.iter().find(|(k, _)| k == name).map(|(_, h)| *h)?;
-        match self.document.objects.get(&h)? {
+        match self.session.document.objects.get(&h)? {
             ObjectType::PlotSettings(ps) => Some(ps.clone()),
             _ => None,
         }
@@ -139,19 +139,19 @@ impl Scene {
         if let Some(dh) = self.plotsettings_dict_handle() {
             // Keep the header pointer in sync with the located dictionary so the
             // writer and later reads agree on it.
-            self.document.header.acad_plotsettings_dict_handle = dh;
+            self.session.document.header.acad_plotsettings_dict_handle = dh;
             return dh;
         }
-        let root = crate::scene::annotative::root_named_dict_handle(&mut self.document);
+        let root = crate::scene::annotative::root_named_dict_handle(&mut self.session.document);
         let mut dict = Dictionary::new();
-        dict.handle = self.document.allocate_handle();
+        dict.handle = self.session.document.allocate_handle();
         dict.owner = root;
         let new_handle = dict.handle;
-        self.document
+        self.session.document
             .objects
             .insert(new_handle, ObjectType::Dictionary(dict));
-        self.document.header.acad_plotsettings_dict_handle = new_handle;
-        if let Some(ObjectType::Dictionary(rd)) = self.document.objects.get_mut(&root) {
+        self.session.document.header.acad_plotsettings_dict_handle = new_handle;
+        if let Some(ObjectType::Dictionary(rd)) = self.session.document.objects.get_mut(&root) {
             rd.entries.retain(|(k, _)| k != "ACAD_PLOTSETTINGS");
             rd.entries
                 .push(("ACAD_PLOTSETTINGS".to_string(), new_handle));
@@ -162,7 +162,7 @@ impl Scene {
     /// Handle of the named page setup, if it exists.
     fn page_setup_handle(&self, name: &str) -> Option<Handle> {
         let dh = self.plotsettings_dict_handle()?;
-        let ObjectType::Dictionary(d) = self.document.objects.get(&dh)? else {
+        let ObjectType::Dictionary(d) = self.session.document.objects.get(&dh)? else {
             return None;
         };
         d.entries
@@ -175,7 +175,7 @@ impl Scene {
     /// case-insensitively, like every named-object dictionary key).
     fn page_setup_key(&self, name: &str) -> Option<String> {
         let dh = self.plotsettings_dict_handle()?;
-        let ObjectType::Dictionary(d) = self.document.objects.get(&dh)? else {
+        let ObjectType::Dictionary(d) = self.session.document.objects.get(&dh)? else {
             return None;
         };
         d.entries
@@ -197,16 +197,16 @@ impl Scene {
         ps.owner = dict_handle;
         if let Some(h) = self.page_setup_handle(name) {
             ps.handle = h;
-            self.document
+            self.session.document
                 .objects
                 .insert(h, ObjectType::PlotSettings(ps));
         } else {
-            ps.handle = self.document.allocate_handle();
+            ps.handle = self.session.document.allocate_handle();
             let h = ps.handle;
-            self.document
+            self.session.document
                 .objects
                 .insert(h, ObjectType::PlotSettings(ps));
-            if let Some(ObjectType::Dictionary(d)) = self.document.objects.get_mut(&dict_handle) {
+            if let Some(ObjectType::Dictionary(d)) = self.session.document.objects.get_mut(&dict_handle) {
                 d.entries.push((name.to_string(), h));
             }
         }
@@ -218,7 +218,7 @@ impl Scene {
             return;
         };
         let handle =
-            if let Some(ObjectType::Dictionary(d)) = self.document.objects.get_mut(&dict_handle) {
+            if let Some(ObjectType::Dictionary(d)) = self.session.document.objects.get_mut(&dict_handle) {
                 let h = d
                     .entries
                     .iter()
@@ -230,7 +230,7 @@ impl Scene {
                 None
             };
         if let Some(h) = handle {
-            self.document.objects.remove(&h);
+            self.session.document.objects.remove(&h);
         }
     }
 
@@ -248,7 +248,7 @@ impl Scene {
             return;
         };
         let mut renamed = None;
-        if let Some(ObjectType::Dictionary(d)) = self.document.objects.get_mut(&dict_handle) {
+        if let Some(ObjectType::Dictionary(d)) = self.session.document.objects.get_mut(&dict_handle) {
             if let Some(e) = d
                 .entries
                 .iter_mut()
@@ -259,7 +259,7 @@ impl Scene {
             }
         }
         if let Some(h) = renamed {
-            if let Some(ObjectType::PlotSettings(ps)) = self.document.objects.get_mut(&h) {
+            if let Some(ObjectType::PlotSettings(ps)) = self.session.document.objects.get_mut(&h) {
                 ps.page_name = new.to_string();
             }
         }

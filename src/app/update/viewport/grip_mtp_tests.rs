@@ -51,7 +51,7 @@ pub(super) fn submit(app: &mut OpenCADStudio, text: &str) {
 
 pub(super) fn line_end(app: &OpenCADStudio, handle: Handle) -> DVec3 {
     let Some(document::EntityType::Line(line)) =
-        app.tabs[app.active_tab].scene.document.get_entity(handle)
+        app.tabs[app.active_tab].scene.session.document.get_entity(handle)
     else {
         panic!("a line")
     };

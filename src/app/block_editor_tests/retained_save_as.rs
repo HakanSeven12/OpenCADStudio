@@ -11,7 +11,7 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
     let i = app.active_tab;
     let owner = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EDIT_ME")
         .unwrap()
@@ -21,7 +21,7 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
         document::entities::DimensionAligned::new(Vector3::ZERO, Vector3::new(10., 0., 0.)),
     )));
     dimension.common_mut().owner_handle = owner;
-    let dimension = app.tabs[i].scene.document.add_entity(dimension).unwrap();
+    let dimension = app.tabs[i].scene.session.document.add_entity(dimension).unwrap();
     let set = app.tabs[i]
         .scene
         .parametric_constraint_set_mut(ParametricScope::Block(owner));
@@ -41,7 +41,7 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
     app.tabs[i].scene.sync_native_parametric_graph();
     let variables: std::collections::HashMap<_, _> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .iter()
         .filter_map(|(handle, object)| {
@@ -58,7 +58,7 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
         .collect();
     let width = variables["width"];
     let base = variables["base"];
-    let dependency = app.tabs[i].scene.document.allocate_handle();
+    let dependency = app.tabs[i].scene.session.document.allocate_handle();
     let mut object = AssociativeObject::new("ACDBASSOCVALUEDEPENDENCY", "AcDbAssocValueDependency");
     object.handle = dependency;
     object.owner = width;
@@ -79,13 +79,13 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
     });
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .insert(dependency, ObjectType::Associative(object));
     let ObjectType::Associative(AssociativeObject {
         data: Data::Variable(value),
         ..
-    }) = app.tabs[i].scene.document.objects.get_mut(&width).unwrap()
+    }) = app.tabs[i].scene.session.document.objects.get_mut(&width).unwrap()
     else {
         panic!()
     };
@@ -98,7 +98,7 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
     value.action.max_dependency_index = 1;
     let group_handle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .iter()
         .find_map(|(handle, object)| {
@@ -117,7 +117,7 @@ fn retained_fixture() -> (OpenCADStudio, Handle, Handle, Handle) {
         ..
     }) = app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .get_mut(&group_handle)
         .unwrap()
@@ -248,7 +248,7 @@ fn assert_scope_graph(document: &document::Document, owner: Handle, group: Handl
 fn save_as_retained_constraints_clone_connections_runtime_and_history() {
     let (mut app, reference, owner, group) = retained_fixture();
     let i = app.active_tab;
-    let source_group = app.tabs[i].scene.document.objects[&group].clone();
+    let source_group = app.tabs[i].scene.session.document.objects[&group].clone();
     let source_members = members(&app);
     begin(&mut app, reference);
     let set = app.tabs[i]
@@ -267,7 +267,7 @@ fn save_as_retained_constraints_clone_connections_runtime_and_history() {
     );
     let copied = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("COPY")
         .unwrap()
@@ -280,7 +280,7 @@ fn save_as_retained_constraints_clone_connections_runtime_and_history() {
     assert_eq!(set.dimensions.len(), 1);
     assert!(set.dimensions.values().all(|handle| app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(*handle)
         .unwrap()
         .common()
@@ -313,19 +313,19 @@ fn save_as_retained_constraints_clone_connections_runtime_and_history() {
             .unwrap()
             .enabled
     );
-    assert_eq!(app.tabs[i].scene.document.objects[&group], source_group);
-    assert_scope_graph(&app.tabs[i].scene.document, copied, copied_group);
+    assert_eq!(app.tabs[i].scene.session.document.objects[&group], source_group);
+    assert_scope_graph(&app.tabs[i].scene.session.document, copied, copied_group);
     app.close_block_edit(i, true);
     app.undo_steps(1);
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("COPY")
         .is_none());
     assert!(!app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .contains_key(&copied_group));
     assert!(app.tabs[i]
@@ -333,27 +333,27 @@ fn save_as_retained_constraints_clone_connections_runtime_and_history() {
         .parametric_constraint_set(ParametricScope::Block(copied))
         .is_none());
     app.redo_steps(1);
-    assert_scope_graph(&app.tabs[i].scene.document, copied, copied_group);
+    assert_scope_graph(&app.tabs[i].scene.session.document, copied, copied_group);
     app.tabs[i].scene.sync_native_parametric_graph();
-    assert_scope_graph(&app.tabs[i].scene.document, copied, copied_group);
+    assert_scope_graph(&app.tabs[i].scene.session.document, copied, copied_group);
     for ext in ["dwg", "dxf"] {
         if ext == "dxf" {
-            let mut pruned = app.tabs[i].scene.document.clone();
+            let mut pruned = app.tabs[i].scene.session.document.clone();
             ocs_save::prune_omitted_dxf_records(&mut pruned);
             assert_scope_graph(&pruned, owner, group);
             assert_scope_graph(&pruned, copied, copied_group);
         }
         let bytes = crate::io::save_to_bytes(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             ext,
-            app.tabs[i].scene.document.version,
+            app.tabs[i].scene.session.document.version,
         )
         .unwrap();
         let document = crate::io::load_bytes(&format!("retained-copy.{ext}"), bytes).unwrap();
         assert_scope_graph(&document, owner, group);
         assert_scope_graph(&document, copied, copied_group);
         let mut scene = crate::scene::Scene::new();
-        scene.document = document;
+        scene.session.document = document;
         scene.load_parametric_constraints_from_document();
         let copied_set = scene
             .parametric_constraint_set(ParametricScope::Block(copied))
@@ -361,7 +361,7 @@ fn save_as_retained_constraints_clone_connections_runtime_and_history() {
         assert_eq!(copied_set.local_parameters.resolve("width").unwrap(), 12.);
         assert_eq!(copied_set.dimensions.len(), 1);
         assert!(copied_set.dimensions.values().all(|handle| scene
-            .document
+            .session.document
             .get_entity(*handle)
             .unwrap()
             .common()
@@ -392,7 +392,7 @@ fn save_as_retained_constraints_clone_connections_runtime_and_history() {
 fn save_as_retained_constraints_reject_foreign_dependencies_atomically() {
     let (mut app, reference, _, group) = retained_fixture();
     let i = app.active_tab;
-    let dependency = match &app.tabs[i].scene.document.objects[&group] {
+    let dependency = match &app.tabs[i].scene.session.document.objects[&group] {
         ObjectType::Associative(AssociativeObject {
             data: Data::ConstraintGroup(value),
             ..
@@ -402,7 +402,7 @@ fn save_as_retained_constraints_reject_foreign_dependencies_atomically() {
             .copied()
             .find(|h| {
                 matches!(
-                    &app.tabs[i].scene.document.objects[h],
+                    &app.tabs[i].scene.session.document.objects[h],
                     ObjectType::Associative(AssociativeObject {
                         data: Data::GeomDependency(_),
                         ..
@@ -417,7 +417,7 @@ fn save_as_retained_constraints_reject_foreign_dependencies_atomically() {
         ..
     }) = app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .get_mut(&dependency)
         .unwrap()
@@ -427,10 +427,10 @@ fn save_as_retained_constraints_reject_foreign_dependencies_atomically() {
     value.dependency.dependent_on = reference;
     begin(&mut app, reference);
     circle(&mut app, 2.);
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     assert!(!app.save_block_edit_as(i, "COPY"));
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert!(app
         .command_line
@@ -443,7 +443,7 @@ fn save_as_retained_constraints_reject_foreign_dependencies_atomically() {
 #[test]
 fn save_as_retained_constraints_create_a_destination_root_network() {
     let (app, _, _, group) = retained_fixture();
-    let source = &app.tabs[app.active_tab].scene.document;
+    let source = &app.tabs[app.active_tab].scene.session.document;
     let copied = crate::app::block_save_as::copy_definition(
         source,
         document::Document::new(),
@@ -461,7 +461,7 @@ fn save_as_local_parameter_formulas_roundtrip_without_constraints() {
     let i = app.active_tab;
     let owner = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EDIT_ME")
         .unwrap()
@@ -497,7 +497,7 @@ fn save_as_local_parameter_formulas_roundtrip_without_constraints() {
     assert!(app.save_block_edit_as(i, "COPY"));
     let copied = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("COPY")
         .unwrap()
@@ -505,10 +505,10 @@ fn save_as_local_parameter_formulas_roundtrip_without_constraints() {
     app.close_block_edit(i, true);
     app.tabs[i].scene.sync_native_parametric_graph();
     for ext in ["dwg", "dxf"] {
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let bytes = crate::io::save_to_bytes(doc, ext, doc.version).unwrap();
         let mut scene = crate::scene::Scene::new();
-        scene.document = crate::io::load_bytes(&format!("parameter-copy.{ext}"), bytes).unwrap();
+        scene.session.document = crate::io::load_bytes(&format!("parameter-copy.{ext}"), bytes).unwrap();
         scene.load_parametric_constraints_from_document();
         for (owner, width) in [(owner, 10.), (copied, 12.)] {
             let set = scene

@@ -16,7 +16,7 @@ use crate::ui::style::textstyle::TextStyleMsg;
 fn manager() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     for name in ["Notes", "Spare", "PLAN|Notes"] {
         let mut style = TextStyle::new(name);
         style.height = 2.5;
@@ -49,7 +49,7 @@ fn manager() -> OpenCADStudio {
 }
 
 fn add_to_block(app: &mut OpenCADStudio, block: Handle, entity: Handle) {
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     if let Some(record) = doc.block_records.iter_mut().find(|r| r.handle == block) {
         record.entity_handles.push(entity);
     }
@@ -174,7 +174,7 @@ fn the_preview_draws_the_draft_with_its_sample_text() {
 fn a_shape_file_entry_is_not_listed_or_offered_for_comparison() {
     // A new drawing holds the nameless shape file of the complex linetypes.
     let app = manager();
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     assert!(doc
         .text_styles
         .iter()
@@ -215,7 +215,7 @@ fn the_preview_pairs_the_big_font_found_next_to_the_drawing() {
     std::fs::create_dir_all(&folder).unwrap();
     let big = folder.join("preview-big.shx");
     std::fs::write(&big, b"").unwrap();
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     doc.source_path = Some(folder.join("plan.dwg").to_string_lossy().into_owned());
     let _ = app.update(Message::TextStyle(TextStyleMsg::Toggle("use_big_font")));
     let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
@@ -258,7 +258,7 @@ fn the_preview_draws_the_bold_and_italic_face_the_drawing_draws() {
         )));
         let edited = app.textstyle_draft.resolved();
         let preview = app.textstyle_preview(&edited);
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         let drawn = crate::entities::text_support::resolve_text_style_record(&edited, doc);
         assert_eq!(preview.font, drawn.font_name, "{family}");
         if italic.as_ref() == Some(&family) {

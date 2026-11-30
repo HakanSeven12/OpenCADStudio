@@ -170,7 +170,7 @@ impl OpenCADStudio {
         };
         let i = self.active_tab;
         let mut existing: Vec<(String, String)> = Vec::new();
-        for object in self.tabs[i].scene.document.objects.values() {
+        for object in self.tabs[i].scene.session.document.objects.values() {
             if let document::objects::ObjectType::UnderlayDefinition(def) = object {
                 if def.underlay_type != kind {
                     continue;
@@ -423,7 +423,7 @@ impl OpenCADStudio {
         let factor = crate::app::properties::insert_unit_scale(
             self.tabs[self.active_tab]
                 .scene
-                .document
+                .session.document
                 .header
                 .insertion_units,
             6,
@@ -567,7 +567,7 @@ impl OpenCADStudio {
     /// ULAYERS: every underlay of the drawing, the selected one first shown
     /// (none: an empty dialog).
     pub(in crate::app) fn open_underlay_layers_dialog(&mut self, i: usize) {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let selected: Vec<document::Handle> = self.tabs[i]
             .scene
             .selected_entities()
@@ -633,7 +633,7 @@ impl OpenCADStudio {
     /// running command, with the source object's basic values.
     pub(in crate::app) fn open_matchprop_settings(&mut self, src: document::Handle) {
         use document::types::Color;
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let Some(entity) = doc.get_entity(src) else {
             return;
         };
@@ -866,7 +866,7 @@ impl OpenCADStudio {
         };
         let changed: Vec<LayerTarget> = targets
             .into_iter()
-            .filter(|t| match self.tabs[i].scene.document.get_entity(t.handle) {
+            .filter(|t| match self.tabs[i].scene.session.document.get_entity(t.handle) {
                 Some(document::EntityType::Underlay(u)) => hidden_layers(u) != t.hidden,
                 _ => false,
             })
@@ -878,13 +878,13 @@ impl OpenCADStudio {
         self.tabs[i].scene.ensure_app_id(LAYER_OVERRIDE_APP);
         let app_handle = self.tabs[i]
             .scene
-            .document
+            .session.document
             .app_ids
             .get(LAYER_OVERRIDE_APP)
             .map(|a| a.handle.value());
         for target in &changed {
             if let Some(document::EntityType::Underlay(u)) =
-                self.tabs[i].scene.document.get_entity_mut(target.handle)
+                self.tabs[i].scene.session.document.get_entity_mut(target.handle)
             {
                 let data = &mut u.common.extended_data;
                 if let Some(app) = app_handle {
@@ -1545,7 +1545,7 @@ impl OpenCADStudio {
             }
         }
         self.close_active_modal();
-        let insunits = self.tabs[i].scene.document.header.insertion_units;
+        let insunits = self.tabs[i].scene.session.document.header.insertion_units;
         let mut command = crate::modules::insert::pdf_attach::PdfAttachCommand::from_kind_dialog(
             state.kind,
             &state.path,

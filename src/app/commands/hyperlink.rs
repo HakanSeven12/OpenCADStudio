@@ -61,7 +61,7 @@ impl OpenCADStudio {
                 }
                 let url = rest.to_string();
                 self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
-                    hyperlink::set_url(&mut app.tabs[i].scene.document, handle, &url);
+                    hyperlink::set_url(&mut app.tabs[i].scene.session.document, handle, &url);
                 });
                 let n = handles.len();
                 self.command_line
@@ -105,7 +105,7 @@ impl OpenCADStudio {
                     .filter_map(|handle| {
                         let link = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(handle)
                             .and_then(Link::of)?;
                         Some((handle, link))
@@ -130,7 +130,7 @@ impl OpenCADStudio {
             "_HYPERLINKREMOVE" => {
                 let handles = parse_handles(rest);
                 self.apply_property_op(i, "-HYPERLINK", &handles, |app, handle| {
-                    hyperlink::set(&mut app.tabs[i].scene.document, handle, None);
+                    hyperlink::set(&mut app.tabs[i].scene.session.document, handle, None);
                 });
                 let message = if handles.len() == 1 {
                     crate::tr!("hyperlink-cmd", "deleted-one")
@@ -173,7 +173,7 @@ impl OpenCADStudio {
                 Some(Task::none())
             }
             "HYPERLINKBASE" => {
-                let current = self.tabs[i].scene.document.header.hyperlink_base.clone();
+                let current = self.tabs[i].scene.session.document.header.hyperlink_base.clone();
                 if rest.is_empty() {
                     self.command_line.push_output(&format!(
                         "{} <\"{current}\">:",
@@ -189,7 +189,7 @@ impl OpenCADStudio {
                 };
                 if value != current {
                     self.push_undo_snapshot(i, "HYPERLINKBASE");
-                    let document = &mut self.tabs[i].scene.document;
+                    let document = &mut self.tabs[i].scene.session.document;
                     document.header.hyperlink_base = value.clone();
                     document.summary_info.hyperlink_base = value;
                     self.tabs[i].dirty = true;
@@ -249,7 +249,7 @@ impl OpenCADStudio {
             return;
         }
         self.apply_property_op(i, "PASTEASHYPERLINK", &handles, |app, handle| {
-            hyperlink::set_url(&mut app.tabs[i].scene.document, handle, url);
+            hyperlink::set_url(&mut app.tabs[i].scene.session.document, handle, url);
         });
         let n = handles.len();
         self.command_line
@@ -259,7 +259,7 @@ impl OpenCADStudio {
     /// The folder a relative address resolves against: HYPERLINKBASE, else
     /// the drawing's own folder (none while it is unsaved).
     fn hyperlink_base(&self, i: usize) -> String {
-        let base = self.tabs[i].scene.document.header.hyperlink_base.trim();
+        let base = self.tabs[i].scene.session.document.header.hyperlink_base.trim();
         if !base.is_empty() {
             return base.to_string();
         }
@@ -276,7 +276,7 @@ impl OpenCADStudio {
     fn hyperlink_views(&self, i: usize) -> Vec<String> {
         let scene = &self.tabs[i].scene;
         let mut views = scene.layout_names();
-        views.extend(scene.document.views.iter().map(|view| view.name.clone()));
+        views.extend(scene.session.document.views.iter().map(|view| view.name.clone()));
         views
     }
 
@@ -286,7 +286,7 @@ impl OpenCADStudio {
         if handles.is_empty() {
             return;
         }
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let links: Vec<Option<Link>> = handles
             .iter()
             .map(|handle| document.get_entity(*handle).and_then(Link::of))
@@ -427,9 +427,9 @@ impl OpenCADStudio {
         if let [a, b] = corners[..] {
             let scene = &mut self.tabs[i].scene;
             // Created red the first time; an existing one keeps its settings.
-            if !scene.document.layers.contains(AREA_LAYER) {
+            if !scene.session.document.layers.contains(AREA_LAYER) {
                 scene.ensure_layer(AREA_LAYER);
-                if let Some(layer) = scene.document.layers.get_mut(AREA_LAYER) {
+                if let Some(layer) = scene.session.document.layers.get_mut(AREA_LAYER) {
                     layer.color = document::types::Color::from_index(1);
                 }
             }
@@ -449,7 +449,7 @@ impl OpenCADStudio {
             }
         }
         for handle in &handles {
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             if link.is_empty() {
                 hyperlink::set(document, *handle, None);
             } else {
@@ -499,7 +499,7 @@ mod paste_as_hyperlink_tests {
     }
 
     fn url_of(app: &OpenCADStudio, handle: Handle) -> Option<String> {
-        let entity = app.tabs[app.active_tab].scene.document.get_entity(handle)?;
+        let entity = app.tabs[app.active_tab].scene.session.document.get_entity(handle)?;
         Link::of(entity).map(|link| link.url)
     }
 
@@ -562,7 +562,7 @@ mod paste_as_hyperlink_tests {
     fn objects_on_a_locked_layer_keep_their_link() {
         let (mut app, line) = app_with_line();
         let i = app.active_tab;
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let mut layer = document::tables::Layer::new("LOCKED");
         layer.handle = doc.allocate_handle();
         layer.flags.locked = true;

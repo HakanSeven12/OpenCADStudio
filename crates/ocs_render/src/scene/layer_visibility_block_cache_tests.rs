@@ -21,7 +21,7 @@ fn line_on(layer: &str) -> EntityType {
 fn two_blocks() -> Scene {
     let mut scene = Scene::new();
     for name in ["A", "B"] {
-        scene.document.layers.add(Layer::new(name)).unwrap();
+        scene.session.document.layers.add(Layer::new(name)).unwrap();
     }
     for (block, layer) in [("AA", "A"), ("BB", "B")] {
         scene
@@ -34,7 +34,7 @@ fn two_blocks() -> Scene {
 
 fn turn_off(scene: &mut Scene, layer: &str) {
     scene
-        .document
+        .session.document
         .layers
         .get_mut(layer)
         .expect("the layer exists")

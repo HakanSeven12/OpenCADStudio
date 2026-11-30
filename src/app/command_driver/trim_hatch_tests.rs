@@ -22,7 +22,7 @@ struct Fixture {
 }
 
 fn hatch(app: &OpenCADStudio, handle: Handle) -> &Hatch {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Hatch(hatch)) => hatch,
         other => panic!("expected HATCH at its original handle {handle:?}, got {other:?}"),
     }
@@ -35,7 +35,7 @@ fn add_protected(
 ) -> Handle {
     let scene = &mut app.tabs[app.active_tab].scene;
     let handle = scene.add_entity(entity);
-    protected.push(scene.document.get_entity(handle).unwrap().clone());
+    protected.push(scene.session.document.get_entity(handle).unwrap().clone());
     handle
 }
 
@@ -50,7 +50,7 @@ fn fixture() -> (OpenCADStudio, Fixture) {
     assert_eq!(app.automation_op(r#"{"op":"new"}"#)["ok"], true);
     let scene = &mut app.tabs[app.active_tab].scene;
     for layer in [FILL_LAYER, BOUNDARY_LAYER] {
-        scene.document.layers.add_or_replace(Layer::new(layer));
+        scene.session.document.layers.add_or_replace(Layer::new(layer));
     }
 
     let mut outline = LwPolyline::new();
@@ -120,7 +120,7 @@ fn fixture() -> (OpenCADStudio, Fixture) {
 fn all_entities(app: &OpenCADStudio) -> Vec<EntityType> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .entities()
         .cloned()
         .collect()
@@ -154,18 +154,18 @@ fn assert_region(app: &OpenCADStudio, fixture: &Fixture, min_x: f64, max_x: f64)
     let scene = &app.tabs[app.active_tab].scene;
     for entity in &fixture.protected {
         assert_eq!(
-            scene.document.get_entity(entity.common().handle),
+            scene.session.document.get_entity(entity.common().handle),
             Some(entity),
             "TRIM must not edit/replace the outline or cutting lines"
         );
     }
     assert_eq!(
-        scene.document.entities().count(),
+        scene.session.document.entities().count(),
         fixture.protected.len() + 1
     );
     let fill = hatch(app, fixture.hatch);
     let members = &scene
-        .document
+        .session.document
         .block_records
         .get("*Model_Space")
         .unwrap()
@@ -175,7 +175,7 @@ fn assert_region(app: &OpenCADStudio, fixture: &Fixture, min_x: f64, max_x: f64)
         fixture.protected.len() + 1,
         "flat storage can hide duplicate owning-block membership"
     );
-    for entity in scene.document.entities() {
+    for entity in scene.session.document.entities() {
         assert_eq!(
             members
                 .iter()
@@ -297,7 +297,7 @@ fn trim_hatch_quick_interior_pick_preserves_metadata_and_undo_redo() {
 }
 
 fn assert_saved_hatch_once(app: &OpenCADStudio, fixture: &Fixture) {
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     let bytes = crate::io::save_to_bytes(doc, "dxf", doc.version).unwrap();
     let text = std::str::from_utf8(&bytes).unwrap();
     let lines: Vec<_> = text.lines().collect();

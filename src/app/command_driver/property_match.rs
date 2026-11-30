@@ -9,7 +9,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.clear_preview_wire();
         let src_layer = self.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(src)
             .map(|e| e.common().layer.clone());
         let dest: Vec<_> = dest
@@ -33,7 +33,7 @@ impl OpenCADStudio {
             // Pure mutation lives in the shared kernel; lock-filter (above)
             // plus undo, invalidate, dirty and echo stay caller-side.
             let _ = crate::entities::match_props::match_layer_kernel(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 &dest,
                 src,
             );
@@ -80,7 +80,7 @@ impl OpenCADStudio {
         }
         // The command stays active after each apply so more targets
         // can keep being picked; Enter / Esc ends it (#362).
-        let src_clone = self.tabs[i].scene.document.get_entity(src).cloned();
+        let src_clone = self.tabs[i].scene.session.document.get_entity(src).cloned();
         // This application record is the hatch background colour.
         // Keep the outer Option to distinguish "source is not a
         // hatch" from "source hatch has no background".
@@ -114,19 +114,19 @@ impl OpenCADStudio {
             // MATCHMODE decides what crosses; the xdata paths below honour
             // the same bits.
             use crate::entities::match_props::MatchOpts;
-            let match_opts = MatchOpts::for_document(&self.tabs[i].scene.document);
+            let match_opts = MatchOpts::for_document(&self.tabs[i].scene.session.document);
             self.apply_property_op(i, "MATCHPROP", &dest, |app, handle| {
                 let mut is_dim = false;
                 let mut is_hatch = false;
                 if let Some(se) = &src_clone {
-                    if let Some(e) = app.tabs[i].scene.document.get_entity_mut(handle) {
+                    if let Some(e) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                         is_dim = matches!(e, document::EntityType::Dimension(_));
                         is_hatch = matches!(e, document::EntityType::Hatch(_));
                         crate::entities::match_props::match_properties_kernel(se, e, &match_opts);
                     }
                     // The justification moves the anchor points with it, so
                     // it is measured against the document after the kernel.
-                    let doc = &app.tabs[i].scene.document;
+                    let doc = &app.tabs[i].scene.session.document;
                     if let Some(matched) = doc.get_entity(handle).and_then(|e| {
                         crate::modules::annotate::text_edit::match_text_justification(
                             se,
@@ -135,7 +135,7 @@ impl OpenCADStudio {
                             &match_opts,
                         )
                     }) {
-                        if let Some(e) = app.tabs[i].scene.document.get_entity_mut(handle) {
+                        if let Some(e) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                             *e = matched;
                         }
                     }
@@ -143,7 +143,7 @@ impl OpenCADStudio {
                 if is_hatch && match_opts.has(MatchOpts::HATCH) {
                     if let Some(values) = &hatch_background_xdata {
                         crate::scene::view::dispatch::set_entity_xdata(
-                            &mut app.tabs[i].scene.document,
+                            &mut app.tabs[i].scene.session.document,
                             handle,
                             "HATCHBACKGROUNDCOLOR",
                             values.clone(),
@@ -158,7 +158,7 @@ impl OpenCADStudio {
                 // and src are dim/leader.)
                 if match_opts.has(MatchOpts::DIM)
                     && matches!(
-                        app.tabs[i].scene.document.get_entity(handle),
+                        app.tabs[i].scene.session.document.get_entity(handle),
                         Some(document::EntityType::Dimension(_) | document::EntityType::Leader(_))
                     )
                     && matches!(
@@ -167,7 +167,7 @@ impl OpenCADStudio {
                     )
                 {
                     crate::entities::dim_override::replace(
-                        &mut app.tabs[i].scene.document,
+                        &mut app.tabs[i].scene.session.document,
                         handle,
                         dstyle_xdata.clone().unwrap_or_default(),
                     );

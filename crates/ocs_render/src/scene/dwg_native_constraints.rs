@@ -4194,7 +4194,7 @@ impl Scene {
     }
 
     pub fn load_named_parameters_from_document(&mut self) {
-        self.parametrics.named_parameters = model_network_parameters(&self.document);
+        self.parametrics.named_parameters = model_network_parameters(&self.session.document);
     }
 
     pub fn load_parametric_constraints_from_document(&mut self) {
@@ -4203,15 +4203,15 @@ impl Scene {
         // first tick after the view is known.
         self.parametrics.dynamic_dimension_camera_gen = None;
         let owners: Vec<_> = self
-            .document
+            .session.document
             .block_records
             .iter()
             .map(|record| record.handle)
             .collect();
-        let dictionary_owners = super::block_authoring::DictionaryOwners::publish(&self.document);
+        let dictionary_owners = super::block_authoring::DictionaryOwners::publish(&self.session.document);
         for owner in owners {
             if let Some(set) =
-                native_constraint_set(&self.document, owner, &mut self.parametrics.named_parameters)
+                native_constraint_set(&self.session.document, owner, &mut self.parametrics.named_parameters)
             {
                 self.parametrics.parametric_constraints.push(set);
             }
@@ -4249,18 +4249,18 @@ impl Scene {
 
     fn sync_native_parametric_graph_inner(&mut self) {
         let mut owners: Vec<_> = self
-            .document
+            .session.document
             .block_records
             .iter()
             .map(|record| record.handle)
             .collect();
         for set in &self.parametrics.parametric_constraints {
-            let owner = set.scope.owner_handle(&self.document);
+            let owner = set.scope.owner_handle(&self.session.document);
             if !owner.is_null() && !owners.contains(&owner) {
                 owners.push(owner);
             }
         }
-        let model_owner = self.document.header.model_space_block_handle;
+        let model_owner = self.session.document.header.model_space_block_handle;
         if !owners.contains(&model_owner) {
             owners.push(model_owner);
         }
@@ -4272,21 +4272,21 @@ impl Scene {
             use crate::par::prelude::*;
             owners
                 .par_iter()
-                .map(|&owner| native_scope_network_handle(&self.document, owner).is_some())
+                .map(|&owner| native_scope_network_handle(&self.session.document, owner).is_some())
                 .collect()
         };
-        let raw_dependents = networks_raw_objects_depend_on(&self.document);
+        let raw_dependents = networks_raw_objects_depend_on(&self.session.document);
         let mut kept_networks = Vec::new();
         let mut scopes = Vec::new();
         for (owner, existing) in owners.into_iter().zip(existing_networks) {
             let runtime = self
                 .parametrics.parametric_constraints
                 .iter()
-                .find(|set| set.scope.owner_handle(&self.document) == owner)
+                .find(|set| set.scope.owner_handle(&self.session.document) == owner)
                 .cloned();
             if existing {
                 if let Some(network) = stored_network_to_keep(
-                    &self.document,
+                    &self.session.document,
                     owner,
                     runtime.as_ref(),
                     &self.parametrics.named_parameters,
@@ -4299,21 +4299,21 @@ impl Scene {
             let set = match runtime {
                 Some(set) => Some(set),
                 None if existing => {
-                    native_constraint_set(&self.document, owner, &mut self.parametrics.named_parameters)
+                    native_constraint_set(&self.session.document, owner, &mut self.parametrics.named_parameters)
                 }
                 None => None,
             };
             if set.is_none()
                 && !existing
                 && (owner != model_owner
-                    || (self.parametrics.named_parameters.is_empty() && !has_pending_surfaces(&self.document)))
+                    || (self.parametrics.named_parameters.is_empty() && !has_pending_surfaces(&self.session.document)))
             {
                 continue;
             }
             if let Some(set) = &set {
-                sync_retained_group_constraints(&mut self.document, set);
+                sync_retained_group_constraints(&mut self.session.document, set);
             }
-            let (variables, groups, foreign) = detach_preserved_scope(&mut self.document, owner);
+            let (variables, groups, foreign) = detach_preserved_scope(&mut self.session.document, owner);
             let mut set = set.unwrap_or_else(|| {
                 if owner == model_owner {
                     ParametricConstraintSet::new(ParametricScope::ModelSpace)
@@ -4335,14 +4335,14 @@ impl Scene {
             return;
         }
 
-        ensure_associative_classes_registered(&mut self.document);
-        let global_dictionary = ensure_global_network_dictionary(&mut self.document);
+        ensure_associative_classes_registered(&mut self.session.document);
+        let global_dictionary = ensure_global_network_dictionary(&mut self.session.document);
         remove_dictionary_entry(
-            &mut self.document,
+            &mut self.session.document,
             global_dictionary,
             NETWORK_DICTIONARY_KEY,
         );
-        let root_network_handle = self.document.allocate_handle();
+        let root_network_handle = self.session.document.allocate_handle();
         let mut child_networks = Vec::new();
         let rebuilt_scopes = scopes.len();
         for (index, (owner, set, variables, groups, foreign)) in scopes.into_iter().enumerate() {
@@ -4352,7 +4352,7 @@ impl Scene {
                 &set.local_parameters
             };
             if let Some(handle) = materialize_scope(
-                &mut self.document,
+                &mut self.session.document,
                 owner,
                 &set,
                 parameters,
@@ -4372,7 +4372,7 @@ impl Scene {
             if let Some(ObjectType::Associative(AssociativeObject {
                 data: AssociativeData::Network(kept),
                 ..
-            })) = self.document.objects.get_mut(&network)
+            })) = self.session.document.objects.get_mut(&network)
             {
                 kept.action.owning_network = root_network_handle;
                 kept.action.action_index = (rebuilt_scopes + offset) as i32 + 1;
@@ -4407,11 +4407,11 @@ impl Scene {
             }),
             ..Default::default()
         };
-        self.document
+        self.session.document
             .objects
             .insert(root_network_handle, ObjectType::Associative(root_network));
         set_dictionary_entry(
-            &mut self.document,
+            &mut self.session.document,
             global_dictionary,
             NETWORK_DICTIONARY_KEY,
             root_network_handle,
@@ -4739,9 +4739,9 @@ mod tests {
                 );
 
             scene.sync_native_parametric_graph();
-            let owner = scene.document.header.model_space_block_handle;
+            let owner = scene.session.document.header.model_space_block_handle;
             // Root + two geometry nodes + two datums + two constraints.
-            let before = native_group(&scene.document, owner);
+            let before = native_group(&scene.session.document, owner);
             assert_eq!(
                 before.nodes.len(),
                 7,
@@ -4749,7 +4749,7 @@ mod tests {
                 before.nodes
             );
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|e| panic!("save to {ext}: {e}"));
             let reloaded = crate::io::load_bytes(&format!("dwg_native_poc.{ext}"), bytes)
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
@@ -4796,7 +4796,7 @@ mod tests {
             })));
 
             let mut restored = Scene::new();
-            restored.document = reloaded;
+            restored.session.document = reloaded;
             restored.load_parametric_constraints_from_document();
             let horizontal = restored
                 .parametric_constraint_set(ParametricScope::ModelSpace)
@@ -4834,14 +4834,14 @@ mod tests {
             );
             scene.sync_native_parametric_graph();
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|error| panic!("save {ext}: {error}"));
             let mut restored = Scene::new();
-            restored.document = crate::io::load_bytes(&format!("line_kinds.{ext}"), bytes)
+            restored.session.document = crate::io::load_bytes(&format!("line_kinds.{ext}"), bytes)
                 .unwrap_or_else(|error| panic!("reload {ext}: {error}"));
 
-            let owner = restored.document.header.model_space_block_handle;
-            let group = native_group(&restored.document, owner);
+            let owner = restored.session.document.header.model_space_block_handle;
+            let group = native_group(&restored.session.document, owner);
             assert!(group.nodes.iter().any(|node| {
                 matches!(
                     node.data,
@@ -4886,13 +4886,13 @@ mod tests {
                 );
             scene.sync_native_parametric_graph();
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|error| panic!("save {ext}: {error}"));
             let mut restored = Scene::new();
-            restored.document = crate::io::load_bytes(&format!("midpoint.{ext}"), bytes)
+            restored.session.document = crate::io::load_bytes(&format!("midpoint.{ext}"), bytes)
                 .unwrap_or_else(|error| panic!("reload {ext}: {error}"));
-            let owner = restored.document.header.model_space_block_handle;
-            let group = native_group(&restored.document, owner);
+            let owner = restored.session.document.header.model_space_block_handle;
+            let group = native_group(&restored.session.document, owner);
 
             assert!(group.nodes.iter().any(|node| matches!(
                 node.data,
@@ -4954,13 +4954,13 @@ mod tests {
                 );
             scene.sync_native_parametric_graph();
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|error| panic!("save {ext}: {error}"));
             let mut restored = Scene::new();
-            restored.document = crate::io::load_bytes(&format!("smooth.{ext}"), bytes)
+            restored.session.document = crate::io::load_bytes(&format!("smooth.{ext}"), bytes)
                 .unwrap_or_else(|error| panic!("reload {ext}: {error}"));
-            let owner = restored.document.header.model_space_block_handle;
-            let group = native_group(&restored.document, owner);
+            let owner = restored.session.document.header.model_space_block_handle;
+            let group = native_group(&restored.session.document, owner);
 
             let spline_nodes: Vec<_> = group
                 .nodes
@@ -5051,10 +5051,10 @@ mod tests {
         );
 
         scene.sync_native_parametric_graph();
-        let bytes = crate::io::save_to_bytes(&scene.document, "dwg", scene.document.version)
+        let bytes = crate::io::save_to_bytes(&scene.session.document, "dwg", scene.session.document.version)
             .expect("save native-only graph");
         let mut restored = Scene::new();
-        restored.document = crate::io::load_bytes("native_only.dwg", bytes).unwrap();
+        restored.session.document = crate::io::load_bytes("native_only.dwg", bytes).unwrap();
         restored.load_named_parameters_from_document();
         restored.load_parametric_constraints_from_document();
 
@@ -5088,13 +5088,13 @@ mod tests {
         let mut line_handles = Vec::new();
         for (index, length) in [5.0, 9.0].into_iter().enumerate() {
             let mut block = BlockRecord::new(format!("fixture_{index}"));
-            block.handle = scene.document.allocate_handle();
+            block.handle = scene.session.document.allocate_handle();
             let block_handle = block.handle;
-            scene.document.block_records.add(block).unwrap();
+            scene.session.document.block_records.add(block).unwrap();
 
             let mut line = Line::from_points(Vector3::ZERO, Vector3::new(length, 0.0, 0.0));
             line.common.owner_handle = block_handle;
-            let line_handle = scene.document.add_entity(EntityType::Line(line)).unwrap();
+            let line_handle = scene.session.document.add_entity(EntityType::Line(line)).unwrap();
             let set = scene.parametric_constraint_set_mut(ParametricScope::Block(block_handle));
             set.local_parameters
                 .set("width", &length.to_string())
@@ -5112,10 +5112,10 @@ mod tests {
         }
 
         scene.sync_native_parametric_graph();
-        let bytes = crate::io::save_to_bytes(&scene.document, "dwg", scene.document.version)
+        let bytes = crate::io::save_to_bytes(&scene.session.document, "dwg", scene.session.document.version)
             .expect("save block parameter scopes");
         let mut restored = Scene::new();
-        restored.document = crate::io::load_bytes("block_parameters.dwg", bytes).unwrap();
+        restored.session.document = crate::io::load_bytes("block_parameters.dwg", bytes).unwrap();
         restored.load_named_parameters_from_document();
         restored.load_parametric_constraints_from_document();
 
@@ -5143,7 +5143,7 @@ mod tests {
         for ext in ["dwg", "dxf"] {
             let mut scene = Scene::new();
             let xrecords_before = scene
-                .document
+                .session.document
                 .objects
                 .values()
                 .filter(|object| matches!(object, ObjectType::XRecord(_)))
@@ -5154,7 +5154,7 @@ mod tests {
 
             assert_eq!(
                 scene
-                    .document
+                    .session.document
                     .objects
                     .values()
                     .filter(|object| matches!(object, ObjectType::XRecord(_)))
@@ -5162,13 +5162,13 @@ mod tests {
                 xrecords_before,
                 "standard parameters must not create application records"
             );
-            assert!(has_variable_named(&scene.document, "width"));
-            assert!(has_variable_named(&scene.document, "height"));
+            assert!(has_variable_named(&scene.session.document, "width"));
+            assert!(has_variable_named(&scene.session.document, "height"));
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|e| panic!("save to {ext}: {e}"));
             let mut restored = Scene::new();
-            restored.document = crate::io::load_bytes(&format!("parameters.{ext}"), bytes)
+            restored.session.document = crate::io::load_bytes(&format!("parameters.{ext}"), bytes)
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
             restored.load_named_parameters_from_document();
 
@@ -5190,8 +5190,8 @@ mod tests {
             );
         scene.bump_entities(&[(line, ChangeKind::Modified)]);
 
-        let owner = scene.document.header.model_space_block_handle;
-        assert!(native_group(&scene.document, owner)
+        let owner = scene.session.document.header.model_space_block_handle;
+        assert!(native_group(&scene.session.document, owner)
             .nodes
             .iter()
             .any(|node| node.class_name == "AcHorizontalConstraint"));
@@ -5200,7 +5200,7 @@ mod tests {
             .parametric_constraint_set_mut(ParametricScope::ModelSpace)
             .remove(id));
         scene.bump_entities(&[(line, ChangeKind::Modified)]);
-        assert!(native_scope_network_handle(&scene.document, owner).is_none());
+        assert!(native_scope_network_handle(&scene.session.document, owner).is_none());
     }
 
     #[test]
@@ -5217,10 +5217,10 @@ mod tests {
             set.constraints[0].enabled = false;
             scene.bump_entities(&[(line, ChangeKind::Modified)]);
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|e| panic!("save to {ext}: {e}"));
             let mut restored = Scene::new();
-            restored.document = crate::io::load_bytes(&format!("inactive.{ext}"), bytes)
+            restored.session.document = crate::io::load_bytes(&format!("inactive.{ext}"), bytes)
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
             restored.load_parametric_constraints_from_document();
 
@@ -5237,8 +5237,8 @@ mod tests {
     fn point_and_two_point_horizontal_constraints_round_trip_natively() {
         let mut scene = Scene::new();
         let mut block = BlockRecord::new("fixture");
-        block.handle = scene.document.allocate_handle();
-        scene.document.block_records.add(block).unwrap();
+        block.handle = scene.session.document.allocate_handle();
+        scene.session.document.block_records.add(block).unwrap();
         let point = scene.add_entity(EntityType::Point(document::entities::Point::at(
             Vector3::new(1.0, 2.0, 0.0),
         )));
@@ -5263,10 +5263,10 @@ mod tests {
         );
 
         scene.sync_native_parametric_graph();
-        let bytes = crate::io::save_to_bytes(&scene.document, "dwg", scene.document.version)
+        let bytes = crate::io::save_to_bytes(&scene.session.document, "dwg", scene.session.document.version)
             .expect("save point graph");
         let mut restored = Scene::new();
-        restored.document = crate::io::load_bytes("point_constraints.dwg", bytes).unwrap();
+        restored.session.document = crate::io::load_bytes("point_constraints.dwg", bytes).unwrap();
         restored.load_parametric_constraints_from_document();
 
         let constraints = &restored
@@ -5296,10 +5296,10 @@ mod tests {
             );
 
         scene.sync_native_parametric_graph();
-        let bytes = crate::io::save_to_bytes(&scene.document, "dwg", scene.document.version)
+        let bytes = crate::io::save_to_bytes(&scene.session.document, "dwg", scene.session.document.version)
             .expect("save polyline segment graph");
         let mut restored = Scene::new();
-        restored.document = crate::io::load_bytes("polyline_segment.dwg", bytes).unwrap();
+        restored.session.document = crate::io::load_bytes("polyline_segment.dwg", bytes).unwrap();
         restored.load_parametric_constraints_from_document();
 
         let set = restored
@@ -5336,18 +5336,18 @@ mod tests {
 
             scene.sync_native_parametric_graph();
             let group = native_group(
-                &scene.document,
-                scene.document.header.model_space_block_handle,
+                &scene.session.document,
+                scene.session.document.header.model_space_block_handle,
             );
             assert!(group
                 .nodes
                 .iter()
                 .any(|node| node.class_name == "AcConstrainedArc"));
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|error| panic!("save {ext}: {error}"));
             let mut restored = Scene::new();
-            restored.document = crate::io::load_bytes(&format!("bulged_segment.{ext}"), bytes)
+            restored.session.document = crate::io::load_bytes(&format!("bulged_segment.{ext}"), bytes)
                 .unwrap_or_else(|error| panic!("reload {ext}: {error}"));
             restored.load_parametric_constraints_from_document();
 
@@ -5382,7 +5382,7 @@ mod tests {
                 vec![ParametricRef::point(a, 1), ParametricRef::point(b, 0)],
                 Some(DrivingValue::Named("gap".to_string())),
             );
-        let owner = scene.document.header.model_space_block_handle;
+        let owner = scene.session.document.header.model_space_block_handle;
         (scene, owner)
     }
 
@@ -5401,11 +5401,11 @@ mod tests {
         let (mut scene, owner) = distance_with_named_parameter_scene();
         scene.sync_native_parametric_graph();
         assert!(
-            has_variable_named(&scene.document, "gap"),
+            has_variable_named(&scene.session.document, "gap"),
             "expected an AssocVariable BEFORE serialization"
         );
 
-        let bytes = crate::io::save_to_bytes(&scene.document, "dwg", scene.document.version)
+        let bytes = crate::io::save_to_bytes(&scene.session.document, "dwg", scene.session.document.version)
             .unwrap_or_else(|e| panic!("save to dwg: {e}"));
         let reloaded = crate::io::load_bytes("dwg_native_named_param.dwg", bytes)
             .unwrap_or_else(|e| panic!("reload dwg: {e}"));
@@ -5491,7 +5491,7 @@ mod tests {
         let (mut scene, owner) = distance_with_named_parameter_scene();
         scene.sync_native_parametric_graph();
 
-        let bytes = crate::io::save_to_bytes(&scene.document, "dxf", scene.document.version)
+        let bytes = crate::io::save_to_bytes(&scene.session.document, "dxf", scene.session.document.version)
             .unwrap_or_else(|e| panic!("save to dxf: {e}"));
         let reloaded = crate::io::load_bytes("dwg_native_named_param.dxf", bytes)
             .unwrap_or_else(|e| panic!("reload dxf: {e}"));
@@ -5528,9 +5528,9 @@ mod tests {
             );
 
         scene.sync_native_parametric_graph();
-        let first_count = scene.document.objects.len();
+        let first_count = scene.session.document.objects.len();
         scene.sync_native_parametric_graph();
-        let second_count = scene.document.objects.len();
+        let second_count = scene.session.document.objects.len();
         assert_eq!(
             first_count, second_count,
             "a resave with the same constraints must not accumulate new objects"
@@ -5550,12 +5550,12 @@ mod tests {
             );
         scene.sync_native_parametric_graph();
 
-        let owner = scene.document.header.model_space_block_handle;
-        let group_handle = native_group_handle(&scene.document, owner);
+        let owner = scene.session.document.header.model_space_block_handle;
+        let group_handle = native_group_handle(&scene.session.document, owner);
         let Some(ObjectType::Associative(AssociativeObject {
             data: AssociativeData::ConstraintGroup(group),
             ..
-        })) = scene.document.objects.get_mut(&group_handle)
+        })) = scene.session.document.objects.get_mut(&group_handle)
         else {
             panic!("expected a native constraint group");
         };
@@ -5612,9 +5612,9 @@ mod tests {
             );
         scene.sync_native_parametric_graph();
 
-        let groups: Vec<_> = native_group_handles(&scene.document, owner)
+        let groups: Vec<_> = native_group_handles(&scene.session.document, owner)
             .into_iter()
-            .filter_map(|handle| match scene.document.objects.get(&handle) {
+            .filter_map(|handle| match scene.session.document.objects.get(&handle) {
                 Some(ObjectType::Associative(AssociativeObject {
                     data: AssociativeData::ConstraintGroup(group),
                     ..
@@ -5642,7 +5642,7 @@ mod tests {
         let Some(ObjectType::Associative(AssociativeObject {
             data: AssociativeData::ConstraintGroup(group),
             ..
-        })) = scene.document.objects.get(&group_handle)
+        })) = scene.session.document.objects.get(&group_handle)
         else {
             panic!("retained group should exist");
         };
@@ -5657,10 +5657,10 @@ mod tests {
         let _ = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
         scene.sync_native_parametric_graph();
 
-        let owner = scene.document.header.model_space_block_handle;
-        let dict = scene.document.extension_dictionary_handle(owner);
+        let owner = scene.session.document.header.model_space_block_handle;
+        let dict = scene.session.document.extension_dictionary_handle(owner);
         if let Some(dict) = dict {
-            if let Some(ObjectType::Dictionary(dictionary)) = scene.document.objects.get(&dict) {
+            if let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&dict) {
                 assert!(
                     dictionary.get(NETWORK_DICTIONARY_KEY).is_none(),
                     "an unconstrained scope should not materialize a native network"
@@ -5671,8 +5671,8 @@ mod tests {
 
     fn model_space_has_native_network(scene: &Scene) -> bool {
         native_scope_network_handle(
-            &scene.document,
-            scene.document.header.model_space_block_handle,
+            &scene.session.document,
+            scene.session.document.header.model_space_block_handle,
         )
         .is_some()
     }
@@ -5782,9 +5782,9 @@ mod tests {
             );
 
             scene.sync_native_parametric_graph();
-            let owner = scene.document.header.model_space_block_handle;
+            let owner = scene.session.document.header.model_space_block_handle;
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|e| panic!("save to {ext}: {e}"));
             let reloaded = crate::io::load_bytes(&format!("new_kinds.{ext}"), bytes)
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
@@ -5840,9 +5840,9 @@ mod tests {
             );
 
             scene.sync_native_parametric_graph();
-            let owner = scene.document.header.model_space_block_handle;
+            let owner = scene.session.document.header.model_space_block_handle;
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|e| panic!("save to {ext}: {e}"));
             let reloaded = crate::io::load_bytes(&format!("arc_ref.{ext}"), bytes)
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
@@ -5891,9 +5891,9 @@ mod tests {
                 );
 
             scene.sync_native_parametric_graph();
-            let owner = scene.document.header.model_space_block_handle;
+            let owner = scene.session.document.header.model_space_block_handle;
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|e| panic!("save to {ext}: {e}"));
             let reloaded = crate::io::load_bytes(&format!("arc_endpoint_ref.{ext}"), bytes)
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
@@ -5944,9 +5944,9 @@ mod tests {
             );
 
             scene.sync_native_parametric_graph();
-            let owner = scene.document.header.model_space_block_handle;
+            let owner = scene.session.document.header.model_space_block_handle;
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|e| panic!("save to {ext}: {e}"));
             let reloaded_doc = crate::io::load_bytes(&format!("ellipse_ref.{ext}"), bytes)
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
@@ -5968,7 +5968,7 @@ mod tests {
             );
 
             let mut reloaded_scene = Scene::new();
-            reloaded_scene.document = reloaded_doc;
+            reloaded_scene.session.document = reloaded_doc;
             reloaded_scene.load_parametric_constraints_from_document();
             let restored = reloaded_scene
                 .parametric_constraint_set(ParametricScope::ModelSpace)
@@ -6015,9 +6015,9 @@ mod tests {
             );
 
             scene.sync_native_parametric_graph();
-            let owner = scene.document.header.model_space_block_handle;
+            let owner = scene.session.document.header.model_space_block_handle;
 
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|e| panic!("save to {ext}: {e}"));
             let reloaded = crate::io::load_bytes(&format!("diameter_directed.{ext}"), bytes)
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
@@ -6120,8 +6120,8 @@ mod tests {
                 .angle_sector = angle_sector::ANTIPARALLEL_CLOCKWISE;
 
             scene.sync_native_parametric_graph();
-            let owner = scene.document.header.model_space_block_handle;
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let owner = scene.session.document.header.model_space_block_handle;
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|error| panic!("save to {ext}: {error}"));
             let document = crate::io::load_bytes(&format!("directed.{ext}"), bytes)
                 .unwrap_or_else(|error| panic!("reload {ext}: {error}"));
@@ -6152,7 +6152,7 @@ mod tests {
             );
 
             let mut restored = Scene::new();
-            restored.document = document;
+            restored.session.document = document;
             restored.load_named_parameters_from_document();
             restored.load_parametric_constraints_from_document();
             let restored = restored

@@ -23,7 +23,7 @@ fn a_dimension_on_polyline_vertices_names_edges() {
     let i = app.active_tab;
     let polyline: Handle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|entity| matches!(entity, EntityType::LwPolyline(_)))
         .map(|entity| entity.common().handle)

@@ -53,7 +53,7 @@ impl OpenCADStudio {
             (session.br_handle, session.editor_camera.clone())
         };
         self.layout_rename_state = None;
-        self.tabs[i].scene.active_viewport = None;
+        self.tabs[i].scene.session.active_viewport = None;
         self.tabs[i].scene.set_current_layout("Model".to_string());
         self.tabs[i].scene.block_edit.block_edit_block = Some(br_handle);
         self.reset_block_constraint_display(i);
@@ -106,10 +106,10 @@ impl OpenCADStudio {
         let perf_from = self.tabs[i]
             .active_block_edit_session()
             .map(|session| session.block_name.clone())
-            .unwrap_or_else(|| self.tabs[i].scene.current_layout.clone());
+            .unwrap_or_else(|| self.tabs[i].scene.session.current_layout.clone());
         let context_changed = leaving_block_edit
-            || self.tabs[i].scene.current_layout != name
-            || self.tabs[i].scene.active_viewport.is_some();
+            || self.tabs[i].scene.session.current_layout != name
+            || self.tabs[i].scene.session.active_viewport.is_some();
         let preserve_active_command = preserve_active_command
             && self.tabs[i]
                 .active_cmd
@@ -156,7 +156,7 @@ impl OpenCADStudio {
         let sync_ms = perf_phase.elapsed().as_secs_f64() * 1000.0;
         // Cancel any pending rename and active viewport when switching.
         self.layout_rename_state = None;
-        self.tabs[i].scene.active_viewport = None;
+        self.tabs[i].scene.session.active_viewport = None;
         let perf_phase = Instant::now();
         self.tabs[i].scene.set_current_layout(name.clone());
         self.tabs[i].scene.deselect_all();
@@ -183,7 +183,7 @@ impl OpenCADStudio {
         let _ = going_to_paper;
         // Refresh VP freeze columns for the new layout.
         let perf_phase = Instant::now();
-        let doc_layers = self.tabs[i].scene.document.layers.clone();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
         self.tabs[i]
             .layers
@@ -252,11 +252,11 @@ impl OpenCADStudio {
                 let layout_flags = i16::from(
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .paper_space_linetype_scaling,
                 ) | (i16::from(
-                    self.tabs[i].scene.document.header.paper_space_limit_check,
+                    self.tabs[i].scene.session.document.header.paper_space_limit_check,
                 ) << 1);
                 let plot_style = self
                     .active_plot_style
@@ -264,7 +264,7 @@ impl OpenCADStudio {
                     .map(|style| style.name.clone())
                     .unwrap_or_default();
                 self.tabs[i].scene.layout_setup.new_layout_plot_style = plot_style.clone();
-                for obj in self.tabs[i].scene.document.objects.values_mut() {
+                for obj in self.tabs[i].scene.session.document.objects.values_mut() {
                     if let document::objects::ObjectType::Layout(l) = obj {
                         if l.name == new_name {
                             l.flags = layout_flags;
@@ -345,9 +345,9 @@ impl OpenCADStudio {
         }
         scene.copy_layout_page(&source, &name);
         let handles = scene.layout_paper_entities(&source);
-        let (entities, deps) = crate::app::copy_to_clipboard_kernel(&scene.document, &handles);
+        let (entities, deps) = crate::app::copy_to_clipboard_kernel(&scene.session.document, &handles);
         crate::app::paste_entities_kernel(
-            &mut scene.document,
+            &mut scene.session.document,
             &entities,
             &deps,
             None,
@@ -434,7 +434,7 @@ impl OpenCADStudio {
             let handles = crate::scene::layout::paper_entities_of(&template, &source);
             let (entities, deps) = crate::app::copy_to_clipboard_kernel(&template, &handles);
             let (pasted, map) = crate::app::paste_entities_kernel(
-                &mut scene.document,
+                &mut scene.session.document,
                 &entities,
                 &deps,
                 None,
@@ -442,17 +442,17 @@ impl OpenCADStudio {
             );
             for handle in pasted {
                 if let Some(document::EntityType::Viewport(vp)) =
-                    scene.document.get_entity(handle).cloned()
+                    scene.session.document.get_entity(handle).cloned()
                 {
                     let mut vp = *vp;
                     crate::scene::layout::rebase_viewport(
                         &mut vp,
                         &template,
-                        &scene.document,
+                        &scene.session.document,
                         &map,
                     );
                     if let Some(document::EntityType::Viewport(target)) =
-                        scene.document.get_entity_mut(handle)
+                        scene.session.document.get_entity_mut(handle)
                     {
                         **target = vp;
                     }
@@ -487,7 +487,7 @@ impl OpenCADStudio {
                 if is_block_tab {
                     if self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .block_records
                         .get(&new_name)
                         .is_some()
@@ -525,7 +525,7 @@ impl OpenCADStudio {
                 } else {
                     self.push_undo_snapshot(i, "LAYOUT RENAME");
                     self.tabs[i].scene.rename_layout(&orig, &new_name);
-                    if self.tabs[i].scene.current_layout == orig {
+                    if self.tabs[i].scene.session.current_layout == orig {
                         self.tabs[i].scene.set_current_layout(new_name.clone());
                     }
                     self.tabs[i].dirty = true;
@@ -575,7 +575,7 @@ impl OpenCADStudio {
                 .iter()
                 .find(|(handle, _)| *handle == target.handle)
                 .map(|(_, entity)| entity)?;
-            let current = self.tabs[i].scene.document.get_entity(target.handle)?;
+            let current = self.tabs[i].scene.session.document.get_entity(target.handle)?;
             is_added_polyline_vertex(original, current, target.grip_id).then_some(target.grip_id)
         });
         // Keep originals available until every history shape has a valid
@@ -587,7 +587,7 @@ impl OpenCADStudio {
             .filter(|handle| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .solid_history_operation(*handle)
                     .is_some()
             })
@@ -620,7 +620,7 @@ impl OpenCADStudio {
                 .map(|handle| (handle, crate::scene::ChangeKind::Modified))
                 .collect();
             let rebuilds_table = changes.iter().any(|(handle, _)| {
-                matches!(self.tabs[i].scene.document.get_entity(*handle),
+                matches!(self.tabs[i].scene.session.document.get_entity(*handle),
                     Some(document::EntityType::Table(table)) if table.block_record_handle.is_none())
             });
             if rebuilds_table {
@@ -629,24 +629,24 @@ impl OpenCADStudio {
                 // starting with the drag originals, as one history entry.
                 let mut edited = Vec::new();
                 for (handle, original) in &originals {
-                    if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(*handle) {
+                    if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) {
                         edited.push((*handle, std::mem::replace(entity, original.clone())));
                     }
                 }
                 let mut edited_objects = Vec::new();
                 for (handle, original) in history_originals.iter().flat_map(|(_, objects)| objects)
                 {
-                    if let Some(object) = self.tabs[i].scene.document.objects.get_mut(handle) {
+                    if let Some(object) = self.tabs[i].scene.session.document.objects.get_mut(handle) {
                         edited_objects.push((*handle, std::mem::replace(object, original.clone())));
                     }
                 }
                 self.tabs[i].dirty = dirty_before;
                 self.push_undo_snapshot(i, "GRIP");
                 for (handle, entity) in edited {
-                    *self.tabs[i].scene.document.get_entity_mut(handle).unwrap() = entity;
+                    *self.tabs[i].scene.session.document.get_entity_mut(handle).unwrap() = entity;
                 }
                 for (handle, object) in edited_objects {
-                    self.tabs[i].scene.document.objects.insert(handle, object);
+                    self.tabs[i].scene.session.document.objects.insert(handle, object);
                 }
                 // A fill copies formulas and fields as fields, inside the
                 // same history entry.
@@ -657,7 +657,7 @@ impl OpenCADStudio {
                     });
                     if filled {
                         crate::entities::table::commit_fill_fields(
-                            &mut self.tabs[i].scene.document,
+                            &mut self.tabs[i].scene.session.document,
                             table,
                             &pairs,
                         );
@@ -771,7 +771,7 @@ impl OpenCADStudio {
             );
             for (_, objects) in context_originals {
                 for (handle, object) in objects {
-                    self.tabs[i].scene.document.objects.insert(handle, object);
+                    self.tabs[i].scene.session.document.objects.insert(handle, object);
                 }
             }
             let mut restored = Vec::with_capacity(originals.len());

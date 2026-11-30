@@ -42,7 +42,7 @@ fn main() {
         })
         .collect();
     let handles = scene.add_entities(lines);
-    assert_eq!(scene.document.entities().count(), LINES);
+    assert_eq!(scene.session.document.entities().count(), LINES);
 
     assert!(scene.orbit_pivot().is_none(), "no selection, no pivot");
     for index in SELECTED {
@@ -76,7 +76,7 @@ fn main() {
         );
     }
 
-    assert_eq!(scene.document.entities().count(), LINES);
+    assert_eq!(scene.session.document.entities().count(), LINES);
     println!(
         "navigation_selection_bounds: {LINES} lines, {} selected, {ITERATIONS} calls x {RUNS} runs; \
          best {best:.4} ms/call",

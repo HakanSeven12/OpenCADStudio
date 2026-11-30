@@ -10,12 +10,12 @@ mod copytolayer_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let scene = &mut app.tabs[app.active_tab].scene;
         scene
-            .document
+            .session.document
             .layers
             .add(document::tables::Layer::new("RED"))
             .unwrap();
         scene
-            .document
+            .session.document
             .layers
             .add(document::tables::Layer::new("BLUE"))
             .unwrap();
@@ -63,7 +63,7 @@ mod copytolayer_tests {
     fn copies(app: &OpenCADStudio, originals: &[Handle]) -> Vec<Handle> {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .map(|e| e.common().handle)
             .filter(|h| !originals.contains(h))
@@ -73,7 +73,7 @@ mod copytolayer_tests {
     fn assert_circle(app: &OpenCADStudio, h: Handle, layer: &str, offset: DVec3) {
         let e = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(h)
             .unwrap();
         assert_eq!(
@@ -184,7 +184,7 @@ mod copytolayer_tests {
                     assert_eq!(
                         app.tabs[app.active_tab]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(h)
                             .unwrap()
                             .common()
@@ -195,7 +195,7 @@ mod copytolayer_tests {
                 assert_eq!(
                     app.tabs[app.active_tab]
                         .scene
-                        .document
+                        .session.document
                         .get_entity(extra[2])
                         .unwrap()
                         .common()
@@ -254,7 +254,7 @@ mod copytolayer_tests {
         let originals: Vec<_> = [src, dest]
             .iter()
             .map(|h| {
-                serde_json::to_value(app.tabs[i].scene.document.get_entity(*h).unwrap()).unwrap()
+                serde_json::to_value(app.tabs[i].scene.session.document.get_entity(*h).unwrap()).unwrap()
             })
             .collect();
         feed(&mut app, StepInput::Point(DVec3::new(2.0, 3.0, 0.0)));
@@ -272,7 +272,7 @@ mod copytolayer_tests {
         );
         for (n, h) in [src, dest].iter().enumerate() {
             assert_eq!(
-                serde_json::to_value(app.tabs[i].scene.document.get_entity(*h).unwrap()).unwrap(),
+                serde_json::to_value(app.tabs[i].scene.session.document.get_entity(*h).unwrap()).unwrap(),
                 originals[n]
             );
         }
@@ -280,7 +280,7 @@ mod copytolayer_tests {
         assert!(copies(&app, &[src, dest]).is_empty());
         for (n, h) in [src, dest].iter().enumerate() {
             assert_eq!(
-                serde_json::to_value(app.tabs[i].scene.document.get_entity(*h).unwrap()).unwrap(),
+                serde_json::to_value(app.tabs[i].scene.session.document.get_entity(*h).unwrap()).unwrap(),
                 originals[n]
             );
         }

@@ -56,7 +56,7 @@ impl OpenCADStudio {
         worker: fn(&PdfImportJob, &pdf_import::LayerNaming) -> PdfConverted,
     ) -> Task<Message> {
         use crate::ui::window::pdf_dialogs::PdfDialogMsg;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let (kind, path, page) = match source {
             PdfImportSource::Underlay(request) => {
                 let Some(document::EntityType::Underlay(underlay)) =
@@ -93,7 +93,7 @@ impl OpenCADStudio {
         }
         let settings = pdf_import::import_settings();
         let current_layer = {
-            let header = &self.tabs[i].scene.document.header;
+            let header = &self.tabs[i].scene.session.document.header;
             if header.current_layer_name.is_empty() {
                 self.tabs[i].active_layer.clone()
             } else {
@@ -106,7 +106,7 @@ impl OpenCADStudio {
             current: current_layer.clone(),
             styles: self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .text_styles
                 .iter()
                 .map(|s| (s.name.clone(), s.font_file.clone()))
@@ -159,7 +159,7 @@ impl OpenCADStudio {
         } = converted;
         if let JobKind::Underlay { request, .. } = &job.kind {
             let present = matches!(
-                self.tabs[i].scene.document.get_entity(request.underlay),
+                self.tabs[i].scene.session.document.get_entity(request.underlay),
                 Some(document::EntityType::Underlay(_))
             );
             if !present {
@@ -186,16 +186,16 @@ impl OpenCADStudio {
         let scene = &mut self.tabs[i].scene;
         if result.dashed
             && !scene
-                .document
+                .session.document
                 .line_types
                 .contains(pdf_import::DASH_LINETYPE)
         {
             let mut lt = document::tables::LineType::new(pdf_import::DASH_LINETYPE);
-            lt.handle = scene.document.allocate_handle();
+            lt.handle = scene.session.document.allocate_handle();
             lt.add_element(document::tables::LineTypeElement::dash(0.8));
             lt.add_element(document::tables::LineTypeElement::space(0.2));
             lt.pattern_length = 1.0;
-            let _ = scene.document.line_types.add(lt);
+            let _ = scene.session.document.line_types.add(lt);
         }
         // Raster images: each written as a PNG in the PDFIMPORTIMAGEPATH
         // folder, named after the PDF with 8 hex digits, then referenced.
@@ -246,19 +246,19 @@ impl OpenCADStudio {
                 .push(document::EntityType::RasterImage(raster));
         }
         for (name, color) in &result.layers {
-            if !scene.document.layers.contains(name) {
+            if !scene.session.document.layers.contains(name) {
                 let mut layer = document::tables::Layer::new(name.as_str());
-                layer.handle = scene.document.allocate_handle();
+                layer.handle = scene.session.document.allocate_handle();
                 layer.color = *color;
-                let _ = scene.document.layers.add(layer);
+                let _ = scene.session.document.layers.add(layer);
             }
         }
         for (name, font) in &result.text_styles {
-            if !scene.document.text_styles.contains(name) {
+            if !scene.session.document.text_styles.contains(name) {
                 let mut style = document::tables::TextStyle::new(name.as_str());
-                style.handle = scene.document.allocate_handle();
+                style.handle = scene.session.document.allocate_handle();
                 style.font_file = font.clone();
-                let _ = scene.document.text_styles.add(style);
+                let _ = scene.session.document.text_styles.add(style);
             }
         }
         if settings.as_block && !result.entities.is_empty() {
@@ -266,7 +266,7 @@ impl OpenCADStudio {
             // current layer.
             let mut name = stem.clone();
             let mut n = 1;
-            while scene.document.block_records.get(&name).is_some() {
+            while scene.session.document.block_records.get(&name).is_some() {
                 name = format!("{stem}{n}");
                 n += 1;
             }
@@ -292,7 +292,7 @@ impl OpenCADStudio {
                 UnderlayMode::Keep => {}
                 UnderlayMode::Unload => {
                     if let Some(ObjectType::UnderlayDefinition(definition)) =
-                        scene.document.objects.get_mut(&underlay.definition_handle)
+                        scene.session.document.objects.get_mut(&underlay.definition_handle)
                     {
                         definition.unloaded = true;
                     }
@@ -302,13 +302,13 @@ impl OpenCADStudio {
                     scene.erase_entities(&[handle]);
                     // Drop the definition once nothing references it.
                     let definition = underlay.definition_handle;
-                    let referenced = scene.document.entities().any(|entity| {
+                    let referenced = scene.session.document.entities().any(|entity| {
                         matches!(entity, document::EntityType::Underlay(other)
                             if other.definition_handle == definition)
                     });
                     if !referenced {
-                        scene.document.objects.remove(&definition);
-                        for object in scene.document.objects.values_mut() {
+                        scene.session.document.objects.remove(&definition);
+                        for object in scene.session.document.objects.values_mut() {
                             if let ObjectType::Dictionary(dictionary) = object {
                                 dictionary
                                     .entries
@@ -431,7 +431,7 @@ impl OpenCADStudio {
 
         for (index, (page, mut entity)) in pages.into_iter().enumerate() {
             let definition = crate::modules::insert::pdf_attach::ensure_underlay_definition(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 kind,
                 path,
                 &page,
@@ -545,16 +545,16 @@ pub(super) fn geo_context(
 ) -> Option<GeoContext> {
     (enabled
         && kind == document::entities::UnderlayType::Pdf
-        && scene.current_layout == "Model"
+        && scene.session.current_layout == "Model"
         && scene.block_edit.block_edit_block.is_none())
     .then(|| {
-        let crs = crate::io::crs::document_crs(&scene.document).ok()??;
+        let crs = crate::io::crs::document_crs(&scene.session.document).ok()??;
         // Drawing XY for a geographic CRS are already longitude/latitude.
         // Only a projected CRS needs INSUNITS to scale source map metres.
         let unit_mm = if crs.is_geographic() {
             1.0
         } else {
-            crate::app::properties::insunits_to_mm(scene.document.header.insertion_units)?
+            crate::app::properties::insunits_to_mm(scene.session.document.header.insertion_units)?
         };
         Some((crs, unit_mm))
     })
@@ -663,13 +663,13 @@ mod geo_attach_tests {
 
     fn set_crs(app: &mut OpenCADStudio) {
         crate::io::crs::set_document_crs(
-            &mut app.tabs[app.active_tab].scene.document,
+            &mut app.tabs[app.active_tab].scene.session.document,
             &crate::io::crs::CrsDefinition::from_epsg(5514).unwrap(),
         )
         .unwrap();
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .header
             .insertion_units = 6;
     }
@@ -685,7 +685,7 @@ mod geo_attach_tests {
     }
 
     fn attached(app: &OpenCADStudio) -> Vec<(String, Underlay)> {
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         document
             .entities()
             .filter_map(|entity| {
@@ -738,7 +738,7 @@ mod geo_attach_tests {
 
         app.undo_steps(1);
         assert!(attached(&app).is_empty());
-        assert!(crate::io::crs::document_crs(&app.tabs[i].scene.document)
+        assert!(crate::io::crs::document_crs(&app.tabs[i].scene.session.document)
             .unwrap()
             .is_some());
         app.redo_steps(1);
@@ -786,7 +786,7 @@ mod geo_attach_tests {
         close(placed[0].1.y_scale, 216.0);
         close(placed[0].1.rotation, 0.0);
         let definition =
-            crate::entities::underlay::definition(&placed[0].1, &app.tabs[i].scene.document)
+            crate::entities::underlay::definition(&placed[0].1, &app.tabs[i].scene.session.document)
                 .expect("attached definition");
         assert_eq!(definition.file_path, "dialog-geopdf.pdf");
     }
@@ -954,7 +954,7 @@ mod geo_attach_tests {
     fn underlays_in(app: &OpenCADStudio, i: usize) -> usize {
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, document::EntityType::Underlay(_)))
             .count()
@@ -1225,7 +1225,7 @@ mod geo_attach_tests {
         let mut app = app();
         let i = app.active_tab;
         crate::io::crs::set_document_crs(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             &crate::io::crs::CrsDefinition::from_epsg(4326).unwrap(),
         )
         .unwrap();
@@ -1278,20 +1278,20 @@ mod geo_attach_tests {
         }
 
         let scene = &mut app.tabs[i].scene;
-        scene.document.header.insertion_units = 0;
+        scene.session.document.header.insertion_units = 0;
         assert!(
             auto_pdf_placements(scene, UnderlayType::Pdf, path, &sample, true)
                 .iter()
                 .all(Option::is_none)
         );
-        scene.document.header.insertion_units = 6;
-        scene.current_layout = "Layout1".to_string();
+        scene.session.document.header.insertion_units = 6;
+        scene.session.current_layout = "Layout1".to_string();
         assert!(
             auto_pdf_placements(scene, UnderlayType::Pdf, path, &sample, true)
                 .iter()
                 .all(Option::is_none)
         );
-        scene.current_layout = "Model".to_string();
+        scene.session.current_layout = "Model".to_string();
         let block = scene.model_space_block_handle();
         scene.block_edit.block_edit_block = Some(block);
         assert!(
@@ -1378,7 +1378,7 @@ mod pdfimport_tests {
     fn underlays(app: &OpenCADStudio) -> Vec<(document::Handle, Underlay)> {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 EntityType::Underlay(u) => Some((u.common.handle, u.clone())),
@@ -1392,7 +1392,7 @@ mod pdfimport_tests {
     fn content(app: &OpenCADStudio) -> (Vec<String>, Vec<String>) {
         let mut texts = Vec::new();
         let mut others = Vec::new();
-        for e in app.tabs[app.active_tab].scene.document.entities() {
+        for e in app.tabs[app.active_tab].scene.session.document.entities() {
             match e {
                 EntityType::MText(m) => texts.push(m.value.clone()),
                 EntityType::Underlay(_) => {}
@@ -1433,7 +1433,7 @@ mod pdfimport_tests {
     fn import_layers(app: &OpenCADStudio) -> Vec<String> {
         let mut names: Vec<String> = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .filter_map(|l| {
@@ -1468,7 +1468,7 @@ mod pdfimport_tests {
         // tie: the polyline's, among the polyline, circle and rectangle.
         let geometry = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .find(|l| l.name.ends_with("_Geometry"))
@@ -1479,7 +1479,7 @@ mod pdfimport_tests {
         );
         let styles: Vec<String> = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .text_styles
             .iter()
             .map(|s| s.name.clone())
@@ -1488,7 +1488,7 @@ mod pdfimport_tests {
         assert_eq!(styles, ["PDF ArialMT", "PDF TimesNewRomanPSMT"]);
         // Keep leaves the underlay as it was.
         assert_eq!(underlays(&app).len(), 1);
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         let definition = crate::entities::underlay::definition(&underlays(&app)[0].1, document);
         assert!(definition.is_some_and(|d| !d.unloaded));
         // UNDO takes it all back.
@@ -1503,7 +1503,7 @@ mod pdfimport_tests {
         let handle = attached(&mut app);
         assert_eq!(import(&mut app, whole(handle, UnderlayMode::Unload)), 1);
         let (_, underlay) = underlays(&app).remove(0);
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         assert!(
             crate::entities::underlay::definition(&underlay, document).is_some_and(|d| d.unloaded)
         );
@@ -1520,7 +1520,7 @@ mod pdfimport_tests {
         assert!(underlays(&app).is_empty());
         assert!(!app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .objects
             .contains_key(&definition));
         assert_eq!(content(&app).0.len(), 2);
@@ -1541,7 +1541,7 @@ mod pdfimport_tests {
         // The circle of radius 0.5 round (5, 4.5) in, twice the size.
         let circle = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 EntityType::Circle(c) => Some(c.clone()),
@@ -1823,7 +1823,7 @@ mod pdfimport_tests {
             app.command_line.last_error.as_deref(),
             Some(format!("{path} not found.").as_str())
         );
-        assert_eq!(app.tabs[i].scene.document.entities().count(), 0);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 0);
     }
 
     /// A result for a drawing that was replaced during the read is
@@ -1837,7 +1837,7 @@ mod pdfimport_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         app.drive_headless_task(task).expect("the import task");
         let now = app.active_tab;
-        assert_eq!(app.tabs[now].scene.document.entities().count(), 0);
+        assert_eq!(app.tabs[now].scene.session.document.entities().count(), 0);
         assert!(app.command_line.last_error.is_none());
         assert!(history(&app).contains("was replaced"), "{}", history(&app));
     }

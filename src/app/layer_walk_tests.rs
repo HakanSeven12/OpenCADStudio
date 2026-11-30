@@ -19,8 +19,8 @@ mod tests {
     /// one — exactly what the LAYER command does when it creates a table row.
     fn add_layer(app: &mut OpenCADStudio, tab: usize, name: &str) {
         let mut layer = document::tables::Layer::new(name);
-        layer.handle = app.tabs[tab].scene.document.allocate_handle();
-        let _ = app.tabs[tab].scene.document.layers.add(layer);
+        layer.handle = app.tabs[tab].scene.session.document.allocate_handle();
+        let _ = app.tabs[tab].scene.session.document.layers.add(layer);
     }
 
     /// `WALLS` / `DOOR` with two / one objects, `GHOST` with none. The current
@@ -37,7 +37,7 @@ mod tests {
                 line.common.layer = layer.to_string();
                 let _ = app.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .add_entity(EntityType::Line(line));
             }
         }
@@ -55,7 +55,7 @@ mod tests {
             .iter()
             .filter(|n| {
                 tab.scene
-                    .layer_walk_hidden(tab.scene.document.layers.get(n))
+                    .layer_walk_hidden(tab.scene.session.document.layers.get(n))
             })
             .map(|n| n.to_string())
             .collect()
@@ -116,7 +116,7 @@ mod tests {
         assert!(app.tabs[i].scene.layer_walk_active_for_current_space());
         // The layer table is the proof it is a temporary view, not an edit.
         for name in ["WALLS", "DOOR", "GHOST"] {
-            let l = app.tabs[i].scene.document.layers.get(name).unwrap();
+            let l = app.tabs[i].scene.session.document.layers.get(name).unwrap();
             assert!(!l.flags.off && !l.flags.frozen, "{name} unchanged");
         }
         assert!(!app.tabs[i].dirty);
@@ -164,7 +164,7 @@ mod tests {
         assert!(
             !app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get("WALLS")
                 .unwrap()
@@ -174,7 +174,7 @@ mod tests {
         assert!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get("DOOR")
                 .unwrap()
@@ -184,7 +184,7 @@ mod tests {
         assert!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get("GHOST")
                 .unwrap()
@@ -194,7 +194,7 @@ mod tests {
         assert!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get("0")
                 .unwrap()
@@ -228,7 +228,7 @@ mod tests {
         assert!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get("DOOR")
                 .unwrap()
@@ -347,7 +347,7 @@ mod tests {
         );
         assert!(app.tabs[i].scene.layer_walk_active());
         let other = document::Document::new();
-        app.tabs[i].scene.document = other;
+        app.tabs[i].scene.session.document = other;
         app.reset_layer_walk_for(i);
         assert!(!app.tabs[i].scene.layer_walk_active());
         assert!(app.tabs[i].layer_walk_rows.is_empty());
@@ -377,11 +377,11 @@ mod tests {
         // Another command renames one walked layer and deletes the other.
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .rename("WALLS", "WALL-NEW")
             .ok();
-        let _ = app.tabs[i].scene.document.layers.remove("DOOR");
+        let _ = app.tabs[i].scene.session.document.layers.remove("DOOR");
         app.refresh_layer_panel();
         assert_eq!(
             rows(&app),
@@ -448,7 +448,7 @@ mod tests {
         let mut app = three_layer_drawing();
         let i = app.active_tab;
         // `WALLS` is current; walking to `DOOR` alone hides it.
-        app.tabs[i].scene.document.header.current_layer_name = "WALLS".into();
+        app.tabs[i].scene.session.document.header.current_layer_name = "WALLS".into();
         app.open_layer_walk();
         walk(
             &mut app,
@@ -466,7 +466,7 @@ mod tests {
     fn keep_result_turns_the_current_layer_off() {
         let mut app = three_layer_drawing();
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.current_layer_name = "WALLS".into();
+        app.tabs[i].scene.session.document.header.current_layer_name = "WALLS".into();
         app.open_layer_walk();
         walk(
             &mut app,
@@ -478,7 +478,7 @@ mod tests {
         );
         let undo_before = app.tabs[i].history.undo_stack.len();
         walk(&mut app, LayerWalkMsg::KeepResult);
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let off = |n: &str| doc.layers.get(n).map(|l| l.flags.off).unwrap_or(false);
         assert!(
             off("WALLS"),
@@ -504,7 +504,7 @@ mod tests {
         );
         walk(&mut app, LayerWalkMsg::ToggleLayer0AlwaysOn(true));
         walk(&mut app, LayerWalkMsg::KeepResult);
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let off = |n: &str| doc.layers.get(n).map(|l| l.flags.off).unwrap_or(false);
         assert!(!off("0"), "the pin keeps layer 0 on through the commit");
         assert!(off("WALLS") && off("GHOST"));
@@ -515,7 +515,7 @@ mod tests {
         let mut app = three_layer_drawing();
         let i = app.active_tab;
         app.open_layer_walk();
-        app.tabs[i].scene.document.header.current_layer_name = "WALLS".into();
+        app.tabs[i].scene.session.document.header.current_layer_name = "WALLS".into();
         app.walk_rebuild();
         walk(
             &mut app,
@@ -690,10 +690,10 @@ mod tests {
         line.common.layer = "ONLY".to_string();
         let _ = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Line(line));
         // `ONLY` is current, so the walk can hide the one other layer it has.
-        app.tabs[i].scene.document.header.current_layer_name = "ONLY".into();
+        app.tabs[i].scene.session.document.header.current_layer_name = "ONLY".into();
         app.open_layer_walk();
         walk(
             &mut app,
@@ -745,7 +745,7 @@ mod tests {
         line.common.layer = "PLAN|WALLS".to_string();
         let _ = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Line(line));
         app.open_layer_walk();
         assert!(rows(&app).contains(&"PLAN|WALLS".to_string()));
@@ -784,7 +784,7 @@ mod tests {
         assert!(!app.dock_panel_visible(PanelId::Laywalk));
         let handles: Vec<document::Handle> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| e.common().layer == "DOOR")
             .map(|e| e.common().handle)
@@ -815,8 +815,8 @@ mod tests {
         walk(&mut app, LayerWalkMsg::Purge);
         assert!(session(&app).purge_confirm);
         walk(&mut app, LayerWalkMsg::PurgeConfirm(true));
-        assert!(app.tabs[i].scene.document.layers.get("GHOST").is_none());
-        assert!(app.tabs[i].scene.document.layers.get("WALLS").is_some());
+        assert!(app.tabs[i].scene.session.document.layers.get("GHOST").is_none());
+        assert!(app.tabs[i].scene.session.document.layers.get("WALLS").is_some());
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before + 1);
         // The list re-reads the table after the removal.
         assert!(!rows(&app).contains(&"GHOST".to_string()));
@@ -841,7 +841,7 @@ mod tests {
         assert!(!session(&app).purge_confirm);
         walk(&mut app, LayerWalkMsg::PurgeConfirm(true));
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
-        assert!(app.tabs[i].scene.document.layers.get("WALLS").is_some());
+        assert!(app.tabs[i].scene.session.document.layers.get("WALLS").is_some());
     }
 
     #[test]
@@ -878,7 +878,7 @@ mod tests {
         assert!(off("DOOR") && off("GHOST"), "the walk's hide is the state");
         assert!(off("0"), "the walk hides the current layer like any other");
         // Nothing was written to the document by opening the editor.
-        assert!(app.tabs[i].scene.document.layer_states().is_empty());
+        assert!(app.tabs[i].scene.session.document.layer_states().is_empty());
     }
 
     #[test]
@@ -902,7 +902,7 @@ mod tests {
         let selected = app.tabs[i].scene.selection_set.selected.clone();
         let all_on_walls = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| selected.contains(&e.common().handle))
             .all(|e| e.common().layer == "WALLS");

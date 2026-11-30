@@ -23,7 +23,7 @@ fn app_with_exact_style() -> (OpenCADStudio, Handle, Handle) {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let mut style = exact_style("Exact");
     style.handle = doc.allocate_handle();
     doc.text_styles.add(style).unwrap();
@@ -45,14 +45,14 @@ pub(super) fn pick(choice: FontChoice) -> Message {
 fn stored(app: &OpenCADStudio, name: &str) -> Option<TextStyle> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .text_styles
         .get(name)
         .cloned()
 }
 
 fn style_of(app: &OpenCADStudio, handle: Handle) -> String {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Text(text)) => text.style.clone(),
         Some(EntityType::MText(text)) => text.style.clone(),
         other => panic!("not a text: {other:?}"),
@@ -76,7 +76,7 @@ fn open_apply_switch_and_close_keep_the_style_exact() {
     let i = app.active_tab;
     let depth = app.tabs[i].history.undo_stack.len();
 
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     open_on(&mut app, "Exact");
     let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Standard".to_string())));
@@ -88,7 +88,7 @@ fn open_apply_switch_and_close_keep_the_style_exact() {
     expected.handle = stored(&app, "Exact").unwrap().handle;
     assert_eq!(stored(&app, "Exact"), Some(expected));
     // Not only the style: nothing in the drawing changed.
-    assert!(app.tabs[i].scene.document == before, "the drawing changed");
+    assert!(app.tabs[i].scene.session.document == before, "the drawing changed");
     assert!(
         !app.tabs[i].dirty,
         "an untouched Apply must not dirty the tab"
@@ -192,7 +192,7 @@ fn merged_xref_text_style_is_read_only() {
     let i = app.active_tab;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .text_styles
         .add(exact_style("Plan|Notes"))
         .unwrap();
@@ -213,7 +213,7 @@ fn merged_xref_text_style_is_read_only() {
     assert_eq!(stored(&app, "Plan|Notes"), before);
     assert!(stored(&app, "Mine").is_none());
     assert_ne!(
-        app.tabs[i].scene.document.header.current_text_style_name,
+        app.tabs[i].scene.session.document.header.current_text_style_name,
         "Plan|Notes"
     );
 }
@@ -259,7 +259,7 @@ fn a_new_style_starts_from_the_selected_one() {
     assert_eq!(
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .header
             .current_text_style_name,
         new
@@ -273,7 +273,7 @@ fn a_new_style_starts_from_the_selected_one() {
 fn use_big_font_clears_the_file_and_a_truetype_font_turns_it_off() {
     let (mut app, _, _) = app_with_exact_style();
     let i = app.active_tab;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     doc.text_styles.get_mut("Exact").unwrap().big_font_file = "gbcbig.shx".to_string();
     open_on(&mut app, "Exact");
     assert!(app.textstyle_draft.big_font_on);
@@ -323,7 +323,7 @@ fn the_window_names_the_field_to_fix_and_why() {
 /// attribute definition and a TEXT in a block definition, and an INSERT's
 /// attribute.
 fn styles_of(app: &OpenCADStudio, handles: &[Handle]) -> Vec<String> {
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     handles
         .iter()
         .map(|handle| match doc.get_entity(*handle) {
@@ -339,7 +339,7 @@ fn styles_of(app: &OpenCADStudio, handles: &[Handle]) -> Vec<String> {
 #[test]
 fn rename_reaches_attributes_inserts_and_block_texts_and_undo_brings_them_back() {
     let (mut app, text, mtext) = app_with_exact_style();
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     let mut block = BlockRecord::new("Title");
     block.handle = doc.allocate_handle();
     let owner = block.handle;
@@ -379,7 +379,7 @@ fn rename_reaches_attributes_inserts_and_block_texts_and_undo_brings_them_back()
 #[test]
 fn a_copy_or_new_style_from_a_referenced_one_is_the_drawings_own() {
     let (mut app, _, _) = app_with_exact_style();
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     let mut referenced = exact_style("PLAN|Notes");
     referenced.xref_dependent = true;
     referenced.handle = doc.allocate_handle();

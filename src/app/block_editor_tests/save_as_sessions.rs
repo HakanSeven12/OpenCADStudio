@@ -19,7 +19,7 @@ fn save_as_forks_unsaved_edits_and_undoes_as_one_drawing_step() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("COPY")
             .unwrap()
@@ -33,7 +33,7 @@ fn save_as_forks_unsaved_edits_and_undoes_as_one_drawing_step() {
     app.undo_steps(1);
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("COPY")
         .is_some());
@@ -42,7 +42,7 @@ fn save_as_forks_unsaved_edits_and_undoes_as_one_drawing_step() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("COPY")
             .unwrap()
@@ -53,7 +53,7 @@ fn save_as_forks_unsaved_edits_and_undoes_as_one_drawing_step() {
     app.undo_steps(1);
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("COPY")
         .is_none());
@@ -62,7 +62,7 @@ fn save_as_forks_unsaved_edits_and_undoes_as_one_drawing_step() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("COPY")
             .unwrap()
@@ -78,11 +78,11 @@ fn save_as_name_refusals_do_not_change_the_session() {
     begin(&mut app, reference);
     circle(&mut app, 1.0);
     let i = app.active_tab;
-    let document = app.tabs[i].scene.document.clone();
+    let document = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     for name in ["", "bad/name", "edit_me", "EDIT_ME"] {
         assert!(!app.save_block_edit_as(i, name));
-        assert_eq!(app.tabs[i].scene.document, document);
+        assert_eq!(app.tabs[i].scene.session.document, document);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
         assert_eq!(main_depth(&app), 0);
         assert_eq!(
@@ -102,7 +102,7 @@ fn save_as_dialog_cancel_and_enter_follow_the_current_session() {
     begin(&mut app, reference);
     circle(&mut app, 1.0);
     let i = app.active_tab;
-    let document = app.tabs[i].scene.document.clone();
+    let document = app.tabs[i].scene.session.document.clone();
     let _ = app.update(Message::DropdownSelectItem {
         dropdown_id: "BLOCK_SAVE",
         cmd: "BSAVEAS",
@@ -112,7 +112,7 @@ fn save_as_dialog_cancel_and_enter_follow_the_current_session() {
     assert!(app.block_save_as.as_ref().unwrap().error.is_some());
     let _ = app.update(Message::CommandEscape);
     assert!(app.block_save_as.is_none());
-    assert_eq!(app.tabs[i].scene.document, document);
+    assert_eq!(app.tabs[i].scene.session.document, document);
     let _ = app.dispatch_command("BSAVEAS");
     let _ = app.update(Message::BlockSaveAsName("COPY".into()));
     assert!(app.block_save_as.as_ref().unwrap().error.is_none());
@@ -134,26 +134,26 @@ fn save_as_preserves_base_point_description_units_and_nested_attributes() {
         .define_block_raw("CHILD", Vector3::ZERO, vec![]);
     let owner = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EDIT_ME")
         .unwrap()
         .handle;
     let mut nested = Insert::new("CHILD", Vector3::new(4.0, 5.0, 0.0));
     let mut attribute = AttributeEntity::new("TAG".into(), "value".into());
-    attribute.common.handle = app.tabs[i].scene.document.allocate_handle();
+    attribute.common.handle = app.tabs[i].scene.session.document.allocate_handle();
     nested.attributes.push(attribute);
     nested.common.owner_handle = owner;
-    nested.seqend_handle = Some(app.tabs[i].scene.document.allocate_handle());
+    nested.seqend_handle = Some(app.tabs[i].scene.session.document.allocate_handle());
     let nested = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(nested))
         .unwrap();
     let base = Vector3::new(12.0, 34.0, 0.0);
     let record = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get_mut("EDIT_ME")
         .unwrap();
@@ -162,19 +162,19 @@ fn save_as_preserves_base_point_description_units_and_nested_attributes() {
     record.units = 4;
     let source_marker = record.block_entity_handle;
     if let Some(EntityType::Block(marker)) =
-        app.tabs[i].scene.document.get_entity_mut(source_marker)
+        app.tabs[i].scene.session.document.get_entity_mut(source_marker)
     {
         marker.base_point = base;
     }
     let source_insert = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(nested)
         .unwrap()
         .clone();
     begin(&mut app, reference);
     assert!(app.save_block_edit_as(i, "COPY"));
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let record = doc.block_records.get("COPY").unwrap();
     assert_eq!(record.base_point, base);
     assert_eq!(record.units, 4);
@@ -213,7 +213,7 @@ fn save_as_clones_extension_dictionaries_and_draw_order_independently() {
     let i = app.active_tab;
     let owner = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EDIT_ME")
         .unwrap()
@@ -223,15 +223,15 @@ fn save_as_clones_extension_dictionaries_and_draw_order_independently() {
     second.common.owner_handle = owner;
     let second = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Line(second))
         .unwrap();
     let root = app.tabs[i]
         .scene
-        .document
+        .session.document
         .ensure_extension_dictionary(owner);
     let mut record = XRecord::new();
-    record.handle = app.tabs[i].scene.document.allocate_handle();
+    record.handle = app.tabs[i].scene.session.document.allocate_handle();
     record.owner = root;
     record
         .entries
@@ -239,22 +239,22 @@ fn save_as_clones_extension_dictionaries_and_draw_order_independently() {
     let leaf = record.handle;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .insert(leaf, ObjectType::XRecord(record));
     let mut order = SortEntitiesTable::for_block(owner);
-    order.handle = app.tabs[i].scene.document.allocate_handle();
+    order.handle = app.tabs[i].scene.session.document.allocate_handle();
     order.owner_handle = root;
     order.add_entry(first, Handle::new(0x200));
     order.send_to_back(second);
     let order_handle = order.handle;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .insert(order_handle, ObjectType::SortEntitiesTable(order));
     let Some(ObjectType::Dictionary(dictionary)) =
-        app.tabs[i].scene.document.objects.get_mut(&root)
+        app.tabs[i].scene.session.document.objects.get_mut(&root)
     else {
         unreachable!()
     };
@@ -263,7 +263,7 @@ fn save_as_clones_extension_dictionaries_and_draw_order_independently() {
     let original: Dictionary = dictionary.clone();
     begin(&mut app, reference);
     assert!(app.save_block_edit_as(i, "COPY"));
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let owner = doc.block_records.get("COPY").unwrap().handle;
     let copy_members = doc
         .block_records
@@ -302,13 +302,13 @@ fn save_as_clones_extension_dictionaries_and_draw_order_independently() {
     app.undo_steps(1);
     assert!(!app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .contains_key(&copied_root));
     app.redo_steps(1);
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .contains_key(&copied_root));
 }
@@ -320,7 +320,7 @@ fn save_as_preserves_block_parameters_and_remaps_constraint_geometry() {
     let i = app.active_tab;
     let owner = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EDIT_ME")
         .unwrap()
@@ -345,7 +345,7 @@ fn save_as_preserves_block_parameters_and_remaps_constraint_geometry() {
     assert!(app.save_block_edit_as(i, "COPY"));
     let new_owner = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("COPY")
         .unwrap()
@@ -405,7 +405,7 @@ fn save_as_copies_native_authoring_graphs_and_keeps_reference_values_independent
     ] {
         let _ = app.run_command_line(command);
     }
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let lookup_parameter = lookup::create(doc, original, Vector3::new(4., 4., 0.)).unwrap();
     let parameter_data = lookup::parameters(doc, original)
         .into_iter()
@@ -454,14 +454,14 @@ fn save_as_copies_native_authoring_graphs_and_keeps_reference_values_independent
         )
         .unwrap();
     }
-    let authored = app.tabs[i].scene.document.clone();
+    let authored = app.tabs[i].scene.session.document.clone();
     assert!(
         app.save_block_edit_as(i, "COPY"),
         "{:?}",
         app.command_line.last_error
     );
     let copied = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     assert!(
         actions::all_parameters(doc, original).is_empty(),
         "unsaved source authoring remains at its checkpoint"
@@ -527,7 +527,7 @@ fn save_as_copies_native_authoring_graphs_and_keeps_reference_values_independent
     app.close_block_edit(i, false);
     let copy_reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new(
             "COPY",
             Vector3::new(20., 0., 0.),
@@ -535,14 +535,14 @@ fn save_as_copies_native_authoring_graphs_and_keeps_reference_values_independent
         .unwrap();
     let original_reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(reference)
         .unwrap()
         .clone();
     let parameter =
-        actions::parameters(&app.tabs[i].scene.document, copied, actions::Kind::Rotate)[0].handle;
+        actions::parameters(&app.tabs[i].scene.session.document, copied, actions::Kind::Rotate)[0].handle;
     let changed = actions::instance::evaluate(
-        &app.tabs[i].scene.document,
+        &app.tabs[i].scene.session.document,
         copy_reference,
         parameter,
         glam::DVec3::new(0., 10., 0.),
@@ -552,7 +552,7 @@ fn save_as_copies_native_authoring_graphs_and_keeps_reference_values_independent
     assert_eq!(changed.get_entity(reference), Some(&original_reference));
     assert_eq!(
         changed.get_entity(targets[0]),
-        app.tabs[i].scene.document.get_entity(targets[0])
+        app.tabs[i].scene.session.document.get_entity(targets[0])
     );
 }
 
@@ -563,13 +563,13 @@ fn save_as_existing_dynamic_definition_retains_both_graphs_and_undoes_atomically
     let i = app.active_tab;
     let original = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EDIT_ME")
         .unwrap()
         .handle;
     let targets = members(&app);
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let parameter = distance::create(
         doc,
         original,
@@ -588,41 +588,41 @@ fn save_as_existing_dynamic_definition_retains_both_graphs_and_undoes_atomically
         glam::DVec3::ZERO,
     )
     .unwrap();
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     begin(&mut app, reference);
     assert!(app.save_block_edit_as(i, "COPY"));
     let copied = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     app.close_block_edit(i, false);
     assert_eq!(
-        actions::actions(&app.tabs[i].scene.document, original),
+        actions::actions(&app.tabs[i].scene.session.document, original),
         actions::actions(&before, original)
     );
     app.undo_steps(1);
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("COPY")
         .is_none());
     assert_eq!(
-        actions::actions(&app.tabs[i].scene.document, original),
+        actions::actions(&app.tabs[i].scene.session.document, original),
         actions::actions(&before, original)
     );
     app.redo_steps(1);
     assert_eq!(
-        actions::actions(&app.tabs[i].scene.document, copied).len(),
+        actions::actions(&app.tabs[i].scene.session.document, copied).len(),
         1
     );
     let copy_reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new("COPY", Vector3::ZERO)))
         .unwrap();
     let copy_parameter =
-        actions::parameters(&app.tabs[i].scene.document, copied, actions::Kind::Move)[0].handle;
+        actions::parameters(&app.tabs[i].scene.session.document, copied, actions::Kind::Move)[0].handle;
     assert_ne!(copy_parameter, parameter);
     let changed = actions::instance::evaluate(
-        &app.tabs[i].scene.document,
+        &app.tabs[i].scene.session.document,
         copy_reference,
         copy_parameter,
         glam::DVec3::new(15., 0., 0.),
@@ -647,24 +647,24 @@ fn save_as_refuses_unsupported_owned_graphs_without_losing_edits() {
     let (mut app, reference) = fixture();
     let i = app.active_tab;
     let mut object = DynamicBlockObject::new("BLOCKLINEARPARAMETER", "LinearParameter");
-    object.handle = app.tabs[i].scene.document.allocate_handle();
+    object.handle = app.tabs[i].scene.session.document.allocate_handle();
     object.owner = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EDIT_ME")
         .unwrap()
         .handle;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .insert(object.handle, ObjectType::DynamicBlock(object));
     begin(&mut app, reference);
     circle(&mut app, 1.0);
-    let document = app.tabs[i].scene.document.clone();
+    let document = app.tabs[i].scene.session.document.clone();
     assert!(!app.save_block_edit_as(i, "COPY"));
-    assert_eq!(app.tabs[i].scene.document, document);
+    assert_eq!(app.tabs[i].scene.session.document, document);
     assert_eq!(members(&app).len(), 2);
     assert_eq!(main_depth(&app), 0);
     assert!(app
@@ -696,7 +696,7 @@ fn save_as_retains_new_shared_layers_and_nested_definitions() {
     );
     let source_definition = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("NEW_CHILD")
         .unwrap()
@@ -709,25 +709,25 @@ fn save_as_retains_new_shared_layers_and_nested_definitions() {
     child.common.owner_handle = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(child))
         .unwrap();
     assert!(app.save_block_edit_as(i, "COPY"));
     assert_eq!(app.tabs[i].active_layer, "COPY_LAYER");
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("COPY_LAYER")
         .is_some());
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("NEW_CHILD")
         .is_some());
     assert_eq!(members(&app).len(), 1);
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let copied_definition = doc.block_records.get("NEW_CHILD").unwrap().entity_handles[0];
     assert_ne!(copied_definition, source_definition);
     let EntityType::AttributeDefinition(definition) = doc.get_entity(copied_definition).unwrap()
@@ -745,7 +745,7 @@ fn save_as_retains_new_shared_layers_and_nested_definitions() {
         })
         .unwrap();
     assert_eq!(copied_attribute.attdef_handle, copied_definition);
-    assert!(app.tabs[i].scene.document.entities_in_block("COPY").any(|entity| matches!(entity, EntityType::Insert(insert) if insert.block_name=="NEW_CHILD" && insert.common.layer=="COPY_LAYER")));
+    assert!(app.tabs[i].scene.session.document.entities_in_block("COPY").any(|entity| matches!(entity, EntityType::Insert(insert) if insert.block_name=="NEW_CHILD" && insert.common.layer=="COPY_LAYER")));
 }
 
 #[test]
@@ -761,7 +761,7 @@ fn save_as_can_create_an_empty_definition() {
     assert_eq!(members(&app), original);
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EMPTY")
         .unwrap()
@@ -789,7 +789,7 @@ fn session_undo_preserves_membership_and_cannot_reach_drawing_history() {
     assert_eq!(members(&app).len(), 2);
     assert!(members(&app).iter().all(|h| app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .get_entity(*h)
         .is_some()));
 }
@@ -851,7 +851,7 @@ fn block_reference_count_counts_every_insert_of_the_definition() {
     let i = app.active_tab;
     let definition = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("EDIT_ME")
         .unwrap()
@@ -859,7 +859,7 @@ fn block_reference_count_counts_every_insert_of_the_definition() {
     assert_eq!(block_reference_count(&app.tabs[i].scene, definition), 1);
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new("EDIT_ME", Vector3::ZERO)))
         .unwrap();
     assert_eq!(block_reference_count(&app.tabs[i].scene, definition), 2);
@@ -869,7 +869,7 @@ fn block_reference_count_counts_every_insert_of_the_definition() {
         .define_block_raw("OTHER", Vector3::ZERO, vec![]);
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new("OTHER", Vector3::ZERO)))
         .unwrap();
     assert_eq!(block_reference_count(&app.tabs[i].scene, definition), 2);
@@ -927,7 +927,7 @@ fn dirty_switch_can_cancel_and_never_nests_sessions() {
         .define_block_raw("OTHER", Vector3::ZERO, vec![]);
     let other = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new("OTHER", Vector3::ZERO)))
         .unwrap();
     begin(&mut app, reference);
@@ -991,18 +991,18 @@ fn drawing_history_retains_the_paper_layout_after_save_and_undo() {
     begin(&mut app, reference);
     circle(&mut app, 1.0);
     let _ = app.dispatch_command("BEDIT_SAVE");
-    assert_eq!(app.tabs[i].scene.current_layout, "Sheet");
-    assert!(!app.tabs[i].scene.document.header.show_model_space);
+    assert_eq!(app.tabs[i].scene.session.current_layout, "Sheet");
+    assert!(!app.tabs[i].scene.session.document.header.show_model_space);
     app.undo_steps(1);
-    assert_eq!(app.tabs[i].scene.current_layout, "Sheet");
-    assert!(!app.tabs[i].scene.document.header.show_model_space);
+    assert_eq!(app.tabs[i].scene.session.current_layout, "Sheet");
+    assert!(!app.tabs[i].scene.session.document.header.show_model_space);
     assert_eq!(
-        crate::io::saved_active_layout(&app.tabs[i].scene.document).as_deref(),
+        crate::io::saved_active_layout(&app.tabs[i].scene.session.document).as_deref(),
         Some("Sheet")
     );
     assert_eq!(members(&app).len(), 1);
     app.redo_steps(1);
-    assert!(!app.tabs[i].scene.document.header.show_model_space);
+    assert!(!app.tabs[i].scene.session.document.header.show_model_space);
     assert_eq!(members(&app).len(), 2);
 }
 
@@ -1181,7 +1181,7 @@ fn explode_inside_session_edits_the_definition_and_marks_dirty() {
     let insert_handle = *before.last().unwrap();
     assert!(
         matches!(
-            app.tabs[i].scene.document.get_entity(insert_handle),
+            app.tabs[i].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(_))
         ),
         "expected the member just added to be the INSERT"
@@ -1199,7 +1199,7 @@ fn explode_inside_session_edits_the_definition_and_marks_dirty() {
     assert!(
         saved
             .iter()
-            .all(|h| app.tabs[i].scene.document.get_entity(*h).is_some()),
+            .all(|h| app.tabs[i].scene.session.document.get_entity(*h).is_some()),
         "the saved definition carries no dangling member handle: {saved:?}"
     );
     assert_eq!(saved.len(), 2, "the INSERT is replaced by its piece");
@@ -1210,7 +1210,7 @@ fn explode_inside_session_edits_the_definition_and_marks_dirty() {
     assert!(
         saved.iter().any(|h| {
             matches!(
-                app.tabs[i].scene.document.get_entity(*h),
+                app.tabs[i].scene.session.document.get_entity(*h),
                 Some(EntityType::Line(_))
             )
         }),
@@ -1250,7 +1250,7 @@ fn xclip_inside_session_stays_in_the_definition() {
     feed(&mut app, "10,10");
     app.finish_pending_history(i);
     assert!(
-        crate::scene::pick::xclip::filter_handle(&app.tabs[i].scene.document, insert_handle)
+        crate::scene::pick::xclip::filter_handle(&app.tabs[i].scene.session.document, insert_handle)
             .is_some(),
         "the clip filter attaches to the in-block reference"
     );
@@ -1277,7 +1277,7 @@ fn attdef_inside_session_lands_in_the_definition_and_undo_stays_local() {
         matches!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(*after.last().unwrap()),
             Some(EntityType::AttributeDefinition(_))
         ),
@@ -1309,7 +1309,7 @@ fn save_after_session_undo_does_not_write_a_dangling_member() {
     assert!(
         saved.iter().all(|h| app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(*h)
             .is_some()),
         "save after a session undo must not write a member handle whose entity is gone: {saved:?}"

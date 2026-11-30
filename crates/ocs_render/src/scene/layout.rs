@@ -23,7 +23,7 @@ impl Scene {
     /// Create a paper-space layout. Wraps `document.add_layout` so the
     /// cached layout-name list is invalidated on insert.
     pub fn add_layout(&mut self, name: &str) -> document::Result<Handle> {
-        let handle = self.document.add_layout(name)?;
+        let handle = self.session.document.add_layout(name)?;
         // Opening it fits the sheet the document made for it (placed at the
         // origin) to its page and, with LAYOUTCREATEVIEWPORT, gives it its
         // first viewport; saved before that, it is written with none.
@@ -35,16 +35,16 @@ impl Scene {
     /// Create the normal first model-content viewport for a layout without
     /// activating it. The document mutation belongs to the caller's undo step.
     pub fn initialize_layout_default_viewport(&mut self, layout_name: &str) {
-        if self.current_layout == layout_name {
+        if self.session.current_layout == layout_name {
             self.add_layout_default_viewport(layout_name);
             return;
         }
         // Viewport placement and the current-layout content list are scoped to
         // the target sheet. Restore the view's current name directly afterward;
         // no camera, persisted active-tab state, or selection is switched.
-        let previous = std::mem::replace(&mut self.current_layout, layout_name.to_owned());
+        let previous = std::mem::replace(&mut self.session.current_layout, layout_name.to_owned());
         self.add_layout_default_viewport(layout_name);
-        self.current_layout = previous;
+        self.session.current_layout = previous;
     }
 
     /// Give layout `name` the page of layout `source`: its page setup,
@@ -53,12 +53,12 @@ impl Scene {
     /// objects are copied by the caller.
     pub fn copy_layout_page(&mut self, source: &str, name: &str) {
         let (Some(from), Some(to)) = (
-            layout_named(&self.document, source),
-            layout_named(&self.document, name),
+            layout_named(&self.session.document, source),
+            layout_named(&self.session.document, name),
         ) else {
             return;
         };
-        if let Some(ObjectType::Layout(layout)) = self.document.objects.get_mut(&to.handle) {
+        if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle) {
             *layout = document::objects::Layout {
                 handle: to.handle,
                 owner: to.owner,
@@ -78,7 +78,7 @@ impl Scene {
             let none = rustc_hash::FxHashMap::default();
             let mut created = Vec::new();
             if let Some(xdict) = Self::clone_xdict_tree(
-                &mut self.document,
+                &mut self.session.document,
                 from.handle,
                 root,
                 to.handle,
@@ -86,15 +86,15 @@ impl Scene {
                 &none,
                 &mut created,
             ) {
-                if let Some(ObjectType::Layout(layout)) = self.document.objects.get_mut(&to.handle)
+                if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle)
                 {
                     layout.xdictionary_handle = Some(xdict);
                 }
             }
         }
-        if let Some(EntityType::Viewport(sheet)) = self.document.get_entity(from.viewport).cloned()
+        if let Some(EntityType::Viewport(sheet)) = self.session.document.get_entity(from.viewport).cloned()
         {
-            if let Some(EntityType::Viewport(target)) = self.document.get_entity_mut(to.viewport) {
+            if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(to.viewport) {
                 **target = document::entities::Viewport {
                     common: target.common.clone(),
                     ..*sheet
@@ -117,11 +117,11 @@ impl Scene {
     ) {
         let (Some(from), Some(to)) = (
             layout_named(from_doc, source),
-            layout_named(&self.document, name),
+            layout_named(&self.session.document, name),
         ) else {
             return;
         };
-        if let Some(ObjectType::Layout(layout)) = self.document.objects.get_mut(&to.handle) {
+        if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle) {
             *layout = document::objects::Layout {
                 handle: to.handle,
                 owner: to.owner,
@@ -141,8 +141,8 @@ impl Scene {
         }
         if let Some(EntityType::Viewport(sheet)) = from_doc.get_entity(from.viewport).cloned() {
             let mut sheet = *sheet;
-            rebase_viewport(&mut sheet, from_doc, &self.document, &Default::default());
-            if let Some(EntityType::Viewport(target)) = self.document.get_entity_mut(to.viewport) {
+            rebase_viewport(&mut sheet, from_doc, &self.session.document, &Default::default());
+            if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(to.viewport) {
                 **target = document::entities::Viewport {
                     common: target.common.clone(),
                     ..sheet
@@ -155,13 +155,13 @@ impl Scene {
 
     /// The paper-space objects of layout `name`, without its sheet viewport.
     pub fn layout_paper_entities(&self, name: &str) -> Vec<Handle> {
-        paper_entities_of(&self.document, name)
+        paper_entities_of(&self.session.document, name)
     }
 
     /// Rename a paper-space layout, including its ACAD_LAYOUT dictionary key.
     pub fn rename_layout(&mut self, old_name: &str, new_name: &str) {
         let mut renamed = false;
-        for obj in self.document.objects.values_mut() {
+        for obj in self.session.document.objects.values_mut() {
             if let ObjectType::Layout(l) = obj {
                 if l.name == old_name {
                     l.name = new_name.to_string();
@@ -176,8 +176,8 @@ impl Scene {
         if self.layout_setup.unopened_layouts.remove(old_name) {
             self.layout_setup.unopened_layouts.insert(new_name.to_string());
         }
-        let dictionary = self.document.header.acad_layout_dict_handle;
-        if let Some(ObjectType::Dictionary(dictionary)) = self.document.objects.get_mut(&dictionary)
+        let dictionary = self.session.document.header.acad_layout_dict_handle;
+        if let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get_mut(&dictionary)
         {
             for (key, _) in dictionary.entries.iter_mut() {
                 if *key == old_name {
@@ -195,7 +195,7 @@ impl Scene {
             return false;
         }
 
-        let layout_info = self.document.objects.values().find_map(|obj| {
+        let layout_info = self.session.document.objects.values().find_map(|obj| {
             if let ObjectType::Layout(l) = obj {
                 if l.name == name {
                     return Some((l.handle, l.block_record));
@@ -211,7 +211,7 @@ impl Scene {
 
         // Remove all entities that belong to this layout's block record.
         let to_remove: Vec<Handle> = self
-            .document
+            .session.document
             .entities()
             .filter(|e| e.common().owner_handle == block_handle)
             .map(|e| e.common().handle)
@@ -220,32 +220,32 @@ impl Scene {
             self.models.hatches.remove(h);
             self.models.meshes.remove(h);
             self.models.solid_models.remove(h);
-            self.document.remove_entity(*h);
+            self.session.document.remove_entity(*h);
         }
 
         // Remove the Layout object itself.
-        self.document.objects.remove(&layout_handle);
+        self.session.document.objects.remove(&layout_handle);
 
         // Drop the layout's dictionary entry so it does not dangle.
-        let dict_handle = self.document.header.acad_layout_dict_handle;
-        if let Some(ObjectType::Dictionary(d)) = self.document.objects.get_mut(&dict_handle) {
+        let dict_handle = self.session.document.header.acad_layout_dict_handle;
+        if let Some(ObjectType::Dictionary(d)) = self.session.document.objects.get_mut(&dict_handle) {
             d.entries.retain(|(k, _)| k != name);
         }
 
         // Remove the now-empty paper-space block record.
         let block_name = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|b| b.handle == block_handle)
             .map(|b| b.name.clone());
         if let Some(bn) = block_name {
-            self.document.block_records.remove(&bn);
+            self.session.document.block_records.remove(&bn);
         }
 
         // If the deleted layout was active, fall back to Model space.
-        if self.current_layout == name {
-            self.current_layout = "Model".to_string();
+        if self.session.current_layout == name {
+            self.session.current_layout = "Model".to_string();
             self.sync_active_space_to_document();
         }
 
@@ -258,7 +258,7 @@ impl Scene {
     pub fn swap_layout_order(&mut self, name_a: &str, name_b: &str) {
         let mut order_a: Option<i16> = None;
         let mut order_b: Option<i16> = None;
-        for obj in self.document.objects.values() {
+        for obj in self.session.document.objects.values() {
             if let ObjectType::Layout(l) = obj {
                 if l.name == name_a {
                     order_a = Some(l.tab_order);
@@ -269,7 +269,7 @@ impl Scene {
             }
         }
         if let (Some(oa), Some(ob)) = (order_a, order_b) {
-            for obj in self.document.objects.values_mut() {
+            for obj in self.session.document.objects.values_mut() {
                 if let ObjectType::Layout(l) = obj {
                     if l.name == name_a {
                         l.tab_order = ob;
@@ -284,7 +284,7 @@ impl Scene {
 
     /// Apply a complete paper-layout tab order. Model remains fixed at zero.
     pub fn set_layout_tab_order(&mut self, ordered_names: &[String]) {
-        for obj in self.document.objects.values_mut() {
+        for obj in self.session.document.objects.values_mut() {
             if let ObjectType::Layout(layout) = obj {
                 if layout.name == "Model" {
                     layout.tab_order = 0;
@@ -501,7 +501,7 @@ impl Scene {
     /// tile and loading the incoming one. Returns `true` if the active tile
     /// changed. The caller bumps `camera_generation` and syncs the display.
     pub fn set_active_model_tile(&self, idx: usize) -> bool {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             return false;
         }
         let old = self.view_state.active_model_tile.get();
@@ -529,7 +529,7 @@ impl Scene {
     /// `TILE_DIVIDER_PX` thick. Empty outside Model / for a single pane.
     pub fn model_pane_dividers(&self, vw: f32, vh: f32) -> Vec<iced::Rectangle> {
         use iced::widget::pane_grid::Axis;
-        if self.current_layout != "Model" || vw < 1.0 || vh < 1.0 {
+        if self.session.current_layout != "Model" || vw < 1.0 || vh < 1.0 {
             return vec![];
         }
         let half = TILE_DIVIDER_PX * 0.5;
@@ -573,7 +573,7 @@ impl Scene {
         vh: f32,
         cursor: Option<iced::Point>,
     ) -> Option<iced::Rectangle> {
-        if self.current_layout != "Model" || vw < 1.0 || vh < 1.0 {
+        if self.session.current_layout != "Model" || vw < 1.0 || vh < 1.0 {
             return None;
         }
         let cursor = cursor?;
@@ -618,7 +618,7 @@ impl Scene {
     /// it. No-op outside the Model layout.
     #[allow(dead_code)]
     pub fn sync_tiles_from_panes(&self, canvas_w: f32, canvas_h: f32) {
-        if self.current_layout != "Model" || canvas_w < 1.0 || canvas_h < 1.0 {
+        if self.session.current_layout != "Model" || canvas_w < 1.0 || canvas_h < 1.0 {
             return;
         }
         let regions = self.view_state.model_panes.layout().pane_regions(
@@ -654,7 +654,7 @@ impl Scene {
     /// `active_viewports` enumeration the renderer uses, so the grid overlay can
     /// never drift from the views actually on screen (issue #121). The grid
     pub fn active_model_tile_bounds(&self, vw: f32, vh: f32) -> iced::Rectangle {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             return iced::Rectangle {
                 x: 0.0,
                 y: 0.0,
@@ -785,7 +785,7 @@ mod copy_layout_page_tests {
 
     fn layout_xdict(scene: &Scene, name: &str) -> (Handle, Option<Handle>) {
         scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -802,8 +802,8 @@ mod copy_layout_page_tests {
         let mut scene = Scene::new();
         scene.add_layout("Sheet").expect("add source");
         let (source, _) = layout_xdict(&scene, "Sheet");
-        let root_h = scene.document.allocate_handle();
-        let rec_h = scene.document.allocate_handle();
+        let root_h = scene.session.document.allocate_handle();
+        let rec_h = scene.session.document.allocate_handle();
         let mut rec = XRecord::named("NOTE");
         rec.handle = rec_h;
         rec.owner = root_h;
@@ -813,14 +813,14 @@ mod copy_layout_page_tests {
         root.owner = source;
         root.add_entry("NOTE", rec_h);
         scene
-            .document
+            .session.document
             .objects
             .insert(root_h, ObjectType::Dictionary(root));
         scene
-            .document
+            .session.document
             .objects
             .insert(rec_h, ObjectType::XRecord(rec));
-        if let Some(ObjectType::Layout(layout)) = scene.document.objects.get_mut(&source) {
+        if let Some(ObjectType::Layout(layout)) = scene.session.document.objects.get_mut(&source) {
             layout.xdictionary_handle = Some(root_h);
         }
 
@@ -833,7 +833,7 @@ mod copy_layout_page_tests {
             xdict, root_h,
             "the copy must not share the source's dictionary"
         );
-        let Some(ObjectType::Dictionary(dict)) = scene.document.objects.get(&xdict) else {
+        let Some(ObjectType::Dictionary(dict)) = scene.session.document.objects.get(&xdict) else {
             panic!("copied dictionary");
         };
         assert_eq!(dict.owner, copy);
@@ -843,7 +843,7 @@ mod copy_layout_page_tests {
             .find(|(k, _)| k == "NOTE")
             .expect("NOTE");
         assert_ne!(*rec_copy, rec_h);
-        let Some(ObjectType::XRecord(rec)) = scene.document.objects.get(rec_copy) else {
+        let Some(ObjectType::XRecord(rec)) = scene.session.document.objects.get(rec_copy) else {
             panic!("copied record");
         };
         assert_eq!(rec.owner, xdict);

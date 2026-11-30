@@ -21,7 +21,7 @@ impl OpenCADStudio {
         i: usize,
         preselected: &[Handle],
     ) -> Task<Message> {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let table = BlockTable::of(document);
         let model = document
             .block_records
@@ -98,7 +98,7 @@ impl OpenCADStudio {
 
     /// Read the shown block's attribute definitions, in block order.
     fn attman_load(&mut self, i: usize) {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let Some(state) = self.attman.as_mut() else {
             return;
         };
@@ -352,7 +352,7 @@ impl OpenCADStudio {
         let Ok(value) = u64::from_str_radix(handle, 16) else {
             return Task::none();
         };
-        let name = match self.tabs[i].scene.document.get_entity(Handle::new(value)) {
+        let name = match self.tabs[i].scene.session.document.get_entity(Handle::new(value)) {
             Some(EntityType::Insert(insert)) => insert.block_name.clone(),
             _ => return Task::none(),
         };
@@ -477,7 +477,7 @@ impl OpenCADStudio {
         sync: bool,
     ) {
         let mut changes = Vec::new();
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         for &handle in removed {
             if document.get_entity(handle).is_some() {
                 document.remove_entity(handle);
@@ -509,7 +509,7 @@ impl OpenCADStudio {
         // Annotative definitions carry the scale context data.
         for (handle, _, def) in rows {
             crate::scene::annotative::set_entity_annotative(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 *handle,
                 def.flags.annotative,
             );
@@ -524,7 +524,7 @@ impl OpenCADStudio {
             if !renames.is_empty() {
                 let inserts: Vec<Handle> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter_map(|e| match e {
                         EntityType::Insert(ins) if ins.block_name.eq_ignore_ascii_case(block) => {
@@ -535,7 +535,7 @@ impl OpenCADStudio {
                     .collect();
                 for handle in inserts {
                     if let Some(EntityType::Insert(ins)) =
-                        self.tabs[i].scene.document.get_entity_mut(handle)
+                        self.tabs[i].scene.session.document.get_entity_mut(handle)
                     {
                         for attribute in &mut ins.attributes {
                             if let Some((_, new)) = renames

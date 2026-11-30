@@ -21,7 +21,7 @@ fn opened() -> OpenCADStudio {
     assert!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("ocs-bricscad-visibility-block")
             .is_some(),
@@ -135,7 +135,7 @@ fn a_reference_lists_the_states_it_was_set_to_and_names_its_block() {
 fn a_state_picked_in_properties_is_shown_and_undone_in_one_step() {
     let mut app = opened();
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     select(&mut app, &[0xEE]);
     pick(&mut app, "LABEL", "Hidden");
     assert_eq!(shown(&app), pairs(&[("LAMP", "On"), ("LABEL", "Hidden")]));
@@ -146,14 +146,14 @@ fn a_state_picked_in_properties_is_shown_and_undone_in_one_step() {
     assert!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("*U4")
             .is_none(),
         "undo takes the new copy away"
     );
     assert_eq!(
-        app.tabs[i].scene.document.block_records.iter().count(),
+        app.tabs[i].scene.session.document.block_records.iter().count(),
         before.block_records.iter().count()
     );
 }

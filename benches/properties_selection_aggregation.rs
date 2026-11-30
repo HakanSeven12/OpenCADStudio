@@ -147,7 +147,7 @@ fn run_scenario(label: &str, n: usize, identical: bool) {
         handles.push(scene.add_entity(scenario_entity(i, identical)));
     }
     let text_style_names: Vec<String> = scene
-        .document
+        .session.document
         .text_styles
         .iter()
         .map(|style| style.name.clone())
@@ -159,7 +159,7 @@ fn run_scenario(label: &str, n: usize, identical: bool) {
         .map(|&handle| {
             (
                 handle,
-                scene.document.get_entity(handle).expect("committed entity"),
+                scene.session.document.get_entity(handle).expect("committed entity"),
             )
         })
         .collect();

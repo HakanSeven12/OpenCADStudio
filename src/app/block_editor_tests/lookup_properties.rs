@@ -9,12 +9,12 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
     let (mut app, def, first) = lookup_editor_fixture();
     let i = app.active_tab;
     let _ = app.run_command_line("BPARAMETER LOOKUP 3,3");
-    let (second, name) = lookup::parameters(&app.tabs[i].scene.document, def)
+    let (second, name) = lookup::parameters(&app.tabs[i].scene.session.document, def)
         .into_iter()
         .find(|(h, _)| *h != first)
         .map(|(h, p)| (h, p.lookup_name.clone()))
         .unwrap();
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
@@ -29,16 +29,16 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
     let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Alternate".into())));
     let _ = app.update(Message::BlockLookup(A::Apply));
     assert!(app.block_lookup.is_none());
-    let shared = app.tabs[i].scene.document.clone();
+    let shared = app.tabs[i].scene.session.document.clone();
     assert_eq!(
         lookup::table(&shared, def, first).unwrap(),
         lookup::table(&shared, def, second).unwrap()
     );
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     app.undo_steps(1);
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     app.redo_steps(1);
-    assert_eq!(app.tabs[i].scene.document, shared);
+    assert_eq!(app.tabs[i].scene.session.document, shared);
     let _ = app.dispatch_command(&format!("BLOOKUPTABLE {name}"));
     assert_eq!(app.block_lookup.as_ref().unwrap().drafts.len(), 1);
     let _ = app.update(Message::BlockLookup(A::RemoveProperty(2)));
@@ -52,12 +52,12 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
     );
     let _ = app.update(Message::BlockLookup(A::RemoveProperty(1)));
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(lookup::table(&app.tabs[i].scene.document, def, second)
+    assert!(lookup::table(&app.tabs[i].scene.session.document, def, second)
         .unwrap()
         .is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
     app.undo_steps(1);
-    assert_eq!(app.tabs[i].scene.document, shared);
+    assert_eq!(app.tabs[i].scene.session.document, shared);
 }
 
 fn choices(app: &OpenCADStudio) -> Vec<(BlockParameterKey, usize)> {
@@ -86,7 +86,7 @@ fn block_lookup_output_properties_use_indexed_callbacks_and_history_in_both_cont
             .unwrap()
             .br_handle;
         let target = members(&app)[0];
-        let doc = &mut app.tabs[source].scene.document;
+        let doc = &mut app.tabs[source].scene.session.document;
         let input = crate::scene::block_distance_parameter::create(
             doc,
             def,
@@ -148,8 +148,8 @@ fn block_lookup_output_properties_use_indexed_callbacks_and_history_in_both_cont
         app.tabs[i].scene.select_entity(insert, true);
         app.tabs[i].selected_handle = Some(insert);
         app.refresh_properties();
-        let source_before = app.tabs[source].scene.document.clone();
-        let before = app.tabs[i].scene.document.clone();
+        let source_before = app.tabs[source].scene.session.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let keys = choices(&app);
         assert_eq!(keys.len(), 2);
         let depth = app.tabs[i].history.undo_stack.len();
@@ -165,7 +165,7 @@ fn block_lookup_output_properties_use_indexed_callbacks_and_history_in_both_cont
             ),
         ] {
             let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index }));
-            assert_eq!(app.tabs[i].scene.document, before);
+            assert_eq!(app.tabs[i].scene.session.document, before);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
         }
         let _ = app.update(Message::Prop(PropMsg::BlockChoice {
@@ -174,7 +174,7 @@ fn block_lookup_output_properties_use_indexed_callbacks_and_history_in_both_cont
         }));
         assert!(choices(&app).iter().all(|p| p.1 == 1));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
-        let changed = app.tabs[i].scene.document.clone();
+        let changed = app.tabs[i].scene.session.document.clone();
         let _ = app.update(Message::Prop(PropMsg::BlockChoice {
             key: keys[0].0,
             index: 1,
@@ -182,7 +182,7 @@ fn block_lookup_output_properties_use_indexed_callbacks_and_history_in_both_cont
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         app.undo_steps(1);
         // Undo restores drawing content while keeping allocated handles monotonic.
-        let undone = &app.tabs[i].scene.document;
+        let undone = &app.tabs[i].scene.session.document;
         assert_eq!(
             undone.entities().collect::<Vec<_>>(),
             before.entities().collect::<Vec<_>>()
@@ -191,10 +191,10 @@ fn block_lookup_output_properties_use_indexed_callbacks_and_history_in_both_cont
         assert_eq!(undone.block_records, before.block_records);
         assert!(choices(&app).iter().all(|p| p.1 == 0));
         app.redo_steps(1);
-        assert_eq!(app.tabs[i].scene.document, changed);
+        assert_eq!(app.tabs[i].scene.session.document, changed);
         assert!(choices(&app).iter().all(|p| p.1 == 1));
         if testing {
-            assert_eq!(app.tabs[source].scene.document, source_before);
+            assert_eq!(app.tabs[source].scene.session.document, source_before);
         }
     }
 }
@@ -209,7 +209,7 @@ fn blocks_reports_unmatched_lookup_rows_as_present_and_unmatched() {
         .unwrap()
         .br_handle;
     let target = members(&app)[0];
-    let doc = &mut app.tabs[source].scene.document;
+    let doc = &mut app.tabs[source].scene.session.document;
     let input = crate::scene::block_distance_parameter::create(
         doc,
         def,

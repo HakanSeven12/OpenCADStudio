@@ -39,7 +39,7 @@ impl OpenCADStudio {
         }
         let handle = if let Some(insert_handle) = insert {
             if tab.block_test.is_some()
-                || actions::instance::definition(&tab.scene.document, insert_handle)
+                || actions::instance::definition(&tab.scene.session.document, insert_handle)
                     != Some(definition)
             {
                 return empty();
@@ -56,7 +56,7 @@ impl OpenCADStudio {
             test.insert
         };
         let source = if insert.is_some() {
-            &tab.scene.document
+            &tab.scene.session.document
         } else {
             tab.block_test.as_ref()?.baseline.as_ref()
         };
@@ -73,17 +73,17 @@ impl OpenCADStudio {
         {
             return empty();
         }
-        let Some(EntityType::Insert(reference)) = tab.scene.document.get_entity(handle) else {
+        let Some(EntityType::Insert(reference)) = tab.scene.session.document.get_entity(handle) else {
             return empty();
         };
         if !tab.scene.entity_belongs_to_active_space(handle) {
             return empty();
         }
-        if insert.is_none() && tab.scene.document.entities().any(|entity| matches!(entity, EntityType::Insert(other)
+        if insert.is_none() && tab.scene.session.document.entities().any(|entity| matches!(entity, EntityType::Insert(other)
             if other.common.handle != handle && (other.block_name == reference.block_name
-                || tab.scene.document.dynamic_definition_for_insert(other.common.handle) == Some(definition)))) { return empty(); }
+                || tab.scene.session.document.dynamic_definition_for_insert(other.common.handle) == Some(definition)))) { return empty(); }
         let Some(inverse) = crate::scene::inverse_affine(
-            &crate::scene::render_graph::insert_transform(&tab.scene.document, reference),
+            &crate::scene::render_graph::insert_transform(&tab.scene.session.document, reference),
         ) else {
             return empty();
         };
@@ -105,7 +105,7 @@ impl OpenCADStudio {
             let tab = &self.tabs[i];
             let source = tab.block_test.as_ref()?.baseline.as_ref();
             let Ok(staged) = actions::instance::evaluate_test_value(
-                &tab.scene.document,
+                &tab.scene.session.document,
                 source,
                 definition,
                 handle,
@@ -116,7 +116,7 @@ impl OpenCADStudio {
             };
             let Some((wires, hatches)) = tab
                 .scene
-                .reference_document_preview(staged.as_ref().unwrap_or(&tab.scene.document), handle)
+                .reference_document_preview(staged.as_ref().unwrap_or(&tab.scene.session.document), handle)
             else {
                 return empty();
             };

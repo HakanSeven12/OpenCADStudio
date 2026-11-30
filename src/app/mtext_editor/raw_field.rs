@@ -407,7 +407,7 @@ impl crate::app::OpenCADStudio {
             return;
         };
         ed.field_host = FieldHost::locate_table_cell(
-            &self.tabs[self.active_tab].scene.document,
+            &self.tabs[self.active_tab].scene.session.document,
             table,
             row,
             column,
@@ -490,7 +490,7 @@ impl crate::app::OpenCADStudio {
     /// and open the Field dialog on it; OK puts the chosen field in its place.
     /// False when `cell` is not in a field.
     pub(super) fn mtext_edit_field_at(&mut self, cell: usize) -> bool {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let Some(ed) = self.mtext_editor.as_mut() else {
             return false;
         };

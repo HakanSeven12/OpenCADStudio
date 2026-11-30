@@ -21,7 +21,7 @@ fn snapshot_name(view: &str) -> String {
 impl OpenCADStudio {
     /// Names -VIEW checks its input against, taken from the drawing.
     pub(super) fn dash_view_names(&self, i: usize) -> ViewNames {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let visual_styles = crate::io::visual_styles::offered(document);
         let live_sections: Vec<(String, Handle)> = document
             .entities()
@@ -61,7 +61,7 @@ impl OpenCADStudio {
             })
             .collect();
         let scene = &self.tabs[i].scene;
-        let sheet_viewports = (scene.current_layout != "Model" && scene.active_viewport.is_none())
+        let sheet_viewports = (scene.session.current_layout != "Model" && scene.session.active_viewport.is_none())
             .then(|| {
                 scene
                     .layout_content_viewports()
@@ -162,7 +162,7 @@ impl OpenCADStudio {
                 let doomed: Vec<String> = view_cmd::matching(
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .views
                         .iter()
                         .map(|view| view.name.as_str()),
@@ -174,16 +174,16 @@ impl OpenCADStudio {
                 if !doomed.is_empty() {
                     self.push_undo_snapshot(i, "-VIEW");
                     for name in &doomed {
-                        let removed = self.tabs[i].scene.document.views.remove(name);
+                        let removed = self.tabs[i].scene.session.document.views.remove(name);
                         if let Some(view) = removed {
                             crate::scene::erase_background(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 view.background_handle,
                             );
                         }
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .delete_layer_state(&snapshot_name(name));
                     }
                     self.tabs[i].dirty = true;
@@ -191,7 +191,7 @@ impl OpenCADStudio {
             }
             "RESTOREVP" => {
                 let (name, handle) = arg.split_once('\u{1f}').unwrap_or((arg, ""));
-                let Some(view) = self.tabs[i].scene.document.views.get(name).cloned() else {
+                let Some(view) = self.tabs[i].scene.session.document.views.get(name).cloned() else {
                     return Task::none();
                 };
                 let Some(handle) = u64::from_str_radix(handle, 16).ok().map(Handle::new) else {
@@ -204,11 +204,11 @@ impl OpenCADStudio {
                 return task;
             }
             "RESTORE" => {
-                let Some(view) = self.tabs[i].scene.document.views.get(arg).cloned() else {
+                let Some(view) = self.tabs[i].scene.session.document.views.get(arg).cloned() else {
                     return Task::none();
                 };
-                if self.tabs[i].scene.current_layout != "Model"
-                    && self.tabs[i].scene.active_viewport.is_some()
+                if self.tabs[i].scene.session.current_layout != "Model"
+                    && self.tabs[i].scene.session.active_viewport.is_some()
                     && !view.paper_space
                 {
                     self.restore_view_in_active_viewport(i, &view);
@@ -341,7 +341,7 @@ impl OpenCADStudio {
     /// A model-space view restored in the entered paper-space viewport, with
     /// its background and visual style.
     fn restore_view_in_active_viewport(&mut self, i: usize, view: &document::tables::View) {
-        let Some(viewport) = self.tabs[i].scene.active_viewport else {
+        let Some(viewport) = self.tabs[i].scene.session.active_viewport else {
             return;
         };
         self.tabs[i]
@@ -349,7 +349,7 @@ impl OpenCADStudio {
             .restore_named_view_in_viewport(view, viewport);
         if let Some(ObjectType::VisualStyle(style)) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .get(&view.visual_style_handle)
         {
@@ -368,7 +368,7 @@ impl OpenCADStudio {
     fn save_named_view(&mut self, i: usize, mut view: document::tables::View) {
         self.push_undo_snapshot(i, "-VIEW");
         let background = self.tabs[i].scene.active_background();
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         view.background_handle = crate::scene::copy_background(document, background);
         let mut replaced = Handle::NULL;
         match document.views.get(&view.name).cloned() {
@@ -401,11 +401,11 @@ impl OpenCADStudio {
 
     /// One setting of -VIEW's sEttings option on the named view.
     fn apply_view_setting(&mut self, i: usize, setting: &str, name: &str, value: &str) {
-        let Some(mut view) = self.tabs[i].scene.document.views.get(name).cloned() else {
+        let Some(mut view) = self.tabs[i].scene.session.document.views.get(name).cloned() else {
             return;
         };
         self.push_undo_snapshot(i, "-VIEW");
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         let mut replaced = Handle::NULL;
         if view.handle.is_null() {
             view.handle = document.allocate_handle();
@@ -521,7 +521,7 @@ impl OpenCADStudio {
             },
             canvas: [0, 1, 2].map(|k| (canvas[k].clamp(0.0, 1.0) * 255.0).round() as u8),
         };
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let current = document
             .views
             .get(view)
@@ -746,9 +746,9 @@ impl OpenCADStudio {
                 let name = state.view.clone();
                 self.view_background = None;
                 self.close_active_modal();
-                if self.tabs[i].scene.document.views.get(&name).is_some() {
+                if self.tabs[i].scene.session.document.views.get(&name).is_some() {
                     self.push_undo_snapshot(i, "-VIEW");
-                    let document = &mut self.tabs[i].scene.document;
+                    let document = &mut self.tabs[i].scene.session.document;
                     let handle = data.map_or(Handle::NULL, |data| {
                         crate::scene::add_background(document, data)
                     });
@@ -770,12 +770,12 @@ impl OpenCADStudio {
     /// A restored view's visual style becomes the model tab's render mode
     /// (the closest of OCS's modes); a view without one leaves it.
     pub(crate) fn apply_view_render_mode(&mut self, i: usize, view: &document::tables::View) {
-        if self.tabs[i].scene.current_layout != "Model" {
+        if self.tabs[i].scene.session.current_layout != "Model" {
             return;
         }
         let Some(ObjectType::VisualStyle(style)) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .get(&view.visual_style_handle)
         else {

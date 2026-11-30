@@ -21,8 +21,8 @@ impl OpenCADStudio {
                     .into_iter()
                     .map(|(h, _)| h)
                     .collect();
-                let table = BlockTable::of(&self.tabs[i].scene.document);
-                let units = self.tabs[i].scene.document.header.insertion_units;
+                let table = BlockTable::of(&self.tabs[i].scene.session.document);
+                let units = self.tabs[i].scene.session.document.header.insertion_units;
                 let command =
                     DashBlockCommand::new(table, self.tabs[i].ucs_xform(), preselected, units);
                 self.command_line.push_output(&command.settings_line());
@@ -36,7 +36,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 }
                 let preselected: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
-                let table = BlockTable::of(&self.tabs[i].scene.document);
+                let table = BlockTable::of(&self.tabs[i].scene.session.document);
                 let command = DashWblockCommand::new(table, preselected);
                 self.command_line.push_output(&command.settings_line());
                 if crate::sys::file_dia() {
@@ -55,7 +55,7 @@ impl OpenCADStudio {
                 }
                 let path = cmd["_-WBLOCKFILE ".len()..].trim().to_string();
                 let preselected: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
-                let table = BlockTable::of(&self.tabs[i].scene.document);
+                let table = BlockTable::of(&self.tabs[i].scene.session.document);
                 let mut command = DashWblockCommand::new(table, preselected);
                 let _ = command.on_text_input(&path);
                 self.start_block_cmdline(i, Box::new(command));
@@ -98,7 +98,7 @@ impl OpenCADStudio {
                         mode,
                     }
                 };
-                let unit = self.tabs[i].scene.document.header.insertion_units;
+                let unit = self.tabs[i].scene.session.document.header.insertion_units;
                 return Some(self.wblock_write(i, source, path, unit));
             }
             "-BEDIT" => {
@@ -108,11 +108,11 @@ impl OpenCADStudio {
                     );
                     return Some(Task::none());
                 }
-                let table = BlockTable::of(&self.tabs[i].scene.document);
+                let table = BlockTable::of(&self.tabs[i].scene.session.document);
                 self.start_block_cmdline(i, Box::new(DashBeditCommand::new(table)));
             }
             "ATTSYNC" => {
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let table = BlockTable::of(doc);
                 let references = doc
                     .entities()
@@ -143,7 +143,7 @@ impl OpenCADStudio {
             // BLOCKREPLACE — retarget references of one block to another and
             // rebuild their attributes from the new definition.
             "BLOCKREPLACE" => {
-                let table = BlockTable::of(&self.tabs[i].scene.document);
+                let table = BlockTable::of(&self.tabs[i].scene.session.document);
                 let command = BlockReplaceCommand::new(table);
                 self.command_line.push_info(&command.prompt());
                 self.start_block_cmdline(i, Box::new(command));
@@ -166,7 +166,7 @@ impl OpenCADStudio {
                 || cmd.starts_with("ATTMAN ")
                 || cmd.starts_with("BATTMAN ") =>
             {
-                if BlockTable::of(&self.tabs[i].scene.document)
+                if BlockTable::of(&self.tabs[i].scene.session.document)
                     .attributed
                     .is_empty()
                 {
@@ -194,8 +194,8 @@ impl OpenCADStudio {
 
     /// The insertion base of the active space (INSBASE / BASE).
     pub(in crate::app) fn current_insertion_base(&self, i: usize) -> glam::DVec3 {
-        let header = &self.tabs[i].scene.document.header;
-        let base = if self.tabs[i].scene.current_layout != "Model" {
+        let header = &self.tabs[i].scene.session.document.header;
+        let base = if self.tabs[i].scene.session.current_layout != "Model" {
             header.paper_space_insertion_base
         } else {
             header.model_space_insertion_base
@@ -229,7 +229,7 @@ impl OpenCADStudio {
         block: &str,
         undo: bool,
     ) -> Vec<(document::Handle, crate::scene::ChangeKind)> {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let attdefs = block_attribute_definitions(doc, block);
         let base = crate::scene::render_graph::block_base_point(doc, block);
         // A dynamic block's references point at their own anonymous
@@ -265,7 +265,7 @@ impl OpenCADStudio {
             let rebuilt = self.rebuild_block_attributes(i, handle, &attdefs, base);
             let fielded = attribute_fields
                 && !crate::entities::field::attach_attribute_fields(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     handle,
                 )
                 .is_empty();
@@ -290,7 +290,7 @@ impl OpenCADStudio {
         base: document::types::Vector3,
     ) -> bool {
         use document::Entity as _;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let Some(document::EntityType::Insert(ins)) = document.get_entity(handle) else {
             return false;
         };
@@ -313,12 +313,12 @@ impl OpenCADStudio {
         }
         for attribute in &mut rebuilt {
             if attribute.common.handle.is_null() {
-                attribute.common.handle = self.tabs[i].scene.document.allocate_handle();
+                attribute.common.handle = self.tabs[i].scene.session.document.allocate_handle();
             }
             // The definition's own text object cannot be shared with the
             // attribute that copies it, any more than its handle can be.
             if let Some(model) = &mut attribute.embedded_mtext {
-                model.common.handle = self.tabs[i].scene.document.allocate_handle();
+                model.common.handle = self.tabs[i].scene.session.document.allocate_handle();
                 model.common.owner_handle = attribute.common.handle;
                 model.common.raw_record = None;
                 model.common.xdictionary_handle = None;
@@ -330,10 +330,10 @@ impl OpenCADStudio {
         } else if let Some(end) = had_end {
             Some(end)
         } else {
-            Some(self.tabs[i].scene.document.allocate_handle())
+            Some(self.tabs[i].scene.session.document.allocate_handle())
         };
         if let Some(document::EntityType::Insert(ins)) =
-            self.tabs[i].scene.document.get_entity_mut(handle)
+            self.tabs[i].scene.session.document.get_entity_mut(handle)
         {
             ins.attributes = rebuilt;
             ins.seqend_handle = end;
@@ -351,7 +351,7 @@ impl OpenCADStudio {
         use document::entities::{AttributeDefinition, EntityType};
         use document::Entity as _;
 
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let Some(record) = doc
             .block_records
             .iter()
@@ -460,7 +460,7 @@ impl OpenCADStudio {
         }
 
         self.push_undo_snapshot(i, "ATTREDEF");
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         let replaced: rustc_hash::FxHashSet<document::Handle> =
             old_attdefs.iter().copied().collect();
         for handle in old_attdefs.drain(..) {
@@ -511,7 +511,7 @@ impl OpenCADStudio {
     /// tags only the new block defines take their default; tags only the old
     /// block had are dropped.
     pub(in crate::app) fn blockreplace(&mut self, i: usize, old: &str, new: &str) {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let Some(old_name) = doc
             .block_records
             .iter()
@@ -561,7 +561,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "BLOCKREPLACE");
         for handle in &targets {
             if let Some(document::EntityType::Insert(insert)) =
-                self.tabs[i].scene.document.get_entity_mut(*handle)
+                self.tabs[i].scene.session.document.get_entity_mut(*handle)
             {
                 insert.block_name = new_name.clone();
             }

@@ -170,7 +170,7 @@ fn pointer_to(app: &mut OpenCADStudio, x: f32, y: f32) {
 }
 
 fn entities(app: &OpenCADStudio) -> usize {
-    app.tabs[app.active_tab].scene.document.entities().count()
+    app.tabs[app.active_tab].scene.session.document.entities().count()
 }
 
 fn prompt(app: &OpenCADStudio) -> String {
@@ -183,7 +183,7 @@ fn prompt(app: &OpenCADStudio) -> String {
 
 /// The start point of the line `handle`.
 fn start_of(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Line(line)) => (line.start.x, line.start.y),
         _ => panic!("the line exists"),
     }
@@ -192,7 +192,7 @@ fn start_of(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
 fn last_line(app: &OpenCADStudio) -> Handle {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .entities()
         .map(|entity| entity.common().handle)
         .max_by_key(|handle| handle.value())
@@ -297,7 +297,7 @@ fn a_new_layer_and_a_zoom_do_no_work() {
     assert!(
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get("WORK")
             .is_some(),
@@ -431,7 +431,7 @@ fn command(app: &mut OpenCADStudio, line: &str) {
 }
 
 fn count(app: &OpenCADStudio, is_kind: fn(&EntityType) -> bool) -> usize {
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     document.entities().filter(|entity| is_kind(entity)).count()
 }
 
@@ -667,11 +667,11 @@ fn a_layout_switch_assembles_the_display_one_time() {
     within_limit(&mut app, "switch to a paper layout", |app| {
         let _ = app.update(Message::LayoutSwitch("Layout1".to_string()));
     });
-    assert_eq!(app.tabs[app.active_tab].scene.current_layout, "Layout1");
+    assert_eq!(app.tabs[app.active_tab].scene.session.current_layout, "Layout1");
 
     within_limit(&mut app, "switch back to model space", |app| {
         let _ = app.update(Message::LayoutSwitch("Model".to_string()));
     });
-    assert_eq!(app.tabs[app.active_tab].scene.current_layout, "Model");
+    assert_eq!(app.tabs[app.active_tab].scene.session.current_layout, "Model");
     assert_eq!(shown(&app).0, LINES);
 }

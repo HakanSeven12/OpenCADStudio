@@ -8,7 +8,7 @@ fn area_picks_follow_exact_curves_and_keep_holes() {
     let mut scene = Scene::new();
     for radius in [1000.0, 500.0] {
         scene
-            .document
+            .session.document
             .add_entity(EntityType::Circle(Circle::from_center_radius(
                 Vector3::new(0.0, 0.0, 0.0),
                 radius,

@@ -18,7 +18,7 @@ impl OpenCADStudio {
         i: usize,
         handle: Handle,
     ) -> Option<Task<Message>> {
-        let Some(EntityType::Ole2Frame(ole)) = self.tabs[i].scene.document.get_entity(handle)
+        let Some(EntityType::Ole2Frame(ole)) = self.tabs[i].scene.session.document.get_entity(handle)
         else {
             return None;
         };
@@ -88,7 +88,7 @@ impl OpenCADStudio {
         match result {
             Ok(image) => self.apply_property_op(i, "OLE", &[handle], |app, handle| {
                 if let Some(EntityType::Ole2Frame(ole)) =
-                    app.tabs[i].scene.document.get_entity_mut(handle)
+                    app.tabs[i].scene.session.document.get_entity_mut(handle)
                 {
                     ole.storage = crate::io::ole_embed::build_embedded_ole(
                         &image,
@@ -152,7 +152,7 @@ impl OpenCADStudio {
             "OLELINKS" => {
                 let links: Vec<String> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter_map(|entity| match entity {
                         EntityType::Ole2Frame(ole)
@@ -178,7 +178,7 @@ impl OpenCADStudio {
     }
 
     fn ole_variable(&self, i: usize, name: &str) -> String {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         match name {
             "OLEHIDE" => ole2frame::hide_mode().to_string(),
             "OLEQUALITY" => ole_quality().to_string(),
@@ -204,7 +204,7 @@ impl OpenCADStudio {
         if name == "MSOLESCALE" {
             match value.parse::<f64>() {
                 Ok(scale) if scale >= 0.0 && scale.is_finite() => {
-                    let document = &mut self.tabs[i].scene.document;
+                    let document = &mut self.tabs[i].scene.session.document;
                     if (ms_ole_scale(document) - scale).abs() > 0.0 {
                         crate::io::set_drawing_variable(document, "MSOLESCALE", &scale.to_string());
                         self.tabs[i].dirty = true;
@@ -252,11 +252,11 @@ impl OpenCADStudio {
                 }
             }
             "OLESTARTUP" => {
-                self.tabs[i].scene.document.header.ole_startup = v == 1;
+                self.tabs[i].scene.session.document.header.ole_startup = v == 1;
                 self.tabs[i].dirty = true;
             }
             _ => {
-                let document = &mut self.tabs[i].scene.document;
+                let document = &mut self.tabs[i].scene.session.document;
                 if ole2frame::frame_mode(document) != v {
                     crate::io::set_drawing_variable(document, "OLEFRAME", &v.to_string());
                     self.tabs[i].scene.bump_geometry();
@@ -285,7 +285,7 @@ impl OpenCADStudio {
             .copied()
             .filter(|h| {
                 matches!(
-                    self.tabs[i].scene.document.get_entity(*h),
+                    self.tabs[i].scene.session.document.get_entity(*h),
                     Some(EntityType::Ole2Frame(_))
                 )
             })
@@ -297,7 +297,7 @@ impl OpenCADStudio {
                 .copied()
                 .unwrap_or_default();
             let Some(EntityType::Ole2Frame(ole)) =
-                app.tabs[i].scene.document.get_entity_mut(handle)
+                app.tabs[i].scene.session.document.get_entity_mut(handle)
             else {
                 return;
             };
@@ -346,7 +346,7 @@ impl OpenCADStudio {
         let on = value == crate::t!("Yes").as_ref() || value.eq_ignore_ascii_case("yes");
         for handle in self.property_target_handles(i) {
             if matches!(
-                self.tabs[i].scene.document.get_entity(handle),
+                self.tabs[i].scene.session.document.get_entity(handle),
                 Some(EntityType::Ole2Frame(_))
             ) {
                 self.tabs[i]

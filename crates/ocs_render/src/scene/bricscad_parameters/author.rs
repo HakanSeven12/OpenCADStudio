@@ -272,13 +272,13 @@ impl Scene {
         objects: &[Handle],
         naming: Naming,
     ) -> Result<()> {
-        if self.document.version < DxfVersion::AC1024 {
+        if self.session.document.version < DxfVersion::AC1024 {
             return Err(OLD_FORMAT);
         }
         // What the editor holds goes into the drawing first, so the reload at
         // the end loses nothing.
         self.sync_native_parametric_graph();
-        let document = &self.document;
+        let document = &self.session.document;
         let layers = original_layers(document, owner);
         let mut setup = Setup::read(document, owner)?;
         setup.learn_names(document, naming);
@@ -377,10 +377,10 @@ impl Scene {
             })
             .collect();
         let parameter_name = setup.parameters[p].name.clone();
-        setup.write(&mut self.document)?;
-        let members = owner_members(&self.document, owner);
+        setup.write(&mut self.session.document)?;
+        let members = owner_members(&self.session.document, owner);
         apply_states(
-            &mut self.document,
+            &mut self.session.document,
             owner,
             &members,
             &layers,
@@ -389,7 +389,7 @@ impl Scene {
             true,
         )?;
         let chosen = matches!(action, Action::Select | Action::NewState).then_some(parameter_name);
-        number_keys(&mut self.document, owner, chosen.as_deref())?;
+        number_keys(&mut self.session.document, owner, chosen.as_deref())?;
         self.load_named_parameters_from_document();
         self.load_parametric_constraints_from_document();
         Ok(())

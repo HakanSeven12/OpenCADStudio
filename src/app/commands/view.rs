@@ -315,7 +315,7 @@ impl OpenCADStudio {
                 let slot: Option<usize> = parts.first().and_then(|s| s.parse().ok());
                 let value = parts.get(1).copied().unwrap_or("").trim();
                 let i = self.active_tab;
-                let h = &mut self.tabs[i].scene.document.header;
+                let h = &mut self.tabs[i].scene.session.document.header;
                 match (slot, value, is_real) {
                     (Some(n @ 1..=5), v, true) => {
                         if let Ok(val) = v.parse::<f64>() {
@@ -703,19 +703,19 @@ impl OpenCADStudio {
 
             // ── Layout / viewport ──────────────────────────────────────────
             "MVIEW" => {
-                if self.tabs[i].scene.current_layout == "Model" {
+                if self.tabs[i].scene.session.current_layout == "Model" {
                     self.command_line.push_error(
                         crate::t!("MVIEW: switch to a paper space layout first.").as_ref(),
                     );
                 } else {
                     use crate::modules::layout::mview::MviewCommand;
                     let scene = &self.tabs[i].scene;
-                    let layout = scene.current_layout.clone();
+                    let layout = scene.session.current_layout.clone();
                     let paper_bounds = scene
                         .printable_area_limits()
                         .or_else(|| scene.paper_limits())
                         .unwrap_or(((0.0, 0.0), (297.0, 210.0)));
-                    let views = scene.document.views.iter().cloned().collect();
+                    let views = scene.session.document.views.iter().cloned().collect();
                     let new_cmd = MviewCommand::new(layout, paper_bounds, views);
                     self.command_line.push_info(&new_cmd.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -726,7 +726,7 @@ impl OpenCADStudio {
             // A layout viewport is the only place a repeatable plot scale can
             // live, so both commands refuse to run in model space.
             "VPSCALE" | "-VPSCALE" => {
-                if self.tabs[i].scene.current_layout == "Model" {
+                if self.tabs[i].scene.session.current_layout == "Model" {
                     self.command_line
                         .push_error(crate::t!("VPSCALE: switch to a paper layout first.").as_ref());
                 } else {
@@ -745,7 +745,7 @@ impl OpenCADStudio {
                     .map(|rest| rest.trim().to_string())
                     .unwrap_or_default();
                 let scene = &self.tabs[i].scene;
-                if scene.current_layout == "Model" {
+                if scene.session.current_layout == "Model" {
                     self.command_line
                         .push_error(crate::t!("VPSCALE: switch to a paper layout first.").as_ref());
                 } else {
@@ -755,7 +755,7 @@ impl OpenCADStudio {
                         .copied()
                         .find(|handle| {
                             matches!(
-                                scene.document.get_entity(*handle),
+                                scene.session.document.get_entity(*handle),
                                 Some(document::EntityType::Viewport(vp)) if vp.id > 1
                             )
                         })
@@ -808,7 +808,7 @@ impl OpenCADStudio {
             }
 
             "VPLOCK" | "-VPLOCK" => {
-                if self.tabs[i].scene.current_layout == "Model" {
+                if self.tabs[i].scene.session.current_layout == "Model" {
                     self.command_line
                         .push_error(crate::t!("VPLOCK: switch to a paper layout first.").as_ref());
                 } else {
@@ -825,7 +825,7 @@ impl OpenCADStudio {
                     .map(|rest| rest.trim().to_ascii_uppercase())
                     .unwrap_or_default();
                 let scene = &self.tabs[i].scene;
-                if scene.current_layout == "Model" {
+                if scene.session.current_layout == "Model" {
                     self.command_line
                         .push_error(crate::t!("VPLOCK: switch to a paper layout first.").as_ref());
                 } else {
@@ -835,7 +835,7 @@ impl OpenCADStudio {
                         .copied()
                         .find(|handle| {
                             matches!(
-                                scene.document.get_entity(*handle),
+                                scene.session.document.get_entity(*handle),
                                 Some(document::EntityType::Viewport(vp)) if vp.id > 1
                             )
                         })
@@ -846,7 +846,7 @@ impl OpenCADStudio {
                         return Some(Task::none());
                     };
                     let current = matches!(
-                        scene.document.get_entity(target),
+                        scene.session.document.get_entity(target),
                         Some(document::EntityType::Viewport(vp)) if vp.status.locked
                     );
                     let next = match value.as_str() {
@@ -864,7 +864,7 @@ impl OpenCADStudio {
                     if let Some(next) = next {
                         self.push_undo_snapshot(i, "VPLOCK");
                         if let Some(document::EntityType::Viewport(vp)) =
-                            self.tabs[i].scene.document.get_entity_mut(target)
+                            self.tabs[i].scene.session.document.get_entity_mut(target)
                         {
                             vp.status.locked = next;
                         }
@@ -885,7 +885,7 @@ impl OpenCADStudio {
             // MVSETUP — sheet border in model space, viewports on a layout.
             "MVSETUP" => {
                 let scene = &mut self.tabs[i].scene;
-                let target = (scene.current_layout == "Model").then(|| {
+                let target = (scene.session.current_layout == "Model").then(|| {
                     scene
                         .layout_names()
                         .into_iter()
@@ -896,13 +896,13 @@ impl OpenCADStudio {
                 // switches to from model space, or the current one.
                 let current = target
                     .clone()
-                    .map(|name| std::mem::replace(&mut scene.current_layout, name));
+                    .map(|name| std::mem::replace(&mut scene.session.current_layout, name));
                 let paper_bounds = scene
                     .printable_area_limits()
                     .or_else(|| scene.paper_limits())
                     .unwrap_or(((0.0, 0.0), (297.0, 210.0)));
                 if let Some(current) = current {
-                    scene.current_layout = current;
+                    scene.session.current_layout = current;
                 }
                 use crate::modules::layout::mvsetup::MvsetupCommand;
                 let command = MvsetupCommand::new(target, paper_bounds);
@@ -915,18 +915,18 @@ impl OpenCADStudio {
             //    picked on the sheet (#3132).
             "ALIGNSPACE" => {
                 let scene = &self.tabs[i].scene;
-                if scene.current_layout == "Model" {
+                if scene.session.current_layout == "Model" {
                     self.command_line.push_error(
                         crate::t!("ALIGNSPACE: switch to a paper layout first.").as_ref(),
                     );
                     return Some(Task::none());
                 }
                 let viewport = scene
-                    .active_viewport
+                    .session.active_viewport
                     .or_else(|| {
                         scene.selection_set.selected.iter().copied().find(|handle| {
                             matches!(
-                                scene.document.get_entity(*handle),
+                                scene.session.document.get_entity(*handle),
                                 Some(document::EntityType::Viewport(vp)) if vp.id > 1
                             )
                         })
@@ -946,7 +946,7 @@ impl OpenCADStudio {
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
                 self.alignspace_pending = Some((viewport, Vec::new()));
-                if self.tabs[i].scene.active_viewport != Some(viewport) {
+                if self.tabs[i].scene.session.active_viewport != Some(viewport) {
                     self.viewport_switch_keeps_command = true;
                     return Some(Task::done(Message::EnterViewport(viewport)));
                 }
@@ -1005,7 +1005,7 @@ impl OpenCADStudio {
                     .into_iter()
                     .map(|(h, _)| h)
                     .collect();
-                if self.tabs[i].scene.current_layout == "Model" {
+                if self.tabs[i].scene.session.current_layout == "Model" {
                     self.command_line.push_error(
                         crate::t!("CHSPACE: Command not allowed in the Model tab.").as_ref(),
                     );
@@ -1020,7 +1020,7 @@ impl OpenCADStudio {
                 }
                 // From the sheet with several viewports, ask which one the
                 // objects go into; Ctrl+R or a double-click makes it current.
-                if self.tabs[i].scene.active_viewport.is_none()
+                if self.tabs[i].scene.session.active_viewport.is_none()
                     && self.tabs[i].scene.viewport_list().len() > 1
                 {
                     use crate::command::ValuePromptCommand;
@@ -1034,8 +1034,8 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 }
                 let scene = &self.tabs[i].scene;
-                let to_paper = scene.active_viewport.is_some();
-                let frame = match scene.active_viewport {
+                let to_paper = scene.session.active_viewport.is_some();
+                let frame = match scene.session.active_viewport {
                     Some(vp) => scene.viewport_frame(vp),
                     None => {
                         // The viewport under the middle of the selection.
@@ -1069,7 +1069,7 @@ impl OpenCADStudio {
                 };
                 let scene = &self.tabs[i].scene;
                 let Some(frame) = scene
-                    .active_viewport
+                    .session.active_viewport
                     .and_then(|vp| scene.viewport_frame(vp))
                 else {
                     self.command_line.push_error(
@@ -1096,7 +1096,7 @@ impl OpenCADStudio {
             // viewport, so scale, lock state and model centre are unchanged.
             "VPMAX" | "-VPMAX" => {
                 let scene = &self.tabs[i].scene;
-                if scene.current_layout == "Model" {
+                if scene.session.current_layout == "Model" {
                     self.command_line
                         .push_error(crate::t!("VPMAX: switch to a paper layout first.").as_ref());
                     return Some(Task::none());
@@ -1107,7 +1107,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 }
                 let Some(handle) = scene
-                    .active_viewport
+                    .session.active_viewport
                     .or_else(|| scene.first_user_viewport())
                 else {
                     self.command_line.push_error(
@@ -1115,7 +1115,7 @@ impl OpenCADStudio {
                     );
                     return Some(Task::none());
                 };
-                let Some(document::EntityType::Viewport(vp)) = scene.document.get_entity(handle)
+                let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity(handle)
                 else {
                     self.command_line
                         .push_error(crate::t!("VPMAX: the active viewport is gone.").as_ref());
@@ -1124,14 +1124,14 @@ impl OpenCADStudio {
                 let scale =
                     crate::scene::vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
                 let saved = crate::app::VpMaxState {
-                    layout: scene.current_layout.clone(),
+                    layout: scene.session.current_layout.clone(),
                     handle,
                     center: vp.center,
                     width: vp.width,
                     height: vp.height,
                     view_height: vp.view_height,
                     scale,
-                    active_viewport: scene.active_viewport,
+                    active_viewport: scene.session.active_viewport,
                 };
                 let ((x0, y0), (x1, y1)) = scene
                     .printable_area_limits()
@@ -1139,7 +1139,7 @@ impl OpenCADStudio {
                 let (uw, uh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
                 let (cx, cz) = (x0 + uw / 2.0, y0 + uh / 2.0);
                 if let Some(document::EntityType::Viewport(vp)) =
-                    self.tabs[i].scene.document.get_entity_mut(handle)
+                    self.tabs[i].scene.session.document.get_entity_mut(handle)
                 {
                     vp.center = document::types::Vector3::new(cx, 0.0, cz);
                     vp.width = uw;
@@ -1149,7 +1149,7 @@ impl OpenCADStudio {
                         vp.view_height = uh / scale;
                     }
                 }
-                self.tabs[i].scene.active_viewport = Some(handle);
+                self.tabs[i].scene.session.active_viewport = Some(handle);
                 self.tabs[i].scene.epochs.camera_generation += 1;
                 self.vpmax_state = Some(saved);
                 self.command_line.push_output(
@@ -1167,7 +1167,7 @@ impl OpenCADStudio {
                         .push_error(crate::t!("VPMIN: no viewport is maximized.").as_ref());
                     return Some(Task::none());
                 };
-                if self.tabs[i].scene.current_layout != saved.layout {
+                if self.tabs[i].scene.session.current_layout != saved.layout {
                     self.command_line.push_error(
                         crate::tf!(
                             "VPMIN: return to layout '{}' before restoring the viewport.",
@@ -1178,7 +1178,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 }
                 let Some(document::EntityType::Viewport(vp)) =
-                    self.tabs[i].scene.document.get_entity_mut(saved.handle)
+                    self.tabs[i].scene.session.document.get_entity_mut(saved.handle)
                 else {
                     self.vpmax_state = None;
                     self.command_line
@@ -1189,7 +1189,7 @@ impl OpenCADStudio {
                 vp.width = saved.width;
                 vp.height = saved.height;
                 vp.view_height = saved.view_height;
-                self.tabs[i].scene.active_viewport = saved.active_viewport;
+                self.tabs[i].scene.session.active_viewport = saved.active_viewport;
                 self.tabs[i].scene.epochs.camera_generation += 1;
                 self.vpmax_state = None;
                 self.tabs[i].dirty = true;
@@ -1231,7 +1231,7 @@ impl OpenCADStudio {
                             );
                             return Some(Task::none());
                         };
-                        if scene.current_layout == "Model" {
+                        if scene.session.current_layout == "Model" {
                             self.command_line.push_error(
                                 crate::t!("VPORTS SAVE: switch to a paper layout first.").as_ref(),
                             );
@@ -1239,7 +1239,7 @@ impl OpenCADStudio {
                         }
                         let layout_block = scene.current_layout_block_handle_pub();
                         let rects: Vec<(f64, f64, f64, f64)> = scene
-                            .document
+                            .session.document
                             .entities()
                             .filter_map(|e| match e {
                                 document::EntityType::Viewport(vp)
@@ -1263,11 +1263,11 @@ impl OpenCADStudio {
                             .join(";");
                         let key = vports_config_key(name);
                         crate::io::set_drawing_variable(
-                            &mut self.tabs[i].scene.document,
+                            &mut self.tabs[i].scene.session.document,
                             &key,
                             &value,
                         );
-                        vports_config_remember(&mut self.tabs[i].scene.document, name);
+                        vports_config_remember(&mut self.tabs[i].scene.session.document, name);
                         self.tabs[i].dirty = true;
                         self.command_line.push_output(
                             crate::tf!(
@@ -1286,7 +1286,7 @@ impl OpenCADStudio {
                             );
                             return Some(Task::none());
                         };
-                        if scene.current_layout == "Model" {
+                        if scene.session.current_layout == "Model" {
                             self.command_line.push_error(
                                 crate::t!("VPORTS RESTORE: switch to a paper layout first.")
                                     .as_ref(),
@@ -1294,7 +1294,7 @@ impl OpenCADStudio {
                             return Some(Task::none());
                         }
                         let key = vports_config_key(name);
-                        let Some(value) = crate::io::drawing_variable(&scene.document, &key)
+                        let Some(value) = crate::io::drawing_variable(&scene.session.document, &key)
                             .filter(|value| !value.trim().is_empty())
                         else {
                             self.command_line.push_error(
@@ -1318,7 +1318,7 @@ impl OpenCADStudio {
                         return Some(Task::none());
                     }
                     "LIST" => {
-                        let names = vports_config_names(&scene.document);
+                        let names = vports_config_names(&scene.session.document);
                         if names.is_empty() {
                             self.command_line
                                 .push_info(crate::t!("No saved viewport configurations.").as_ref());
@@ -1327,7 +1327,7 @@ impl OpenCADStudio {
                                 .push_output(crate::t!("Saved viewport configurations:").as_ref());
                             for name in names {
                                 let rects = crate::io::drawing_variable(
-                                    &scene.document,
+                                    &scene.session.document,
                                     &vports_config_key(&name),
                                 )
                                 .map(|value| parse_vport_rects(&value).len())
@@ -1347,7 +1347,7 @@ impl OpenCADStudio {
                             return Some(Task::none());
                         };
                         let key = vports_config_key(name);
-                        if crate::io::drawing_variable(&scene.document, &key)
+                        if crate::io::drawing_variable(&scene.session.document, &key)
                             .filter(|value| !value.trim().is_empty())
                             .is_none()
                         {
@@ -1358,8 +1358,8 @@ impl OpenCADStudio {
                             return Some(Task::none());
                         }
                         self.push_undo_snapshot(i, "VPORTS DELETE");
-                        crate::io::set_drawing_variable(&mut self.tabs[i].scene.document, &key, "");
-                        vports_config_forget(&mut self.tabs[i].scene.document, name);
+                        crate::io::set_drawing_variable(&mut self.tabs[i].scene.session.document, &key, "");
+                        vports_config_forget(&mut self.tabs[i].scene.session.document, name);
                         self.tabs[i].dirty = true;
                         self.command_line
                             .push_output(crate::tf!("VPORTS: deleted '{name}'.").as_ref());
@@ -1367,7 +1367,7 @@ impl OpenCADStudio {
                     }
                     _ => {}
                 }
-                if scene.current_layout == "Model" {
+                if scene.session.current_layout == "Model" {
                     // Bare VPORTS → ask for the configuration interactively;
                     // the next command-line entry supplies it.
                     if sub.is_empty() {
@@ -1461,7 +1461,7 @@ impl OpenCADStudio {
                     // ── List existing viewports ──────────────────────────
                     let layout_block = scene.current_layout_block_handle_pub();
                     let viewports: Vec<_> = scene
-                        .document
+                        .session.document
                         .entities()
                         .filter_map(|e| {
                             if let document::EntityType::Viewport(vp) = e {
@@ -1494,7 +1494,7 @@ impl OpenCADStudio {
                             crate::tf!(
                                 "{} viewport(s) in layout \"{}\":",
                                 viewports.len(),
-                                scene.current_layout
+                                scene.session.current_layout
                             )
                             .as_ref(),
                         );
@@ -1515,7 +1515,7 @@ impl OpenCADStudio {
                     // Asks for the area (Fit = the printable area) and adds
                     // the viewports there; existing ones stay.
                     use crate::modules::layout::mview::MviewCommand;
-                    let layout = scene.current_layout.clone();
+                    let layout = scene.session.current_layout.clone();
                     let paper_bounds = scene
                         .printable_area_limits()
                         .or_else(|| scene.paper_limits())
@@ -1536,27 +1536,27 @@ impl OpenCADStudio {
             // ── VPLAYER — per-viewport layer freeze/thaw ──────────────────
             "VPLAYER" => {
                 let scene = &self.tabs[i].scene;
-                if scene.current_layout == "Model" {
+                if scene.session.current_layout == "Model" {
                     self.command_line.push_error(
                         crate::t!("VPLAYER: switch to a paper space layout first.").as_ref(),
                     );
-                } else if scene.active_viewport.is_none() {
+                } else if scene.session.active_viewport.is_none() {
                     self.command_line.push_error(
                         crate::t!("VPLAYER: enter a viewport first (double-click or MS).").as_ref(),
                     );
                 } else {
                     use crate::modules::layout::vplayer::VplayerCommand;
-                    let vp_handle = scene.active_viewport.unwrap();
+                    let vp_handle = scene.session.active_viewport.unwrap();
                     // Collect current frozen layer names for display.
                     let frozen_names: Vec<String> = {
                         if let Some(document::EntityType::Viewport(vp)) =
-                            scene.document.get_entity(vp_handle)
+                            scene.session.document.get_entity(vp_handle)
                         {
                             vp.frozen_layers
                                 .iter()
                                 .filter_map(|h| {
                                     scene
-                                        .document
+                                        .session.document
                                         .layers
                                         .iter()
                                         .find(|l| l.handle == *h)
@@ -1591,7 +1591,7 @@ impl OpenCADStudio {
                 let block_handle = self.tabs[i].scene.interaction_block_handle();
                 let handles: rustc_hash::FxHashSet<document::Handle> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter(|e| {
                         let c = e.common();
@@ -1625,7 +1625,7 @@ impl OpenCADStudio {
             "HATCHTOBACK" => {
                 use document::objects::ObjectType;
                 let block_handle = self.tabs[i].scene.interaction_block_handle();
-                let doc_ref = &self.tabs[i].scene.document;
+                let doc_ref = &self.tabs[i].scene.session.document;
 
                 // 1. Read existing SortEntitiesTable overrides.
                 let mut overrides: Option<rustc_hash::FxHashMap<u64, u64>> = None;
@@ -1700,10 +1700,10 @@ impl OpenCADStudio {
 
                 // Dictionary ownership and handle allocation are part of this undo step.
                 let pending_delta = self.begin_undo(i, "DRAWORDER", hatches_to_move.len(), false);
-                let th = ensure_draw_order_table(&mut self.tabs[i].scene.document, block_handle);
+                let th = ensure_draw_order_table(&mut self.tabs[i].scene.session.document, block_handle);
 
                 if let Some(ObjectType::SortEntitiesTable(table)) =
-                    self.tabs[i].scene.document.objects.get_mut(&th)
+                    self.tabs[i].scene.session.document.objects.get_mut(&th)
                 {
                     for (h, sort) in &assigns {
                         table.add_entry(*h, document::Handle::new(*sort));
@@ -1817,7 +1817,7 @@ impl OpenCADStudio {
                     let applicable = to_front_opt.is_some()
                         || relative.is_some_and(|(above, references)| {
                             assign_relative_group_keys(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                                 self.tabs[i].scene.interaction_block_handle(),
                                 &selected,
                                 references,
@@ -1872,7 +1872,7 @@ impl OpenCADStudio {
                     );
                     return Some(Task::none());
                 }
-                let src = match self.tabs[i].scene.document.get_entity(vps[0]) {
+                let src = match self.tabs[i].scene.session.document.get_entity(vps[0]) {
                     Some(document::EntityType::Viewport(vp)) => vp.clone(),
                     _ => {
                         self.command_line.push_error(
@@ -1885,7 +1885,7 @@ impl OpenCADStudio {
                 let mut n = 0usize;
                 for h in &vps[1..] {
                     if let Some(document::EntityType::Viewport(vp)) =
-                        self.tabs[i].scene.document.get_entity_mut(*h)
+                        self.tabs[i].scene.session.document.get_entity_mut(*h)
                     {
                         vp.view_direction = src.view_direction;
                         vp.view_target = src.view_target;
@@ -1940,11 +1940,11 @@ impl OpenCADStudio {
         rects: &[(f64, f64, f64, f64)],
         label: &str,
     ) -> usize {
-        let layout_name = self.tabs[i].scene.current_layout.clone();
+        let layout_name = self.tabs[i].scene.session.current_layout.clone();
         let layout_block = self.tabs[i].scene.current_layout_block_handle_pub();
         let to_erase: Vec<document::Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Viewport(vp)
@@ -1976,7 +1976,7 @@ impl OpenCADStudio {
             vp.id = 2; // re-numbered below
             match self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .add_entity_to_layout(document::EntityType::Viewport(Box::new(vp)), &layout_name)
             {
                 Ok(handle) => {
@@ -1993,7 +1993,7 @@ impl OpenCADStudio {
         let mut id_counter = 2_i16;
         let handles: Vec<document::Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Viewport(vp)
@@ -2006,7 +2006,7 @@ impl OpenCADStudio {
             .collect();
         for h in handles {
             if let Some(document::EntityType::Viewport(vp)) =
-                self.tabs[i].scene.document.get_entity_mut(h)
+                self.tabs[i].scene.session.document.get_entity_mut(h)
             {
                 vp.id = id_counter;
                 id_counter += 1;
@@ -2370,7 +2370,7 @@ impl OpenCADStudio {
         let selected: Vec<document::Handle> = selected.to_vec();
         let relative_assignments = relative.and_then(|(above, references)| {
             assign_relative_group_keys(
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 self.tabs[i].scene.interaction_block_handle(),
                 &selected,
                 references,
@@ -2398,7 +2398,7 @@ impl OpenCADStudio {
         let fb_baseline: Option<(u64, u64)> = if to_front_opt.is_some() {
             let selected_set: rustc_hash::FxHashSet<u64> =
                 selected.iter().map(|h| h.value()).collect();
-            let doc_ref = &self.tabs[i].scene.document;
+            let doc_ref = &self.tabs[i].scene.session.document;
             let overrides: rustc_hash::FxHashMap<u64, u64> = doc_ref
                 .objects
                 .values()
@@ -2456,7 +2456,7 @@ impl OpenCADStudio {
             None
         };
 
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         let th = ensure_draw_order_table(doc, block_handle);
         if let Some(ObjectType::SortEntitiesTable(table)) = doc.objects.get_mut(&th) {
             if let Some(assignments) = &relative_assignments {
@@ -2649,7 +2649,7 @@ mod tests {
         let _ = app.run_command_line("HATCHTOBACK");
         let i = app.active_tab;
         let block_handle = app.tabs[i].scene.current_layout_block_handle_pub();
-        let table_exists = app.tabs[i].scene.document.objects.values().any(|obj| {
+        let table_exists = app.tabs[i].scene.session.document.objects.values().any(|obj| {
             if let ObjectType::SortEntitiesTable(t) = obj {
                 t.block_owner_handle == block_handle
             } else {
@@ -2681,7 +2681,7 @@ mod tests {
         let block_handle = app.tabs[i].scene.current_layout_block_handle_pub();
         let table = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|obj| {
@@ -2738,7 +2738,7 @@ mod tests {
         let block_handle = app.tabs[i].scene.current_layout_block_handle_pub();
         let table = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|obj| {
@@ -2779,7 +2779,7 @@ mod tests {
         let h_foreign = app.tabs[i]
             .scene
             .add_entity_clone(EntityType::Hatch(Default::default()));
-        if let Some(entity) = app.tabs[i].scene.document.get_entity_mut(h_foreign) {
+        if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(h_foreign) {
             entity.common_mut().owner_handle = other_block;
         }
 
@@ -2787,7 +2787,7 @@ mod tests {
         let _ = app.run_command_line("HATCHTOBACK");
 
         let block_handle = app.tabs[i].scene.current_layout_block_handle_pub();
-        let table_exists = app.tabs[i].scene.document.objects.values().any(|obj| {
+        let table_exists = app.tabs[i].scene.session.document.objects.values().any(|obj| {
             if let ObjectType::SortEntitiesTable(t) = obj {
                 t.block_owner_handle == block_handle
             } else {
@@ -2811,7 +2811,7 @@ mod tests {
 
         let table = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|obj| {
@@ -2865,7 +2865,7 @@ mod tests {
         let block_handle = app.tabs[i].scene.current_layout_block_handle_pub();
         let table = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|obj| {
@@ -2933,7 +2933,7 @@ mod tests {
 
         // Lock layer "LOCKED_LAYER".
         app.tabs[i].scene.ensure_layer("LOCKED_LAYER");
-        if let Some(layer) = app.tabs[i].scene.document.layers.get_mut("LOCKED_LAYER") {
+        if let Some(layer) = app.tabs[i].scene.session.document.layers.get_mut("LOCKED_LAYER") {
             layer.flags.locked = true;
         }
 
@@ -2951,7 +2951,7 @@ mod tests {
         let _ = app.run_command_line("HATCHTOBACK");
 
         let block_handle = app.tabs[i].scene.current_layout_block_handle_pub();
-        let table_exists = app.tabs[i].scene.document.objects.values().any(|obj| {
+        let table_exists = app.tabs[i].scene.session.document.objects.values().any(|obj| {
             if let ObjectType::SortEntitiesTable(t) = obj {
                 t.block_owner_handle == block_handle
             } else {
@@ -2972,7 +2972,7 @@ mod tests {
 
         let table = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|obj| {
@@ -3082,7 +3082,7 @@ mod tests {
         // but three hatches need to fit behind it.
         {
             use document::objects::{ObjectType, SortEntitiesTable};
-            let doc = &mut app.tabs[i].scene.document;
+            let doc = &mut app.tabs[i].scene.session.document;
             let nh = document::Handle::new(doc.next_handle());
             let mut table = SortEntitiesTable::for_block(block_handle);
             table.handle = nh;
@@ -3135,7 +3135,7 @@ mod tests {
         let block_handle = app.tabs[i].scene.current_layout_block_handle_pub();
         let table = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|obj| {
@@ -3152,7 +3152,7 @@ mod tests {
         // Perform UNDO.
         let _ = app.update(crate::app::Message::Undo);
 
-        let table_after_undo = app.tabs[i].scene.document.objects.values().find_map(|obj| {
+        let table_after_undo = app.tabs[i].scene.session.document.objects.values().find_map(|obj| {
             if let ObjectType::SortEntitiesTable(t) = obj {
                 if t.block_owner_handle == block_handle {
                     return Some(t);
@@ -3171,7 +3171,7 @@ mod tests {
         let block_handle = app.tabs[i].scene.current_layout_block_handle_pub();
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|obj| {
@@ -3204,7 +3204,7 @@ mod tests {
             .scene
             .add_entity_clone(EntityType::Line(Default::default()));
         let model = app.tabs[i].scene.model_space_block_handle();
-        app.tabs[i].scene.document.add_layout("Sheet").unwrap();
+        app.tabs[i].scene.session.document.add_layout("Sheet").unwrap();
         app.tabs[i].scene.set_current_layout("Sheet".into());
         let mut viewport = document::entities::Viewport::new();
         viewport.id = 2;
@@ -3212,7 +3212,7 @@ mod tests {
         let viewport = app.tabs[i]
             .scene
             .add_entity(EntityType::Viewport(Box::new(viewport)));
-        app.tabs[i].scene.active_viewport = Some(viewport);
+        app.tabs[i].scene.session.active_viewport = Some(viewport);
 
         app.tabs[i]
             .scene
@@ -3221,7 +3221,7 @@ mod tests {
 
         let order: rustc_hash::FxHashMap<u64, u64> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|obj| match obj {
@@ -3309,7 +3309,7 @@ mod tests {
 
         {
             use document::objects::{ObjectType, SortEntitiesTable};
-            let doc = &mut app.tabs[i].scene.document;
+            let doc = &mut app.tabs[i].scene.session.document;
             let nh = document::Handle::new(doc.next_handle());
             let mut table = SortEntitiesTable::for_block(block_handle);
             table.handle = nh;
@@ -3475,7 +3475,7 @@ mod tests {
 
         let ordered = |above| {
             let mut assignments = assign_relative_group_keys(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 block,
                 &selected,
                 &references,
@@ -3526,7 +3526,7 @@ mod tests {
 
         assert!(!app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .any(|object| { matches!(object, ObjectType::SortEntitiesTable(_)) }));
@@ -3548,20 +3548,20 @@ mod tests {
         orphan.add_entry(entity, document::Handle::new(7));
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .insert(orphan_handle, ObjectType::SortEntitiesTable(orphan));
 
-        let resolved = ensure_draw_order_table(&mut app.tabs[i].scene.document, block);
+        let resolved = ensure_draw_order_table(&mut app.tabs[i].scene.session.document, block);
         assert_eq!(resolved, orphan_handle);
         let dictionary_handle = app.tabs[i]
             .scene
-            .document
+            .session.document
             .extension_dictionary_handle(block)
             .expect("block extension dictionary");
         let ObjectType::Dictionary(dictionary) = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .get(&dictionary_handle)
             .expect("dictionary object")
@@ -3574,7 +3574,7 @@ mod tests {
         );
         let ObjectType::SortEntitiesTable(table) = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .get(&orphan_handle)
             .expect("sort table")
@@ -3585,7 +3585,7 @@ mod tests {
         assert!(table
             .entries()
             .any(|entry| { entry.entity_handle == entity && entry.sort_handle.value() == 7 }));
-        assert!(app.tabs[i].scene.document.allocate_handle().value() > orphan_handle.value());
+        assert!(app.tabs[i].scene.session.document.allocate_handle().value() > orphan_handle.value());
     }
 
     #[test]
@@ -4046,19 +4046,19 @@ impl OpenCADStudio {
         let scene = &mut self.tabs[i].scene;
         let entities: Vec<document::EntityType> = handles
             .iter()
-            .filter_map(|h| scene.document.get_entity(*h).cloned())
+            .filter_map(|h| scene.session.document.get_entity(*h).cloned())
             .collect();
         scene.deselect_all();
         scene.erase_entities(&handles);
         // The clones land in the other space: the sheet with no active
         // viewport, the model with one.
-        let active = scene.active_viewport;
-        scene.active_viewport = if to_paper { None } else { Some(frame.viewport) };
+        let active = scene.session.active_viewport;
+        scene.session.active_viewport = if to_paper { None } else { Some(frame.viewport) };
         let moved: Vec<document::Handle> = entities
             .into_iter()
             .map(|e| scene.add_entity_clone(e))
             .collect();
-        scene.active_viewport = active;
+        scene.session.active_viewport = active;
         for step in &steps {
             scene.transform_entities(&moved, step);
         }

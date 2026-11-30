@@ -92,7 +92,7 @@ impl OpenCADStudio {
     pub(super) fn handle_suspend_for_text_edit(&mut self, handle: Handle) -> Task<Message> {
         let i = self.active_tab;
         let is_editable =
-            crate::app::text_inline::can_edit_text(handle, &self.tabs[i].scene.document);
+            crate::app::text_inline::can_edit_text(handle, &self.tabs[i].scene.session.document);
         if !is_editable {
             self.command_line
                 .push_error(crate::t!("TEXTEDIT: selected entity is not text.").as_ref());
@@ -131,7 +131,7 @@ impl OpenCADStudio {
         handles.retain(|handle| {
             !self.tabs[i].scene.is_layer_locked(*handle)
                 && matches!(
-                    self.tabs[i].scene.document.get_entity(*handle),
+                    self.tabs[i].scene.session.document.get_entity(*handle),
                     Some(document::EntityType::Dimension(_))
                 )
         });
@@ -142,7 +142,7 @@ impl OpenCADStudio {
             self.push_undo_snapshot(i, "DIMEDIT");
             for handle in &handles {
                 if let Some(document::EntityType::Dimension(dimension)) =
-                    self.tabs[i].scene.document.get_entity_mut(*handle)
+                    self.tabs[i].scene.session.document.get_entity_mut(*handle)
                 {
                     use crate::command::DimensionEditOperation as Operation;
                     match &operation {
@@ -204,7 +204,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "DDEDIT");
         let mut updated = false;
         let mut is_dim = false;
-        if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(handle) {
+        if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
             match entity {
                 document::EntityType::Text(t) => {
                     t.value = new_text;

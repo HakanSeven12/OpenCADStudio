@@ -77,7 +77,7 @@ impl OpenCADStudio {
         let (svw, svh) = self.tabs[i].scene.selection.borrow().view.vp_size;
         let cube_tile = match self.tabs[i]
             .scene
-            .active_viewport
+            .session.active_viewport
             .and_then(|h| self.tabs[i].scene.viewport_screen_rect(h, (svw, svh)))
         {
             Some(rect) => rect,
@@ -163,7 +163,7 @@ impl OpenCADStudio {
                     } else {
                         0.0
                     };
-                    if self.tabs[i].scene.active_viewport.is_some()
+                    if self.tabs[i].scene.session.active_viewport.is_some()
                         && !self.tabs[i].scene.navigation_locked()
                     {
                         self.tabs[i].scene.pan_active_viewport(dx, 0.0, bounds);
@@ -183,7 +183,7 @@ impl OpenCADStudio {
                         camera.pan_screen(dx, 0.0, bounds.height);
                         camera.zoom_about_point(local, local_bounds, zoom_delta);
                     }
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                     self.tabs[i]
                         .scene
                         .record_nav_perf(crate::scene::NavPerfOp::Zoom, move_started);
@@ -204,9 +204,9 @@ impl OpenCADStudio {
                 if action == NavAction::Roll {
                     drop(sel);
                     let scene = &self.tabs[i].scene;
-                    if scene.active_viewport.is_none() && scene.current_layout == "Model" {
+                    if scene.session.active_viewport.is_none() && scene.session.current_layout == "Model" {
                         scene.view_state.camera.borrow_mut().roll_by(dx * 0.005);
-                        self.tabs[i].scene.camera_generation += 1;
+                        self.tabs[i].scene.epochs.camera_generation += 1;
                     }
                     self.tabs[i]
                         .scene
@@ -217,11 +217,11 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 if action == NavAction::Orbit && constrained_from.is_none() {
-                    if self.tabs[i].scene.active_viewport.is_some() {
+                    if self.tabs[i].scene.session.active_viewport.is_some() {
                         // Orbit the floating viewport's own model view.
                         drop(sel);
                         self.tabs[i].scene.orbit_active_viewport(dx, dy);
-                        self.tabs[i].scene.camera_generation += 1;
+                        self.tabs[i].scene.epochs.camera_generation += 1;
                         self.tabs[i]
                             .scene
                             .record_nav_perf(crate::scene::NavPerfOp::Rotate, move_started);
@@ -232,7 +232,7 @@ impl OpenCADStudio {
                             .input
                             .middle_last_pos = Some(p);
                         return Task::none();
-                    } else if self.tabs[i].scene.current_layout == "Model"
+                    } else if self.tabs[i].scene.session.current_layout == "Model"
                         && self.navigation_style == crate::app::settings::NavigationStyle::Catia
                         && !self.tabs[i].orbit_mode
                     {
@@ -258,7 +258,7 @@ impl OpenCADStudio {
                                 camera.roll_by((ax * by - ay * bx).atan2(ax * bx + ay * by));
                             }
                         }
-                        self.tabs[i].scene.camera_generation += 1;
+                        self.tabs[i].scene.epochs.camera_generation += 1;
                         self.tabs[i]
                             .scene
                             .record_nav_perf(crate::scene::NavPerfOp::Rotate, move_started);
@@ -269,7 +269,7 @@ impl OpenCADStudio {
                             .input
                             .middle_last_pos = Some(p);
                         return Task::none();
-                    } else if self.tabs[i].scene.current_layout == "Model" {
+                    } else if self.tabs[i].scene.session.current_layout == "Model" {
                         if sel.orbit.pivot.is_none() {
                             let scene = &self.tabs[i].scene;
                             let bounds = scene.active_model_tile_bounds(vp_size.0, vp_size.1);
@@ -290,7 +290,7 @@ impl OpenCADStudio {
                         drop(sel);
                         self.tabs[i].scene.refresh_projection_bounds();
                         self.tabs[i].scene.view_state.camera.borrow_mut().orbit(dx, dy, pivot);
-                        self.tabs[i].scene.camera_generation += 1;
+                        self.tabs[i].scene.epochs.camera_generation += 1;
                         self.tabs[i]
                             .scene
                             .record_nav_perf(crate::scene::NavPerfOp::Rotate, move_started);
@@ -409,7 +409,7 @@ impl OpenCADStudio {
                 }
             };
             let all_wires =
-                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.active_viewport) {
+                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
                     self.tabs[i]
                         .scene
                         .model_wires_for_viewport_arc(h, bounds.height)
@@ -636,7 +636,7 @@ impl OpenCADStudio {
                         .filter_map(|&handle| {
                             self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .get_entity(handle)
                                 .cloned()
                                 .map(|entity| (handle, entity))
@@ -646,7 +646,7 @@ impl OpenCADStudio {
                 self.capture_grip_history_originals(i, &edited_handles);
                 init_mark("history-originals");
                 for &handle in &preview_handles {
-                    if !self.tabs[i].scene.meshes.contains_key(&handle) {
+                    if !self.tabs[i].scene.models.meshes.contains_key(&handle) {
                         self.tabs[i].scene.previews.preview_hidden.insert(handle);
                     }
                 }
@@ -713,7 +713,7 @@ impl OpenCADStudio {
             // `hit_test_wires` — snap against the set directly, no clone
             // and no self-snap.
             let all_wires =
-                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.active_viewport) {
+                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
                     self.tabs[i]
                         .scene
                         .model_wires_for_viewport_arc(h, bounds.height)
@@ -1129,7 +1129,7 @@ impl OpenCADStudio {
                                 <= 1.0e-9 * value.abs().max(origin_value.abs()).max(1.0)
                         });
                         if let Some(current) =
-                            self.tabs[i].scene.document.get_entity_mut(grip.handle)
+                            self.tabs[i].scene.session.document.get_entity_mut(grip.handle)
                         {
                             // Some radius/parallel positions have no geometric
                             // solution. Their entity edit is deliberately a
@@ -1169,7 +1169,7 @@ impl OpenCADStudio {
                 let Some(original) = original else {
                     continue;
                 };
-                let Some(current) = self.tabs[i].scene.document.get_entity_mut(handle) else {
+                let Some(current) = self.tabs[i].scene.session.document.get_entity_mut(handle) else {
                     continue;
                 };
                 if crate::scene::view::dispatch::refit_arc_grips(current, &original, &edits)
@@ -1187,7 +1187,7 @@ impl OpenCADStudio {
                         .iter()
                         .find(|(handle, _)| *handle == target.handle)
                         .map(|(_, entity)| entity)?;
-                    let current = self.tabs[i].scene.document.get_entity(target.handle)?;
+                    let current = self.tabs[i].scene.session.document.get_entity(target.handle)?;
                     added_arc_bulge(original, current, target.grip_id)
                         .map(|bulge| (target.handle, target.grip_id, bulge))
                 })
@@ -1199,12 +1199,12 @@ impl OpenCADStudio {
                     .find(|(original_handle, _)| *original_handle == handle)
                     .map(|(_, entity)| entity.clone());
                 if let (Some(original), Some(current)) =
-                    (original, self.tabs[i].scene.document.get_entity_mut(handle))
+                    (original, self.tabs[i].scene.session.document.get_entity_mut(handle))
                 {
                     *current = original;
                 }
             }
-            self.tabs[i].scene.table_fill_drag = None;
+            self.tabs[i].scene.table_edit.table_fill_drag = None;
             for (handle, grip_id, apply) in actions {
                 let fill_point = match &apply {
                     GripApply::Absolute(point) => Some(*point),
@@ -1234,12 +1234,12 @@ impl OpenCADStudio {
                                 anchor: (r0, c0),
                                 end: (r1, c1),
                             });
-                        self.tabs[i].scene.table_fill_drag = Some(handle);
+                        self.tabs[i].scene.table_edit.table_fill_drag = Some(handle);
                     }
                 }
             }
             for (handle, vertex_id, original_bulge) in refit_arc_targets {
-                if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(handle) {
+                if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                     crate::entities::lwpolyline::refit_added_arc_vertex(
                         entity,
                         vertex_id,
@@ -1252,7 +1252,7 @@ impl OpenCADStudio {
                 .grip_preview_handles
                 .iter()
                 .copied()
-                .filter(|handle| self.tabs[i].scene.meshes.contains_key(handle))
+                .filter(|handle| self.tabs[i].scene.models.meshes.contains_key(handle))
                 .map(|handle| (handle, crate::scene::ChangeKind::Modified))
                 .collect();
             if !mesh_changes.is_empty() {
@@ -1340,7 +1340,7 @@ impl OpenCADStudio {
             // Only history-driven targets: a plain curve grip need not sit at
             // the cursor (a circle quadrant is rebuilt at the new radius on its
             // own axis), and rebasing it would drop the cursor offset (#3187).
-            let document = &self.tabs[i].scene.document;
+            let document = &self.tabs[i].scene.session.document;
             let refreshed_targets: Vec<_> = self.tabs[i]
                 .selected_grip_handles
                 .iter()
@@ -1437,7 +1437,7 @@ impl OpenCADStudio {
             };
             self.snapper.grid_spacing = grid_spacing;
             let all_wires =
-                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.active_viewport) {
+                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
                     self.tabs[i]
                         .scene
                         .model_wires_for_viewport_arc(h, bounds.height)
@@ -1497,7 +1497,7 @@ impl OpenCADStudio {
                 point: p,
                 tile_size: vp_size,
                 tab: i,
-                camera_generation: self.tabs[i].scene.camera_generation,
+                camera_generation: self.tabs[i].scene.epochs.camera_generation,
             });
         } else {
             // Suppress the rollover during a command or a drag.
@@ -1521,7 +1521,7 @@ impl OpenCADStudio {
         // below to preserve their authoritative constraint resolution. Ortho
         // and Polar constraints take the fast path when none of those special
         // constraints are active.
-        let fast_point = (self.tabs[i].scene.current_layout == "Model" || edit_cam.is_some())
+        let fast_point = (self.tabs[i].scene.session.current_layout == "Model" || edit_cam.is_some())
             && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                 !command.needs_entity_pick()
                     && !command.needs_structure_point_pick()
@@ -1583,7 +1583,7 @@ impl OpenCADStudio {
             // index; the full settled/click pass remains authoritative.
             let snap = if run_discrete_preview {
                 let all_wires = if let (Some(_), Some(handle)) =
-                    (&edit_cam, self.tabs[i].scene.active_viewport)
+                    (&edit_cam, self.tabs[i].scene.session.active_viewport)
                 {
                     self.tabs[i]
                         .scene
@@ -1810,7 +1810,7 @@ impl OpenCADStudio {
 
             let hit_test_started = perf_move.then(Instant::now);
             let all_wires =
-                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.active_viewport) {
+                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
                     self.tabs[i]
                         .scene
                         .model_wires_for_viewport_arc(h, bounds.height)
@@ -2259,7 +2259,7 @@ impl OpenCADStudio {
             // the click and shift the returned wires back to the
             // offset-relative frame the renderer expects (model space
             // only; paper-space entities use sheet coordinates).
-            let wo_local = if self.tabs[i].scene.current_layout == "Model" {
+            let wo_local = if self.tabs[i].scene.session.current_layout == "Model" {
                 [0.0_f64; 3]
             } else {
                 [0.0; 3]
@@ -2362,7 +2362,7 @@ impl OpenCADStudio {
                         live_deferred,
                     ));
                     if !cmd.preview_wires_replace_entities() {
-                        let entities = cmd.preview_entities(&tab.scene.document, effective);
+                        let entities = cmd.preview_entities(&tab.scene.session.document, effective);
                         p.extend(tab.scene.wires_for_entities(&entities));
                     }
                 }
@@ -2391,7 +2391,7 @@ impl OpenCADStudio {
                     view_rot,
                     eye,
                     bounds,
-                    self.tabs[i].scene.document.header.lineweight_display,
+                    self.tabs[i].scene.session.document.header.lineweight_display,
                     pick_aperture,
                     &self.tabs[i].scene.draw_depth_map(),
                 )
@@ -2457,7 +2457,7 @@ impl OpenCADStudio {
                 if wants_entity {
                     if let Some(entity) = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .get_entity(hover_handle)
                         .cloned()
                     {
@@ -2520,7 +2520,7 @@ impl OpenCADStudio {
                         view_rot,
                         eye,
                         bounds,
-                        self.tabs[i].scene.document.header.lineweight_display,
+                        self.tabs[i].scene.session.document.header.lineweight_display,
                         crate::ui::overlay::pick_box_aperture_px(self.pick_box),
                         &self.tabs[i].scene.draw_depth_map(),
                     )
@@ -2606,7 +2606,7 @@ impl OpenCADStudio {
                     // STRETCH replaces its source entities while the pointer moves.
                     // Without the edited-entity overlay, its source hide-set makes
                     // the selected lines disappear until the final click.
-                    let entities = cmd.preview_entities(&tab.scene.document, effective);
+                    let entities = cmd.preview_entities(&tab.scene.session.document, effective);
                     wires.extend(tab.scene.wires_for_entities(&entities));
                     wires
                 } else {
@@ -2850,7 +2850,7 @@ impl OpenCADStudio {
         if perf_move && move_ms >= 10.0 {
             let mode = if self.tabs[i].active_cmd.is_some() {
                 "command"
-            } else if self.tabs[i].scene.active_viewport.is_some() {
+            } else if self.tabs[i].scene.session.active_viewport.is_some() {
                 "MSPACE"
             } else {
                 "idle"

@@ -43,7 +43,7 @@ fn carrier(source: Handle) -> EntityType {
 }
 
 fn carrier_y(scene: &Scene, handle: Handle) -> f64 {
-    let Some(EntityType::Line(line)) = scene.document.get_entity(handle) else {
+    let Some(EntityType::Line(line)) = scene.session.document.get_entity(handle) else {
         panic!("carrier is not a line");
     };
     assert!(
@@ -60,7 +60,7 @@ fn index_finds_marks_when_their_circle_moves() {
     let mark = scene.add_entity(carrier(source));
     assert!((carrier_y(&scene, mark) - 10.0).abs() < 1e-9);
 
-    let Some(EntityType::Circle(circle)) = scene.document.get_entity_mut(source) else {
+    let Some(EntityType::Circle(circle)) = scene.session.document.get_entity_mut(source) else {
         panic!("source is not a circle");
     };
     circle.center.y = 20.0;
@@ -76,7 +76,7 @@ fn index_picks_up_a_mark_added_after_it_was_built() {
     let source = scene.add_entity(source_circle());
     let early = scene.add_entity(carrier(source));
 
-    let Some(EntityType::Circle(circle)) = scene.document.get_entity_mut(source) else {
+    let Some(EntityType::Circle(circle)) = scene.session.document.get_entity_mut(source) else {
         panic!("source is not a circle");
     };
     circle.center.y = 12.0;
@@ -87,13 +87,13 @@ fn index_picks_up_a_mark_added_after_it_was_built() {
     );
 
     let pasted = scene
-        .document
+        .session.document
         .add_entity(carrier(source))
         .unwrap_or(Handle::NULL);
     assert!(!pasted.is_null());
     scene.bump_entities(&[(pasted, ChangeKind::Added)]);
 
-    let Some(EntityType::Circle(circle)) = scene.document.get_entity_mut(source) else {
+    let Some(EntityType::Circle(circle)) = scene.session.document.get_entity_mut(source) else {
         panic!("source is not a circle");
     };
     circle.center.y = 20.0;

@@ -9,7 +9,7 @@ const NAME: &str = "DIMLAYER";
 impl OpenCADStudio {
     /// DIMLAYER of drawing `i`, `None` for the current layer.
     pub(crate) fn dim_layer(&self, i: usize) -> Option<String> {
-        crate::io::drawing_variable(&self.tabs[i].scene.document, NAME)
+        crate::io::drawing_variable(&self.tabs[i].scene.session.document, NAME)
             .map(|layer| layer.trim().to_string())
             .filter(|layer| !layer.is_empty() && layer != ".")
     }
@@ -19,11 +19,11 @@ impl OpenCADStudio {
             "" | "." => ".",
             other => other,
         };
-        let current = crate::io::drawing_variable(&self.tabs[i].scene.document, NAME);
+        let current = crate::io::drawing_variable(&self.tabs[i].scene.session.document, NAME);
         if current.as_deref().unwrap_or(".") == value {
             return;
         }
-        crate::io::set_drawing_variable(&mut self.tabs[i].scene.document, NAME, value);
+        crate::io::set_drawing_variable(&mut self.tabs[i].scene.session.document, NAME, value);
         self.tabs[i].dirty = true;
     }
 

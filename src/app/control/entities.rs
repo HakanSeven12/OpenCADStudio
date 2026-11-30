@@ -195,7 +195,7 @@ impl OpenCADStudio {
             .filter(|v| !v.is_empty())
             .ok_or_else(|| failure("entities_required", "Supply entities:[{type:…},…]"))?;
         let built: Vec<document::EntityType> = {
-            let document = &self.tabs[self.active_tab].scene.document;
+            let document = &self.tabs[self.active_tab].scene.session.document;
             list.iter()
                 .map(|spec| build_entity(spec, Some(document)))
                 .collect::<Parsed<_>>()?
@@ -205,9 +205,9 @@ impl OpenCADStudio {
         // interactive insert path refuses the same cycle.
         {
             let scene = &self.tabs[self.active_tab].scene;
-            if let Some(container) = scene.block_edit_block.and_then(|definition| {
+            if let Some(container) = scene.block_edit.block_edit_block.and_then(|definition| {
                 scene
-                    .document
+                    .session.document
                     .block_records
                     .iter()
                     .find(|record| record.handle == definition)
@@ -216,7 +216,7 @@ impl OpenCADStudio {
                 for entity in &built {
                     if let document::EntityType::Insert(insert) = entity {
                         if crate::scene::block_service::would_create_cycle(
-                            &scene.document,
+                            &scene.session.document,
                             &container,
                             &insert.block_name,
                         ) {
@@ -240,7 +240,7 @@ impl OpenCADStudio {
         // entities.
         let mut layers_created = Vec::new();
         {
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             for entity in &built {
                 let layer = entity.common().layer.clone();
                 if layer.is_empty() || document.layers.contains(&layer) {
@@ -339,7 +339,7 @@ impl OpenCADStudio {
         }
 
         let i = self.active_tab;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let layer = req
             .get("layer")
             .map(|value| resolve_layer(document, value))
@@ -522,7 +522,7 @@ impl OpenCADStudio {
         let mut seen = std::collections::HashSet::new();
         handles.retain(|h| seen.insert(*h));
         let i = self.active_tab;
-        require_existing(&self.tabs[i].scene.document, &handles)?;
+        require_existing(&self.tabs[i].scene.session.document, &handles)?;
         self.push_undo_snapshot(i, "ENTITIESDELETE");
         self.tabs[i].scene.erase_entities(&handles);
         // What the erase left in the drawing, and why.
@@ -530,7 +530,7 @@ impl OpenCADStudio {
         let skipped: Vec<Value> = handles
             .iter()
             .filter_map(|&h| {
-                let entity = scene.document.get_entity(h)?;
+                let entity = scene.session.document.get_entity(h)?;
                 let reason = if scene.is_layer_locked(h) {
                     "locked"
                 } else if scene.is_reference_only(h) || scene.native_edit_disabled(h) {
@@ -565,7 +565,7 @@ impl OpenCADStudio {
             .trim()
             .to_ascii_lowercase();
         let i = self.active_tab;
-        require_existing(&self.tabs[i].scene.document, &handles)?;
+        require_existing(&self.tabs[i].scene.session.document, &handles)?;
         if !matches!(
             action.as_str(),
             "move" | "copy" | "rotate" | "scale" | "mirror" | "array"
@@ -760,10 +760,10 @@ impl OpenCADStudio {
         }
         let values = parse_xdata_values(req)?;
         let i = self.active_tab;
-        require_existing(&self.tabs[i].scene.document, &handles)?;
+        require_existing(&self.tabs[i].scene.session.document, &handles)?;
         self.push_undo_snapshot(i, "XDATASET");
         {
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             for handle in &handles {
                 crate::scene::view::dispatch::set_entity_xdata(
                     document,
@@ -787,10 +787,10 @@ impl OpenCADStudio {
         };
         let app = req["app"].as_str().unwrap_or("");
         let i = self.active_tab;
-        if let Err(error) = require_existing(&self.tabs[i].scene.document, &handles) {
+        if let Err(error) = require_existing(&self.tabs[i].scene.session.document, &handles) {
             return error;
         }
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let items: Vec<Value> = handles
             .iter()
             .filter_map(|handle| {
@@ -837,7 +837,7 @@ impl OpenCADStudio {
             base
         };
         let i = self.active_tab;
-        require_existing(&self.tabs[i].scene.document, &handles)?;
+        require_existing(&self.tabs[i].scene.session.document, &handles)?;
 
         // World → block space translates `base` onto the block origin; the
         // inverse places the Insert so entities keep their world position.
@@ -918,7 +918,7 @@ impl OpenCADStudio {
         }
         let handles = hex_handles(req, "handles")?;
         let i = self.active_tab;
-        require_existing(&self.tabs[i].scene.document, &handles)?;
+        require_existing(&self.tabs[i].scene.session.document, &handles)?;
         if req["highlight"].as_bool().unwrap_or(true) {
             let scene = &mut self.tabs[i].scene;
             scene.deselect_all();
@@ -940,13 +940,13 @@ impl OpenCADStudio {
 /// `*`-prefixed layout records are rejected by the callers. Returns the
 /// number of entities erased.
 pub(crate) fn erase_block_definition(scene: &mut crate::scene::Scene, name: &str) -> usize {
-    let Some(record) = scene.document.block_records.get(name) else {
+    let Some(record) = scene.session.document.block_records.get(name) else {
         return 0;
     };
     let owner = record.handle;
     let block_markers = [record.block_entity_handle, record.block_end_handle];
     let mut victims: Vec<document::Handle> = scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| {
             entity.common().owner_handle == owner
@@ -960,7 +960,7 @@ pub(crate) fn erase_block_definition(scene: &mut crate::scene::Scene, name: &str
         .collect();
     victims.extend_from_slice(&block_markers);
     scene.erase_entities(&victims);
-    scene.document.block_records.remove(name);
+    scene.session.document.block_records.remove(name);
     victims.len()
 }
 

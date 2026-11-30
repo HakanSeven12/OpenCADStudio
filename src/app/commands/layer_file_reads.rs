@@ -227,7 +227,7 @@ mod tests {
     fn has_state(app: &OpenCADStudio, name: &str) -> bool {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layer_state(name)
             .is_some()
     }

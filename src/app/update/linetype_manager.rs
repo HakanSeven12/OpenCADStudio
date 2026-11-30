@@ -24,7 +24,7 @@ impl OpenCADStudio {
     fn selected_linetype(&self) -> Option<&LineType> {
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .line_types
             .get(&self.linetype_selected)
     }
@@ -37,7 +37,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn linetype_is_locked(&self, name: &str) -> bool {
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .line_types
             .get(name)
             .is_some_and(is_locked)
@@ -54,7 +54,7 @@ impl OpenCADStudio {
         let Some(pattern) = self.linetype_draft.pattern() else {
             return Some(crate::t!("Lengths must be positive numbers."));
         };
-        let document = &self.tabs[self.active_tab].scene.document;
+        let document = &self.tabs[self.active_tab].scene.session.document;
         service::plan_modify(
             document,
             &self.linetype_selected,
@@ -67,7 +67,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn load_linetype_bufs(&mut self, i: usize) {
         let scene = &self.tabs[i].scene;
-        let document = &scene.document;
+        let document = &scene.session.document;
         let usage = service::LinetypeUsage::of(document);
         self.linetype_counts = document
             .line_types
@@ -96,9 +96,9 @@ impl OpenCADStudio {
             let (msltscale, psltscale) =
                 (self.linetype_draft.msltscale, self.linetype_draft.psltscale);
             let scene = &mut self.tabs[i].scene;
-            scene.document.header.linetype_scale = ltscale;
-            scene.document.header.current_entity_linetype_scale = celtscale;
-            scene.document.header.paper_space_linetype_scaling = psltscale;
+            scene.session.document.header.linetype_scale = ltscale;
+            scene.session.document.header.current_entity_linetype_scale = celtscale;
+            scene.session.document.header.paper_space_linetype_scaling = psltscale;
             if scene.model_linetype_scaling() != msltscale {
                 scene.set_model_linetype_scaling(msltscale);
             }
@@ -109,7 +109,7 @@ impl OpenCADStudio {
         let Some(pattern) = self.linetype_draft.pattern() else {
             return;
         };
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let Ok(updated) = service::plan_modify(
             document,
             &self.linetype_selected,
@@ -119,14 +119,14 @@ impl OpenCADStudio {
             return;
         };
         if document.line_types.get(&updated.name) != Some(&updated) {
-            service::apply_modify(&mut self.tabs[i].scene.document, updated);
+            service::apply_modify(&mut self.tabs[i].scene.session.document, updated);
         }
     }
 
     /// The list: each linetype's use count and lock. "Styles in use" keeps
     /// the used ones, the current and the selected.
     pub(in crate::app) fn linetype_list(&self) -> (Vec<String>, Vec<StyleRow>) {
-        let document = &self.tabs[self.active_tab].scene.document;
+        let document = &self.tabs[self.active_tab].scene.session.document;
         let current = &document.header.current_linetype_name;
         self.style_names(StyleKind::Linetype)
             .into_iter()
@@ -213,7 +213,7 @@ impl OpenCADStudio {
         let names = self.style_names(StyleKind::Linetype);
         let current = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_linetype_name
             .clone();
@@ -241,7 +241,7 @@ impl OpenCADStudio {
     fn linetype_set_current(&mut self) {
         let i = self.active_tab;
         let name = self.linetype_selected.clone();
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         let handle = if service::is_builtin(&name) && !name.eq_ignore_ascii_case("Continuous") {
             document::types::Handle::NULL
         } else {

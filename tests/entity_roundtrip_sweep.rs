@@ -53,9 +53,9 @@ fn differing_field(report: &str) -> String {
 fn difference(entity: &EntityType, ext: &str) -> Option<String> {
     let mut scene = Scene::new();
     let handle = scene.add_entity(entity.clone());
-    let stored = scene.document.get_entity(handle).expect("the entity");
+    let stored = scene.session.document.get_entity(handle).expect("the entity");
     let before = describe(stored);
-    let reloaded = match roundtrip(&scene.document, ext) {
+    let reloaded = match roundtrip(&scene.session.document, ext) {
         Ok(document) => document,
         Err(error) => return Some(format!("({error})")),
     };

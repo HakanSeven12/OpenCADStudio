@@ -39,7 +39,7 @@ impl OpenCADStudio {
     /// attribute but the constant ones, each under its prompt.
     pub(in crate::app) fn open_attribute_value_form(&mut self, handle: document::Handle) {
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let Some(document::EntityType::Insert(ins)) = doc.get_entity(handle) else {
             return;
         };
@@ -86,7 +86,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "ATTEDIT");
         let mut changed = false;
         if let Some(document::EntityType::Insert(ins)) =
-            self.tabs[i].scene.document.get_entity_mut(handle)
+            self.tabs[i].scene.session.document.get_entity_mut(handle)
         {
             for (index, row) in indices.into_iter().zip(rows) {
                 if let Some(a) = ins.attributes.get_mut(index) {

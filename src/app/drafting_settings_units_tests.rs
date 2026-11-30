@@ -11,7 +11,7 @@ fn app_with_units(lunits: i16, luprec: i16) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    let header = &mut app.tabs[i].scene.document.header;
+    let header = &mut app.tabs[i].scene.session.document.header;
     header.linear_unit_format = lunits;
     header.linear_unit_precision = luprec;
     app
@@ -71,7 +71,7 @@ fn a_decimal_drawing_shows_the_spacings_at_its_precision() {
     let mut app = app_with_units(2, 2);
     // DIMZIN 0: no trailing zeros are dropped, so LUPREC shows.
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.dim_zero_suppression = 0;
+    app.tabs[i].scene.session.document.header.dim_zero_suppression = 0;
     set_spacings(&mut app, 10.0, (2.5, 2.5));
     let state = open_dialog(&mut app);
     assert_eq!(state.snap_x_input, "10.00");

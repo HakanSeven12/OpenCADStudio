@@ -18,13 +18,13 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
     let selected = app.tabs[i].layers.selected_multi.clone();
     let alpha = app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ALPHA")
         .unwrap()
         .color;
-    let old = app.tabs[i].scene.document.layers.get("ZULU").unwrap().color;
-    let creation = app.tabs[i].scene.document.header.current_entity_color;
+    let old = app.tabs[i].scene.session.document.layers.get("ZULU").unwrap().color;
+    let creation = app.tabs[i].scene.session.document.header.current_entity_color;
     let mut line = document::entities::Line::new();
     line.common.color = Color::Index(2);
     line.common.layer = "ZULU".into();
@@ -32,19 +32,19 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
         .scene
         .add_entity(document::EntityType::Line(line));
     app.tabs[i].scene.select_entity(handle, true);
-    let epoch = app.tabs[i].scene.geometry_epoch;
+    let epoch = app.tabs[i].scene.epochs.geometry_epoch;
     let _ = app.update(Message::Ribbon(RibbonMsg::LayerColorChanged {
         layer: "ZULU".into(),
         color: Color::Index(1),
     }));
     assert_eq!(
-        app.tabs[i].scene.document.layers.get("ZULU").unwrap().color,
+        app.tabs[i].scene.session.document.layers.get("ZULU").unwrap().color,
         Color::Index(1)
     );
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("ALPHA")
             .unwrap()
@@ -55,7 +55,7 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common()
@@ -63,19 +63,19 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
         Color::Index(2)
     );
     assert_eq!(
-        app.tabs[i].scene.document.header.current_entity_color,
+        app.tabs[i].scene.session.document.header.current_entity_color,
         creation
     );
-    assert!(app.tabs[i].scene.geometry_epoch > epoch);
+    assert!(app.tabs[i].scene.epochs.geometry_epoch > epoch);
     assert_eq!(app.tabs[i].recent_colors.first(), Some(&Color::Index(1)));
     app.undo_active_tab();
     assert_eq!(
-        app.tabs[i].scene.document.layers.get("ZULU").unwrap().color,
+        app.tabs[i].scene.session.document.layers.get("ZULU").unwrap().color,
         old
     );
     app.redo_active_tab();
     assert_eq!(
-        app.tabs[i].scene.document.layers.get("ZULU").unwrap().color,
+        app.tabs[i].scene.session.document.layers.get("ZULU").unwrap().color,
         Color::Index(1)
     );
     let history = app.tabs[i].history.undo_stack.len();
@@ -100,7 +100,7 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
         },
         Some("TEST$Color".into()),
     ));
-    let layer = app.tabs[i].scene.document.layers.get("ZULU").unwrap();
+    let layer = app.tabs[i].scene.session.document.layers.get("ZULU").unwrap();
     assert_eq!(
         layer.color,
         Color::Rgb {
@@ -114,7 +114,7 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("ALPHA")
             .unwrap()
@@ -175,7 +175,7 @@ fn layer_toggle_visible_targets_layer_by_name_after_resort() {
     assert!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("ZULU")
             .unwrap()
@@ -210,7 +210,7 @@ fn layer_rename_commit_follows_name_across_resort() {
         "old name must be gone, got {names:?}"
     );
     assert!(
-        app.tabs[i].scene.document.layers.contains("ZULU_NEW"),
+        app.tabs[i].scene.session.document.layers.contains("ZULU_NEW"),
         "document must follow the rename"
     );
 }
@@ -221,12 +221,12 @@ fn layer_rename_commit_follows_name_across_resort() {
 fn layer_manager_guards_current_frozen_and_protected_layers() {
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    let current = app.tabs[i].scene.document.header.current_layer_name.clone();
+    let current = app.tabs[i].scene.session.document.header.current_layer_name.clone();
     let _ = app.update(Message::Layer(LayerMsg::ToggleFreeze(current.clone())));
     assert!(
         !app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get(&current)
             .unwrap()
@@ -237,7 +237,7 @@ fn layer_manager_guards_current_frozen_and_protected_layers() {
     let _ = app.update(Message::Layer(LayerMsg::ToggleFreeze("ZULU".to_string())));
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ZULU")
         .unwrap()
@@ -246,21 +246,21 @@ fn layer_manager_guards_current_frozen_and_protected_layers() {
     app.tabs[i].layers.selected = Some(zulu);
     let _ = app.on_layer_set_current();
     assert_eq!(
-        app.tabs[i].scene.document.header.current_layer_name,
+        app.tabs[i].scene.session.document.header.current_layer_name,
         current
     );
 
     for name in ["Defpoints", "XREF|WALLS"] {
         let mut layer = document::tables::layer::Layer::new(name);
-        layer.handle = app.tabs[i].scene.document.allocate_handle();
-        let _ = app.tabs[i].scene.document.layers.add(layer);
+        layer.handle = app.tabs[i].scene.session.document.allocate_handle();
+        let _ = app.tabs[i].scene.session.document.layers.add(layer);
         app.sync_layer_panel(i);
         let idx = app.layer_panel_index(i, name).unwrap();
         app.tabs[i].layers.selected = Some(idx);
         app.tabs[i].layers.selected_multi = vec![idx];
         let _ = app.on_layer_delete();
         assert!(
-            app.tabs[i].scene.document.layers.contains(name),
+            app.tabs[i].scene.session.document.layers.contains(name),
             "{name} kept"
         );
     }
@@ -291,7 +291,7 @@ fn layer_rename_commit_deleted_layer_is_noop() {
         "no-op commit must not push undo"
     );
     assert!(
-        !app.tabs[i].scene.document.layers.contains("NEW"),
+        !app.tabs[i].scene.session.document.layers.contains("NEW"),
         "nothing must be renamed"
     );
 }
@@ -307,7 +307,7 @@ fn layer_rename_commit_empty_name_is_noop() {
     let _ = app.update(Message::Layer(LayerMsg::RenameCommit));
     assert!(app.tabs[i].layers.editing.is_none(), "edit must clear");
     assert!(
-        app.tabs[i].scene.document.layers.contains("ZULU"),
+        app.tabs[i].scene.session.document.layers.contains("ZULU"),
         "blank commit must not rename"
     );
     assert_eq!(
@@ -480,7 +480,7 @@ fn layer_rename_to_a_taken_name_says_why_and_stays_open() {
         "field stays open"
     );
     assert_eq!(app.tabs[i].layers.edit_buf, "alpha", "with what was typed");
-    assert!(app.tabs[i].scene.document.layers.contains("ZULU"));
+    assert!(app.tabs[i].scene.session.document.layers.contains("ZULU"));
     assert_eq!(app.tabs[i].history.undo_stack.len(), before, "no undo step");
     // Esc gives up: the old name stays and the field closes.
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
@@ -496,7 +496,7 @@ fn layer_rename_to_a_taken_name_says_why_and_stays_open() {
             app.command_line.last_error.is_some(),
             "{layer} → {typed} refused"
         );
-        assert!(app.tabs[i].scene.document.layers.contains(layer));
+        assert!(app.tabs[i].scene.session.document.layers.contains(layer));
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     }
     // A click elsewhere after a refused name keeps the old one and moves on.
@@ -504,7 +504,7 @@ fn layer_rename_to_a_taken_name_says_why_and_stays_open() {
     let _ = app.update(Message::Layer(LayerMsg::RenameEdit("ALPHA".to_string())));
     let _ = app.update(Message::Layer(LayerMsg::RenameFocus(None)));
     assert!(app.tabs[i].layers.editing.is_none());
-    assert!(app.tabs[i].scene.document.layers.contains("ZULU"));
+    assert!(app.tabs[i].scene.session.document.layers.contains("ZULU"));
 }
 
 #[test]
@@ -601,15 +601,15 @@ fn layer_row_menu_acts_on_the_row_or_the_selection_it_is_in() {
         LayerMenuAction::SelectObjects,
     )));
     assert_eq!(selected(&app), ["ZULU"]);
-    assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
-    assert!(app.tabs[i].scene.selection_set.selected.contains(&on_zulu));
+    assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
+    assert!(app.tabs[i].scene.session.selection_set.selected.contains(&on_zulu));
     // Select All / Deselect All left the menu (Ctrl+A and Esc do them).
     let _ = app.update(Message::Layer(LayerMsg::Menu(
         "ALPHA".into(),
         LayerMenuAction::SetCurrent,
     )));
     assert_eq!(
-        app.tabs[i].scene.document.header.current_layer_name,
+        app.tabs[i].scene.session.document.header.current_layer_name,
         "ALPHA"
     );
 }
@@ -619,7 +619,7 @@ fn a_new_layer_takes_the_selected_layers_look() {
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
     {
-        let zulu = app.tabs[i].scene.document.layers.get_mut("ZULU").unwrap();
+        let zulu = app.tabs[i].scene.session.document.layers.get_mut("ZULU").unwrap();
         zulu.color = document::types::Color::Index(3);
         zulu.line_type = "HIDDEN".into();
         zulu.is_plottable = false;
@@ -628,7 +628,7 @@ fn a_new_layer_takes_the_selected_layers_look() {
     let _ = app.update(Message::Layer(LayerMsg::Select("ZULU".into())));
     let _ = app.on_layer_new();
     let name = app.tabs[i].layers.edit_buf.clone();
-    let layer = app.tabs[i].scene.document.layers.get(&name).unwrap();
+    let layer = app.tabs[i].scene.session.document.layers.get(&name).unwrap();
     assert_eq!(layer.color, document::types::Color::Index(3));
     assert_eq!(layer.line_type, "HIDDEN");
     assert!(!layer.is_plottable);
@@ -647,15 +647,15 @@ fn a_new_layer_can_start_frozen_in_every_viewport() {
     app.tabs[i].layers.selected_multi.clear();
     let _ = app.update(Message::Layer(LayerMsg::NewVpFrozen));
     let name = app.tabs[i].layers.edit_buf.clone();
-    let handle = app.tabs[i].scene.document.layers.get(&name).unwrap().handle;
-    let Some(document::EntityType::Viewport(vp)) = app.tabs[i].scene.document.get_entity(viewport)
+    let handle = app.tabs[i].scene.session.document.layers.get(&name).unwrap().handle;
+    let Some(document::EntityType::Viewport(vp)) = app.tabs[i].scene.session.document.get_entity(viewport)
     else {
         panic!("the viewport stays");
     };
     assert!(vp.frozen_layers.contains(&handle));
     app.undo_active_tab();
     assert!(
-        !app.tabs[i].scene.document.layers.contains(&name),
+        !app.tabs[i].scene.session.document.layers.contains(&name),
         "one undo step"
     );
 }
@@ -689,12 +689,12 @@ fn layer_object_counts_follow_the_drawing() {
     let _ = app.tabs[i].scene.add_entity(line_on("zulu"));
     // One more inside a block definition.
     let mut block = document::tables::BlockRecord::new("DOOR");
-    block.handle = app.tabs[i].scene.document.allocate_handle();
+    block.handle = app.tabs[i].scene.session.document.allocate_handle();
     let owner = block.handle;
-    let _ = app.tabs[i].scene.document.block_records.add(block);
+    let _ = app.tabs[i].scene.session.document.block_records.add(block);
     let mut inside = line_on("ZULU");
     inside.common_mut().owner_handle = owner;
-    let _ = app.tabs[i].scene.document.add_entity(inside);
+    let _ = app.tabs[i].scene.session.document.add_entity(inside);
     app.tabs[i].scene.bump_geometry();
     let _ = app.update(Message::Layer(LayerMsg::Sort(LayerSortCol::Name)));
     assert_eq!(
@@ -702,7 +702,7 @@ fn layer_object_counts_follow_the_drawing() {
         (3, 1)
     );
     assert_eq!(row(&app, "ALPHA").objects, 0);
-    let _ = app.tabs[i].scene.document.remove_entity(first);
+    let _ = app.tabs[i].scene.session.document.remove_entity(first);
     app.tabs[i].scene.bump_geometry();
     let _ = app.update(Message::Layer(LayerMsg::Sort(LayerSortCol::Name)));
     assert_eq!(
@@ -740,8 +740,8 @@ fn filter_tree_nodes_choose_the_rows() {
         .add_entity(document::EntityType::Line(line));
     app.tabs[i].scene.bump_geometry();
     let mut xref = document::tables::Layer::new("SITE|ROAD");
-    xref.handle = app.tabs[i].scene.document.allocate_handle();
-    let _ = app.tabs[i].scene.document.layers.add(xref);
+    xref.handle = app.tabs[i].scene.session.document.allocate_handle();
+    let _ = app.tabs[i].scene.session.document.layers.add(xref);
     app.sync_layer_panel(i);
     let _ = app.update(Message::Layer(LayerMsg::Show(TreeNode::Used)));
     assert_eq!(shown(&app), ["ZULU"]);
@@ -786,7 +786,7 @@ fn layer_filters_in_the_drawing_nested_saved_from_search() {
     let _ = app.run_command_line("LAYERFILTER NEW LETTERS A*,Z*");
     let stored = |app: &OpenCADStudio| {
         crate::app::layer_filter_store::stored_layer_filters(
-            &app.tabs[app.active_tab].scene.document,
+            &app.tabs[app.active_tab].scene.session.document,
         )
     };
     assert_eq!(stored(&app).len(), 1, "kept in the drawing");
@@ -1065,14 +1065,14 @@ fn layer_filter_from_the_editor_and_the_node_menu() {
     let _ = app.update(Message::Layer(LayerMsg::TreeAction(node.clone(), TreeAction::Freeze)));
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ZULU")
         .unwrap()
         .is_frozen());
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ALPHA")
         .unwrap()
@@ -1110,14 +1110,14 @@ fn layerp_steps_back_through_layer_changes() {
     let _ = app.run_command_line("LAYERP");
     assert!(!app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ALPHA")
         .unwrap()
         .is_locked());
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ZULU")
         .unwrap()
@@ -1125,12 +1125,12 @@ fn layerp_steps_back_through_layer_changes() {
     let _ = app.run_command_line("LAYERP");
     assert!(!app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ZULU")
         .unwrap()
         .is_frozen());
-    assert!(app.tabs[i].scene.document.get_entity(line).is_some());
+    assert!(app.tabs[i].scene.session.document.get_entity(line).is_some());
     app.command_line.last_error = None;
     let before = app.command_line.history.len();
     let _ = app.run_command_line("LAYERP");
@@ -1142,7 +1142,7 @@ fn layerp_steps_back_through_layer_changes() {
     app.undo_active_tab();
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ZULU")
         .unwrap()
@@ -1178,7 +1178,7 @@ fn layer_manager_and_drawing_work_together() {
     assert!(lit.contains(&on_zulu) && !lit.contains(&on_alpha));
     assert_eq!(app.tabs[i].layers.highlighted, 1);
     assert!(
-        app.tabs[i].scene.selection_set.selected.is_empty(),
+        app.tabs[i].scene.session.selection_set.selected.is_empty(),
         "showing doesn't select"
     );
     // Two eyes light both layers; the eye of ZULU off leaves ALPHA.
@@ -1216,11 +1216,11 @@ fn layer_manager_and_drawing_work_together() {
         "ALPHA".into(),
         LayerMenuAction::MergeHere,
     )));
-    assert!(!app.tabs[i].scene.document.layers.contains("ZULU"));
+    assert!(!app.tabs[i].scene.session.document.layers.contains("ZULU"));
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(on_zulu)
             .unwrap()
             .common()
@@ -1247,7 +1247,7 @@ fn layer_description_is_typed_and_applied_in_one_step() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("ZULU")
             .unwrap()
@@ -1261,7 +1261,7 @@ fn layer_description_is_typed_and_applied_in_one_step() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("ZULU")
             .unwrap()
@@ -1271,7 +1271,7 @@ fn layer_description_is_typed_and_applied_in_one_step() {
     app.undo_active_tab();
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("ZULU")
         .unwrap()
@@ -1298,7 +1298,7 @@ fn plot_toggle_keeps_the_row_order_like_the_other_toggles() {
     assert!(
         !app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get("ZULU")
             .unwrap()

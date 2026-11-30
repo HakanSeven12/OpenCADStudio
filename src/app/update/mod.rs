@@ -578,7 +578,7 @@ impl OpenCADStudio {
         self.last_plugin_selection = Some(key);
         let revision = self.bump_selection_revision(tab_id);
         let handles = self.tabs[i].scene.selected_handles_in_order();
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let (contextual, on) = crate::plugin::registry::plugin_context_tabs(
             &self.disabled_plugins,
             handles.iter().filter_map(|handle| document.get_entity(*handle)),
@@ -614,19 +614,19 @@ impl OpenCADStudio {
             return;
         }
         let tab = &self.tabs[self.active_tab];
-        let key = (tab.id, tab.scene.geometry_epoch);
+        let key = (tab.id, tab.scene.epochs.geometry_epoch);
         if self.last_plugin_document == Some(key) {
             return;
         }
         self.last_plugin_document = Some(key);
-        crate::plugin::v4_support::publish_drawing_changed(tab.id, tab.scene.geometry_epoch);
+        crate::plugin::v4_support::publish_drawing_changed(tab.id, tab.scene.epochs.geometry_epoch);
         // Publish/correlate the shared snapshot FIRST: the delta below cites
         // exactly the (version, generation) this call published, so a plugin
         // can never be told a snapshot state that was not (or is no longer)
         // the live one. A failed publication is logged, not ignored (P1-18) —
         // the delta then claims NO snapshot and sets `full_refresh_required`.
         let snapshot_result =
-            crate::plugin::v4_support::publish_document_view_v4(tab.id, &tab.scene.document);
+            crate::plugin::v4_support::publish_document_view_v4(tab.id, &tab.scene.session.document);
         let (snapshot, snapshot_failed) = match &snapshot_result {
             Ok(snapshot) => (snapshot.clone(), false),
             Err(e) => {
@@ -637,7 +637,7 @@ impl OpenCADStudio {
         // Same guarded boundary, second surface (API v9): the plain
         // `DocumentChanged` carries the settled geometry epoch to every
         // loaded native plugin through `BuiltinPlugin::on_notification`.
-        crate::plugin::v4_support::publish_document_changed(tab.scene.geometry_epoch);
+        crate::plugin::v4_support::publish_document_changed(tab.scene.epochs.geometry_epoch);
         // API v27 exact delta + legacy v13 dirty regions, one publication
         // per endpoint: pre-27 plugins keep the byte-identical Regions
         // stream (the sets deliberately degrade to empty at this built-in
@@ -646,7 +646,7 @@ impl OpenCADStudio {
         let tab = &mut self.tabs[self.active_tab];
         tab.plugin_dirty_overflow = true;
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
-        crate::plugin::v4_support::publish_document_delta(tab.id, tab.scene.geometry_epoch, fresh);
+        crate::plugin::v4_support::publish_document_delta(tab.id, tab.scene.epochs.geometry_epoch, fresh);
     }
 
     /// Announce that a whole document became resident in the active tab —
@@ -736,7 +736,7 @@ impl OpenCADStudio {
         }
         self.refresh_layer_counts();
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-            let notices = std::mem::take(&mut tab.scene.center_notices);
+            let notices = std::mem::take(&mut tab.scene.annotation_edits.center_notices);
             for notice in notices {
                 self.command_line.push_output(&notice);
             }
@@ -798,7 +798,7 @@ impl OpenCADStudio {
             && self
                 .tabs
                 .get(self.active_tab)
-                .is_some_and(|tab| tab.scene.selection_set.table_cells.is_some());
+                .is_some_and(|tab| tab.scene.session.selection_set.table_cells.is_some());
         self.ribbon.set_table_cell_context(cells_picked);
         // The Text Editor tab follows the in-place text editor.
         if !pointer_motion {
@@ -822,7 +822,7 @@ impl OpenCADStudio {
         self.tabs.get(self.active_tab).map(|tab| {
             (
                 tab.id,
-                tab.scene.current_layout.clone(),
+                tab.scene.session.current_layout.clone(),
                 tab.scene.view_state.model_tiles.borrow().len(),
             )
         })
@@ -854,7 +854,7 @@ impl OpenCADStudio {
         let Some(tab) = self.tabs.get(self.active_tab).filter(|tab| !tab.is_start) else {
             return;
         };
-        let current = match crate::scene::frame::master_mode(&tab.scene.document) {
+        let current = match crate::scene::frame::master_mode(&tab.scene.session.document) {
             0 => "FRAMES0",
             1 => "FRAMES1",
             2 => "FRAMES2",
@@ -867,7 +867,7 @@ impl OpenCADStudio {
             _ => "UOSNAP2",
         };
         self.ribbon.set_dropdown_current("UOSNAP_DROPDOWN", uosnap);
-        let attmode = match tab.scene.document.header.attribute_visibility {
+        let attmode = match tab.scene.session.document.header.attribute_visibility {
             0 => "ATTMODE0",
             2 => "ATTMODE2",
             _ => "ATTMODE1",
@@ -878,15 +878,15 @@ impl OpenCADStudio {
         // TEXTLAYER.
         if !self.ribbon.text_height_editing {
             self.ribbon.text_height =
-                crate::modules::annotate::text_height_label(tab.scene.document.header.text_height);
+                crate::modules::annotate::text_height_label(tab.scene.session.document.header.text_height);
         }
         self.ribbon.text_layer =
-            crate::io::drawing_variable(&tab.scene.document, "TEXTLAYER").unwrap_or_default();
-        self.ribbon.dim_layer = crate::io::drawing_variable(&tab.scene.document, "DIMLAYER")
+            crate::io::drawing_variable(&tab.scene.session.document, "TEXTLAYER").unwrap_or_default();
+        self.ribbon.dim_layer = crate::io::drawing_variable(&tab.scene.session.document, "DIMLAYER")
             .filter(|layer| layer.trim() != ".")
             .unwrap_or_default();
         self.ribbon.mleader_layer =
-            crate::io::drawing_variable(&tab.scene.document, "MLEADERLAYER")
+            crate::io::drawing_variable(&tab.scene.session.document, "MLEADERLAYER")
                 .filter(|layer| layer.trim() != ".")
                 .unwrap_or_default();
         self.ribbon.center_layer = tab.scene.centerline_settings().layer;
@@ -898,7 +898,7 @@ impl OpenCADStudio {
     fn update_message(&mut self, msg: Message) -> Task<Message> {
         if let Some(tab) = self.tabs.get(self.active_tab) {
             crate::entities::common::set_unit_context(
-                crate::entities::common::UnitContext::from_header(&tab.scene.document.header),
+                crate::entities::common::UnitContext::from_header(&tab.scene.session.document.header),
             );
         }
         self.control_observe_user_message(&msg);
@@ -909,7 +909,7 @@ impl OpenCADStudio {
         // Keep the stable tab id because dispatch may switch or close tabs.
         let perf_edit_before = perf_started.map(|started| {
             let tab = &self.tabs[self.active_tab];
-            (started, tab.id, tab.scene.geometry_epoch)
+            (started, tab.id, tab.scene.epochs.geometry_epoch)
         });
         // The Select Color panel can open on top of another dialog, so it
         // takes the keyboard first: Esc cancels, Enter confirms, the arrows
@@ -982,6 +982,9 @@ impl OpenCADStudio {
                     Message::Shortcut(ShortcutMsg::Pressed(key)) if key.len() == 1 => {
                         key.chars().next()
                     }
+                    // Enter takes the default answer, Save.
+                    Message::CommandSubmit => Some('S'),
+                    Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER" => Some('S'),
                     _ => None,
                 };
                 let answer = match letter {
@@ -1363,7 +1366,7 @@ impl OpenCADStudio {
         }
         if let Some((started, tab_id, before)) = perf_edit_before {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {
-                if tab.scene.geometry_epoch != before {
+                if tab.scene.epochs.geometry_epoch != before {
                     tab.scene.record_nav_perf_caused(
                         crate::scene::NavPerfOp::Edit,
                         perf_label,
@@ -1466,7 +1469,7 @@ impl OpenCADStudio {
         color: document::types::Color,
     ) -> (document::types::Color, bool, Option<String>) {
         let i = self.active_tab;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let name_of = |handle| {
             document
                 .get_entity(handle)
@@ -1514,7 +1517,7 @@ impl OpenCADStudio {
         target: &crate::app::ColorPickTarget,
     ) -> Option<document::types::Color> {
         let i = self.active_tab;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let layer = match target {
             crate::app::ColorPickTarget::Properties => self
                 .property_target_handles(i)
@@ -1557,7 +1560,7 @@ impl OpenCADStudio {
             return task;
         }
         self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
-            if let Some(entity) = app.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                 crate::scene::view::dispatch::apply_named_color(entity, color, name.clone());
             }
         });
@@ -1588,7 +1591,7 @@ impl OpenCADStudio {
             document::types::Color::Index(1..=255) | document::types::Color::Rgb { .. }
         ) || !self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .contains(layer)
         {
@@ -1615,7 +1618,7 @@ impl OpenCADStudio {
         if !names.is_empty() {
             let undo = self.begin_layer_undo(i, "LAYER COLOR", names);
             for name in names {
-                if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                     dl.color = color;
                     dl.color_name = color_name.map(str::to_string);
                     dl.book_name = book_name.map(str::to_string);
@@ -1736,7 +1739,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let name = self.tablestyle_selected.clone();
         let desc = self.ts_description.clone();
-        for obj in self.tabs[i].scene.document.objects.values_mut() {
+        for obj in self.tabs[i].scene.session.document.objects.values_mut() {
             if let ObjectType::TableStyle(s) = obj {
                 if s.name == name && s.description != desc {
                     s.description = desc.clone();

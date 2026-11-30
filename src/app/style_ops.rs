@@ -133,7 +133,7 @@ impl OpenCADStudio {
     /// All style names for `kind`, in display order (object-backed styles are
     /// sorted by name so the `HashMap` backing them renders stably).
     pub(super) fn style_names(&self, kind: StyleKind) -> Vec<String> {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let from_objects = |pick: fn(&ObjectType) -> Option<&str>| -> Vec<String> {
             let mut v: Vec<String> = doc
                 .objects
@@ -252,7 +252,7 @@ impl OpenCADStudio {
         // A new, renamed or deleted multileader style keeps its dictionary
         // entry and owner, whether or not the change is applied before a save.
         if kind == StyleKind::MLeader {
-            sync_mleaderstyle_dictionary(&mut self.tabs[self.active_tab].scene.document);
+            sync_mleaderstyle_dictionary(&mut self.tabs[self.active_tab].scene.session.document);
         }
         if kind.in_ribbon() {
             self.sync_ribbon_styles();
@@ -260,7 +260,7 @@ impl OpenCADStudio {
     }
 
     fn insert_default_style(&mut self, kind: StyleKind, name: &str, handle: Handle) {
-        let doc = &mut self.tabs[self.active_tab].scene.document;
+        let doc = &mut self.tabs[self.active_tab].scene.session.document;
         match kind {
             StyleKind::Text => {
                 let mut s = TextStyle::new(name);
@@ -315,7 +315,7 @@ impl OpenCADStudio {
         name: &str,
         handle: Handle,
     ) -> bool {
-        let doc = &mut self.tabs[self.active_tab].scene.document;
+        let doc = &mut self.tabs[self.active_tab].scene.session.document;
         match kind {
             StyleKind::Text => {
                 if let Some(mut s) = doc.text_styles.get(src).cloned() {
@@ -418,12 +418,12 @@ impl OpenCADStudio {
     }
 
     pub(super) fn remove_style_storage(&mut self, kind: StyleKind, name: &str) -> bool {
-        remove_style(&mut self.tabs[self.active_tab].scene.document, kind, name)
+        remove_style(&mut self.tabs[self.active_tab].scene.session.document, kind, name)
     }
 
     pub(super) fn style_in_use(&self, kind: StyleKind, name: &str) -> bool {
         let tab = &self.tabs[self.active_tab];
-        style_in_use(&tab.scene.document, kind, name, &tab.active_mleader_style)
+        style_in_use(&tab.scene.session.document, kind, name, &tab.active_mleader_style)
     }
 
     /// Rename `old`→`new` in the backing store, re-keying table entries and
@@ -432,7 +432,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match kind {
             StyleKind::Text => {
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 if let Some(mut s) = doc.text_styles.get(old).cloned() {
                     s.name = new.to_string();
                     if !s.handle.is_valid() {
@@ -502,7 +502,7 @@ impl OpenCADStudio {
                 }
             }
             StyleKind::Dim => {
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 // The family members (`NAME$0` linear, `$2` angular, ...)
                 // follow their parent's name.
                 let renames: Vec<(String, String)> = doc
@@ -573,7 +573,7 @@ impl OpenCADStudio {
                 }
             }
             StyleKind::Table => {
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 if let Some(h) = object_handle(doc, old, kind) {
                     if let Some(ObjectType::TableStyle(s)) = doc.objects.get_mut(&h) {
                         s.name = new.to_string();
@@ -592,7 +592,7 @@ impl OpenCADStudio {
             }
             StyleKind::MLeader => {
                 {
-                    let doc = &mut self.tabs[i].scene.document;
+                    let doc = &mut self.tabs[i].scene.session.document;
                     if let Some(h) = object_handle(doc, old, kind) {
                         if let Some(ObjectType::MultiLeaderStyle(s)) = doc.objects.get_mut(&h) {
                             // The description written with the style is its name.
@@ -618,7 +618,7 @@ impl OpenCADStudio {
                 }
             }
             StyleKind::MLine => {
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 if let Some(h) = object_handle(doc, old, kind) {
                     if let Some(ObjectType::MLineStyle(s)) = doc.objects.get_mut(&h) {
                         s.name = new.to_string();
@@ -637,7 +637,7 @@ impl OpenCADStudio {
             }
             StyleKind::Linetype => {
                 use crate::scene::linetype_service as service;
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 if doc.line_types.rename(old, new.to_string()).is_err() {
                     return;
                 }
@@ -690,7 +690,7 @@ impl OpenCADStudio {
 
     /// An external-reference style: flagged, or merged in as `XREF|Name`.
     fn style_is_read_only(&self, kind: StyleKind, name: &str) -> bool {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         match kind {
             StyleKind::Text => {
                 name.contains('|') || doc.text_styles.get(name).is_some_and(|s| s.xref_dependent)
@@ -707,7 +707,7 @@ impl OpenCADStudio {
         self.flush_style_editor(kind);
         let i = self.active_tab;
         let name = self.unique_new_name(kind);
-        let h = self.tabs[i].scene.document.allocate_handle();
+        let h = self.tabs[i].scene.session.document.allocate_handle();
         // A new dimension or text style starts from the selected one: the
         // bare defaults are inch-sized, so in a metric drawing its arrows,
         // gaps and text would come out too small to see.
@@ -734,7 +734,7 @@ impl OpenCADStudio {
         // `XREF|Notes` is copied as `Notes (1)`: a name with `|` stays read only.
         let base = src.rsplit('|').next().unwrap_or(&src);
         let name = self.unique_suffixed_name(kind, base);
-        let h = self.tabs[i].scene.document.allocate_handle();
+        let h = self.tabs[i].scene.session.document.allocate_handle();
         if !self.clone_style_as(kind, &src, &name, h) {
             return iced::Task::none();
         }
@@ -843,7 +843,7 @@ impl OpenCADStudio {
             return;
         }
         if kind == StyleKind::Linetype {
-            let doc = &self.tabs[self.active_tab].scene.document;
+            let doc = &self.tabs[self.active_tab].scene.session.document;
             if let Err(error) = crate::scene::linetype_service::plan_rename(doc, &old, &new) {
                 self.command_line.push_error(&error.to_string());
                 return;
@@ -885,7 +885,7 @@ impl OpenCADStudio {
     /// Snapshot the style-related document state into a transferable record.
     pub(super) fn capture_style_state(&self, linetypes: bool) -> StyleStateSnapshot {
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let style_objects = doc
             .objects
             .iter()
@@ -912,7 +912,7 @@ impl OpenCADStudio {
             active_table: self.ribbon.active_table_style.clone(),
             active_mleader: self.ribbon.active_mleader_style.clone(),
             tab_active_mleader: self.tabs[i].active_mleader_style.clone(),
-            dim_overrides: self.tabs[i].scene.dim_overrides.clone(),
+            dim_overrides: self.tabs[i].scene.annotation_edits.dim_overrides.clone(),
             dim_style_xdata: doc
                 .dim_styles
                 .iter()
@@ -948,7 +948,7 @@ impl OpenCADStudio {
     /// Overwrite the live style state with a snapshot (used by commit's undo
     /// dance and by discard).
     pub(super) fn restore_style_state(&mut self, i: usize, snap: &StyleStateSnapshot) {
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         doc.text_styles = snap.text_styles.clone();
         doc.dim_styles = snap.dim_styles.clone();
         doc.objects.retain(|_, o| {
@@ -974,10 +974,10 @@ impl OpenCADStudio {
             self.ribbon.active_mleader_style = snap.active_mleader.clone();
         }
         self.tabs[i].active_mleader_style = snap.tab_active_mleader.clone();
-        self.tabs[i].scene.dim_overrides = snap.dim_overrides.clone();
+        self.tabs[i].scene.annotation_edits.dim_overrides = snap.dim_overrides.clone();
         // The extended data of the dimension styles (break size, jog
         // height, DIMTALN) goes back with them.
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         for (handle, data) in &snap.dim_style_xdata {
             for record in data.records() {
                 doc.set_object_xdata_record(*handle, record.clone());
@@ -993,7 +993,7 @@ impl OpenCADStudio {
         }
         if let Some(state) = &snap.linetypes {
             let scene = &mut self.tabs[i].scene;
-            let doc = &mut scene.document;
+            let doc = &mut scene.session.document;
             doc.line_types = state.table.clone();
             for layer in doc.layers.iter_mut() {
                 if let Some((_, linetype)) = state
@@ -1042,7 +1042,7 @@ impl OpenCADStudio {
     pub(super) fn style_stage_keep_entity(&mut self, tab: usize, handle: Handle) {
         if let (Some(stage), Some(before)) = (
             self.style_stage.as_mut(),
-            self.tabs[tab].scene.document.get_entity_arc(handle),
+            self.tabs[tab].scene.session.document.get_entity_arc(handle),
         ) {
             stage.entities.entry(handle).or_insert(before);
         }
@@ -1090,11 +1090,11 @@ impl OpenCADStudio {
             self.sync_ribbon_styles();
             return;
         };
-        sync_mleaderstyle_dictionary(&mut self.tabs[i].scene.document);
+        sync_mleaderstyle_dictionary(&mut self.tabs[i].scene.session.document);
 
         let linetypes = stage.linetypes;
         let edited = self.capture_style_state(linetypes);
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let entities: Vec<_> = stage
             .entities
             .into_iter()
@@ -1113,7 +1113,7 @@ impl OpenCADStudio {
             let changed_mleader_styles: Vec<document::objects::MultiLeaderStyle> = object_handles
                 .iter()
                 .filter_map(
-                    |handle| match self.tabs[i].scene.document.objects.get(handle) {
+                    |handle| match self.tabs[i].scene.session.document.objects.get(handle) {
                         Some(document::objects::ObjectType::MultiLeaderStyle(style)) => {
                             Some(style.clone())
                         }
@@ -1126,7 +1126,7 @@ impl OpenCADStudio {
 
             for style in changed_mleader_styles {
                 let entity_handles: Vec<document::Handle> = {
-                    let doc = &self.tabs[i].scene.document;
+                    let doc = &self.tabs[i].scene.session.document;
 
                     doc.entities()
                         .filter_map(|entity| match entity {
@@ -1142,7 +1142,7 @@ impl OpenCADStudio {
 
                 for handle in entity_handles {
                     if crate::scene::annotative::apply_mleader_style_to_object(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         handle,
                         &style,
                     ) {
@@ -1248,7 +1248,7 @@ impl OpenCADStudio {
         };
         let i = self.active_tab;
         self.restore_style_state(i, &stage.baseline);
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         let restored: Vec<_> = stage
             .entities
             .into_iter()
@@ -1347,7 +1347,7 @@ impl LinetypeState {
             .filter(|(handle, _)| self_layers.get(*handle) != other_layers.get(*handle))
             .filter_map(|(handle, _)| {
                 scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .find(|layer| layer.handle == *handle)
@@ -1680,7 +1680,7 @@ pub(super) struct ScaleStage {
 impl OpenCADStudio {
     fn capture_scale_state(&self) -> ScaleSnapshot {
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let scales: Vec<(Handle, ObjectType)> = doc
             .objects
             .iter()
@@ -1699,9 +1699,9 @@ impl OpenCADStudio {
 
     fn restore_scale_state(&mut self, snap: &ScaleSnapshot) {
         let i = self.active_tab;
-        let root_h = self.tabs[i].scene.document.header.named_objects_dict_handle;
+        let root_h = self.tabs[i].scene.session.document.header.named_objects_dict_handle;
         let cur_scalelist_h = self.tabs[i].scene.scalelist_dict_handle();
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         doc.objects
             .retain(|_, o| !matches!(o, ObjectType::Scale(_)));
         if let Some(h) = cur_scalelist_h {
@@ -1728,7 +1728,7 @@ impl OpenCADStudio {
         // snapshot's name. A Set Current to a still-valid scale is preserved.
         let cur = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_annotation_scale
             .clone();
@@ -1738,7 +1738,7 @@ impl OpenCADStudio {
             .iter()
             .any(|(n, _, _)| n.eq_ignore_ascii_case(&cur));
         if !resolves {
-            self.tabs[i].scene.document.header.current_annotation_scale = snap.current.clone();
+            self.tabs[i].scene.session.document.header.current_annotation_scale = snap.current.clone();
         }
         self.tabs[i].scene.invalidate_annotation_dependencies();
     }
@@ -1825,15 +1825,15 @@ mod rename_follow_tests {
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let mut ts = TextStyle::new("OLD");
-        ts.handle = app.tabs[i].scene.document.allocate_handle();
-        app.tabs[i].scene.document.text_styles.add(ts).unwrap();
+        ts.handle = app.tabs[i].scene.session.document.allocate_handle();
+        app.tabs[i].scene.session.document.text_styles.add(ts).unwrap();
         let mut ds = DimStyle::new("D");
         ds.dimtxsty = "OLD".to_string();
-        app.tabs[i].scene.document.dim_styles.add(ds).unwrap();
+        app.tabs[i].scene.session.document.dim_styles.add(ds).unwrap();
         app.style_rename = Some("OLD".to_string());
         app.style_rename_buf = "NEW".to_string();
         app.style_rename_commit(StyleKind::Text);
-        let dim = app.tabs[i].scene.document.dim_styles.get("D").unwrap();
+        let dim = app.tabs[i].scene.session.document.dim_styles.get("D").unwrap();
         assert_eq!(
             dim.dimtxsty, "NEW",
             "dimstyle must follow the text-style rename"

@@ -28,7 +28,7 @@ fn dirty_definition_edit() -> OpenCADStudio {
     );
     let reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(document::EntityType::Insert(
             document::entities::Insert::new("EDIT_ME", document::types::Vector3::ZERO),
         ))

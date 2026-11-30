@@ -43,7 +43,7 @@ impl OpenCADStudio {
                 .extension()
                 .and_then(|ext| ext.to_str())
                 .unwrap_or_default();
-            if let Err(error) = session.check_destination(&self.tabs[i].scene.document, ext) {
+            if let Err(error) = session.check_destination(&self.tabs[i].scene.session.document, ext) {
                 return Task::done(Message::Wblock(WblockMsg::WriteFinished(
                     "*".into(),
                     path,
@@ -184,7 +184,7 @@ impl OpenCADStudio {
         }
         let i = self.active_tab;
         let document = self.tabs[i].document_for_save();
-        let handles: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let handles: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         // Native: extraction and the file write both run on a background
         // thread, unchanged.
         #[cfg(not(target_arch = "wasm32"))]
@@ -324,7 +324,7 @@ impl OpenCADStudio {
                 .extension()
                 .map(|ext| ext.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "dwg".to_string());
-            let version = self.tabs[t].scene.document.version;
+            let version = self.tabs[t].scene.session.document.version;
             let filename = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
@@ -340,9 +340,9 @@ impl OpenCADStudio {
                 filename,
                 ext,
                 version,
-                geometry_epoch: tab.scene.geometry_epoch,
+                geometry_epoch: tab.scene.epochs.geometry_epoch,
                 edit_revision: tab.edit_revision,
-                camera_generation: tab.scene.camera_generation,
+                camera_generation: tab.scene.epochs.camera_generation,
                 // Placeholder — the serialization future below overwrites
                 // it before the completion message is built.
                 result: Ok(Vec::new()),
@@ -397,12 +397,12 @@ impl OpenCADStudio {
                     let Some(i) = self.tabs.iter().position(|tab| tab.id == entry.tab_id) else {
                         continue;
                     };
-                    self.tabs[i].scene.document.version = entry.version;
+                    self.tabs[i].scene.session.document.version = entry.version;
                     self.tabs[i].recovery_save_as_required = false;
-                    let snapshot_is_current = self.tabs[i].scene.geometry_epoch
+                    let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch
                         == entry.geometry_epoch
                         && self.tabs[i].edit_revision == entry.edit_revision
-                        && self.tabs[i].scene.camera_generation == entry.camera_generation;
+                        && self.tabs[i].scene.epochs.camera_generation == entry.camera_generation;
                     if snapshot_is_current {
                         self.tabs[i].dirty = false;
                         self.tabs[i].scene.note_tables_saved();
@@ -442,7 +442,7 @@ impl OpenCADStudio {
         // mesh LOD ladder used for rendering.
         let meshes: Vec<crate::scene::model::mesh_model::MeshModel> = self.tabs[i]
             .scene
-            .meshes
+            .models.meshes
             .values()
             .filter_map(|s| s.lods.first().cloned())
             .collect();
@@ -466,13 +466,13 @@ impl OpenCADStudio {
         // Every object with a 3D mesh, in handle order: its ACIS data (lifted
         // on the worker) for an exact B-rep, and the full-resolution mesh
         // (LOD 0; see StlExportPath above) to fall back on.
-        let mut handles: Vec<_> = scene.meshes.keys().copied().collect();
+        let mut handles: Vec<_> = scene.models.meshes.keys().copied().collect();
         handles.sort_unstable_by_key(|h| h.value());
         let objects: Vec<_> = handles
             .into_iter()
             .filter_map(|handle| {
-                let mesh = scene.meshes.get(&handle)?.lods.first()?.clone();
-                let entity = scene.document.get_entity(handle);
+                let mesh = scene.models.meshes.get(&handle)?.lods.first()?.clone();
+                let entity = scene.session.document.get_entity(handle);
                 let (kind, acis, solid) = match entity {
                     Some(EntityType::Solid3D(e)) => ("Solid", Some(e.acis_data.clone()), true),
                     Some(EntityType::Body(e)) => ("Body", Some(e.acis_data.clone()), true),
@@ -486,7 +486,7 @@ impl OpenCADStudio {
                 Some((acis, solid, mesh, name, layer, [r, g, b].map(f64::from)))
             })
             .collect();
-        let unit_mm = crate::app::properties::insunits_to_mm(scene.document.header.insertion_units)
+        let unit_mm = crate::app::properties::insunits_to_mm(scene.session.document.header.insertion_units)
             .unwrap_or(1.0);
         let schema = self.step_schema;
         let product = self.tabs[i]
@@ -528,11 +528,11 @@ impl OpenCADStudio {
         // Export uses LOD 0 (full resolution); see StlExportPath above.
         let meshes: Vec<crate::scene::model::mesh_model::MeshModel> = self.tabs[i]
             .scene
-            .meshes
+            .models.meshes
             .values()
             .filter_map(|s| s.lods.first().cloned())
             .collect();
-        let header = &self.tabs[i].scene.document.header;
+        let header = &self.tabs[i].scene.session.document.header;
         // Centimetres per drawing unit (INSUNITS); unitless metric drawings
         // are taken as millimetres, imperial ones as inches.
         let unit_cm = match header.insertion_units {
@@ -565,7 +565,7 @@ impl OpenCADStudio {
         let tab_id = self.tabs[self.active_tab].id;
         let worker_path = path.clone();
         let drawing_mm = crate::app::properties::insunits_to_mm(
-            self.tabs[self.active_tab].scene.document.header.insertion_units,
+            self.tabs[self.active_tab].scene.session.document.header.insertion_units,
         );
         background_task(
             crate::t!("OBJ import"),
@@ -583,7 +583,7 @@ impl OpenCADStudio {
         self.sync_vport_display(i);
         if self.tabs[i].active_block_edit.is_none() {
             self.tabs[i].scene.sync_camera_to_document();
-            self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+            self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
             self.tabs[i].scene.sync_active_viewport_to_document();
         }
     }
@@ -602,7 +602,7 @@ impl OpenCADStudio {
     /// from (and a new drawing stuck on `Drawing1.dwg`). The save event is
     /// re-raised so the displayed text follows the new name.
     pub(in crate::app) fn adopt_saved_path(&mut self, i: usize, path: &std::path::Path) {
-        self.tabs[i].scene.document.source_path = Some(path.to_string_lossy().into_owned());
+        self.tabs[i].scene.session.document.source_path = Some(path.to_string_lossy().into_owned());
         self.tabs[i].scene.update_fields(2, None);
     }
 
@@ -725,7 +725,7 @@ impl OpenCADStudio {
             })
         });
         if let Some(preview) = preview {
-            self.tabs[i].scene.document.preview = Some(preview);
+            self.tabs[i].scene.session.document.preview = Some(preview);
         }
 
         // The name the autosave snapshot for this tab is keyed by — capture it
@@ -734,9 +734,9 @@ impl OpenCADStudio {
         // Race guard (the web counterpart of native's `snapshot_is_current`):
         // completion only clears the dirty flag if the tab did not change
         // while the writer ran off-thread.
-        let geometry_epoch = self.tabs[i].scene.geometry_epoch;
+        let geometry_epoch = self.tabs[i].scene.epochs.geometry_epoch;
         let edit_revision = self.tabs[i].edit_revision;
-        let camera_generation = self.tabs[i].scene.camera_generation;
+        let camera_generation = self.tabs[i].scene.epochs.camera_generation;
         // Prepare the document here (clone + style sync + dimension bake — the
         // app-side half of the pipeline), then hand the DWG/DXF writer pass to
         // the browser worker so the UI thread stays responsive on large
@@ -972,14 +972,14 @@ impl OpenCADStudio {
                 .map(|name| std::path::PathBuf::from(name.to_string_lossy().into_owned()))
                 .unwrap_or_else(|| std::path::PathBuf::from(filename.clone())),
         );
-        self.tabs[i].scene.document.version = version;
+        self.tabs[i].scene.session.document.version = version;
         self.tabs[i].recovery_save_as_required = false;
         // A save may have renamed the tab (Save As): refresh the remembered
         // session list (web session memory).
         self.persist_web_session();
-        let snapshot_is_current = self.tabs[i].scene.geometry_epoch == geometry_epoch
+        let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch == geometry_epoch
             && self.tabs[i].edit_revision == edit_revision
-            && self.tabs[i].scene.camera_generation == camera_generation;
+            && self.tabs[i].scene.epochs.camera_generation == camera_generation;
         if snapshot_is_current && !hold_for_host_ack {
             self.tabs[i].dirty = false;
             self.tabs[i].scene.note_tables_saved();
@@ -1263,9 +1263,9 @@ impl OpenCADStudio {
             }
         }
 
-        let epoch = self.tabs[i].scene.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
         let revision = self.tabs[i].edit_revision;
-        let camera_generation = self.tabs[i].scene.camera_generation;
+        let camera_generation = self.tabs[i].scene.epochs.camera_generation;
         let thumbnail = (purpose != crate::app::SavePurpose::Autosave && i == self.active_tab)
             .then_some(version >= document::DxfVersion::AC1027);
         let capture_bounds = thumbnail.and_then(|_| {
@@ -1650,12 +1650,12 @@ impl OpenCADStudio {
             };
         }
 
-        let snapshot_is_current = self.tabs[i].scene.geometry_epoch == outcome.epoch
+        let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch == outcome.epoch
             && self.tabs[i].edit_revision == outcome.revision
-            && self.tabs[i].scene.camera_generation == outcome.camera_generation;
+            && self.tabs[i].scene.epochs.camera_generation == outcome.camera_generation;
         if snapshot_is_current && outcome.purpose != crate::app::SavePurpose::Autosave {
             if let Some(preview) = outcome.refreshed_preview {
-                self.tabs[i].scene.document.preview = preview;
+                self.tabs[i].scene.session.document.preview = preview;
             }
         }
         let mut tasks = Vec::new();
@@ -1684,13 +1684,13 @@ impl OpenCADStudio {
                     if old_path.is_none() {
                         let pending = std::mem::take(&mut self.tabs[i].xref_relative_on_save);
                         crate::io::xref::make_relative(
-                            &mut self.tabs[i].scene.document,
+                            &mut self.tabs[i].scene.session.document,
                             &pending,
                             &outcome.path,
                         );
                     }
                     self.tabs[i].current_path = Some(outcome.path.clone());
-                    self.tabs[i].scene.document.version = outcome.version;
+                    self.tabs[i].scene.session.document.version = outcome.version;
                     if matches!(
                         outcome.purpose,
                         crate::app::SavePurpose::SaveAs | crate::app::SavePurpose::SaveAsNew
@@ -1707,7 +1707,7 @@ impl OpenCADStudio {
                             if let (Some(old), Some(new)) = (old_base, new_base) {
                                 if old != new {
                                     crate::io::xref::rebase_relative_paths_for_save_as(
-                                        &mut self.tabs[i].scene.document,
+                                        &mut self.tabs[i].scene.session.document,
                                         &old,
                                         &new,
                                     );
@@ -1972,7 +1972,7 @@ impl OpenCADStudio {
         if !self.tabs[i].recovery_save_as_required {
             if let Some(path) = self.tabs[i].current_path.clone() {
                 // A direct Save preserves the document's current version.
-                let ver = self.tabs[i].scene.document.version;
+                let ver = self.tabs[i].scene.session.document.version;
                 self.prepare_native_save(i);
                 return self.queue_native_save(
                     i,
@@ -2007,7 +2007,7 @@ impl OpenCADStudio {
             self.save_plain_reuse_fs_handle = true;
         }
         self.save_dialog_format = if self.tabs[tab_idx].recovery_save_as_required {
-            let document = &self.tabs[tab_idx].scene.document;
+            let document = &self.tabs[tab_idx].scene.session.document;
             let is_dxf =
                 crate::io::source_is_dxf(self.tabs[tab_idx].current_path.as_deref(), document);
             let version = if is_dxf {
@@ -2053,7 +2053,7 @@ impl OpenCADStudio {
         }
         let is_dxf = ext.eq_ignore_ascii_case("dxf");
         (is_dxf || ext.eq_ignore_ascii_case("dwg")).then(|| {
-            crate::io::format_for_version(self.tabs[tab_idx].scene.document.version, is_dxf)
+            crate::io::format_for_version(self.tabs[tab_idx].scene.session.document.version, is_dxf)
         })
     }
 
@@ -2079,7 +2079,7 @@ impl OpenCADStudio {
         if !self.aec_drop_acknowledged && ocs_save::external_format(ext).is_none() {
             let is_dxf = ext.eq_ignore_ascii_case("dxf");
             let n = crate::io::dropped_on_save_count(
-                &self.tabs[self.active_tab].scene.document,
+                &self.tabs[self.active_tab].scene.session.document,
                 version,
                 is_dxf,
             );
@@ -2414,7 +2414,7 @@ impl OpenCADStudio {
                 .drawing_properties_loss(i, ext, version)
                 .unwrap_or_default();
             if matches!(ext, "dwg" | "dwt" | "dxf") {
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 losses.extend(
                     crate::io::mtext_losses_on_save(doc, version, ext == "dxf")
                         .into_iter()
@@ -2449,8 +2449,8 @@ impl OpenCADStudio {
             _ => return None,
         };
         let lost = crate::io::drawing_properties_lost_on_save(
-            &self.tabs[i].scene.document.summary_info,
-            &self.tabs[i].scene.document.header.hyperlink_base,
+            &self.tabs[i].scene.session.document.summary_info,
+            &self.tabs[i].scene.session.document.header.hyperlink_base,
             version,
             is_dxf,
         );
@@ -2577,7 +2577,7 @@ impl OpenCADStudio {
     /// document's source type and version, then save.
     pub(in crate::app) fn on_aec_drop_same_version(&mut self) -> Task<Message> {
         let tab = &self.tabs[self.active_tab];
-        let document = &tab.scene.document;
+        let document = &tab.scene.session.document;
         let is_dxf = crate::io::source_is_dxf(tab.current_path.as_deref(), document);
         let src = if is_dxf {
             document.version

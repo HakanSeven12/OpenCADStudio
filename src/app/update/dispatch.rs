@@ -1358,7 +1358,7 @@ impl OpenCADStudio {
 
             Message::StlExport => {
                 let i = self.active_tab;
-                if self.tabs[i].scene.meshes.is_empty() {
+                if self.tabs[i].scene.models.meshes.is_empty() {
                     self.command_line
                         .push_error(crate::t!("STLOUT: no 3D mesh data in this drawing.").as_ref());
                     return Task::none();
@@ -1415,7 +1415,7 @@ impl OpenCADStudio {
             // ── STEP AP214 export ─────────────────────────────────────────
             Message::StepExport => {
                 let i = self.active_tab;
-                if self.tabs[i].scene.meshes.is_empty() {
+                if self.tabs[i].scene.models.meshes.is_empty() {
                     self.command_line.push_error(
                         crate::t!("STEPOUT: no 3D mesh data in this drawing.").as_ref(),
                     );
@@ -1457,7 +1457,7 @@ impl OpenCADStudio {
             // ── FBX export ────────────────────────────────────────────────
             Message::FbxExport => {
                 let i = self.active_tab;
-                if self.tabs[i].scene.meshes.is_empty() {
+                if self.tabs[i].scene.models.meshes.is_empty() {
                     self.command_line.push_error(
                         crate::t!("FBXEXPORT: no 3D mesh data in this drawing.").as_ref(),
                     );
@@ -1681,7 +1681,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.reset_to_new_drawing();
                 self.tabs[i].note_drawing_cleared();
                 self.tabs[i].properties = PropertiesPanel::empty();
-                let doc_layers = self.tabs[i].scene.document.layers.clone();
+                let doc_layers = self.tabs[i].scene.session.document.layers.clone();
                 let vp_info = self.tabs[i].scene.viewport_list();
                 self.tabs[i]
                     .layers
@@ -2126,7 +2126,7 @@ impl OpenCADStudio {
                     } else if self.active_modal == Some(super::super::ModalKind::LayerStateManager) {
                         let mut names: Vec<String> = self.tabs[idx]
                             .scene
-                            .document
+                            .session.document
                             .layer_states()
                             .into_iter()
                             .map(|state| state.name)
@@ -2148,7 +2148,7 @@ impl OpenCADStudio {
                     // Shared CJK ideographs follow the newly active drawing's
                     // language; re-tessellate if it differs from the last. (#141)
                     if crate::scene::text::web_font::set_cjk_lang_from_codepage(
-                        &self.tabs[idx].scene.document.header.code_page,
+                        &self.tabs[idx].scene.session.document.header.code_page,
                     ) {
                         crate::scene::text::ttf_glyph::clear_fallback_cache();
                         self.tabs[idx].scene.invalidate_text_geometry_dependencies();
@@ -2214,7 +2214,7 @@ impl OpenCADStudio {
                 if self.active_tab != idx {
                     return switch;
                 }
-                let layout = if self.tabs[self.active_tab].scene.current_layout == layout {
+                let layout = if self.tabs[self.active_tab].scene.session.current_layout == layout {
                     Task::none()
                 } else {
                     self.update(Message::LayoutSwitch(layout))
@@ -2554,14 +2554,14 @@ impl OpenCADStudio {
             Message::SplitModelViewport(horizontal) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.split_active_pane(horizontal);
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 Task::none()
             }
 
             Message::CloseModelViewport => {
                 let i = self.active_tab;
                 self.tabs[i].scene.close_active_pane();
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 self.sync_render_mode_to_active_tile(i);
                 self.adopt_view_display(i);
                 Task::none()
@@ -2948,7 +2948,7 @@ impl OpenCADStudio {
             Message::CenterlineLinetypeFilePicked(Some((name, source))) => {
                 let i = self.active_tab;
                 crate::io::linetypes::populate_document_from_source(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     &source,
                     None,
                 );
@@ -3125,7 +3125,7 @@ impl OpenCADStudio {
                 };
                 let new_raw = path.to_string_lossy().into_owned();
                 self.push_undo_snapshot(i, "XREF-PATH");
-                match crate::io::xref::set_ref_path(&mut self.tabs[i].scene.document, key, &new_raw)
+                match crate::io::xref::set_ref_path(&mut self.tabs[i].scene.session.document, key, &new_raw)
                 {
                     Ok(name) => {
                         self.command_line.push_output(
@@ -3591,7 +3591,7 @@ impl OpenCADStudio {
                 if let Some(from) = self.pane_move_from.take() {
                     let i = self.active_tab;
                     self.tabs[i].scene.swap_model_panes(from, idx);
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                     return Task::none();
                 }
                 self.focus_model_pane(idx);
@@ -3931,14 +3931,14 @@ impl OpenCADStudio {
                 self.clear_navigation_hover(i);
                 self.tabs[i].scene.remember_current_view();
                 let r_ucs = self.tabs[i].scene.viewcube_ucs_mat();
-                if self.tabs[i].scene.active_viewport.is_some() {
+                if self.tabs[i].scene.session.active_viewport.is_some() {
                     self.tabs[i]
                         .scene
                         .mutate_active_viewport_camera(|c| c.home_view(r_ucs));
                 } else {
                     self.tabs[i].scene.view_state.camera.borrow_mut().home_view(r_ucs);
                 }
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 self.command_line
                     .push_output(crate::t!("View: Home").as_ref());
                 Task::none()
@@ -3953,14 +3953,14 @@ impl OpenCADStudio {
                 } else {
                     -std::f32::consts::FRAC_PI_2
                 };
-                if self.tabs[i].scene.active_viewport.is_some() {
+                if self.tabs[i].scene.session.active_viewport.is_some() {
                     self.tabs[i]
                         .scene
                         .mutate_active_viewport_camera(|c| c.roll_by(ang));
                 } else {
                     self.tabs[i].scene.view_state.camera.borrow_mut().roll_by(ang);
                 }
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 Task::none()
             }
 
@@ -3975,7 +3975,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.clear_navigation_hover(i);
                 self.tabs[i].scene.remember_current_view();
-                if self.tabs[i].scene.active_viewport.is_some() {
+                if self.tabs[i].scene.session.active_viewport.is_some() {
                     self.tabs[i]
                         .scene
                         .mutate_active_viewport_camera(|c| c.nudge_90(horizontal, positive));
@@ -3986,7 +3986,7 @@ impl OpenCADStudio {
                         .borrow_mut()
                         .nudge_90(horizontal, positive);
                 }
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 Task::none()
             }
 
@@ -3998,7 +3998,7 @@ impl OpenCADStudio {
                     self.command_line
                         .push_output(crate::t!("UCS: World").as_ref());
                     changed = true;
-                } else if let Some(named) = self.tabs[i].scene.document.ucss.get(&name).cloned() {
+                } else if let Some(named) = self.tabs[i].scene.session.document.ucss.get(&name).cloned() {
                     self.tabs[i].active_ucs = Some(named);
                     self.command_line
                         .push_output(crate::tf!("UCS: {}", name).as_ref());
@@ -4006,7 +4006,7 @@ impl OpenCADStudio {
                 }
                 if changed {
                     self.commit_active_ucs_change(i, "UCS");
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                 }
                 Task::none()
             }
@@ -4086,7 +4086,7 @@ impl OpenCADStudio {
                     let Some(i) = self.tabs.iter().position(|tab| tab.id == queued_tab) else {
                         continue;
                     };
-                    let stale = self.tabs[i].scene.geometry_epoch != queued_epoch
+                    let stale = self.tabs[i].scene.epochs.geometry_epoch != queued_epoch
                         || std::sync::Arc::as_ptr(&queued_wires) as usize != queued_source;
                     let (wires, screen_height) = if stale {
                         (
@@ -4153,7 +4153,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let result = crate::scene::block_lookup::evaluate_test_choice(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     baseline.as_ref(),
                     insert,
                     &value,
@@ -4221,7 +4221,7 @@ impl OpenCADStudio {
                 if self.tabs[i].active_ucs.is_some() {
                     self.tabs[i].active_ucs = None;
                     self.commit_active_ucs_change(i, "UCS");
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                 }
                 self.command_line
                     .push_output(crate::t!("Drafting rotation reset to World at 0°.").as_ref());
@@ -4249,7 +4249,7 @@ impl OpenCADStudio {
             Message::ToggleLineweightDisplay => {
                 let i = self.active_tab;
                 if i < self.tabs.len() {
-                    let h = &mut self.tabs[i].scene.document.header;
+                    let h = &mut self.tabs[i].scene.session.document.header;
                     h.lineweight_display = !h.lineweight_display;
                     // No retessellate — the wire shader reads the flag from uniforms.
                     self.tabs[i].dirty = true;
@@ -4261,7 +4261,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 if i < self.tabs.len() {
                     let mode = {
-                        let h = &mut self.tabs[i].scene.document.header;
+                        let h = &mut self.tabs[i].scene.session.document.header;
                         h.coords_mode = (h.coords_mode + 1).rem_euclid(3);
                         h.coords_mode
                     };
@@ -4472,7 +4472,7 @@ impl OpenCADStudio {
                 let handles = scene.lockable_viewports();
                 self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                     if let Some(document::EntityType::Viewport(vp)) =
-                        app.tabs[i].scene.document.get_entity_mut(handle)
+                        app.tabs[i].scene.session.document.get_entity_mut(handle)
                     {
                         vp.status.locked = lock;
                     }
@@ -4529,7 +4529,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 let handles = self.hyperlink_editor_handles.clone();
                 self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
-                    let document = &mut app.tabs[i].scene.document;
+                    let document = &mut app.tabs[i].scene.session.document;
                     if link.is_empty() {
                         crate::scene::hyperlink::set(document, handle, None);
                     } else {
@@ -4553,7 +4553,7 @@ impl OpenCADStudio {
                 let handles = self.hyperlink_editor_handles.clone();
                 self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
                     crate::scene::view::dispatch::set_entity_xdata(
-                        &mut app.tabs[i].scene.document,
+                        &mut app.tabs[i].scene.session.document,
                         handle,
                         "PE_URL",
                         None,
@@ -4665,12 +4665,12 @@ impl OpenCADStudio {
                         if ok {
                             if self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .header
                                 .current_annotation_scale
                                 .eq_ignore_ascii_case(&old)
                             {
-                                self.tabs[i].scene.document.header.current_annotation_scale =
+                                self.tabs[i].scene.session.document.header.current_annotation_scale =
                                     new.clone();
                             }
                             if self.scale_manager_selected.eq_ignore_ascii_case(&old) {
@@ -4725,7 +4725,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 if i < self.tabs.len() {
                     // No retessellate — the wire shader reads the flag from uniforms.
-                    self.tabs[i].scene.transparency_display ^= true;
+                    self.tabs[i].scene.display_settings.transparency_display ^= true;
                 }
                 Task::none()
             }
@@ -4810,20 +4810,20 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::ToggleSelectionFilterType(name) => {
-                let f = &mut self.tabs[self.active_tab].scene.selection_set.selection_filter;
+                let f = &mut self.tabs[self.active_tab].scene.session.selection_set.selection_filter;
                 if !f.remove(&name) {
                     f.insert(name);
                 }
                 Task::none()
             }
             Message::SelectionFilterSelectAll => {
-                self.tabs[self.active_tab].scene.selection_set.selection_filter.clear();
+                self.tabs[self.active_tab].scene.session.selection_set.selection_filter.clear();
                 Task::none()
             }
             Message::SelectionFilterClearAll => {
                 let i = self.active_tab;
                 let types = self.tabs[i].scene.entity_type_names_in_layout();
-                let f = &mut self.tabs[i].scene.selection_set.selection_filter;
+                let f = &mut self.tabs[i].scene.session.selection_set.selection_filter;
                 for t in types.iter() {
                     f.insert(t.clone());
                 }
@@ -4839,7 +4839,7 @@ impl OpenCADStudio {
             }
             Message::OpenDrawingUnits => {
                 self.units_popup_open = false;
-                let header = &self.tabs[self.active_tab].scene.document.header;
+                let header = &self.tabs[self.active_tab].scene.session.document.header;
                 self.drawing_units = Some(crate::ui::window::drawing_units::State {
                     linear_format: header.linear_unit_format,
                     linear_precision: header.linear_unit_precision,
@@ -4881,7 +4881,7 @@ impl OpenCADStudio {
                 self.active_modal = None;
                 let i = self.active_tab;
                 self.push_undo_snapshot(i, "UNITS");
-                let header = &mut self.tabs[i].scene.document.header;
+                let header = &mut self.tabs[i].scene.session.document.header;
                 header.linear_unit_format = state.linear_format;
                 header.linear_unit_precision = state.linear_precision;
                 header.angular_unit_format = state.angular_format;
@@ -4900,7 +4900,7 @@ impl OpenCADStudio {
                 self.refresh_properties();
                 crate::entities::common::set_unit_context(
                     crate::entities::common::UnitContext::from_header(
-                        &self.tabs[i].scene.document.header,
+                        &self.tabs[i].scene.session.document.header,
                     ),
                 );
                 // Same relabel-only note as the status-bar unit menu: a new
@@ -4934,7 +4934,7 @@ impl OpenCADStudio {
                     // that definition already has, printed at the drawing's
                     // precision; a name that is not a definition starts at zero.
                     let base = crate::scene::render_graph::block_base_point(
-                        &self.tabs[self.active_tab].scene.document,
+                        &self.tabs[self.active_tab].scene.session.document,
                         &chosen,
                     );
                     state.set_base_point(glam::DVec3::new(base.x, base.y, base.z));
@@ -5126,7 +5126,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 if self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .block_records
                     .get(&name)
                     .is_some()
@@ -5173,20 +5173,20 @@ impl OpenCADStudio {
             Message::SetLinearFormat(code) => {
                 self.units_popup_open = false;
                 let i = self.active_tab;
-                if self.tabs[i].scene.document.header.linear_unit_format == code {
+                if self.tabs[i].scene.session.document.header.linear_unit_format == code {
                     return Task::none();
                 }
                 // Every displayed length is written through this, so the whole
                 // drawing re-reads at once — no geometry moves, only the way it
                 // is written down.
                 self.push_undo_snapshot(i, "LUNITS");
-                self.tabs[i].scene.document.header.linear_unit_format = code;
+                self.tabs[i].scene.session.document.header.linear_unit_format = code;
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
                 self.refresh_properties();
                 crate::entities::common::set_unit_context(
                     crate::entities::common::UnitContext::from_header(
-                        &self.tabs[i].scene.document.header,
+                        &self.tabs[i].scene.session.document.header,
                     ),
                 );
                 let label = crate::modules::draw::units::linear_format_label(code);
@@ -5197,7 +5197,7 @@ impl OpenCADStudio {
             Message::SetDrawingUnits(code) => {
                 self.units_popup_open = false;
                 let i = self.active_tab;
-                let current = self.tabs[i].scene.document.header.insertion_units;
+                let current = self.tabs[i].scene.session.document.header.insertion_units;
                 if current == code {
                     return Task::none();
                 }
@@ -5206,7 +5206,7 @@ impl OpenCADStudio {
                 // unit and seeing the drawing sit still otherwise reads as the
                 // menu having done nothing. (#668)
                 self.push_undo_snapshot(i, "UNITS");
-                self.tabs[i].scene.document.header.insertion_units = code;
+                self.tabs[i].scene.session.document.header.insertion_units = code;
                 self.tabs[i].scene.insertion_units_changed(current);
                 self.tabs[i].dirty = true;
                 let label = crate::modules::draw::units::label(code);
@@ -5220,7 +5220,7 @@ impl OpenCADStudio {
                 // whatever the unit, so a metric unit alone still shows inches
                 // while drawing (#3683).
                 let metric = matches!(code, 4..=7 | 12..=17);
-                let lunits = self.tabs[i].scene.document.header.linear_unit_format;
+                let lunits = self.tabs[i].scene.session.document.header.linear_unit_format;
                 if metric && matches!(lunits, 3 | 4) {
                     self.command_line.push_output(
                         crate::t!(
@@ -5508,7 +5508,7 @@ impl OpenCADStudio {
                 // A selected constraint-glyph pill takes Delete before entity
                 // erase — the two selections are mutually exclusive (see
                 // `Scene::selected_constraint`).
-                if let Some(id) = self.tabs[i].scene.selection_set.selected_constraint {
+                if let Some(id) = self.tabs[i].scene.session.selection_set.selected_constraint {
                     self.delete_parametric_constraint(id);
                     return Task::none();
                 }
@@ -5517,7 +5517,7 @@ impl OpenCADStudio {
                     self.tabs[i].active_block_edit_session(),
                 ) {
                     let definition = session.br_handle;
-                    let mut staged = self.tabs[i].scene.document.clone();
+                    let mut staged = self.tabs[i].scene.session.document.clone();
                     match crate::scene::block_authoring::edit::remove_parameter(
                         &mut staged,
                         definition,
@@ -5528,9 +5528,9 @@ impl OpenCADStudio {
                             // Deleting a visibility parameter unhides objects.
                             self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .record_all_entities_for_transaction();
-                            self.tabs[i].scene.document = staged;
+                            self.tabs[i].scene.session.document = staged;
                             self.tabs[i].selected_authoring = None;
                             self.tabs[i].scene.bump_geometry();
                             self.tabs[i].dirty = true;
@@ -5542,12 +5542,12 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 // Picked table cells: Delete empties them, not the table.
-                if self.tabs[i].scene.selection_set.table_cells.is_some() {
+                if self.tabs[i].scene.session.selection_set.table_cells.is_some() {
                     if let Some(task) = self.dispatch_table_cells("_TCELLCLEAR", i) {
                         return task;
                     }
                 }
-                let handles: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().cloned().collect();
+                let handles: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().cloned().collect();
                 if !handles.is_empty() {
                     self.erase_selected_handles(i, &handles);
                 }
@@ -5633,7 +5633,7 @@ impl OpenCADStudio {
             }
             Message::MTextFontPicker(event) => {
                 let is_toggle = matches!(event, crate::ui::font_picker::FontPickerEvent::Toggle);
-                let doc = &self.tabs[self.active_tab].scene.document;
+                let doc = &self.tabs[self.active_tab].scene.session.document;
                 let picked = self
                     .mtext_editor
                     .as_mut()
@@ -5687,7 +5687,7 @@ impl OpenCADStudio {
                 let task = self.on_text_style_dialog_open();
                 let i = self.active_tab;
                 if let Some(style) =
-                    style.filter(|s| self.tabs[i].scene.document.text_styles.get(s).is_some())
+                    style.filter(|s| self.tabs[i].scene.session.document.text_styles.get(s).is_some())
                 {
                     self.textstyle_selected = style;
                     self.load_textstyle_draft(i);
@@ -6095,7 +6095,7 @@ impl OpenCADStudio {
                 if focus == PasteFocus::Field {
                     Task::none()
                 } else if self.mtext_editor.is_none()
-                    && self.tabs[self.active_tab].scene.selection_set.table_cells.is_some()
+                    && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_some()
                 {
                     // Selected cells take the clipboard text; the command
                     // line's own paste of it is undone.
@@ -6294,7 +6294,7 @@ impl OpenCADStudio {
             Message::DrawOrderPickRef(above) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.selection.borrow_mut().menu.close();
-                let to_move: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().cloned().collect();
+                let to_move: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().cloned().collect();
                 if to_move.is_empty() {
                     self.command_line
                         .push_error(crate::t!("DRAWORDER: select entities first.").as_ref());
@@ -6390,7 +6390,7 @@ impl OpenCADStudio {
 
             Message::LayoutDelete(name) => {
                 let i = self.active_tab;
-                let deleting_current = self.tabs[i].scene.current_layout == name;
+                let deleting_current = self.tabs[i].scene.session.current_layout == name;
                 let cancel_task = if deleting_current {
                     self.cancel_active_command_for_space_change()
                 } else {
@@ -6600,7 +6600,7 @@ impl OpenCADStudio {
                         .active_block_edit_session()
                         .is_some_and(|session| {
                             crate::scene::block_action_bars::groups(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                                 session.br_handle,
                             )
                             .iter()
@@ -6761,7 +6761,7 @@ impl OpenCADStudio {
                 self.lineweight_display_scale = value.clamp(25, 200);
                 let scale = self.lineweight_display_scale as f32 / 100.0;
                 for tab in &mut self.tabs {
-                    tab.scene.model_lineweight_scale = scale;
+                    tab.scene.display_settings.model_lineweight_scale = scale;
                 }
                 self.persist_settings_if_changed();
                 Task::none()
@@ -7284,7 +7284,7 @@ impl OpenCADStudio {
                 let changed = self
                     .tabs
                     .get(self.active_tab)
-                    .is_some_and(|tab| tab.scene.document.header.isolines != value);
+                    .is_some_and(|tab| tab.scene.session.document.header.isolines != value);
                 if changed {
                     self.set_drawing_var(|header| header.isolines = value);
                     self.isolines_awaiting_regen = true;
@@ -8663,7 +8663,7 @@ impl OpenCADStudio {
 
             Message::EnterViewport(handle) => {
                 let i = self.active_tab;
-                let context_changed = self.tabs[i].scene.active_viewport != Some(handle);
+                let context_changed = self.tabs[i].scene.session.active_viewport != Some(handle);
                 // Ctrl+R and CHSPACE's target choice move within the command.
                 let keep_command = std::mem::take(&mut self.viewport_switch_keeps_command)
                     || self.chspace_pending.is_some();
@@ -8681,7 +8681,7 @@ impl OpenCADStudio {
                 if !keep_command {
                     self.tabs[i].scene.deselect_all();
                 }
-                self.tabs[i].scene.active_viewport = Some(handle);
+                self.tabs[i].scene.session.active_viewport = Some(handle);
                 // Fold a stale UTM saved view onto the effective (auto-fit)
                 // centre so pan/zoom, paper↔model and the display all agree —
                 // otherwise the camera auto-fits to the model while the cursor
@@ -8722,7 +8722,7 @@ impl OpenCADStudio {
 
             Message::ExitViewport => {
                 let i = self.active_tab;
-                let context_changed = self.tabs[i].scene.active_viewport.is_some();
+                let context_changed = self.tabs[i].scene.session.active_viewport.is_some();
                 let keep_command = std::mem::take(&mut self.viewport_switch_keeps_command);
                 let cancel_task = if context_changed && !keep_command {
                     self.cancel_active_command_for_space_change()
@@ -8734,7 +8734,7 @@ impl OpenCADStudio {
                 }
                 // Clear model-space selection before returning to paper space.
                 self.tabs[i].scene.deselect_all();
-                self.tabs[i].scene.active_viewport = None;
+                self.tabs[i].scene.session.active_viewport = None;
                 // Grid/snap return to the paper sheet's own state.
                 self.adopt_view_display(i);
                 // Paper space has no UCS — drop the viewport's UCS.
@@ -8751,13 +8751,13 @@ impl OpenCADStudio {
 
             Message::MspaceCommand => {
                 let i = self.active_tab;
-                if self.tabs[i].scene.current_layout == "Model" {
+                if self.tabs[i].scene.session.current_layout == "Model" {
                     self.command_line.push_error(
                         crate::t!("MS is only available in paper space layouts.").as_ref(),
                     );
                     return Task::none();
                 }
-                if self.tabs[i].scene.active_viewport.is_some() {
+                if self.tabs[i].scene.session.active_viewport.is_some() {
                     // Already in MSPACE — nothing to do.
                     return Task::none();
                 }
@@ -8886,7 +8886,7 @@ impl OpenCADStudio {
                             state.preview = self.tabs[tab_idx].scene.block_preview_wires(matched);
                             state.description = self.tabs[tab_idx]
                                 .scene
-                                .document
+                                .session.document
                                 .block_records
                                 .get(matched)
                                 .map(|b| b.description.clone())
@@ -8908,7 +8908,7 @@ impl OpenCADStudio {
                         state.preview = self.tabs[tab_idx].scene.block_preview_wires(&name);
                         state.description = self.tabs[tab_idx]
                             .scene
-                            .document
+                            .session.document
                             .block_records
                             .get(&name)
                             .map(|b| b.description.clone())
@@ -9328,7 +9328,7 @@ impl OpenCADStudio {
                 } else {
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .line_types
                         .iter()
                         .map(|lt| lt.name.to_ascii_uppercase())
@@ -9338,7 +9338,7 @@ impl OpenCADStudio {
                     self.push_undo_snapshot(i, "LINETYPE");
                 }
                 let added = crate::io::linetypes::populate_document_from_source(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     &source,
                     lin_dir.as_deref(),
                 );
@@ -9347,7 +9347,7 @@ impl OpenCADStudio {
                 } else if added > 0 {
                     let added_names: Vec<String> = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .line_types
                         .iter()
                         .filter(|lt| !before_names.contains(&lt.name.to_ascii_uppercase()))
@@ -9366,7 +9366,7 @@ impl OpenCADStudio {
             Message::Plot(PlotMsg::StyleLoad) => {
                 let tab = &self.tabs[self.active_tab];
                 let id = tab.id;
-                let layout = tab.scene.current_layout.clone();
+                let layout = tab.scene.session.current_layout.clone();
                 Task::perform(crate::io::pick_plot_style(), move |result| {
                     Message::Plot(PlotMsg::StyleLoaded(id, layout.clone(), result))
                 })
@@ -9379,7 +9379,7 @@ impl OpenCADStudio {
                     self.command_line.push_error(&error);
                     return Task::none();
                 }
-                if i != self.active_tab || self.tabs[i].scene.current_layout != layout {
+                if i != self.active_tab || self.tabs[i].scene.session.current_layout != layout {
                     return Task::none();
                 }
                 let table = picked.table;
@@ -9413,7 +9413,7 @@ impl OpenCADStudio {
                 // in the dialog as well as on the command line.
                 self.command_line.push_error(&error);
                 let tab = &self.tabs[self.active_tab];
-                if tab.id == id && tab.scene.current_layout == layout {
+                if tab.id == id && tab.scene.session.current_layout == layout {
                     self.plot_dialog.style_error = Some(error);
                 }
                 Task::none()
@@ -9444,7 +9444,7 @@ impl OpenCADStudio {
 
                     if needs_load {
                         let base =
-                            crate::io::drawing_dir(&self.tabs[self.active_tab].scene.document);
+                            crate::io::drawing_dir(&self.tabs[self.active_tab].scene.session.document);
                         match crate::io::plot_style::PlotStyleTable::load_named_at(
                             &selected_style,
                             base,
@@ -9797,7 +9797,7 @@ impl OpenCADStudio {
                 }
                 self.textstyle_bigfont_picker.open = false;
                 let is_toggle = matches!(event, crate::ui::font_picker::FontPickerEvent::Toggle);
-                let doc = &self.tabs[self.active_tab].scene.document;
+                let doc = &self.tabs[self.active_tab].scene.session.document;
                 match self.textstyle_font_picker.update(event, doc, false) {
                     // A stroke font replaces the system font, which would
                     // otherwise keep taking precedence.
@@ -9820,7 +9820,7 @@ impl OpenCADStudio {
                 }
                 self.textstyle_font_picker.open = false;
                 let is_toggle = matches!(event, crate::ui::font_picker::FontPickerEvent::Toggle);
-                let doc = &self.tabs[self.active_tab].scene.document;
+                let doc = &self.tabs[self.active_tab].scene.session.document;
                 if let Some(picked) = self.textstyle_bigfont_picker.update_bigfont(event, doc) {
                     if let FontChoice::Stroke(file) = picked {
                         self.textstyle_draft.style.big_font_file = file;
@@ -9879,7 +9879,7 @@ impl OpenCADStudio {
                     let by_layer = self.color_picker_layer_color(&picker.target);
                     let tab = &self.tabs[self.active_tab];
                     picker = picker.with_drawing(
-                        crate::ui::color_select::drawing_colors::collect(&tab.scene.document),
+                        crate::ui::color_select::drawing_colors::collect(&tab.scene.session.document),
                         &tab.recent_colors,
                         std::sync::Arc::clone(&self.color_books),
                         name,

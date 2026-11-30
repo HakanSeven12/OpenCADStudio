@@ -25,9 +25,9 @@ pub struct LayMrgCommand {
 impl LayMrgCommand {
     pub fn new(scene: &Scene, current: &str, selected: Vec<Handle>) -> (Self, Option<String>) {
         let mut command = Self {
-            layers: scene.document.layers.names().map(str::to_string).collect(),
+            layers: scene.session.document.layers.names().map(str::to_string).collect(),
             objects: scene
-                .document
+                .session.document
                 .entities()
                 .map(|e| (e.common().handle, e.common().layer.clone()))
                 .collect(),

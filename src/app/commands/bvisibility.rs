@@ -58,7 +58,7 @@ impl OpenCADStudio {
         }
         self.push_undo_snapshot(i, format!("{} parameter", kind.name()));
         let parameter = crate::scene::block_orientation_parameter::create_with_label(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
             definition,
             kind,
             vector(base),
@@ -76,7 +76,7 @@ impl OpenCADStudio {
             .filter(|count| *count != 1)
         {
             crate::scene::block_grips::config::set(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 definition,
                 parameter,
                 Some(count),
@@ -85,7 +85,7 @@ impl OpenCADStudio {
         }
         if perpendicular {
             crate::scene::block_orientation_parameter::set_alignment_type(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 definition,
                 parameter,
                 true,
@@ -94,7 +94,7 @@ impl OpenCADStudio {
         }
         let option_error = {
             use crate::scene::block_authoring::metadata;
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             let description = options.description.as_deref().map(|value| {
                 metadata::set_text(
                     document,
@@ -193,7 +193,7 @@ impl OpenCADStudio {
         }
         self.push_undo_snapshot(i, format!("{} parameter", kind.name()));
         let parameter = crate::scene::block_distance_parameter::create_with(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
             definition,
             kind,
             vector(base),
@@ -210,7 +210,7 @@ impl OpenCADStudio {
         .expect("validated parameter placement");
         if kind == crate::scene::block_distance_parameter::Kind::Polar {
             crate::scene::block_distance_parameter::set_polar_value_sets(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 parameter,
                 options.value_set.as_ref(),
                 options.angle_value_set.as_ref(),
@@ -219,7 +219,7 @@ impl OpenCADStudio {
         }
         if kind == crate::scene::block_distance_parameter::Kind::XY {
             crate::scene::block_distance_parameter::set_xy_value_sets(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 parameter,
                 options.value_set.as_ref(),
                 options.vertical_value_set.as_ref(),
@@ -237,7 +237,7 @@ impl OpenCADStudio {
             .filter(|count| *count != 1)
         {
             crate::scene::block_grips::config::set(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 definition,
                 parameter,
                 Some(count),
@@ -246,7 +246,7 @@ impl OpenCADStudio {
         }
         let option_error = {
             use crate::scene::block_authoring::metadata;
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             let labels = matches!(
                 kind,
                 crate::scene::block_distance_parameter::Kind::Linear
@@ -359,32 +359,32 @@ impl OpenCADStudio {
         };
         match kind.to_ascii_uppercase().as_str() {
             "BASEPOINT" | "BASE" | "B" => crate::scene::block_basepoint::placement_error(
-                &tab.scene.document,
+                &tab.scene.session.document,
                 session.br_handle,
             ),
             "LOOKUP" => {
-                crate::scene::block_lookup::placement_error(&tab.scene.document, session.br_handle)
+                crate::scene::block_lookup::placement_error(&tab.scene.session.document, session.br_handle)
             }
             "POINT" | "O" => crate::scene::block_point_parameter::placement_error(
-                &tab.scene.document,
+                &tab.scene.session.document,
                 session.br_handle,
             ),
             "" => None,
             "LINEAR" | "L" | "POLAR" | "PO" | "P" | "XY" | "X" => {
                 crate::scene::block_distance_parameter::placement_error(
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                     session.br_handle,
                 )
             }
             "ROTATION" | "R" | "ALIGNMENT" | "A" | "FLIP" | "F" => {
                 crate::scene::block_orientation_parameter::placement_error(
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                     session.br_handle,
                     crate::scene::block_orientation_parameter::Kind::parse(kind).unwrap(),
                 )
             }
             "VISIBILITY" | "V" => {
-                visibility::placement_error(&tab.scene.document, session.br_handle)
+                visibility::placement_error(&tab.scene.session.document, session.br_handle)
             }
             _ => Some("Invalid option keyword."),
         }
@@ -427,7 +427,7 @@ impl OpenCADStudio {
         }
         self.push_undo_snapshot(i, "Point parameter");
         let parameter = crate::scene::block_point_parameter::create(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
             definition,
             document::types::Vector3::new(location.x, location.y, location.z),
             document::types::Vector3::new(label.x, label.y, label.z),
@@ -435,7 +435,7 @@ impl OpenCADStudio {
         .expect("validated Point placement");
         let option_error = {
             use crate::scene::block_authoring::metadata;
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             let name = options
                 .name
                 .map(|value| metadata::set_parameter_name(document, definition, parameter, &value));
@@ -489,7 +489,7 @@ impl OpenCADStudio {
         let Some(session) = tab.active_block_edit_session() else {
             return Some("Open a block in the Block Editor before placing a parameter.");
         };
-        visibility::placement_error(&tab.scene.document, session.br_handle)
+        visibility::placement_error(&tab.scene.session.document, session.br_handle)
     }
 
     pub(in crate::app) fn handle_place_block_visibility_parameter(
@@ -520,7 +520,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.push_undo_snapshot(i, "Visibility parameter");
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         let parameter = visibility::create(
             document,
             definition,
@@ -558,7 +558,7 @@ impl OpenCADStudio {
     /// The block's visibility parameter, made when it has none: its grip
     /// sits on the block's base point.
     fn visibility_parameter(&mut self, i: usize, block: Handle) -> Option<Handle> {
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         let base = document
             .block_records
             .iter()
@@ -577,16 +577,16 @@ impl OpenCADStudio {
     pub(in crate::app) fn visibility_current(&self, i: usize, block: Handle) -> usize {
         let scene = &self.tabs[i].scene;
         scene
-            .visibility_states
+            .visibility.visibility_states
             .get(&block)
             .copied()
             .filter(|index| {
-                visibility::parameter(&scene.document, block)
+                visibility::parameter(&scene.session.document, block)
                     .is_some_and(|parameter| *index < parameter.states.len())
             })
             .unwrap_or_else(|| {
-                visibility::parameter(&scene.document, block).map_or(0, |parameter| {
-                    visibility::shown_state(&scene.document, parameter.handle)
+                visibility::parameter(&scene.session.document, block).map_or(0, |parameter| {
+                    visibility::shown_state(&scene.session.document, parameter.handle)
                 })
             })
     }
@@ -598,8 +598,8 @@ impl OpenCADStudio {
         parameter: Handle,
         state: usize,
     ) {
-        let changed = visibility::apply_state_changes(&mut self.tabs[i].scene.document, parameter, state);
-        self.tabs[i].scene.visibility_states.insert(block, state);
+        let changed = visibility::apply_state_changes(&mut self.tabs[i].scene.session.document, parameter, state);
+        self.tabs[i].scene.visibility.visibility_states.insert(block, state);
         let delta: Vec<(Handle, crate::scene::ChangeKind)> = changed
             .into_iter()
             .map(|h| (h, crate::scene::ChangeKind::Modified))
@@ -609,7 +609,7 @@ impl OpenCADStudio {
             .bump_entities_with_block_deps(&delta, &[block], &[], false);
         self.tabs[i].dirty = true;
         if let Some(name) =
-            visibility::state_names(&self.tabs[i].scene.document, parameter).get(state)
+            visibility::state_names(&self.tabs[i].scene.session.document, parameter).get(state)
         {
             self.command_line
                 .push_output(crate::tf!("Current visibility state: {}", name).as_ref());
@@ -626,9 +626,9 @@ impl OpenCADStudio {
                 .active_block_edit_session()
                 .map(|session| session.br_handle)
             {
-                if visibility::parameter(&self.tabs[i].scene.document, block).is_none() {
+                if visibility::parameter(&self.tabs[i].scene.session.document, block).is_none() {
                     if let Some(error) =
-                        visibility::placement_error(&self.tabs[i].scene.document, block)
+                        visibility::placement_error(&self.tabs[i].scene.session.document, block)
                     {
                         self.command_line.push_error(crate::t!(error).as_ref());
                         return Some(Task::none());
@@ -686,7 +686,7 @@ impl OpenCADStudio {
                     && self.tabs[i]
                         .active_block_edit_session()
                         .is_some_and(|session| {
-                            visibility::parameter(&self.tabs[i].scene.document, session.br_handle)
+                            visibility::parameter(&self.tabs[i].scene.session.document, session.br_handle)
                                 .is_some()
                         });
                 if already_authored {
@@ -707,7 +707,7 @@ impl OpenCADStudio {
                     set.follow_up,
                     "XY_MOVE_BOX_SET" | "XY_STRETCH_BOX_SET" | "MOVE_PAIR" | "STRETCH_PAIR"
                 )
-                .then(|| (self.tabs[i].scene.document.clone(), self.tabs[i].dirty));
+                .then(|| (self.tabs[i].scene.session.document.clone(), self.tabs[i].dirty));
                 Some(self.dispatch_command(&format!("BPARAMETER {}", set.parameter)))
             }
             "BACTIONSET" => Some(self.start_block_action_set()),
@@ -757,7 +757,7 @@ impl OpenCADStudio {
                             kind,
                         )
                         .with_default_name(crate::scene::block_lookup::next_name(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             block,
                         ));
                     self.command_line.push_info(&command.prompt());
@@ -770,7 +770,7 @@ impl OpenCADStudio {
                     let mut command = crate::modules::block_editor::orientation_parameter::OrientationParameterCommand::new(self.tabs[i].id,block,kind);
                     if kind == crate::scene::block_orientation_parameter::Kind::Rotation {
                         let name = crate::scene::block_authoring::metadata::next_parameter_name(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             block,
                             kind.name(),
                         )
@@ -783,7 +783,7 @@ impl OpenCADStudio {
                         // so the prompt default must not be numbered.
                         let label =
                             crate::scene::block_orientation_parameter::next_flip_state_label(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                                 block,
                             );
                         command = command.with_name("Flip".to_owned()).with_label(label);
@@ -797,7 +797,7 @@ impl OpenCADStudio {
                 {
                     let mut command = crate::modules::block_editor::distance_parameter::DistanceParameterCommand::new(self.tabs[i].id, block, kind);
                     let name = crate::scene::block_authoring::metadata::next_parameter_name(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         block,
                         kind.name(),
                     )
@@ -807,7 +807,7 @@ impl OpenCADStudio {
                         crate::scene::block_distance_parameter::Kind::Polar => {
                             let [distance, angle] =
                                 crate::scene::block_distance_parameter::next_polar_labels(
-                                    &self.tabs[i].scene.document,
+                                    &self.tabs[i].scene.session.document,
                                     block,
                                 );
                             command.with_labels(distance, angle)
@@ -816,7 +816,7 @@ impl OpenCADStudio {
                             // A Linear parameter asks for one label only.
                             let distance =
                                 crate::scene::block_distance_parameter::next_distance_label(
-                                    &self.tabs[i].scene.document,
+                                    &self.tabs[i].scene.session.document,
                                     block,
                                 );
                             command.with_labels(distance, String::new())
@@ -824,7 +824,7 @@ impl OpenCADStudio {
                         crate::scene::block_distance_parameter::Kind::XY => {
                             let [horizontal, vertical] =
                                 crate::scene::block_distance_parameter::next_xy_labels(
-                                    &self.tabs[i].scene.document,
+                                    &self.tabs[i].scene.session.document,
                                     block,
                                 );
                             command.with_xy_labels(horizontal, vertical)
@@ -845,7 +845,7 @@ impl OpenCADStudio {
                         .with_defaults(
                             "Point".to_owned(),
                             crate::scene::block_point_parameter::next_position_name(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                                 block,
                             ),
                         );
@@ -880,7 +880,7 @@ impl OpenCADStudio {
             }
             "BVSTATE" => {
                 let block = self.visibility_block(i, "BVSTATE")?;
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let names = visibility::parameter(document, block)
                     .map(|parameter| visibility::state_names(document, parameter.handle))
                     .unwrap_or_else(|| vec!["VisibilityState0".to_string()]);
@@ -901,7 +901,7 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(i, "BVSTATE");
                 let parameter = self.visibility_parameter(i, block)?;
                 let current = self.visibility_current(i, block);
-                let document = &mut self.tabs[i].scene.document;
+                let document = &mut self.tabs[i].scene.session.document;
                 let index = |document: &Document, name: &str| {
                     visibility::state_names(document, parameter)
                         .iter()
@@ -947,7 +947,7 @@ impl OpenCADStudio {
                 self.visibility_block(i, cmd)?;
                 let hide = cmd == "BVHIDE";
                 let pending = if hide { "_BVHIDE" } else { "_BVSHOW" };
-                if !self.tabs[i].scene.selection_set.selected.is_empty() {
+                if !self.tabs[i].scene.session.selection_set.selected.is_empty() {
                     return Some(self.dispatch_command(pending));
                 }
                 let prompt = if hide {
@@ -970,7 +970,7 @@ impl OpenCADStudio {
                     .filter(|handle| {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(*handle)
                             .is_some_and(|entity| entity.common().owner_handle == block)
                     })
@@ -979,7 +979,7 @@ impl OpenCADStudio {
                 let parameter = self.visibility_parameter(i, block)?;
                 let current = self.visibility_current(i, block);
                 visibility::set_visible(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     parameter,
                     current,
                     &handles,
@@ -1030,7 +1030,7 @@ impl OpenCADStudio {
                 let name = definition
                     .and_then(|definition| {
                         crate::scene::block_lookup::parameters(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             definition,
                         )
                         .into_iter()

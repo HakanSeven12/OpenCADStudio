@@ -430,7 +430,7 @@ impl OpenCADStudio {
     fn ds_style(&self, name: &str) -> Option<&DimStyle> {
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .dim_styles
             .iter()
             .find(|s| s.name.eq_ignore_ascii_case(name))
@@ -439,7 +439,7 @@ impl OpenCADStudio {
     fn ds_current(&self) -> String {
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .header
             .current_dimstyle_name
             .clone()
@@ -448,7 +448,7 @@ impl OpenCADStudio {
     /// The current style's overrides, when they belong to it.
     fn ds_overrides(&self) -> Vec<(i16, document::xdata::XDataValue)> {
         let current = self.ds_current();
-        match &self.tabs[self.active_tab].scene.dim_overrides {
+        match &self.tabs[self.active_tab].scene.annotation_edits.dim_overrides {
             Some((owner, values)) if owner.eq_ignore_ascii_case(&current) => values.clone(),
             _ => Vec::new(),
         }
@@ -464,7 +464,7 @@ impl OpenCADStudio {
     /// The current style's extended data with its DIMTALN override.
     fn ds_overridden_extras(&self) -> Option<DimStyleExtras> {
         let style = self.ds_style(&self.ds_current())?;
-        let mut extras = dim_style_extras(&self.tabs[self.active_tab].scene.document, style.handle);
+        let mut extras = dim_style_extras(&self.tabs[self.active_tab].scene.session.document, style.handle);
         if let Some(document::xdata::XDataValue::Integer16(v)) = self
             .ds_overrides()
             .into_iter()
@@ -478,7 +478,7 @@ impl OpenCADStudio {
 
     fn ds_set_current(&mut self, name: &str) {
         let i = self.active_tab;
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         let Some((style_name, handle)) = doc
             .dim_styles
             .iter()
@@ -493,11 +493,11 @@ impl OpenCADStudio {
         // Overrides belong to the style they were made for.
         if self.tabs[i]
             .scene
-            .dim_overrides
+            .annotation_edits.dim_overrides
             .as_ref()
             .is_some_and(|(owner, _)| !owner.eq_ignore_ascii_case(name))
         {
-            self.tabs[i].scene.dim_overrides = None;
+            self.tabs[i].scene.annotation_edits.dim_overrides = None;
         }
         self.after_style_change(StyleKind::Dim);
     }
@@ -509,7 +509,7 @@ impl OpenCADStudio {
             .or_else(|| {
                 self.tabs[self.active_tab]
                     .scene
-                    .document
+                    .session.document
                     .dim_styles
                     .iter()
                     .next()
@@ -568,7 +568,7 @@ impl OpenCADStudio {
         // A style made or renamed there is offered in the list.
         let i = self.active_tab;
         if let Some(edit) = self.dsd.edit.as_mut() {
-            let doc = &self.tabs[i].scene.document;
+            let doc = &self.tabs[i].scene.session.document;
             if let Some(style) = doc.text_styles.iter().find(|t| t.handle == edit.draft.dimtxsty_handle) {
                 edit.draft.dimtxsty = style.name.clone();
             }
@@ -578,7 +578,7 @@ impl OpenCADStudio {
     /// The view of the window's current face.
     pub(in crate::app) fn dim_style_view(&self) -> View<'_> {
         let tab = &self.tabs[self.active_tab];
-        let doc = &tab.scene.document;
+        let doc = &tab.scene.session.document;
         let current = &doc.header.current_dimstyle_name;
         let used: Vec<String> = doc
             .entities()
@@ -794,7 +794,7 @@ impl OpenCADStudio {
                 self.ds_begin_edit(Mode::Override, name, style, extras);
             }
         } else if let Some(style) = self.ds_style(&self.dimstyle_selected).cloned() {
-            let extras = dim_style_extras(&self.tabs[self.active_tab].scene.document, style.handle);
+            let extras = dim_style_extras(&self.tabs[self.active_tab].scene.session.document, style.handle);
             let name = ui::display_name(&self.dimstyle_selected);
             self.ds_begin_edit(Mode::Modify, name, style, extras);
         }
@@ -915,14 +915,14 @@ impl OpenCADStudio {
                         } else if let (Some(mut style), Some(extras)) =
                             (self.ds_overridden(), self.ds_overridden_extras())
                         {
-                            let doc = &mut self.tabs[i].scene.document;
+                            let doc = &mut self.tabs[i].scene.session.document;
                             style.name = new.clone();
                             style.handle = doc.allocate_handle();
                             style.xref_dependent = false;
                             let handle = style.handle;
                             let _ = doc.dim_styles.add(style);
                             set_dim_style_extras(doc, handle, extras);
-                            self.tabs[i].scene.dim_overrides = None;
+                            self.tabs[i].scene.annotation_edits.dim_overrides = None;
                             self.dimstyle_selected = new;
                             self.dsd.overrides_selected = false;
                             self.dsd.rename = None;
@@ -940,11 +940,11 @@ impl OpenCADStudio {
                         self.rename_style_storage(StyleKind::Dim, &old, &new);
                         if self.tabs[i]
                             .scene
-                            .dim_overrides
+                            .annotation_edits.dim_overrides
                             .as_ref()
                             .is_some_and(|(owner, _)| owner.eq_ignore_ascii_case(&old))
                         {
-                            if let Some((owner, _)) = self.tabs[i].scene.dim_overrides.as_mut() {
+                            if let Some((owner, _)) = self.tabs[i].scene.annotation_edits.dim_overrides.as_mut() {
                                 *owner = new.clone();
                             }
                         }
@@ -971,7 +971,7 @@ impl OpenCADStudio {
             DsMsg::DiscardAnswer(yes) => {
                 if let Some(name) = self.dsd.discard_ask.take() {
                     if yes {
-                        self.tabs[i].scene.dim_overrides = None;
+                        self.tabs[i].scene.annotation_edits.dim_overrides = None;
                         self.ds_set_current(&name);
                     }
                 }
@@ -979,11 +979,11 @@ impl OpenCADStudio {
             DsMsg::SaveOverrides => {
                 self.dsd.context = None;
                 if let (Some(style), Some(extras)) = (self.ds_overridden(), self.ds_overridden_extras()) {
-                    let doc = &mut self.tabs[i].scene.document;
+                    let doc = &mut self.tabs[i].scene.session.document;
                     let (handle, name) = (style.handle, style.name.clone());
                     doc.dim_styles.add_or_replace(style);
                     set_dim_style_extras(doc, handle, extras);
-                    self.tabs[i].scene.dim_overrides = None;
+                    self.tabs[i].scene.annotation_edits.dim_overrides = None;
                     self.ds_refresh_dimensions(&name);
                     self.dimstyle_selected = name;
                     self.dsd.overrides_selected = false;
@@ -1053,7 +1053,7 @@ impl OpenCADStudio {
                 }
                 let name = self.dimstyle_selected.clone();
                 if let Some(style) = self.ds_style(&name).cloned() {
-                    let extras = dim_style_extras(&self.tabs[i].scene.document, style.handle);
+                    let extras = dim_style_extras(&self.tabs[i].scene.session.document, style.handle);
                     self.ds_begin_edit(Mode::Modify, ui::display_name(&name), style, extras);
                 }
             }
@@ -1134,7 +1134,7 @@ impl OpenCADStudio {
             DsMsg::DeleteAnswer(yes) => {
                 if let Some(name) = self.dsd.delete_ask.take() {
                     if yes && name == ui::OVERRIDES {
-                        self.tabs[i].scene.dim_overrides = None;
+                        self.tabs[i].scene.annotation_edits.dim_overrides = None;
                         self.dsd.overrides_selected = false;
                         self.dimstyle_selected = self.ds_current();
                     } else if yes && self.remove_style_storage(StyleKind::Dim, &name) {
@@ -1175,7 +1175,7 @@ impl OpenCADStudio {
             }
             DsMsg::Set(field, code) => {
                 self.dsd.open_list = None;
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let text_style = (field == "dimtxsty")
                     .then(|| doc.text_styles.get(&code).map(|t| (t.name.clone(), t.handle)))
                     .flatten();
@@ -1259,7 +1259,7 @@ impl OpenCADStudio {
                                 1 => d.dimblk,
                                 _ => d.dimldrblk,
                             };
-                            crate::entities::arrowheads::label(&self.tabs[i].scene.document, handle)
+                            crate::entities::arrowheads::label(&self.tabs[i].scene.session.document, handle)
                         })
                         .unwrap_or_default();
                     self.dsd.pick = Some(Pick::UserArrow(slot, current));
@@ -1280,7 +1280,7 @@ impl OpenCADStudio {
                                 "dimltex2" => e.draft.dimltex2_handle,
                                 _ => e.draft.dimltex_handle,
                             };
-                            linetype_name(&self.tabs[i].scene.document, handle)
+                            linetype_name(&self.tabs[i].scene.session.document, handle)
                         })
                         .unwrap_or_default();
                     self.dsd.pick = Some(Pick::Linetype(field, current));
@@ -1354,7 +1354,7 @@ impl OpenCADStudio {
             // by one, before loading anything.
             DsMsg::LoadOk => {
                 if let Some(load) = self.dsd.load.as_ref() {
-                    match ReloadAsk::for_load(load, &self.tabs[i].scene.document) {
+                    match ReloadAsk::for_load(load, &self.tabs[i].scene.session.document) {
                         Some(ask) => self.dsd.reload_ask = Some(ask),
                         None => self.ds_finish_load(Vec::new()),
                     }
@@ -1387,7 +1387,7 @@ impl OpenCADStudio {
         let Some(load) = self.dsd.load.take() else {
             return;
         };
-        let doc = &mut self.tabs[self.active_tab].scene.document;
+        let doc = &mut self.tabs[self.active_tab].scene.session.document;
         crate::io::linetypes::populate_document_named(
             doc,
             &load.source,
@@ -1399,7 +1399,7 @@ impl OpenCADStudio {
 
     fn ds_set_arrow(&mut self, slot: u8, value: &str) {
         let i = self.active_tab;
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         // A standard arrowhead's block is made on first use.
         let Some(handle) = crate::entities::arrowheads::resolve(doc, value) else {
             return;
@@ -1445,7 +1445,7 @@ impl OpenCADStudio {
     }
 
     fn ds_set_linetype(&mut self, field: &str, value: &str) {
-        let handle = linetype_handle(&self.tabs[self.active_tab].scene.document, value);
+        let handle = linetype_handle(&self.tabs[self.active_tab].scene.session.document, value);
         if let Some(e) = self.dsd.edit.as_mut() {
             match field {
                 "dimltex1" => e.draft.dimltex1_handle = handle,
@@ -1474,7 +1474,7 @@ impl OpenCADStudio {
         // A family member that exists already is edited in place.
         if let Some(existing) = self.ds_style(&name).cloned() {
             self.dsd.create = None;
-            let extras = dim_style_extras(&self.tabs[i].scene.document, existing.handle);
+            let extras = dim_style_extras(&self.tabs[i].scene.session.document, existing.handle);
             let title = format!("{}: {}", draft.start_with, ui::use_for_label(draft.use_for));
             self.ds_begin_edit(Mode::Modify, title, existing, extras);
             return Task::none();
@@ -1482,7 +1482,7 @@ impl OpenCADStudio {
         let Some(mut style) = self.ds_style(&draft.start_with).cloned() else {
             return Task::none();
         };
-        let extras = dim_style_extras(&self.tabs[i].scene.document, style.handle);
+        let extras = dim_style_extras(&self.tabs[i].scene.session.document, style.handle);
         style.name = name.clone();
         style.handle = Handle::NULL;
         style.xref_dependent = false;
@@ -1519,7 +1519,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match e.mode {
             Mode::Modify => {
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 let handle = style.handle;
                 let name = style.name.clone();
                 let old = doc.dim_styles.iter().find(|s| s.handle == handle).cloned();
@@ -1562,7 +1562,7 @@ impl OpenCADStudio {
                 }
             }
             Mode::New(_) => {
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 let mut style = style;
                 style.handle = doc.allocate_handle();
                 let handle = style.handle;
@@ -1576,17 +1576,17 @@ impl OpenCADStudio {
                 let current = self.ds_current();
                 if let Some(base) = self.ds_style(&current).cloned() {
                     let mut pairs = crate::entities::dim_override::diff_pairs(&base, &style);
-                    let base_extras = dim_style_extras(&self.tabs[i].scene.document, base.handle);
+                    let base_extras = dim_style_extras(&self.tabs[i].scene.session.document, base.handle);
                     if extras.dimtaln != base_extras.dimtaln {
                         pairs.push((
                             crate::entities::dim_override::DIMTALN,
                             document::xdata::XDataValue::Integer16(extras.dimtaln),
                         ));
                     }
-                    self.tabs[i].scene.dim_overrides =
+                    self.tabs[i].scene.annotation_edits.dim_overrides =
                         (!pairs.is_empty()).then_some((current.clone(), pairs));
                     self.dimstyle_selected = current;
-                    self.dsd.overrides_selected = self.tabs[i].scene.dim_overrides.is_some();
+                    self.dsd.overrides_selected = self.tabs[i].scene.annotation_edits.dim_overrides.is_some();
                 }
             }
         }
@@ -1599,7 +1599,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let stale: Vec<Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Dimension(dim)
@@ -1612,7 +1612,7 @@ impl OpenCADStudio {
             .collect();
         for handle in stale {
             if let Some(document::EntityType::Dimension(dimension)) =
-                self.tabs[i].scene.document.get_entity_mut(handle)
+                self.tabs[i].scene.session.document.get_entity_mut(handle)
             {
                 crate::entities::dimension::reset_automatic_text_position(dimension.base_mut());
             }

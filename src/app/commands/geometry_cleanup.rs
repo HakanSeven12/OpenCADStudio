@@ -163,7 +163,7 @@ impl OpenCADStudio {
         // The colours change, not the geometry: the scan is still true.
         let fresh = self.geometry_cleanup_scan_current(i);
         self.tabs[i].scene.set_count_display(display);
-        let epoch = self.tabs[i].scene.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
         if let Some(scan) = self.geometry_cleanup.scan.as_mut().filter(|_| fresh) {
             scan.epoch = epoch;
         }
@@ -189,7 +189,7 @@ impl OpenCADStudio {
     /// The curves of the objects that Geometry Cleanup may read, with
     /// their handles.
     fn geometry_cleanup_curves(&self, i: usize, objects: &[Handle]) -> Vec<(Handle, Curve)> {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         objects
             .iter()
             .filter(|handle| cleanup::is_candidate(document, **handle))
@@ -267,7 +267,7 @@ impl OpenCADStudio {
 
     /// The objects in model space that Geometry Cleanup may read.
     pub(in crate::app) fn geometry_cleanup_model_space(&self, i: usize) -> Vec<Handle> {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         document
             .entities()
             .map(|entity| entity.common().handle)
@@ -318,7 +318,7 @@ impl OpenCADStudio {
         let job = ScanJob {
             id: self.geometry_cleanup.jobs,
             tab: self.tabs[i].id,
-            epoch: self.tabs[i].scene.geometry_epoch,
+            epoch: self.tabs[i].scene.epochs.geometry_epoch,
             objects,
             input: Arc::new(input),
             stop: Arc::new(AtomicBool::new(false)),
@@ -464,7 +464,7 @@ impl OpenCADStudio {
             return false;
         };
         let scene = &self.tabs[i].scene;
-        scan.epoch == scene.geometry_epoch
+        scan.epoch == scene.epochs.geometry_epoch
             || scene.replay_since(scan.epoch).is_some_and(|changes| {
                 changes
                     .iter()
@@ -475,7 +475,7 @@ impl OpenCADStudio {
     /// The errors kept as designed in the drawing of tab `i`. Marks of
     /// objects that are no longer in the drawing are dropped first.
     fn geometry_cleanup_kept_marks(&mut self, i: usize) -> HashSet<KeptError> {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let id = &document.header.fingerprint_guid;
         if id.is_empty() {
             return HashSet::new();
@@ -496,7 +496,7 @@ impl OpenCADStudio {
     /// next save, as the node graph does.
     fn geometry_cleanup_drawing_id(&mut self, i: usize) -> String {
         let tab = &mut self.tabs[i];
-        let header = &mut tab.scene.document.header;
+        let header = &mut tab.scene.session.document.header;
         if header.fingerprint_guid.is_empty() {
             header.fingerprint_guid =
                 format!("{{{}}}", crate::app::control::new_guid_v4().to_uppercase());
@@ -515,7 +515,7 @@ impl OpenCADStudio {
             || self.geometry_cleanup.job.is_some()
             || tab.is_start
             || tab.active_cmd.is_some()
-            || tab.scene.current_layout != "Model"
+            || tab.scene.session.current_layout != "Model"
         {
             return Vec::new();
         }
@@ -625,7 +625,7 @@ impl OpenCADStudio {
         // Hiding the objects moves the geometry epoch, but changes no
         // geometry: the scan is still true, and a rescan would end the
         // preview.
-        let epoch = self.tabs[i].scene.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
         if let Some(scan) = self.geometry_cleanup.scan.as_mut().filter(|_| fresh) {
             scan.epoch = epoch;
         }
@@ -646,7 +646,7 @@ impl OpenCADStudio {
         }
         let marks = self.geometry_cleanup_kept_marks(i);
         let old = self.geometry_cleanup_picked();
-        let epoch = self.tabs[i].scene.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
         let Some(scan) = self.geometry_cleanup.scan.as_mut() else {
             return;
         };
@@ -674,7 +674,7 @@ impl OpenCADStudio {
         let Some(scan) = self.geometry_cleanup_scan_here(i) else {
             return;
         };
-        let epoch = self.tabs[i].scene.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
         if scan.epoch == epoch {
             return;
         }
@@ -762,7 +762,7 @@ impl OpenCADStudio {
                 else {
                     return Task::none();
                 };
-                let id = &self.tabs[i].scene.document.header.fingerprint_guid;
+                let id = &self.tabs[i].scene.session.document.header.fingerprint_guid;
                 if let Some(marks) = self.geometry_cleanup.kept.get_mut(id) {
                     marks.retain(|mark| *mark != restored);
                     if marks.is_empty() {
@@ -772,7 +772,7 @@ impl OpenCADStudio {
                 self.geometry_cleanup_relist(i);
             }
             GeometryCleanupMsg::RestoreAll => {
-                let id = &self.tabs[i].scene.document.header.fingerprint_guid;
+                let id = &self.tabs[i].scene.session.document.header.fingerprint_guid;
                 self.geometry_cleanup.kept.remove(id);
                 self.geometry_cleanup_relist(i);
             }
@@ -1029,7 +1029,7 @@ impl OpenCADStudio {
                 ([x - reach, y - reach], [x + reach, y + reach])
             }
             None => {
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let mut low = finding.location;
                 let mut high = finding.location;
                 let segments = finding.angle.map(|a| (a.segment, a.other_segment));
@@ -1122,7 +1122,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "GEOMETRYCLEANUP");
         let mut changes = Vec::new();
         for (handle, replacement) in edits {
-            if let Some(target) = self.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(target) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                 *target = replacement;
                 changes.push((handle, crate::scene::ChangeKind::Modified));
             }
@@ -1143,7 +1143,7 @@ impl OpenCADStudio {
         finding: &Finding,
         fix: Fix,
     ) -> Option<Vec<(Handle, EntityType)>> {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let entity = |handle: Handle| document.get_entity(handle);
         let mut edits: Vec<(Handle, EntityType)> = Vec::new();
         let done = (|| -> Option<()> {

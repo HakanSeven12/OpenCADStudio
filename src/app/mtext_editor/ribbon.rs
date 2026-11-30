@@ -22,7 +22,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn text_editor_ribbon_state(&self) -> Option<TextEditorRibbon> {
         let ed = self.mtext_editor.as_ref()?;
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let mut lit = Vec::new();
         let mut off = Vec::new();
         for (kind, id) in FORMATS {
@@ -155,7 +155,7 @@ impl OpenCADStudio {
         let state = self.text_editor_ribbon_state();
         let editing = state.is_some();
         if crate::ui::ribbon::text_editor::set(state) {
-            let doc = &self.tabs[self.active_tab].scene.document;
+            let doc = &self.tabs[self.active_tab].scene.session.document;
             crate::ui::ribbon::text_editor::set_fonts(
                 crate::ui::font_picker::catalogue(doc, true)
                     .into_iter()

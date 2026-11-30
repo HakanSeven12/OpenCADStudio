@@ -384,7 +384,7 @@ impl super::OpenCADStudio {
             || (require_complete
                 && self.tabs[i]
                     .scene
-                    .meshes
+                    .models.meshes
                     .get(&handle)
                     .is_none_or(|mesh| !mesh.complete))
         {
@@ -453,13 +453,13 @@ impl super::OpenCADStudio {
         let Some(handle) = handle else {
             return Handle::NULL;
         };
-        let require_complete = self.tabs[i].scene.document.get_entity(handle).is_some_and(|entity|
+        let require_complete = self.tabs[i].scene.session.document.get_entity(handle).is_some_and(|entity|
             matches!(entity, EntityType::Surface(value) if value.kind == document::entities::SurfaceKind::Lofted));
         if !self.tabs[i].scene.register_solid_model(handle, surface)
             || (require_complete
                 && self.tabs[i]
                     .scene
-                    .meshes
+                    .models.meshes
                     .get(&handle)
                     .is_none_or(|mesh| !mesh.complete))
         {
@@ -516,13 +516,13 @@ impl super::OpenCADStudio {
             .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
             .filter(|handle| {
                 matches!(
-                    self.tabs[i].scene.document.get_entity(*handle),
+                    self.tabs[i].scene.session.document.get_entity(*handle),
                     Some(EntityType::Solid3D(_))
                 )
             })
             .collect();
         self.tabs[i].scene.restore_solid_models(&handles);
-        handles.retain(|handle| self.tabs[i].scene.solid_models.contains_key(handle));
+        handles.retain(|handle| self.tabs[i].scene.models.solid_models.contains_key(handle));
         handles
     }
 
@@ -534,7 +534,7 @@ impl super::OpenCADStudio {
                 continue;
             }
             let Some(kind) = scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .and_then(UnionEntityKind::from_entity)
             else {
@@ -570,7 +570,7 @@ impl super::OpenCADStudio {
             .filter(|handle| !scene.is_layer_locked(*handle))
             .filter(|handle| {
                 scene
-                    .document
+                    .session.document
                     .get_entity(*handle)
                     .and_then(UnionEntityKind::from_entity)
                     .is_some()
@@ -587,7 +587,7 @@ impl super::OpenCADStudio {
         let mut groups = Vec::<IntersectGroup>::new();
         for handle in handles {
             let Some(kind) = scene
-                .document
+                .session.document
                 .get_entity(*handle)
                 .and_then(UnionEntityKind::from_entity)
             else {
@@ -660,7 +660,7 @@ impl super::OpenCADStudio {
         // A solid without history stays without one, as in the reference.
         let has_history = self.tabs[i]
             .scene
-            .document
+            .session.document
             .solid_history_graph(handle)
             .is_some();
         if has_history
@@ -679,7 +679,7 @@ impl super::OpenCADStudio {
                 "Record",
             );
         }
-        let Some(entity) = self.tabs[i].scene.document.get_entity(handle).cloned() else {
+        let Some(entity) = self.tabs[i].scene.session.document.get_entity(handle).cloned() else {
             return false;
         };
         let Some(entity) = entity_with_history_body(entity, &result) else {
@@ -747,7 +747,7 @@ impl super::OpenCADStudio {
         self.push_undo_snapshot(i, "CHAMFEREDGE");
         let has_history = self.tabs[i]
             .scene
-            .document
+            .session.document
             .solid_history_graph(handle)
             .is_some();
         if has_history
@@ -772,7 +772,7 @@ impl super::OpenCADStudio {
                 "Record",
             );
         }
-        let Some(entity) = self.tabs[i].scene.document.get_entity(handle).cloned() else {
+        let Some(entity) = self.tabs[i].scene.session.document.get_entity(handle).cloned() else {
             return false;
         };
         let Some(entity) = entity_with_history_body(entity, &result) else {
@@ -807,7 +807,7 @@ impl super::OpenCADStudio {
             return Task::none();
         }
         if !matches!(
-            self.tabs[i].scene.document.get_entity(handle),
+            self.tabs[i].scene.session.document.get_entity(handle),
             Some(EntityType::Solid3D(_) | EntityType::Surface(_))
         ) {
             self.command_line
@@ -815,7 +815,7 @@ impl super::OpenCADStudio {
             return Task::none();
         }
         self.tabs[i].scene.restore_solid_models(&[handle]);
-        let Some(body) = self.tabs[i].scene.solid_models.get(&handle).cloned() else {
+        let Some(body) = self.tabs[i].scene.models.solid_models.get(&handle).cloned() else {
             self.command_line
                 .push_error(crate::t!("The solid geometry could not be restored.").as_ref());
             return Task::none();
@@ -865,8 +865,8 @@ impl super::OpenCADStudio {
         };
         if updated {
             if !fillet {
-                self.tabs[i].scene.document.header.chamfer_distance_a = value;
-                self.tabs[i].scene.document.header.chamfer_distance_b = other_value;
+                self.tabs[i].scene.session.document.header.chamfer_distance_a = value;
+                self.tabs[i].scene.session.document.header.chamfer_distance_b = other_value;
             }
             self.command_line
                 .push_output(crate::tf!("{label}: solid updated.").as_ref());
@@ -887,7 +887,7 @@ impl super::OpenCADStudio {
             return Task::none();
         }
         if !matches!(
-            self.tabs[i].scene.document.get_entity(handle),
+            self.tabs[i].scene.session.document.get_entity(handle),
             Some(EntityType::Solid3D(_))
         ) {
             self.command_line
@@ -901,7 +901,7 @@ impl super::OpenCADStudio {
         }
 
         self.tabs[i].scene.restore_solid_models(&[handle]);
-        let Some(body) = self.tabs[i].scene.solid_models.get(&handle).cloned() else {
+        let Some(body) = self.tabs[i].scene.models.solid_models.get(&handle).cloned() else {
             self.command_line
                 .push_error(crate::t!("The solid geometry could not be restored.").as_ref());
             return Task::none();
@@ -956,7 +956,7 @@ impl super::OpenCADStudio {
             }
         };
 
-        let Some(source) = self.tabs[i].scene.document.get_entity(handle).cloned() else {
+        let Some(source) = self.tabs[i].scene.session.document.get_entity(handle).cloned() else {
             return Task::none();
         };
         let Some(entity) = entity_with_boolean_body(source, &result) else {
@@ -1008,14 +1008,14 @@ impl super::OpenCADStudio {
         bodies: &HashMap<Handle, Brep>,
     ) -> bool {
         let scene = &mut self.tabs[self.active_tab].scene;
-        let joined = scene.document.header.record_solid_history
+        let joined = scene.session.document.header.record_solid_history
             && scene.join_boolean_histories(retained, retained, steps, bodies);
         if !joined {
             scene.delete_solid_history(retained);
             return false;
         }
         if let (EntityType::Solid3D(entity), Some(EntityType::Solid3D(current))) =
-            (entity, scene.document.get_entity(retained))
+            (entity, scene.session.document.get_entity(retained))
         {
             entity.history_handle = current.history_handle;
         }
@@ -1026,13 +1026,13 @@ impl super::OpenCADStudio {
         let i = self.active_tab;
         let mut handles = self.selected_intersect_handles();
         self.tabs[i].scene.restore_solid_models(&handles);
-        handles.retain(|handle| self.tabs[i].scene.solid_models.contains_key(handle));
+        handles.retain(|handle| self.tabs[i].scene.models.solid_models.contains_key(handle));
         let bodies = handles
             .iter()
             .filter_map(|handle| {
                 self.tabs[i]
                     .scene
-                    .solid_models
+                    .models.solid_models
                     .get(handle)
                     .cloned()
                     .map(|body| (*handle, body))
@@ -1066,7 +1066,7 @@ impl super::OpenCADStudio {
             match outcome {
                 IntersectBodyOutcome::Area(body) => {
                     let retained = group.handles[0];
-                    let Some(source) = self.tabs[i].scene.document.get_entity(retained).cloned()
+                    let Some(source) = self.tabs[i].scene.session.document.get_entity(retained).cloned()
                     else {
                         return Task::none();
                     };
@@ -1130,7 +1130,7 @@ impl super::OpenCADStudio {
             return Task::none();
         }
 
-        let record_history = self.tabs[i].scene.document.header.record_solid_history;
+        let record_history = self.tabs[i].scene.session.document.header.record_solid_history;
         self.push_undo_snapshot(i, "INTERSECT");
         let mut results = Vec::new();
         let mut consumed = Vec::new();
@@ -1159,7 +1159,7 @@ impl super::OpenCADStudio {
                     if record_history
                         && !joined
                         && matches!(
-                            self.tabs[i].scene.document.get_entity(retained),
+                            self.tabs[i].scene.session.document.get_entity(retained),
                             Some(EntityType::Solid3D(_))
                         )
                     {
@@ -1218,7 +1218,7 @@ impl super::OpenCADStudio {
         };
         let mut operands = handles
             .iter()
-            .filter_map(|handle| self.tabs[i].scene.solid_models.get(handle).cloned());
+            .filter_map(|handle| self.tabs[i].scene.models.solid_models.get(handle).cloned());
         let mut result = operands.next().expect("at least two restored solids");
         for operand in operands {
             let Some(combined) = solid_model::boolean(kind, &result, &operand) else {
@@ -1261,7 +1261,7 @@ impl super::OpenCADStudio {
         for group in &mut groups {
             group
                 .handles
-                .retain(|handle| self.tabs[i].scene.solid_models.contains_key(handle));
+                .retain(|handle| self.tabs[i].scene.models.solid_models.contains_key(handle));
         }
         groups.retain(|group| group.handles.len() >= 2);
         if groups.is_empty() {
@@ -1277,7 +1277,7 @@ impl super::OpenCADStudio {
             let bodies = group
                 .handles
                 .iter()
-                .filter_map(|handle| self.tabs[i].scene.solid_models.get(handle).cloned())
+                .filter_map(|handle| self.tabs[i].scene.models.solid_models.get(handle).cloned())
                 .collect::<Vec<_>>();
             let result = match union_bodies(group.kind, bodies) {
                 Ok(result) => result,
@@ -1295,7 +1295,7 @@ impl super::OpenCADStudio {
             let Some(source) = group
                 .handles
                 .first()
-                .and_then(|handle| self.tabs[i].scene.document.get_entity(*handle))
+                .and_then(|handle| self.tabs[i].scene.session.document.get_entity(*handle))
             else {
                 return Task::none();
             };
@@ -1326,13 +1326,13 @@ impl super::OpenCADStudio {
                     );
                     // The new solid's history becomes the joined histories
                     // of the solids it unites.
-                    let record = self.tabs[i].scene.document.header.record_solid_history;
+                    let record = self.tabs[i].scene.session.document.header.record_solid_history;
                     if !handle.is_null() && record {
                         let bodies = group
                             .handles
                             .iter()
                             .filter_map(|operand| {
-                                let body = self.tabs[i].scene.solid_models.get(operand)?;
+                                let body = self.tabs[i].scene.models.solid_models.get(operand)?;
                                 Some((*operand, body.clone()))
                             })
                             .collect::<HashMap<_, _>>();
@@ -1345,7 +1345,7 @@ impl super::OpenCADStudio {
                         let scene = &mut self.tabs[i].scene;
                         if !scene.join_boolean_histories(handle, group.handles[0], &steps, &bodies)
                         {
-                            if let Some(body) = scene.solid_models.get(&handle).cloned() {
+                            if let Some(body) = scene.models.solid_models.get(&handle).cloned() {
                                 scene.create_solid_history(handle, solid_history::brep_op(&body));
                             }
                         }
@@ -1402,7 +1402,7 @@ impl super::OpenCADStudio {
             !self.tabs[i].scene.is_layer_locked(*handle)
                 && self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(*handle)
                     .and_then(|entity| subtract_entity_kind(entity, convert_meshes))
                     .is_some()
@@ -1416,11 +1416,11 @@ impl super::OpenCADStudio {
         self.tabs[i].scene.restore_solid_models(&operands);
         let mut operand_bodies = std::collections::HashMap::<Handle, Brep>::new();
         for handle in &operands {
-            if let Some(body) = self.tabs[i].scene.solid_models.get(handle).cloned() {
+            if let Some(body) = self.tabs[i].scene.models.solid_models.get(handle).cloned() {
                 operand_bodies.insert(*handle, body);
                 continue;
             }
-            let Some(entity) = self.tabs[i].scene.document.get_entity(*handle) else {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle) else {
                 continue;
             };
             if convert_meshes
@@ -1454,7 +1454,7 @@ impl super::OpenCADStudio {
         let kind_for = |handle: Handle| {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .and_then(|entity| subtract_entity_kind(entity, convert_meshes))
         };
@@ -1562,7 +1562,7 @@ impl super::OpenCADStudio {
                 None
             } else {
                 let retained = group.bases[0];
-                let Some(source) = self.tabs[i].scene.document.get_entity(retained).cloned() else {
+                let Some(source) = self.tabs[i].scene.session.document.get_entity(retained).cloned() else {
                     return Task::none();
                 };
                 let Some(entity) = entity_with_boolean_body(source, &result) else {
@@ -1591,7 +1591,7 @@ impl super::OpenCADStudio {
             });
         }
 
-        let record_history = self.tabs[i].scene.document.header.record_solid_history;
+        let record_history = self.tabs[i].scene.session.document.header.record_solid_history;
         self.push_undo_snapshot(i, "SUBTRACT");
         let mut retained = Vec::new();
         let mut consumed = Vec::new();
@@ -1621,7 +1621,7 @@ impl super::OpenCADStudio {
                 if record_history
                     && !joined
                     && matches!(
-                        self.tabs[i].scene.document.get_entity(handle),
+                        self.tabs[i].scene.session.document.get_entity(handle),
                         Some(EntityType::Solid3D(_))
                     )
                 {
@@ -1701,7 +1701,7 @@ impl super::OpenCADStudio {
         let side = |point: [f64; 3]| tool.side(point).unwrap_or(0.0);
         let mut pieces = Vec::with_capacity(handles.len());
         for handle in handles {
-            let Some(entity) = self.tabs[i].scene.document.get_entity(*handle) else {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle) else {
                 continue;
             };
             let Some((vertices, faces)) = crate::entities::mesh::mesh_polygons(entity) else {
@@ -1767,7 +1767,7 @@ impl super::OpenCADStudio {
             .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
             .filter(|handle| {
                 matches!(
-                    self.tabs[i].scene.document.get_entity(*handle),
+                    self.tabs[i].scene.session.document.get_entity(*handle),
                     Some(
                         EntityType::Solid3D(_)
                             | EntityType::Surface(_)
@@ -1785,7 +1785,7 @@ impl super::OpenCADStudio {
         let mut bodies = rustc_hash::FxHashMap::default();
         let mut open_meshes = Vec::new();
         for handle in &handles {
-            let Some(entity) = self.tabs[i].scene.document.get_entity(*handle) else {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle) else {
                 continue;
             };
             if crate::entities::mesh::mesh_polygons(entity).is_none() {
@@ -1801,7 +1801,7 @@ impl super::OpenCADStudio {
         handles.retain(|handle| !open_meshes.contains(handle));
         self.tabs[i].scene.restore_solid_models(&handles);
         for handle in &handles {
-            if let Some(body) = self.tabs[i].scene.solid_models.get(handle) {
+            if let Some(body) = self.tabs[i].scene.models.solid_models.get(handle) {
                 bodies.entry(*handle).or_insert_with(|| body.clone());
             }
         }
@@ -1857,7 +1857,7 @@ impl super::OpenCADStudio {
                 Some(false) => (result.negative, None),
                 None => (result.negative, Some(result.positive)),
             };
-            let Some(source) = self.tabs[i].scene.document.get_entity(*handle).cloned() else {
+            let Some(source) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() else {
                 return Task::none();
             };
             let Some(entity) = entity_with_boolean_body(source.clone(), &body) else {
@@ -1939,7 +1939,7 @@ impl super::OpenCADStudio {
             created.push(handle);
         }
 
-        let record_history = self.tabs[i].scene.document.header.record_solid_history;
+        let record_history = self.tabs[i].scene.session.document.header.record_solid_history;
         let mut retained = Vec::with_capacity(prepared.len());
         for item in prepared {
             self.tabs[i].scene.delete_solid_history(item.retained);
@@ -1951,7 +1951,7 @@ impl super::OpenCADStudio {
             }
             if record_history
                 && matches!(
-                    self.tabs[i].scene.document.get_entity(item.retained),
+                    self.tabs[i].scene.session.document.get_entity(item.retained),
                     Some(EntityType::Solid3D(_))
                 )
             {
@@ -2012,7 +2012,7 @@ impl super::OpenCADStudio {
         for (handle, body) in cull.cut {
             let scene = &self.tabs[i].scene;
             let entity = scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .cloned()
                 .and_then(|source| entity_with_boolean_body(source, &body));
@@ -2072,8 +2072,8 @@ impl super::OpenCADStudio {
             );
             return Task::none();
         }
-        let a = self.tabs[i].scene.solid_models[&handles[0]].clone();
-        let b = self.tabs[i].scene.solid_models[&handles[1]].clone();
+        let a = self.tabs[i].scene.models.solid_models[&handles[0]].clone();
+        let b = self.tabs[i].scene.models.solid_models[&handles[1]].clone();
         match solid_model::boolean(Bool::Intersect, &a, &b) {
             Some(result) => {
                 self.push_undo_snapshot(i, "INTERFERE");
@@ -2108,7 +2108,7 @@ impl super::OpenCADStudio {
             );
             return Task::none();
         }
-        let solid = self.tabs[i].scene.solid_models[&handles[0]].clone();
+        let solid = self.tabs[i].scene.models.solid_models[&handles[0]].clone();
         let Some(middle) = solid_model::centre(&solid) else {
             self.command_line.push_error(
                 crate::t!("3DROTATE: could not determine the solid's extent.").as_ref(),
@@ -2156,7 +2156,7 @@ impl super::OpenCADStudio {
             );
             return Task::none();
         }
-        let solid = self.tabs[i].scene.solid_models[&handles[0]].clone();
+        let solid = self.tabs[i].scene.models.solid_models[&handles[0]].clone();
         let Some(middle) = solid_model::centre(&solid) else {
             self.command_line.push_error(
                 crate::t!("3DMIRROR: could not determine the solid's extent.").as_ref(),
@@ -2231,7 +2231,7 @@ impl super::OpenCADStudio {
             );
             return Task::none();
         };
-        let solid = self.tabs[i].scene.solid_models[&handles[0]].clone();
+        let solid = self.tabs[i].scene.models.solid_models[&handles[0]].clone();
         let Some(aligned) = solid_model::by_matrix(&solid, (d * s.inverse()).to_cols_array())
         else {
             self.command_line
@@ -2271,7 +2271,7 @@ impl super::OpenCADStudio {
             );
             return Task::none();
         }
-        let solid = self.tabs[i].scene.solid_models[&handles[0]].clone();
+        let solid = self.tabs[i].scene.models.solid_models[&handles[0]].clone();
         let Some((min, max)) = solid_model::extent(&solid) else {
             self.command_line
                 .push_error(crate::t!("SECTION: could not determine the solid's extent.").as_ref());
@@ -2449,7 +2449,7 @@ impl super::OpenCADStudio {
         self.push_undo_snapshot(i, "FLATSHOT");
         let mut n = 0usize;
         for h in &handles {
-            let solid = self.tabs[i].scene.solid_models[h].clone();
+            let solid = self.tabs[i].scene.models.solid_models[h].clone();
             for w in solid_model::edge_wires(&solid) {
                 for seg in w.points.windows(2) {
                     let line = Line::from_points(
@@ -2483,7 +2483,7 @@ impl super::OpenCADStudio {
         }
         let mut surfaces: Vec<Surface> = Vec::new();
         for h in &handles {
-            let solid = self.tabs[i].scene.solid_models[h].clone();
+            let solid = self.tabs[i].scene.models.solid_models[h].clone();
             let awires: Vec<AWire> = solid_model::edge_wires(&solid)
                 .into_iter()
                 .map(|w| {

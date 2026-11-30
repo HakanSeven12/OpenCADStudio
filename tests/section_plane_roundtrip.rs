@@ -100,7 +100,7 @@ fn section_plane_graph_survives_dxf_and_dwg_roundtrips() {
 
     for extension in ["dxf", "dwg"] {
         let bytes =
-            OpenCADStudio::io::save_to_bytes(&scene.document, extension, scene.document.version)
+            OpenCADStudio::io::save_to_bytes(&scene.session.document, extension, scene.session.document.version)
                 .expect("section document should save");
         let document =
             OpenCADStudio::io::load_bytes(&format!("section-roundtrip.{extension}"), bytes)

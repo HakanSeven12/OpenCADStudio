@@ -1713,13 +1713,13 @@ fn setvar_cetransparency(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = app.tabs[i].scene.document.current_entity_transparency();
+    let current = app.tabs[i].scene.session.document.current_entity_transparency();
     if let Some(value) = &value {
         match crate::scene::creation_style::parse_current_transparency(value) {
             Some(transparency) => {
                 if current != transparency {
                     app.push_undo_snapshot(i, name);
-                    if !app.tabs[i].scene.document.set_current_entity_transparency(transparency) {
+                    if !app.tabs[i].scene.session.document.set_current_entity_transparency(transparency) {
                         app.discard_last_undo_entry(i);
                         app.command_line.push_error("CETRANSPARENCY: drawing variable dictionary is invalid.");
                         return Some(app.finish_dispatch(cmd));
@@ -2049,11 +2049,11 @@ fn setvar_fielddisplay(
                 for tab in &mut app.tabs {
                     let changes: Vec<_> = tab
                         .scene
-                        .document
+                        .session.document
                         .entities()
                         .filter(|e| {
                             crate::entities::field::hosts_field(
-                                &tab.scene.document,
+                                &tab.scene.session.document,
                                 e,
                             )
                         })
@@ -2429,12 +2429,12 @@ fn setvar_showhist(
     let current = if name == "SHOWHIST" {
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .show_solid_history
             .clamp(0, 2)
     } else {
-        i16::from(app.tabs[i].scene.document.header.record_solid_history)
+        i16::from(app.tabs[i].scene.session.document.header.record_solid_history)
     };
     if let Some(value) = &value {
         let maximum = if name == "SHOWHIST" { 2 } else { 1 };
@@ -2447,13 +2447,13 @@ fn setvar_showhist(
                 if current != mode {
                     app.push_undo_snapshot(i, name);
                     if name == "SHOWHIST" {
-                        app.tabs[i].scene.document.header.show_solid_history =
+                        app.tabs[i].scene.session.document.header.show_solid_history =
                             mode;
                         app.tabs[i].scene.bump_geometry();
                     } else {
                         app.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .header
                             .record_solid_history = mode != 0;
                     }

@@ -39,7 +39,7 @@ fn start(app: &mut OpenCADStudio, handle: Handle) {
 }
 
 fn source(app: &OpenCADStudio, handle: Handle) -> String {
-    let Some(EntityType::Table(table)) = app.tabs[app.active_tab].scene.document.get_entity(handle)
+    let Some(EntityType::Table(table)) = app.tabs[app.active_tab].scene.session.document.get_entity(handle)
     else {
         panic!("table")
     };
@@ -49,7 +49,7 @@ fn source(app: &OpenCADStudio, handle: Handle) -> String {
 /// The code of the formula field in cell A1, if the cell holds one.
 fn formula_code(app: &OpenCADStudio, handle: Handle) -> Option<String> {
     use document::objects::ObjectType;
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     let Some(EntityType::Table(table)) = document.get_entity(handle) else {
         panic!("table")
     };
@@ -71,7 +71,7 @@ fn formula_code(app: &OpenCADStudio, handle: Handle) -> Option<String> {
 fn entities(app: &OpenCADStudio) -> Vec<EntityType> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .entities()
         .cloned()
         .collect()
@@ -81,7 +81,7 @@ fn entities(app: &OpenCADStudio) -> Vec<EntityType> {
 fn opens_with_source_caret_style_and_highlight_without_document_mutation() {
     let (mut app, handle) = fixture("=SUM(A1:D1)");
     let before = entities(&app);
-    let objects = app.tabs[app.active_tab].scene.document.objects.clone();
+    let objects = app.tabs[app.active_tab].scene.session.document.objects.clone();
     app.tabs[app.active_tab].dirty = false;
     start(&mut app, handle);
     let ed = app.mtext_editor.as_ref().unwrap();
@@ -91,7 +91,7 @@ fn opens_with_source_caret_style_and_highlight_without_document_mutation() {
     assert_eq!(ed.height_value(), cell.picture.text.height);
     assert_eq!(ed.style, cell.picture.text.style);
     assert_eq!(
-        app.tabs[app.active_tab].scene.selection_set.table_cells.unwrap().anchor,
+        app.tabs[app.active_tab].scene.session.selection_set.table_cells.unwrap().anchor,
         (0, 0)
     );
     let canvas = app.table_cell_canvas().expect("projected cell");
@@ -104,7 +104,7 @@ fn opens_with_source_caret_style_and_highlight_without_document_mutation() {
     assert!((x - 1.25).abs() < 1e-4 && (y + 0.75).abs() < 1e-4);
     let _ = app.update(Message::CommandAppendChar("x".into()));
     assert_eq!(entities(&app), before, "typing changed the document");
-    assert_eq!(app.tabs[app.active_tab].scene.document.objects, objects);
+    assert_eq!(app.tabs[app.active_tab].scene.session.document.objects, objects);
     assert!(!app.tabs[app.active_tab].dirty);
     let _ = app.run_action("CANCEL");
     assert!(app.table_cell_editor.is_none());
@@ -204,12 +204,12 @@ fn tab_enter_and_arrows_move_the_editor_and_highlight() {
         extend_selection: false,
     });
     assert_eq!(
-        app.tabs[app.active_tab].scene.selection_set.table_cells.unwrap().anchor,
+        app.tabs[app.active_tab].scene.session.selection_set.table_cells.unwrap().anchor,
         (0, 1)
     );
     let _ = app.update(Message::DynTabPrev);
     assert_eq!(
-        app.tabs[app.active_tab].scene.selection_set.table_cells.unwrap().anchor,
+        app.tabs[app.active_tab].scene.session.selection_set.table_cells.unwrap().anchor,
         (0, 0)
     );
 }
@@ -220,7 +220,7 @@ fn find_inserts_a_native_cell_field_and_editor_undo_is_local() {
     let (mut app, handle) = fixture("prefix ");
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .summary_info
         .custom_properties = vec![("Job No".into(), "42".into())];
     start(&mut app, handle);
@@ -254,7 +254,7 @@ fn find_inserts_a_native_cell_field_and_editor_undo_is_local() {
         "prefix 42"
     );
     assert!(app.commit_table_cell_editor());
-    let Some(EntityType::Table(table)) = app.tabs[app.active_tab].scene.document.get_entity(handle)
+    let Some(EntityType::Table(table)) = app.tabs[app.active_tab].scene.session.document.get_entity(handle)
     else {
         panic!("table")
     };
@@ -262,7 +262,7 @@ fn find_inserts_a_native_cell_field_and_editor_undo_is_local() {
     start(&mut app, handle);
     app.mtext_type(" suffix");
     assert!(app.commit_table_cell_editor());
-    let Some(EntityType::Table(table)) = app.tabs[app.active_tab].scene.document.get_entity(handle)
+    let Some(EntityType::Table(table)) = app.tabs[app.active_tab].scene.session.document.get_entity(handle)
     else {
         panic!("table")
     };
@@ -289,7 +289,7 @@ fn cursor_motion_with_nearest_snap_never_runs_snapping_during_editing() {
     app.snapper.snap_enabled = true;
     app.snapper.enabled.insert(crate::snap::SnapType::Nearest);
     start(&mut app, handle);
-    let epoch = app.tabs[app.active_tab].scene.geometry_epoch;
+    let epoch = app.tabs[app.active_tab].scene.epochs.geometry_epoch;
     for p in [
         iced::Point::new(400.0, 300.0),
         iced::Point::new(410.0, 320.0),
@@ -299,7 +299,7 @@ fn cursor_motion_with_nearest_snap_never_runs_snapping_during_editing() {
         assert!(app.tabs[app.active_tab].snap_result.is_none());
         assert!(app.snap_dwell.is_none());
     }
-    assert_eq!(app.tabs[app.active_tab].scene.geometry_epoch, epoch);
+    assert_eq!(app.tabs[app.active_tab].scene.epochs.geometry_epoch, epoch);
     assert_eq!(source(&app, handle), "typing");
 }
 
@@ -332,13 +332,13 @@ fn scripted_table_edit_keeps_the_free_text_command_path() {
 fn double_click_entry_preserves_authored_text_geometry() {
     let (mut app, handle) = fixture("authored");
     let i = app.active_tab;
-    let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity(handle) else {
+    let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity(handle) else {
         panic!("table")
     };
     let picture =
-        crate::entities::table::cell_picture(&app.tabs[i].scene.document, table, 0, 0).unwrap();
+        crate::entities::table::cell_picture(&app.tabs[i].scene.session.document, table, 0, 0).unwrap();
     let member = picture.members[0];
-    if let Some(EntityType::MText(text)) = app.tabs[i].scene.document.get_entity_mut(member) {
+    if let Some(EntityType::MText(text)) = app.tabs[i].scene.session.document.get_entity_mut(member) {
         text.height = 2.25;
         text.rotation = 0.3;
         text.rectangle_width = 13.5;
@@ -368,7 +368,7 @@ fn pictureless_table_preview_and_cancel_never_create_document_entities() {
     let i = app.active_tab;
     let handle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Table(Box::new(table)))
         .unwrap();
     let before = entities(&app);
@@ -384,7 +384,7 @@ fn tab_skips_merged_followers_and_locks_then_extends_the_last_row() {
     use document::entities::table::{CellRange, CellStateFlags};
     let (mut app, handle) = fixture("merged");
     let i = app.active_tab;
-    if let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle) {
+    if let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
         table.merged_ranges.push(CellRange::new(0, 0, 0, 1));
         table
             .cell_mut(0, 2)
@@ -398,14 +398,14 @@ fn tab_skips_merged_followers_and_locks_then_extends_the_last_row() {
         .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
     start(&mut app, handle);
     let _ = app.update(Message::DynTabNext);
-    assert_eq!(app.tabs[i].scene.selection_set.table_cells.unwrap().anchor, (0, 3));
+    assert_eq!(app.tabs[i].scene.session.selection_set.table_cells.unwrap().anchor, (0, 3));
     assert!(app.open_table_cell_editor(handle, 2, 3));
     let _ = app.update(Message::DynTabNext);
-    let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity(handle) else {
+    let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity(handle) else {
         panic!("table")
     };
     assert_eq!(table.row_count(), 4);
-    assert_eq!(app.tabs[i].scene.selection_set.table_cells.unwrap().anchor, (3, 0));
+    assert_eq!(app.tabs[i].scene.session.selection_set.table_cells.unwrap().anchor, (3, 0));
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), "");
 }
 
@@ -415,7 +415,7 @@ fn a_value_type_question_returns_to_the_cell_or_commits_and_moves() {
     use document::entities::table::{CellStyle, CellStylePropertyFlags as P};
     let (mut app, handle) = fixture("12");
     let i = app.active_tab;
-    if let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle) {
+    if let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
         let mut style = CellStyle::default();
         style.property_flags.insert(P::DATA_TYPE);
         style.value_data_type = 2;
@@ -432,7 +432,7 @@ fn a_value_type_question_returns_to_the_cell_or_commits_and_moves() {
     let _ = app.update(Message::DynTabNext);
     let _ = app.update(Message::TableCellDialog(M::EntryType));
     assert_eq!(source(&app, handle), "word");
-    assert_eq!(app.tabs[i].scene.selection_set.table_cells.unwrap().anchor, (0, 1));
+    assert_eq!(app.tabs[i].scene.session.selection_set.table_cells.unwrap().anchor, (0, 1));
 }
 
 #[test]
@@ -497,7 +497,7 @@ fn a_field_in_one_cell_leaves_the_other_cells_editable() {
     use crate::ui::window::field_dialog::{FieldDialogMsg, CATEGORIES};
     let (mut app, handle) = fixture("prefix ");
     let i = app.active_tab;
-    app.tabs[i].scene.document.summary_info.custom_properties =
+    app.tabs[i].scene.session.document.summary_info.custom_properties =
         vec![("Job No".into(), "42".into())];
     start(&mut app, handle);
     let _ = app.run_action("FIND");
@@ -530,7 +530,7 @@ fn a_field_in_one_cell_leaves_the_other_cells_editable() {
         "a field in A1 must not lock the plain cell B2"
     );
     assert!(app.commit_table_cell_editor());
-    let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity(handle) else {
+    let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity(handle) else {
         panic!("table")
     };
     assert_eq!(table.cell_text(1, 1), Some("typed"));
@@ -544,7 +544,7 @@ fn table_of_every_kind() -> (OpenCADStudio, Handle) {
     use crate::ui::window::field_dialog::{FieldDialogMsg, CATEGORIES};
     let (mut app, handle) = fixture("10");
     let i = app.active_tab;
-    app.tabs[i].scene.document.summary_info.custom_properties =
+    app.tabs[i].scene.session.document.summary_info.custom_properties =
         vec![("Job No".into(), "42".into())];
     let open = |app: &mut OpenCADStudio, row: usize, column: usize| {
         let _ = app.dispatch_command("TABLEDIT");
@@ -824,7 +824,7 @@ fn copy_mismatches(
 fn tables(app: &OpenCADStudio, tab: usize) -> Vec<Handle> {
     app.tabs[tab]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| matches!(e, EntityType::Table(_)))
         .map(|e| e.common().handle)
@@ -857,7 +857,7 @@ fn a_table_copy_keeps_every_kind_of_cell_by_every_route() {
     // The source itself: the formulas compute, the long text wraps.
     {
         let (app, handle) = table_of_every_kind();
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         let table = table_in(doc, handle);
         for (r, c) in [(1, 0), (1, 1)] {
             let shown = crate::entities::table::shown_cell_text(doc, table, r, c);
@@ -901,7 +901,7 @@ fn a_table_copy_keeps_every_kind_of_cell_by_every_route() {
             .filter(|h| !before.contains(h))
             .collect();
         assert_eq!(new.len(), 1, "COPY makes one table");
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         found.extend(
             copy_mismatches(doc, handle, doc, new[0], true)
                 .into_iter()
@@ -926,7 +926,7 @@ fn a_table_copy_keeps_every_kind_of_cell_by_every_route() {
             .filter(|h| !before.contains(h))
             .collect();
         assert_eq!(new.len(), 1, "the paste makes one table");
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         found.extend(
             copy_mismatches(doc, handle, doc, new[0], true)
                 .into_iter()
@@ -952,9 +952,9 @@ fn a_table_copy_keeps_every_kind_of_cell_by_every_route() {
         assert_eq!(new.len(), 1, "the paste makes one table");
         found.extend(
             copy_mismatches(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 handle,
-                &app.tabs[j].scene.document,
+                &app.tabs[j].scene.session.document,
                 new[0],
                 false,
             )
@@ -992,8 +992,8 @@ fn a_table_in_an_associative_array_keeps_its_fields() {
         },
     )
     .expect("the array is made");
-    let doc = &app.tabs[i].scene.document;
-    let pristine_doc = &pristine.tabs[pristine.active_tab].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
+    let pristine_doc = &pristine.tabs[pristine.active_tab].scene.session.document;
     assert!(
         doc.get_entity(original).is_none(),
         "the source moved into the array"
@@ -1034,7 +1034,7 @@ fn a_formula_typed_in_a_cell_is_saved_in_the_picture_as_its_value() {
     let (mut app, handle) = fixture("=C1+D2");
     {
         let i = app.active_tab;
-        let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle)
+        let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle)
         else {
             panic!("table")
         };
@@ -1047,7 +1047,7 @@ fn a_formula_typed_in_a_cell_is_saved_in_the_picture_as_its_value() {
     let _ = app.update(Message::TableEditorClick(iced::Point::new(
         -1000.0, -1000.0,
     )));
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     let texts = picture_texts(document, table_in(document, handle)).expect("picture");
     assert!(
         texts.iter().any(|t| t.starts_with("\"5\"")),
@@ -1067,7 +1067,7 @@ fn a_formula_typed_in_a_cell_is_stored_as_a_formula_field() {
     let (mut app, handle) = fixture("=C1+D2");
     {
         let i = app.active_tab;
-        let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle)
+        let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle)
         else {
             panic!("table")
         };
@@ -1085,7 +1085,7 @@ fn a_formula_typed_in_a_cell_is_stored_as_a_formula_field() {
         Some(r"\AcExpr (C1+D1)")
     );
     assert_eq!(source(&app, handle), "5");
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     let table = table_in(document, handle);
     let container = table.cell(0, 0).unwrap().contents[0].field_handle.unwrap();
     assert!(table.field_handles.contains(&container));
@@ -1097,7 +1097,7 @@ fn a_formula_typed_in_a_cell_is_stored_as_a_formula_field() {
 
     // Edit a referenced cell: the formula follows.
     let i = app.active_tab;
-    let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle) else {
+    let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle) else {
         panic!("table")
     };
     table.cell_mut(0, 2).unwrap().set_text("10");
@@ -1105,7 +1105,7 @@ fn a_formula_typed_in_a_cell_is_stored_as_a_formula_field() {
     app.tabs[i]
         .scene
         .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
-    let document = &app.tabs[i].scene.document;
+    let document = &app.tabs[i].scene.session.document;
     let texts = picture_texts(document, table_in(document, handle)).expect("picture");
     assert!(
         texts.iter().any(|t| t.starts_with("\"13\"")),
@@ -1120,9 +1120,9 @@ fn the_cell_editor_marks_its_table_for_the_labels() {
     let (mut app, handle) = fixture("x");
     start(&mut app, handle);
     let i = app.active_tab;
-    assert_eq!(app.tabs[i].scene.table_cell_editing, Some(handle));
+    assert_eq!(app.tabs[i].scene.table_edit.table_cell_editing, Some(handle));
     app.close_table_cell_editor();
-    assert_eq!(app.tabs[i].scene.table_cell_editing, None);
+    assert_eq!(app.tabs[i].scene.table_edit.table_cell_editing, None);
 }
 
 /// Opening a formula cell again shows the formula, not its
@@ -1132,7 +1132,7 @@ fn reopening_a_formula_cell_shows_the_formula() {
     let (mut app, handle) = fixture("x");
     {
         let i = app.active_tab;
-        let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle)
+        let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle)
         else {
             panic!("table")
         };
@@ -1173,6 +1173,58 @@ fn reopening_a_formula_cell_shows_the_formula() {
     assert_eq!(source(&app, handle), "6");
 }
 
+/// A formula with a number format after it (`\f "%lu2%pr3"`, as the
+/// reference and the Field dialog write it) opens with its formula too,
+/// not empty, and an edit of it keeps the format.
+#[test]
+fn a_formatted_formula_cell_opens_with_its_formula_and_keeps_its_format() {
+    use document::objects::ObjectType;
+    let (mut app, handle) = fixture("x");
+    {
+        let i = app.active_tab;
+        let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle)
+        else {
+            panic!("table")
+        };
+        table.cell_mut(0, 2).unwrap().set_text("2");
+        table.cell_mut(0, 3).unwrap().set_text("3");
+    }
+    let _ = app.run_command_line("TABLEDIT 10,-5 =C1+D1");
+    // The stored formula as the reference writes it: a function with
+    // parentheses of its own, then a number format.
+    {
+        let document = &mut app.tabs[app.active_tab].scene.session.document;
+        let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+            panic!("table")
+        };
+        let container = table.cell(0, 0).unwrap().contents[0].field_handle.unwrap();
+        let Some(ObjectType::Field(container)) = document.objects.get(&container) else {
+            panic!("field")
+        };
+        let child = container.child_fields[0];
+        let Some(ObjectType::Field(child)) = document.objects.get_mut(&child) else {
+            panic!("child field")
+        };
+        child.code = r#"\AcExpr (Sum(C1:D1)) \f "%lu2%pr3""#.to_string();
+    }
+    start(&mut app, handle);
+    let shown = app.mtext_editor.as_ref().unwrap().content.text();
+    assert_eq!(shown, "=Sum(C1:D1)", "a formatted formula opens without its formula");
+    // Edited to =C1*D1: the new formula keeps the number format.
+    for _ in 0.."Sum(C1:D1)".len() {
+        let _ = app.update(Message::CommandBackspace);
+    }
+    let _ = app.update(Message::CommandAppendChar("C1*D1".into()));
+    let _ = app.update(Message::TableEditorClick(iced::Point::new(
+        -1000.0, -1000.0,
+    )));
+    assert_eq!(
+        formula_code(&app, handle).as_deref(),
+        Some(r#"\AcExpr (C1*D1) \f "%lu2%pr3""#)
+    );
+    assert_eq!(source(&app, handle), "6.000");
+}
+
 /// A formula entered on the command line (TABLEDIT, scripts) is stored as
 /// a formula field too, and undo brings back the cell as it was.
 #[test]
@@ -1180,7 +1232,7 @@ fn a_formula_entered_on_the_command_line_is_stored_as_a_formula_field() {
     let (mut app, handle) = fixture("before");
     {
         let i = app.active_tab;
-        let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle)
+        let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle)
         else {
             panic!("table")
         };
@@ -1237,7 +1289,7 @@ fn copied_table_formula_follows_the_copys_cells() {
     edit(&mut app, DVec3::new(30.0, -5.0, 0.0), "2");
     edit(&mut app, DVec3::new(50.0, -5.0, 0.0), "=SUM(A1:B1)");
     let shown = |app: &OpenCADStudio, h: Handle| -> (String, bool) {
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         let table = table_in(doc, h);
         (
             table.cell(0, 2).unwrap().contents[0].value.display().to_string(),
@@ -1256,7 +1308,7 @@ fn copied_table_formula_follows_the_copys_cells() {
     let copy = copies[0];
     edit(&mut app, DVec3::new(10.0, -105.0, 0.0), "10");
     assert_eq!(
-        table_in(&app.tabs[i].scene.document, copy).cell_text(0, 0),
+        table_in(&app.tabs[i].scene.session.document, copy).cell_text(0, 0),
         Some("10"),
         "the copy's A1 was edited"
     );
@@ -1287,7 +1339,7 @@ fn exploded_array_tables_keep_their_own_formulas() {
     edit(&mut app, DVec3::new(30.0, -5.0, 0.0), "2");
     edit(&mut app, DVec3::new(50.0, -5.0, 0.0), "=SUM(A1:B1)");
     let top_tables = |app: &OpenCADStudio| -> Vec<Handle> {
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         doc.entities()
             .filter(|e| matches!(e, EntityType::Table(_)))
             .map(|e| e.common().handle)
@@ -1300,7 +1352,7 @@ fn exploded_array_tables_keep_their_own_formulas() {
     };
     let before: Vec<Handle> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
         .map(|e| e.common().handle)
@@ -1319,13 +1371,13 @@ fn exploded_array_tables_keep_their_own_formulas() {
     .expect("the array is made");
     let array: Vec<Handle> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
         .map(|e| e.common().handle)
         .filter(|h| !before.contains(h))
         .filter(|h| {
-            let doc = &app.tabs[i].scene.document;
+            let doc = &app.tabs[i].scene.session.document;
             doc.block_records
                 .iter()
                 .all(|record| record.is_layout() || !record.entity_handles.contains(h))
@@ -1339,32 +1391,32 @@ fn exploded_array_tables_keep_their_own_formulas() {
         }
         let selection: Vec<Handle> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| matches!(e, EntityType::Insert(_)))
             .map(|e| e.common().handle)
             .filter(|h| !before.contains(h))
             .filter(|h| {
-                let doc = &app.tabs[i].scene.document;
+                let doc = &app.tabs[i].scene.session.document;
                 doc.block_records
                     .iter()
                     .all(|record| record.is_layout() || !record.entity_handles.contains(h))
             })
             .collect();
-        app.tabs[i].scene.selection_set.selected.clear();
-        app.tabs[i].scene.selection_set.selected.extend(selection);
+        app.tabs[i].scene.session.selection_set.selected.clear();
+        app.tabs[i].scene.session.selection_set.selected.extend(selection);
         let _ = app.dispatch_command("EXPLODE");
     }
     let mut tables = top_tables(&app);
     assert_eq!(tables.len(), 2, "two tables after EXPLODE");
     let x_of = |app: &OpenCADStudio, h: Handle| {
-        table_in(&app.tabs[app.active_tab].scene.document, h)
+        table_in(&app.tabs[app.active_tab].scene.session.document, h)
             .insertion_point
             .x
     };
     tables.sort_by(|a, b| x_of(&app, *a).total_cmp(&x_of(&app, *b)));
     let sum = |app: &OpenCADStudio, h: Handle| {
-        table_in(&app.tabs[app.active_tab].scene.document, h)
+        table_in(&app.tabs[app.active_tab].scene.session.document, h)
             .cell(0, 2)
             .unwrap()
             .contents[0]
@@ -1388,7 +1440,7 @@ fn a_decimal_cell_without_source_text_opens_with_its_value() {
     let (mut app, handle) = fixture("x");
     {
         let i = app.active_tab;
-        let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle)
+        let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity_mut(handle)
         else {
             panic!("table")
         };
@@ -1411,7 +1463,7 @@ fn a_field_cell_without_source_text_opens_with_its_value() {
     let (mut app, handle) = fixture("x");
     {
         let i = app.active_tab;
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         document
             .set_table_cell_field(
                 handle,

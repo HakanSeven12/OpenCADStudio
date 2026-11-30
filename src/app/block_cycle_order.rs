@@ -17,7 +17,7 @@ impl OpenCADStudio {
         match crate::ui::window::block_cycle_order::State::new(
             tab.id,
             session.br_handle,
-            &tab.scene.document,
+            &tab.scene.session.document,
         ) {
             Ok(state) => {
                 self.block_cycle_order = Some(state);
@@ -37,7 +37,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let tab = &self.tabs[self.active_tab];
-        let current = crate::scene::block_grips::grips(&tab.scene.document, state.definition);
+        let current = crate::scene::block_grips::grips(&tab.scene.session.document, state.definition);
         let valid = tab.id == state.document
             && tab
                 .active_block_edit_session()
@@ -49,7 +49,7 @@ impl OpenCADStudio {
             && state
                 .expected
                 .iter()
-                .all(|(handle, object)| tab.scene.document.objects.get(handle) == Some(object));
+                .all(|(handle, object)| tab.scene.session.document.objects.get(handle) == Some(object));
         if !valid {
             state.error = Some(
                 crate::t!("The grip list or editor session changed; reopen BCYCLEORDER.")
@@ -62,7 +62,7 @@ impl OpenCADStudio {
             .iter()
             .map(|row| (row.handle, row.enabled))
             .collect::<Vec<_>>();
-        let mut staged = tab.scene.document.clone();
+        let mut staged = tab.scene.session.document.clone();
         let definition = state.definition;
         match crate::scene::block_grips::set_cycle_order(&mut staged, definition, &rows) {
             Ok(changed) => {
@@ -72,7 +72,7 @@ impl OpenCADStudio {
                         i,
                         super::tab_document::HistoryLabel::Message("Change insertion grip order"),
                     );
-                    self.tabs[i].scene.document = staged;
+                    self.tabs[i].scene.session.document = staged;
                     self.tabs[i].scene.bump_block_definition(definition);
                     self.tabs[i].dirty = true;
                     self.finish_pending_history(i);

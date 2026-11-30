@@ -17,9 +17,9 @@ fn app_with_layer_panel() -> OpenCADStudio {
     let i = app.active_tab;
     for k in 0..6u8 {
         let mut layer = document::tables::Layer::new(format!("L{k}"));
-        layer.handle = app.tabs[i].scene.document.allocate_handle();
+        layer.handle = app.tabs[i].scene.session.document.allocate_handle();
         layer.color = document::types::Color::Index(k + 1);
-        let _ = app.tabs[i].scene.document.layers.add(layer);
+        let _ = app.tabs[i].scene.session.document.layers.add(layer);
     }
     for k in 1..6u8 {
         let mut entity = document::EntityType::Line(document::entities::Line::new());
@@ -70,9 +70,9 @@ fn a_layer_property_change_still_refreshes_the_tree() {
     let i = app.active_tab;
     {
         let mut empty = document::tables::Layer::new("EMPTY");
-        empty.handle = app.tabs[i].scene.document.allocate_handle();
+        empty.handle = app.tabs[i].scene.session.document.allocate_handle();
         empty.color = document::types::Color::Index(1);
-        let _ = app.tabs[i].scene.document.layers.add(empty);
+        let _ = app.tabs[i].scene.session.document.layers.add(empty);
     }
     app.layer_filters = vec![crate::app::layer_filters::LayerFilter {
         name: "REDS".into(),
@@ -137,7 +137,7 @@ fn moving_a_selected_object_to_another_layer_refreshes_the_tree() {
     let handle = app.tabs[i]
         .scene
         .add_entity(document::EntityType::Line(line));
-    app.tabs[i].scene.selection_set.selected.insert(handle);
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_layer_counts();
     assert!(
         app.tabs[i]
@@ -146,7 +146,7 @@ fn moving_a_selected_object_to_another_layer_refreshes_the_tree() {
             .contains(&"l1".to_string()),
         "the row must start on l1",
     );
-    let entity = app.tabs[i].scene.document.get_entity_mut(handle).unwrap();
+    let entity = app.tabs[i].scene.session.document.get_entity_mut(handle).unwrap();
     entity.common_mut().layer = "L3".into();
     app.refresh_layer_counts();
     assert_eq!(
@@ -172,14 +172,14 @@ fn selecting_another_object_on_the_same_layer_skips_the_rebuild() {
     let second = app.tabs[i]
         .scene
         .add_entity(document::EntityType::Line(second));
-    app.tabs[i].scene.selection_set.selected.insert(first);
+    app.tabs[i].scene.session.selection_set.selected.insert(first);
     app.refresh_layer_counts();
     assert!(
         expensive_runs() > 0,
         "the first selection must build the tree"
     );
     reset_expensive_runs();
-    app.tabs[i].scene.selection_set.selected.insert(second);
+    app.tabs[i].scene.session.selection_set.selected.insert(second);
     app.refresh_layer_counts();
     assert_eq!(
         expensive_runs(),
@@ -204,7 +204,7 @@ fn a_drawing_side_filter_change_reloads_the_filters() {
     app.persist_layer_filters(i, "TEST FILTERS");
     app.refresh_layer_counts();
     assert_eq!(app.tabs[i].layers.filters.len(), 1);
-    crate::app::layer_filter_store::write_layer_filters(&mut app.tabs[i].scene.document, &[]);
+    crate::app::layer_filter_store::write_layer_filters(&mut app.tabs[i].scene.session.document, &[]);
     app.refresh_layer_counts();
     assert!(
         app.tabs[i].layers.filters.is_empty(),
@@ -224,7 +224,7 @@ fn a_drawing_side_filter_change_reloads_the_filters() {
 fn filter_record_handles(app: &OpenCADStudio, i: usize) -> Vec<u64> {
     let mut handles: Vec<u64> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .iter()
         .filter(|(_, object)| {
@@ -258,9 +258,9 @@ fn a_filter_rewritten_after_undo_reloads_the_filters() {
     };
     {
         let mut red = document::tables::Layer::new("L7");
-        red.handle = app.tabs[i].scene.document.allocate_handle();
+        red.handle = app.tabs[i].scene.session.document.allocate_handle();
         red.color = document::types::Color::Index(7);
-        let _ = app.tabs[i].scene.document.layers.add(red);
+        let _ = app.tabs[i].scene.session.document.layers.add(red);
     }
     set(&mut app, 5, "TEST FILTERS 5");
     app.refresh_layer_counts();

@@ -80,7 +80,7 @@ fn an_entry_the_type_prompt_does_not_offer_is_refused() {
     let i = app.active_tab;
     for entry in ["K", "k", "2,2", "", "LINE"] {
         let _ = app.dispatch_command("BPARAMETER");
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         app.command_line.last_error = None;
         feed(&mut app, entry);
         assert_eq!(
@@ -94,7 +94,7 @@ fn an_entry_the_type_prompt_does_not_offer_is_refused() {
             "{entry} leaves the type chooser open: {prompt}"
         );
         assert_eq!(
-            app.tabs[i].scene.document, before,
+            app.tabs[i].scene.session.document, before,
             "{entry} writes no parameter"
         );
     }

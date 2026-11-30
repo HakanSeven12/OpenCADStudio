@@ -59,17 +59,17 @@ fn fixture() -> Fixture {
     app.active_tab = 1;
     let scene = &mut app.tabs[1].scene;
     let mut appid = document::tables::AppId::new(APP);
-    appid.handle = scene.document.allocate_handle();
-    scene.document.app_ids.add(appid).unwrap();
+    appid.handle = scene.session.document.allocate_handle();
+    scene.session.document.app_ids.add(appid).unwrap();
 
     let mut model = rich_mtext("model");
     model.is_annotative = true;
     let model = scene
-        .document
+        .session.document
         .add_entity(EntityType::MText(Box::new(model)))
         .unwrap();
-    let record = scene.document.ensure_xrecord(model, APP);
-    if let Some(document::objects::ObjectType::XRecord(x)) = scene.document.objects.get_mut(&record)
+    let record = scene.session.document.ensure_xrecord(model, APP);
+    if let Some(document::objects::ObjectType::XRecord(x)) = scene.session.document.objects.get_mut(&record)
     {
         use document::objects::{XRecordEntry, XRecordValue};
         x.entries = vec![
@@ -78,22 +78,22 @@ fn fixture() -> Fixture {
         ];
     }
     let one =
-        anno::ensure_scale_object(&mut scene.document, &document::objects::Scale::scale_1_1());
+        anno::ensure_scale_object(&mut scene.session.document, &document::objects::Scale::scale_1_1());
     let two =
-        anno::ensure_scale_object(&mut scene.document, &document::objects::Scale::scale_1_2());
+        anno::ensure_scale_object(&mut scene.session.document, &document::objects::Scale::scale_1_2());
     assert!(anno::create_annotation_context(
-        &mut scene.document,
+        &mut scene.session.document,
         model,
         one
     ));
     assert!(anno::create_annotation_context(
-        &mut scene.document,
+        &mut scene.session.document,
         model,
         two
     ));
     let group = scene.create_group("DATA09".into(), vec![model]);
     scene
-        .document
+        .session.document
         .get_entity_mut(model)
         .unwrap()
         .common_mut()
@@ -108,14 +108,14 @@ fn fixture() -> Fixture {
     inner.column_data.gutter = 1.5;
     inner.column_data.heights = vec![9., 13.5, 17.25];
     let inner = scene
-        .document
+        .session.document
         .add_entity(EntityType::MText(Box::new(inner)))
         .unwrap();
     let identity = document::types::Transform::identity();
     scene
         .create_block_from_entities(&[inner], BLOCK, &identity, &identity)
         .unwrap();
-    let block = block_mtext(&scene.document);
+    let block = block_mtext(&scene.session.document);
     assert_ne!(model, block);
     Fixture { app, model, block }
 }
@@ -280,7 +280,7 @@ fn group_members(doc: &Document, handle: Handle) -> Vec<String> {
 }
 
 fn open(app: &mut OpenCADStudio, handle: Handle) {
-    let t = text(&app.tabs[app.active_tab].scene.document, handle).clone();
+    let t = text(&app.tabs[app.active_tab].scene.session.document, handle).clone();
     let at = t.insertion_point;
     app.open_mtext_editor(
         DVec3::new(at.x, at.y, at.z),
@@ -330,7 +330,7 @@ fn commit_text(handle: Handle) -> OpenCADStudio {
 #[test]
 fn data09_relations_survive_noop_property_and_text_commits() {
     let original = fixture();
-    let before = &original.app.tabs[1].scene.document;
+    let before = &original.app.tabs[1].scene.session.document;
     for (handle, other) in [
         (original.model, original.block),
         (original.block, original.model),
@@ -340,7 +340,7 @@ fn data09_relations_survive_noop_property_and_text_commits() {
             (commit_property(handle), vec!["color", "height"]),
             (commit_text(handle), vec!["value"]),
         ] {
-            let after = &app.tabs[1].scene.document;
+            let after = &app.tabs[1].scene.session.document;
             assert_eq!(sorted(differences(before, after, handle)), expected);
             // The same entity is patched in place: no new handle or object,
             // and the sibling carrying the same kind of relations is untouched.

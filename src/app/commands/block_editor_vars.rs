@@ -42,7 +42,7 @@ impl OpenCADStudio {
             "BLOCKEDITOR" => u8::from(tab.active_block_edit_session().is_some()),
             "BLOCKTESTWINDOW" => u8::from(tab.block_test.is_some()),
             "BLOCKEDITLOCK" => u8::from(self.block_editor_preferences.locked),
-            "BCONSTATUSMODE" => u8::from(tab.scene.block_constraint_status_mode),
+            "BCONSTATUSMODE" => u8::from(tab.scene.block_edit.block_constraint_status_mode),
             _ => return None,
         })
     }
@@ -157,14 +157,14 @@ mod tests {
             .define_block_raw("STATE", Vector3::ZERO, vec![]);
         let definition = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("STATE")
             .unwrap()
             .handle;
         let insert = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(Insert::new("STATE", Vector3::ZERO)))
             .unwrap();
         (app, definition, insert)
@@ -194,7 +194,7 @@ mod tests {
             app.block_editor_session_variable("APSTATE", source),
             Some(1)
         );
-        let before = app.tabs[source].scene.document.clone();
+        let before = app.tabs[source].scene.session.document.clone();
         let depth = app.tabs[source].history.undo_stack.len();
         for name in ["APSTATE", "BLOCKEDITOR", "BLOCKTESTWINDOW"] {
             let _ = app.dispatch_command(&format!("SETVAR {name} 0"));
@@ -205,7 +205,7 @@ mod tests {
                 .unwrap()
                 .contains("read only"));
         }
-        assert_eq!(app.tabs[source].scene.document, before);
+        assert_eq!(app.tabs[source].scene.session.document, before);
         assert_eq!(app.tabs[source].history.undo_stack.len(), depth);
         let _ = app.dispatch_command("BTESTBLOCK");
         let test = app.active_tab;
@@ -358,7 +358,7 @@ mod tests {
     fn block_editor_lock_refuses_every_entry_without_canceling_a_running_command() {
         let (mut app, definition, reference) = fixture();
         let i = app.active_tab;
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let _ = app.dispatch_command("LINE");
         let _ = app.dispatch_command("SETVAR BLOCKEDITLOCK 1");
         for command in [
@@ -371,7 +371,7 @@ mod tests {
             let _ = app.dispatch_command(&command);
             assert!(app.tabs[i].active_block_edit_session().is_none());
             assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
-            assert_eq!(app.tabs[i].scene.document, before);
+            assert_eq!(app.tabs[i].scene.session.document, before);
         }
         app.open_bedit_dialog(i);
         assert!(app.active_modal.is_none());
@@ -410,7 +410,7 @@ mod tests {
     fn block_editor_display_variables_validate_persist_and_preserve_command_and_document() {
         let (mut app, _, _) = fixture();
         let i = app.active_tab;
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let depth = app.tabs[i].history.undo_stack.len();
         let _ = app.dispatch_command("LINE");
         for (name, value, expected) in [
@@ -456,7 +456,7 @@ mod tests {
         let mut restored = OpenCADStudio::new_for_test();
         restored.apply_settings(&serde_json::from_value(saved).unwrap());
         assert_eq!(restored.block_editor_preferences, valid);
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     }
 

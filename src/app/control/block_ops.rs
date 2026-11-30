@@ -823,7 +823,7 @@ impl OpenCADStudio {
 
         let tab = &self.tabs[i];
         let scene = &tab.scene;
-        let doc = &scene.document;
+        let doc = &scene.session.document;
 
         // Publish dictionary owners once to avoid O(N*M) scans on large drawings.
         let _dict_owners = DictionaryOwners::publish(doc);
@@ -1113,7 +1113,7 @@ impl OpenCADStudio {
         Ok(json!({
             "ok": true,
             "document_id": tab.id,
-            "geometry_revision": scene.geometry_epoch,
+            "geometry_revision": scene.epochs.geometry_epoch,
             "count": count,
             "returned": returned,
             "next_offset": (offset + returned < count).then_some(offset + returned),
@@ -1188,7 +1188,7 @@ mod tests {
                 0.0, 0.0, 0.0, 10.0, 10.0, 0.0,
             ))],
         );
-        if let Some(rec) = app.tabs[i].scene.document.block_records.get_mut("*U99") {
+        if let Some(rec) = app.tabs[i].scene.session.document.block_records.get_mut("*U99") {
             rec.flags.anonymous = true;
         }
         app.tabs[i]
@@ -1209,19 +1209,19 @@ mod tests {
         );
         let door_def = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("DOOR_DYN")
             .unwrap()
             .handle;
         let vis_param = crate::scene::block_visibility::create(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             door_def,
             Vector3::ZERO,
         )
         .unwrap();
         let open_idx = crate::scene::block_visibility::add_state(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             vis_param,
             "Open_90",
             0,
@@ -1229,20 +1229,20 @@ mod tests {
         .unwrap();
         let door_members = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("DOOR_DYN")
             .unwrap()
             .entity_handles
             .clone();
         crate::scene::block_visibility::set_visible(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             vis_param,
             open_idx,
             &[door_members[1]],
             false,
         );
-        crate::scene::block_visibility::finish_editing(&mut app.tabs[i].scene.document, door_def);
+        crate::scene::block_visibility::finish_editing(&mut app.tabs[i].scene.session.document, door_def);
 
         let door_insert_h = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
             "DOOR_DYN",

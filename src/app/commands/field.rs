@@ -42,7 +42,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 };
                 if !matches!(
-                    self.tabs[i].scene.document.get_entity(handle),
+                    self.tabs[i].scene.session.document.get_entity(handle),
                     Some(document::EntityType::Text(_) | document::EntityType::MText(_))
                 ) {
                     self.command_line.push_error(
@@ -53,7 +53,7 @@ impl OpenCADStudio {
                 let spec = rest[handle_text.len()..].trim();
                 if spec.is_empty() {
                     match crate::entities::field::whole_text_field(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         handle,
                     ) {
                         Some((code, _)) => self
@@ -85,7 +85,7 @@ impl OpenCADStudio {
                     }
                 };
                 let value = crate::entities::field::evaluate(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &code,
                     &[],
                     Some(handle),
@@ -93,7 +93,7 @@ impl OpenCADStudio {
                 .unwrap_or_else(|| "####".to_string());
                 self.push_undo_snapshot(i, "-FIELD");
                 crate::entities::field::set_text_field(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     handle,
                     Some((code.clone(), Vec::new())),
                     &value,
@@ -112,7 +112,7 @@ impl OpenCADStudio {
                     .trim_start_matches("SETVAR ")
                     .trim_start_matches("FIELDEVAL")
                     .trim();
-                let current = crate::entities::field::fieldeval(&self.tabs[i].scene.document);
+                let current = crate::entities::field::fieldeval(&self.tabs[i].scene.session.document);
                 let ask = |app: &mut Self| {
                     app.command_line
                         .push_output(&crate::ui::command_line::value_prompt(
@@ -127,7 +127,7 @@ impl OpenCADStudio {
                         if n != current {
                             self.push_undo_snapshot(i, "FIELDEVAL");
                             crate::io::set_drawing_variable(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 "FIELDEVAL",
                                 &n.to_string(),
                             );
@@ -152,7 +152,7 @@ impl OpenCADStudio {
                     .map(document::Handle::new);
                 if let Some(state) = self.field_dialog.as_mut() {
                     if let Some(entity) =
-                        handle.and_then(|h| self.tabs[i].scene.document.get_entity(h))
+                        handle.and_then(|h| self.tabs[i].scene.session.document.get_entity(h))
                     {
                         let props = object_properties(entity);
                         state.object = Some((
@@ -204,7 +204,7 @@ impl OpenCADStudio {
                 at.get(2)?.parse().ok()?,
                 at.get(3)?.parse().ok()?,
             );
-            let document = &self.tabs[i].scene.document;
+            let document = &self.tabs[i].scene.session.document;
             let document::EntityType::Table(table) = document.get_entity(handle)? else {
                 return None;
             };
@@ -260,7 +260,7 @@ impl OpenCADStudio {
         }
         state.custom_properties = self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .summary_info
             .custom_properties
             .iter()
@@ -279,7 +279,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn open_field_edit(&mut self, host: document::Handle) -> bool {
         let i = self.active_tab;
         let Some((code, objects)) =
-            crate::entities::field::whole_text_field(&self.tabs[i].scene.document, host)
+            crate::entities::field::whole_text_field(&self.tabs[i].scene.session.document, host)
         else {
             return false;
         };
@@ -297,7 +297,7 @@ impl OpenCADStudio {
     ) {
         let i = self.active_tab;
         self.open_field_dialog(target);
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         if let Some(state) = self.field_dialog.as_mut() {
             // An existing field shows its own format, not the remembered one.
             state.set_number_format(&Default::default());
@@ -325,12 +325,27 @@ impl OpenCADStudio {
 
     fn field_value(&self, code: &str, objects: &[document::Handle]) -> String {
         crate::entities::field::evaluate(
-            &self.tabs[self.active_tab].scene.document,
+            &self.tabs[self.active_tab].scene.session.document,
             code,
             objects,
-            None,
+            self.field_preview_host(),
         )
         .unwrap_or_else(|| "----".to_string())
+    }
+
+    /// The entity a field being edited sits in: a cell formula reads the
+    /// other cells of its table, so `B5` has a value in the preview.
+    fn field_preview_host(&self) -> Option<document::Handle> {
+        let target = |state: &FieldDialogState| match state.target {
+            FieldTarget::TableCell(table, ..) => Some(table),
+            FieldTarget::EditText(host) => Some(host),
+            _ => None,
+        };
+        let state = self.field_dialog.as_ref()?;
+        match state.target {
+            FieldTarget::FormulaOperand => self.field_formula_parent.as_ref().and_then(target),
+            _ => target(state),
+        }
     }
 
     fn refresh_field_preview(&mut self) {
@@ -350,7 +365,7 @@ impl OpenCADStudio {
         } else {
             String::new()
         };
-        let document = &self.tabs[self.active_tab].scene.document;
+        let document = &self.tabs[self.active_tab].scene.session.document;
         if let Some(state) = self.field_dialog.as_mut() {
             state.preview = preview;
             state.operand_labels = crate::ui::formula_input::operand_spans(&state.formula)
@@ -365,7 +380,7 @@ impl OpenCADStudio {
         let Some(state) = self.field_dialog.as_mut() else {
             return;
         };
-        let document = &self.tabs[self.active_tab].scene.document;
+        let document = &self.tabs[self.active_tab].scene.session.document;
         let mut names: Vec<(String, document::Handle)> = match NAMED_TYPES[state.named_type] {
             "Block" => document
                 .block_records
@@ -522,7 +537,9 @@ impl OpenCADStudio {
             FieldDialogMsg::DecimalSeparator(k) => state.decimal_separator = k,
             FieldDialogMsg::ThousandsSeparator(k) => state.thousands_separator = k,
             FieldDialogMsg::Coordinates(k) => state.coordinates = k,
+            // The preview is evaluated again below, as after every change.
             FieldDialogMsg::Evaluate => {}
+            FieldDialogMsg::FormulaCaret(at) => state.formula_caret = Some(at),
             FieldDialogMsg::HyperlinkText(v) => state.hyperlink_text = v,
             FieldDialogMsg::HyperlinkUrl(v) => state.hyperlink_url = v,
             FieldDialogMsg::BrowseHyperlink => {
@@ -565,8 +582,12 @@ impl OpenCADStudio {
             FieldDialogMsg::InsertField => {
                 // The formula waits beneath the dialog that picks its operand.
                 if state.target != FieldTarget::FormulaOperand {
+                    let shown = formula_with_marker(state);
                     self.field_formula_parent = self.field_dialog.take();
                     self.open_field_dialog(FieldTarget::FormulaOperand);
+                    if let Some(operand) = self.field_dialog.as_mut() {
+                        operand.parent_formula = Some(shown);
+                    }
                 }
                 return Task::none();
             }
@@ -601,7 +622,7 @@ impl OpenCADStudio {
             FieldTarget::NewText => {
                 self.close_active_modal();
                 let defaults = crate::scene::creation_style::current_text_defaults(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 );
                 let command = FieldPlaceCommand::new(
                     value,
@@ -626,7 +647,7 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 self.push_undo_snapshot(i, "FIELD");
                 crate::entities::field::set_text_field(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     host,
                     field,
                     &value,
@@ -644,7 +665,7 @@ impl OpenCADStudio {
                 let (code, objects) = field.expect("set above");
                 let mut child = document::fields::NewField::new(code, &value);
                 child.objects = objects;
-                let document = &mut self.tabs[i].scene.document;
+                let document = &mut self.tabs[i].scene.session.document;
                 document.set_table_cell_field(table, row, column, "%<\\_FldIdx 0>%", vec![child]);
                 if let Some(document::EntityType::Table(target)) = document.get_entity_mut(table) {
                     target.block_record_handle = None;
@@ -677,8 +698,10 @@ impl OpenCADStudio {
                 // The field goes into the formula as an operand, `%<code>%`.
                 let (code, objects) = field.expect("set above");
                 if let Some(mut formula) = self.field_formula_parent.take() {
-                    let operand = typed_object_ids(&code, &objects);
-                    formula.formula.push_str(&format!("%<{operand}>%"));
+                    let operand = format!("%<{}>%", typed_object_ids(&code, &objects));
+                    let at = insertion_point(&formula);
+                    formula.formula.insert_str(at, &operand);
+                    formula.formula_caret = Some(at + operand.len());
                     self.field_dialog = Some(formula);
                     self.active_modal = Some(crate::app::ModalKind::Field);
                     self.refresh_field_preview();
@@ -727,6 +750,59 @@ pub(super) fn column_letters(mut column: usize) -> String {
     }
     letters.reverse();
     String::from_utf8(letters).unwrap_or_default()
+}
+
+/// Where Insert Field puts its operand: the caret of the formula box, else
+/// the end; never inside an operand or a character.
+fn insertion_point(state: &FieldDialogState) -> usize {
+    let formula = &state.formula;
+    let mut at = state
+        .formula_caret
+        .unwrap_or(formula.len())
+        .min(formula.len());
+    if let Some(span) = crate::ui::formula_input::operand_spans(formula)
+        .into_iter()
+        .find(|span| span.start < at && at < span.end)
+    {
+        at = span.end;
+    }
+    while !formula.is_char_boundary(at) {
+        at += 1;
+    }
+    at
+}
+
+/// The formula as its box shows it, each operand by its label, with `▮`
+/// where Insert Field puts the new operand.
+fn formula_with_marker(state: &FieldDialogState) -> String {
+    let formula = &state.formula;
+    let at = insertion_point(state);
+    let mut shown = String::new();
+    let mut from = 0;
+    for (i, span) in crate::ui::formula_input::operand_spans(formula)
+        .into_iter()
+        .enumerate()
+    {
+        if (from..=span.start).contains(&at) {
+            shown.push_str(&formula[from..at]);
+            shown.push('▮');
+            from = at;
+        }
+        shown.push_str(&formula[from..span.start]);
+        let label = state
+            .operand_labels
+            .get(i)
+            .map_or(&formula[span.clone()], String::as_str);
+        shown.push_str(&format!("[{label}]"));
+        from = span.end;
+    }
+    if from <= at {
+        shown.push_str(&formula[from..at]);
+        shown.push('▮');
+        from = at;
+    }
+    shown.push_str(&formula[from..]);
+    shown
 }
 
 /// The short name a formula operand shows as in the formula box: its
@@ -803,7 +879,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.tabs[i].scene.document.summary_info.custom_properties = vec![
+        app.tabs[i].scene.session.document.summary_info.custom_properties = vec![
             ("Zeta".into(), "last?".into()),
             ("Client".into(), "Acme".into()),
             ("Job No".into(), "42-7".into()),
@@ -879,7 +955,7 @@ mod tests {
             square.add_point(document::types::Vector2::new(x, y));
         }
         square.is_closed = true;
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         let polyline = document.add_entity(EntityType::LwPolyline(square)).unwrap();
         let text = document
             .add_entity(EntityType::MText(Box::new(MText::new())))
@@ -903,10 +979,10 @@ mod tests {
         let _ = app.on_field_dialog(FieldDialogMsg::FormulaPrecision(4));
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
         let (code, objects) =
-            crate::entities::field::whole_text_field(&app.tabs[i].scene.document, text).unwrap();
+            crate::entities::field::whole_text_field(&app.tabs[i].scene.session.document, text).unwrap();
         assert!(code.ends_with("\\f \"%lu2%pr3\""), "{code}");
         assert_eq!(objects, vec![polyline]);
-        let Some(EntityType::MText(shown)) = app.tabs[i].scene.document.get_entity(text) else {
+        let Some(EntityType::MText(shown)) = app.tabs[i].scene.session.document.get_entity(text) else {
             panic!("the text stays");
         };
         assert_eq!(shown.value, "4.000");
@@ -919,7 +995,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         let line = document
             .add_entity(EntityType::Line(Line::from_points(
                 Vector3::new(0.0, 0.0, 0.0),
@@ -941,10 +1017,10 @@ mod tests {
         assert!(app.field_dialog.is_some(), "the Field dialog opens");
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
         let (written, objects) =
-            crate::entities::field::whole_text_field(&app.tabs[i].scene.document, text).unwrap();
+            crate::entities::field::whole_text_field(&app.tabs[i].scene.session.document, text).unwrap();
         assert_eq!(written, code);
         assert_eq!(objects, vec![line]);
-        let Some(EntityType::MText(shown)) = app.tabs[i].scene.document.get_entity(text) else {
+        let Some(EntityType::MText(shown)) = app.tabs[i].scene.session.document.get_entity(text) else {
             panic!("the text stays");
         };
         assert_eq!(shown.value, "+3.50");
@@ -958,7 +1034,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         let object = document.add_entity(object).unwrap();
         let text = document
             .add_entity(EntityType::MText(Box::new(MText::new())))
@@ -975,7 +1051,7 @@ mod tests {
     }
 
     fn written(app: &OpenCADStudio, text: document::Handle) -> (String, String) {
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         let (code, _) = crate::entities::field::whole_text_field(document, text).unwrap();
         let Some(EntityType::MText(shown)) = document.get_entity(text) else {
             panic!("the text stays");
@@ -1090,7 +1166,7 @@ mod tests {
         let (mut app, i) = formula_dialog("2*");
         let room = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(rectangle(2.0, 2.0))
             .unwrap();
 
@@ -1107,6 +1183,65 @@ mod tests {
         assert_eq!(formula.name, "Formula");
         assert_eq!(formula.formula, format!("2*{}", area_operand(room)));
         assert_eq!(formula.preview, "8.000000");
+    }
+
+    #[test]
+    fn insert_field_goes_in_at_the_caret_with_the_formula_in_sight() {
+        let (mut app, i) = formula_dialog("(*2)");
+        let room = app.tabs[i]
+            .scene
+            .session.document
+            .add_entity(rectangle(2.0, 2.0))
+            .unwrap();
+        let _ = app.on_field_dialog(FieldDialogMsg::FormulaCaret(1));
+
+        let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
+        let operand = app.field_dialog.as_ref().unwrap();
+        assert_eq!(operand.parent_formula.as_deref(), Some("(▮*2)"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Name("Object"));
+        let _ = app.dispatch_field(&format!("_FIELD_OBJECT {:X}", room.value()), i);
+        let _ = app.on_field_dialog(FieldDialogMsg::ObjectProp("Area"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Ok);
+
+        let formula = app.field_dialog.as_ref().expect("the formula comes back");
+        assert_eq!(formula.formula, format!("({}*2)", area_operand(room)));
+        assert_eq!(formula.preview, "8.000000");
+        assert_eq!(formula.parent_formula, None);
+
+        // A second field goes after the first, where the caret now is,
+        // and the picker shows the first by its label.
+        let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
+        let shown = app.field_dialog.as_ref().unwrap().parent_formula.clone();
+        assert_eq!(shown.as_deref(), Some("([Polyline Area]▮*2)"));
+    }
+
+    #[test]
+    fn a_cell_formula_previews_its_cells_with_several_tables_in_the_drawing() {
+        use document::entities::Table;
+        use document::types::Vector3;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut cells = Table::new(Vector3::ZERO, 4, 3);
+        cells.set_cell_text(2, 1, "5");
+        let scene = &mut app.tabs[i].scene;
+        let other = Table::new(Vector3::new(100.0, 0.0, 0.0), 4, 3);
+        scene.add_entity(EntityType::Table(Box::new(other)));
+        let table = scene.add_entity(EntityType::Table(Box::new(cells)));
+
+        app.open_field_dialog(FieldTarget::TableCell(table, 3, 2));
+        let _ = app.on_field_dialog(FieldDialogMsg::Name("Formula"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Formula("B3*2".into()));
+        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "10");
+
+        // Evaluate gives the same value, and so does an operand picked
+        // for that formula.
+        let _ = app.on_field_dialog(FieldDialogMsg::Evaluate);
+        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "10");
+        let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
+        let _ = app.on_field_dialog(FieldDialogMsg::Name("Formula"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Formula("B3+1".into()));
+        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "6");
     }
 
     /// A hatch has no boundary wire, so Select object must hit-test fills
@@ -1149,7 +1284,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         let (first, second) = (
             document.add_entity(rectangle(2.0, 2.0)).unwrap(),
             document.add_entity(rectangle(1.0, 3.0)).unwrap(),

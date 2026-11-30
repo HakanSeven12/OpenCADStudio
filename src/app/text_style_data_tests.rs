@@ -20,7 +20,7 @@ fn app_editing(style: TextStyle) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let mut style = style;
     style.handle = doc.allocate_handle();
     doc.text_styles.add(style).unwrap();
@@ -65,12 +65,12 @@ fn a_stroke_font_stores_its_shx_file_and_drops_bold_and_italic() {
     // Loaded from DXF, the style still carries the family record it was read
     // with; it must not bring the family back.
     let i = app.active_tab;
-    app.tabs[i].scene.document = round_trip(&app.tabs[i].scene.document, "dxf");
+    app.tabs[i].scene.session.document = round_trip(&app.tabs[i].scene.session.document, "dxf");
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".to_string())));
     let _ = app.update(pick(FontChoice::Stroke("simplex.shx".to_string())));
     let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let style = notes(doc);
     assert_eq!(style.font_file, "simplex.shx");
     assert!(style.true_type_font.is_empty());
@@ -106,7 +106,7 @@ fn a_system_font_stores_its_file_with_the_family_and_drops_stroke_settings() {
         let _ = app.update(pick(FontChoice::TrueType(family.clone())));
         let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
 
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         let style = notes(doc);
         assert_eq!(
             (style.font_file.as_str(), style.true_type_font.as_str()),
@@ -129,13 +129,13 @@ fn a_system_font_stores_its_file_with_the_family_and_drops_stroke_settings() {
 fn a_dxf_round_trip_keeps_one_current_family_record() {
     let mut app = app_editing(true_type_style());
     let i = app.active_tab;
-    let first = round_trip(&app.tabs[i].scene.document, "dxf");
-    app.tabs[i].scene.document = first;
+    let first = round_trip(&app.tabs[i].scene.session.document, "dxf");
+    app.tabs[i].scene.session.document = first;
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".to_string())));
     let _ = app.update(pick(FontChoice::TrueType("Verdana".to_string())));
     let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
 
-    let back = round_trip(&app.tabs[i].scene.document, "dxf");
+    let back = round_trip(&app.tabs[i].scene.session.document, "dxf");
     let style = notes(&back);
     assert_eq!(style.true_type_font, "Verdana");
     assert_eq!(record_names(&back, style.handle), ["ACAD"]);
@@ -145,7 +145,7 @@ fn a_dxf_round_trip_keeps_one_current_family_record() {
 fn unknown_xdata_and_character_set_bits_survive_save_and_load() {
     let mut app = app_editing(true_type_style());
     let i = app.active_tab;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let handle = notes(doc).handle;
     let mut record = ExtendedDataRecord::new("OCS_KEEP");
     record.add_value(XDataValue::String("kept".to_string()));
@@ -155,7 +155,7 @@ fn unknown_xdata_and_character_set_bits_survive_save_and_load() {
     let _ = doc.app_ids.add(document::tables::AppId::new("OCS_KEEP"));
 
     for ext in ["dxf", "dwg"] {
-        let back = round_trip(&app.tabs[i].scene.document, ext);
+        let back = round_trip(&app.tabs[i].scene.session.document, ext);
         let style = notes(&back);
         assert_eq!(
             style.true_type_font_flags,
@@ -181,7 +181,7 @@ fn a_new_attribute_follows_a_backward_style() {
     style.flags.backward = true;
     style.flags.upside_down = true;
     let app = app_editing(style);
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     let mut attribute = AttributeDefinition::new("TAG".to_string(), String::new(), String::new());
     attribute.text_style = "Notes".to_string();
     let mut entity = EntityType::AttributeDefinition(attribute);

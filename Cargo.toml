@@ -2,13 +2,14 @@
 name = "OpenCADStudio"
 version = "2026.48.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 build = "build.rs"
 default-run = "OpenCADStudio"
 autotests = false
 
 [features]
 # Opt-in release audit helpers; has no effect in the application executable.
-performance-audit = []
+performance-audit = ["ocs_render/performance-audit"]
 
 [lints]
 workspace = true
@@ -18,6 +19,8 @@ members = [
     "crates/ocs_base",
     "crates/ocs_model",
     "crates/ocs_io",
+    "crates/ocs_render",
+    "crates/ocs_session",
     "crates/ocs_solid",
     "crates/ocs_plugin_api",
     "crates/ocs_save",
@@ -41,6 +44,8 @@ winresource = "0.1"
 ocs_base = { path = "crates/ocs_base" }
 ocs_model = { path = "crates/ocs_model" }
 ocs_io = { path = "crates/ocs_io" }
+ocs_render = { path = "crates/ocs_render" }
+ocs_session = { path = "crates/ocs_session" }
 serde_json = "1"
 # Offline validation of the same contracts published to automation clients.
 jsonschema = { version = "0.63", default-features = false }
@@ -52,7 +57,7 @@ url = "2"
 iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39", features = ["image", "svg", "advanced", "canvas", "smol", "markdown"] }
 iced_runtime = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }
 iced_core = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }
-iced_aw = { git = "https://github.com/HakanSeven12/iced_aw.git", branch = "agent/fix-iced-fonts", features = ["menu", "context_menu", "drop_down", "number_input"] }
+iced_aw = { git = "https://github.com/HakanSeven12/iced_aw.git", rev = "cf24e6498265ed6a5f91a8c5b0c92734c0c4c925", features = ["menu", "context_menu", "drop_down", "number_input"] }
 bytemuck = { version = "1.25", features = ["derive"] }
 glam = { version = "0.34", features = ["bytemuck"] }
 rfd = "0.18"
@@ -65,17 +70,17 @@ document = { package = "opencaddocument", git = "https://github.com/HakanSeven12
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
 ocs_constraints = { path = "crates/ocs_constraints" }
-solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db50" }
-solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db50" }
-solidcore-convert = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db50" }
-solidcore-tess = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db50" }
-solidcore-step = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db50" }
+solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }
+solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }
+solidcore-convert = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }
+solidcore-tess = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }
+solidcore-step = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }
 ocs_solid = { path = "crates/ocs_solid" }
 # Solidcore's record model (B-rep, STEP exchange structure); the STEP writer
 # is vendored with OCS changes (Apache-2.0; see crates/step-export/VENDORED.md).
-solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db50" }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }
 step-export = { path = "crates/step-export" }
-graph = { package = "opencadgraph", git = "https://github.com/HakanSeven12/opencadgraph.git", rev = "5e4dc20" }
+graph = { package = "opencadgraph", git = "https://github.com/HakanSeven12/opencadgraph.git", rev = "5e4dc20c50d1280bed312598fb757ecf71513b54" }
 dwg-thumbnailer = { path = "crates/dwg-thumbnailer" }
 # Shared SAVE serialization dispatch + web-worker wire format: one
 # implementation for the inline (fallback/native) path and the worker path.
@@ -142,6 +147,7 @@ parry3d-f64 = "0.31"
 ocs_base = { path = "crates/ocs_base", features = ["test-isolation"] }
 ocs_model = { path = "crates/ocs_model", features = ["test-hooks"] }
 ocs_io = { path = "crates/ocs_io", features = ["test-hooks"] }
+ocs_render = { path = "crates/ocs_render", features = ["test-hooks"] }
 fluent-syntax = "0.12"
 iced_test = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }
 naga = { version = "29", features = ["wgsl-in"] }
@@ -318,10 +324,15 @@ opt-level = 2
 opt-level = 0
 
 # Keep this list in sync with the root package and workspace members.
+# The geometry, constraint and solid crates stay at the dev level: their
+# solvers and booleans are what the tests spend their time in.
 [profile.dev.package]
 OpenCADStudio = { opt-level = 0 }
+ocs_base = { opt-level = 0 }
 ocs_model = { opt-level = 0 }
 ocs_io = { opt-level = 0 }
+ocs_render = { opt-level = 0 }
+ocs_session = { opt-level = 0 }
 ocs_plugin_api = { opt-level = 0 }
 ocs_save = { opt-level = 0 }
 ocs_web_worker = { opt-level = 0 }

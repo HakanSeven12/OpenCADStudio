@@ -142,7 +142,7 @@ impl OpenCADStudio {
             let name = format!("{prefix}{n}");
             if self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get(&name)
                 .is_none()
@@ -245,7 +245,7 @@ impl OpenCADStudio {
         // `$M=` macro: the DIESEL string's value is the macro that runs.
         if let Some(expr) = cmd.trim_start().strip_prefix("$M=") {
             let i = self.active_tab;
-            let expanded = diesel(&self.tabs[i].scene.document, expr);
+            let expanded = diesel(&self.tabs[i].scene.session.document, expr);
             return self.dispatch_ribbon_command(&expanded);
         }
         if !cmd.contains(';') {
@@ -359,7 +359,7 @@ impl OpenCADStudio {
                     .filter_map(|handle| {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(*handle)
                             .map(|entity| {
                                 crate::entities::traits::entity_type_name(entity).to_string()
@@ -2220,7 +2220,7 @@ mod stretch_preselection_tests {
             Vector3::new(0.0, 0.0, 0.0),
             Vector3::new(10.0, 0.0, 0.0),
         ));
-        let handle = app.tabs[i].scene.document.add_entity(line).unwrap();
+        let handle = app.tabs[i].scene.session.document.add_entity(line).unwrap();
         app.tabs[i].scene.select_entities(&[handle]);
         app.tabs[i].last_crossing_window = Some(([5.0, -2.0], [15.0, 2.0]));
 
@@ -2247,7 +2247,7 @@ mod stretch_preselection_tests {
         let _ = app.apply_cmd_result(res);
 
         // Check line: start (0,0,0) didn't move; end (10,0,0) moved to (15,0,0)
-        let ent = app.tabs[i].scene.document.get_entity(handle).unwrap();
+        let ent = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
         let document::EntityType::Line(l) = ent else {
             panic!("expected line");
         };
@@ -2264,7 +2264,7 @@ mod stretch_preselection_tests {
             4.0,
             2.0,
         ));
-        let handle = app.tabs[i].scene.document.add_entity(wipeout).unwrap();
+        let handle = app.tabs[i].scene.session.document.add_entity(wipeout).unwrap();
         app.tabs[i].scene.select_entities(&[handle]);
         app.tabs[i].last_crossing_window = Some(([3.0, -1.0], [5.0, 3.0]));
 
@@ -2274,7 +2274,7 @@ mod stretch_preselection_tests {
             let _ = app.apply_cmd_result(res);
         }
 
-        let ent = app.tabs[i].scene.document.get_entity(handle).unwrap();
+        let ent = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
         let document::EntityType::Wipeout(w) = ent else {
             panic!("expected wipeout");
         };
@@ -2392,7 +2392,7 @@ mod stretch_preselection_tests {
             Vector3::new(0.0, 0.0, 0.0),
             Vector3::new(10.0, 0.0, 0.0),
         ));
-        let handle = app.tabs[i].scene.document.add_entity(line).unwrap();
+        let handle = app.tabs[i].scene.session.document.add_entity(line).unwrap();
         app.tabs[i].scene.select_entities(&[handle]);
         app.tabs[i].last_crossing_window = None;
 
@@ -2419,7 +2419,7 @@ mod stretch_preselection_tests {
         let _ = app.apply_cmd_result(res);
 
         // Check line: start moved to (5,3,0); end moved to (15,3,0)
-        let ent = app.tabs[i].scene.document.get_entity(handle).unwrap();
+        let ent = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
         let document::EntityType::Line(l) = ent else {
             panic!("expected line");
         };

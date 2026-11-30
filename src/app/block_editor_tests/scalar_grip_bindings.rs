@@ -24,7 +24,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
                 .unwrap()
                 .br_handle;
             let member = members(&app)[0];
-            let doc = &mut app.tabs[source].scene.document;
+            let doc = &mut app.tabs[source].scene.session.document;
             let parameter = if matches!(kind, actions::Kind::Rotate | actions::Kind::Flip) {
                 orientation::create(
                     doc,
@@ -58,7 +58,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
                 let _ = app.dispatch_command("BSAVE");
                 let _ = app.dispatch_command("BCLOSE");
             }
-            let source_before = app.tabs[source].scene.document.clone();
+            let source_before = app.tabs[source].scene.session.document.clone();
             let i = app.active_tab;
             let insert = app.tabs[i]
                 .block_test
@@ -70,7 +70,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
             app.tabs[i].selected_grips.clear();
             app.tabs[i].selected_grip_handles.clear();
             app.refresh_test_action_grips([0.; 3]);
-            let p = actions::all_parameters(&app.tabs[i].scene.document, def)
+            let p = actions::all_parameters(&app.tabs[i].scene.session.document, def)
                 .into_iter()
                 .find(|p| p.handle == parameter)
                 .unwrap();
@@ -81,7 +81,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
                 .map(|g| g.id)
                 .collect::<Vec<_>>();
             assert!(!ids.is_empty(), "{kind:?}");
-            let native_count = config::locations(&app.tabs[i].scene.document, def, parameter)
+            let native_count = config::locations(&app.tabs[i].scene.session.document, def, parameter)
                 .unwrap()
                 .len();
             if kind != actions::Kind::Flip {
@@ -90,7 +90,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
             }
             // Keep the primary parameter ID intact: only a secondary binding is invalid.
             let ObjectType::DynamicBlock(object) =
-                app.tabs[i].scene.document.objects.get_mut(&action).unwrap()
+                app.tabs[i].scene.session.document.objects.get_mut(&action).unwrap()
             else {
                 panic!()
             };
@@ -102,7 +102,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
                 DynamicBlockData::FlipAction(a) => a.connections[3].code = -1,
                 _ => unreachable!(),
             }
-            let invalid = app.tabs[i].scene.document.clone();
+            let invalid = app.tabs[i].scene.session.document.clone();
             if let Some(test) = &mut app.tabs[i].block_test {
                 test.baseline = std::sync::Arc::new(invalid.clone());
             }
@@ -110,7 +110,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
             if kind != actions::Kind::Flip {
                 let _ =
                     app.feed_command(crate::command::StepInput::Point(DVec3::new(20., 20., 0.)));
-                assert_eq!(app.tabs[i].scene.document, invalid);
+                assert_eq!(app.tabs[i].scene.session.document, invalid);
                 assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
             }
             for id in &ids {
@@ -129,7 +129,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
                         actions::Value::Point(DVec3::new(20., 20., 0.))
                     },
                 });
-            assert_eq!(app.tabs[i].scene.document, invalid);
+            assert_eq!(app.tabs[i].scene.session.document, invalid);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
             app.tabs[i].selected_grips.clear();
             app.tabs[i].selected_grip_handles.clear();
@@ -139,13 +139,13 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
                 .iter()
                 .any(|g| runtime::decode(g.id).is_some_and(|(node, _)| node == p.id)));
             assert_eq!(
-                config::locations(&app.tabs[i].scene.document, def, parameter)
+                config::locations(&app.tabs[i].scene.session.document, def, parameter)
                     .unwrap()
                     .len(),
                 native_count
             );
             if testing {
-                assert_eq!(app.tabs[source].scene.document, source_before);
+                assert_eq!(app.tabs[source].scene.session.document, source_before);
             }
         }
     }

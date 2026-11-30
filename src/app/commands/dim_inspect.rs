@@ -110,7 +110,7 @@ impl OpenCADStudio {
     }
 
     fn open_dim_inspect(&mut self, i: usize, handles: Vec<Handle>) {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         // The first selected dimension that has an inspection shows its
         // values; otherwise the window's last values.
         let current = handles.iter().find_map(|&h| {
@@ -155,12 +155,12 @@ impl OpenCADStudio {
         self.tabs[i].scene.ensure_app_id(inspect::APP);
         let app = self.tabs[i]
             .scene
-            .document
+            .session.document
             .app_ids
             .get(inspect::APP)
             .map(|a| a.handle.value());
         for &handle in handles {
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                 let common = entity.common_mut();
                 inspect::set(common, inspection);
                 common
@@ -179,13 +179,13 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "DIMINSPECT");
         let app = self.tabs[i]
             .scene
-            .document
+            .session.document
             .app_ids
             .get(inspect::APP)
             .map(|a| a.handle.value());
         let mut count = 0;
         for &handle in handles {
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                 let common = entity.common_mut();
                 if inspect::remove(common) {
                     common

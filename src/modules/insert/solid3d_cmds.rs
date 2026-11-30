@@ -958,7 +958,7 @@ impl CadCommand for PresspullCommand {
             return Vec::new();
         }
         let key = (
-            scene.geometry_epoch,
+            scene.epochs.geometry_epoch,
             handle,
             point.to_array().map(f64::to_bits),
             self.ctrl,

@@ -24,7 +24,7 @@ impl OpenCADStudio {
         let handle = self.commit_entity_handle(document::EntityType::Viewport(Box::new(viewport)));
         if let (Some(handle), Some(saved)) = (handle, saved_view) {
             if let Some(document::EntityType::Viewport(viewport)) =
-                self.tabs[i].scene.document.get_entity_mut(handle)
+                self.tabs[i].scene.session.document.get_entity_mut(handle)
             {
                 viewport.view_target = saved.0;
                 viewport.view_direction = saved.1;
@@ -35,7 +35,7 @@ impl OpenCADStudio {
                 viewport.twist_angle = saved.6;
                 viewport.status.perspective = saved.7;
             }
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
         }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
@@ -63,7 +63,7 @@ impl OpenCADStudio {
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         let Some(document::EntityType::Viewport(vp)) =
-            self.tabs[i].scene.document.get_entity(viewport).cloned()
+            self.tabs[i].scene.session.document.get_entity(viewport).cloned()
         else {
             return;
         };
@@ -71,7 +71,7 @@ impl OpenCADStudio {
             let scene = &self.tabs[i].scene;
             let closed = scene.entity_belongs_to_current_layout(boundary_handle)
                 && scene
-                    .document
+                    .session.document
                     .get_entity(boundary_handle)
                     .is_some_and(|entity| match entity {
                         document::EntityType::Circle(_) => true,
@@ -133,14 +133,14 @@ impl OpenCADStudio {
             vp.view_height = vp.height * scale;
             vp.clip_boundary_handle = clip;
             vp.status.non_rectangular_clipping = true;
-            if let Some(entity) = scene.document.get_entity_mut(clip) {
+            if let Some(entity) = scene.session.document.get_entity_mut(clip) {
                 let common = entity.common_mut();
                 if !common.reactors.contains(&viewport) {
                     common.reactors.push(viewport);
                 }
             }
         }
-        if let Some(entity) = scene.document.get_entity_mut(viewport) {
+        if let Some(entity) = scene.session.document.get_entity_mut(viewport) {
             *entity = document::EntityType::Viewport(vp);
         }
         if !old.is_null() && old != clip {
@@ -151,7 +151,7 @@ impl OpenCADStudio {
             changes.push((clip, crate::scene::ChangeKind::Modified));
         }
         scene.bump_entities(&changes);
-        scene.camera_generation += 1;
+        scene.epochs.camera_generation += 1;
         self.tabs[i].dirty = true;
         self.restore_pre_cmd_tangent();
     }
@@ -166,7 +166,7 @@ impl OpenCADStudio {
             let scene = &self.tabs[i].scene;
             let valid = scene.entity_belongs_to_current_layout(boundary_handle)
                 && scene
-                    .document
+                    .session.document
                     .get_entity(boundary_handle)
                     .is_some_and(|entity| match entity {
                         document::EntityType::Circle(_) => true,
@@ -261,13 +261,13 @@ impl OpenCADStudio {
             if !created_boundary {
                 let before = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(clip_handle)
                     .cloned()
                     .map(std::sync::Arc::new);
                 self.tabs[i].scene.record_undo_before(clip_handle, before);
             }
-            if let Some(boundary) = self.tabs[i].scene.document.get_entity_mut(clip_handle) {
+            if let Some(boundary) = self.tabs[i].scene.session.document.get_entity_mut(clip_handle) {
                 let common = boundary.common_mut();
                 if !common.reactors.contains(&viewport_handle) {
                     common.reactors.push(viewport_handle);
@@ -298,7 +298,7 @@ impl OpenCADStudio {
             let scene = &self.tabs[i].scene;
             scene
                 .entity_belongs_to_active_space(handle)
-                .then(|| scene.document.get_entity(handle))
+                .then(|| scene.session.document.get_entity(handle))
                 .flatten()
                 .and_then(crate::modules::draw::draw::wipeout::wipeout_from_polyline)
         };
@@ -357,7 +357,7 @@ impl OpenCADStudio {
             .filter_map(|name| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .find(|l| l.name.eq_ignore_ascii_case(name))
@@ -369,7 +369,7 @@ impl OpenCADStudio {
             .filter_map(|name| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .find(|l| l.name.eq_ignore_ascii_case(name))
@@ -386,7 +386,7 @@ impl OpenCADStudio {
             let block_handle = self.tabs[i].scene.current_layout_block_handle_pub();
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| {
                     e.common().owner_handle == block_handle
@@ -400,7 +400,7 @@ impl OpenCADStudio {
 
         for &target_handle in &target_handles {
             if let Some(document::EntityType::Viewport(vp)) =
-                self.tabs[i].scene.document.get_entity_mut(target_handle)
+                self.tabs[i].scene.session.document.get_entity_mut(target_handle)
             {
                 for h in &freeze_handles {
                     if !vp.frozen_layers.contains(h) {
@@ -434,7 +434,7 @@ impl OpenCADStudio {
                 );
             }
             // Sync layer panel so VP freeze columns update immediately.
-            let doc_layers = self.tabs[i].scene.document.layers.clone();
+            let doc_layers = self.tabs[i].scene.session.document.layers.clone();
             let vp_info = self.tabs[i].scene.viewport_list();
             self.tabs[i]
                 .layers
@@ -461,7 +461,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let Some(layer_handle) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .find(|l| l.name.eq_ignore_ascii_case(layer))
@@ -477,7 +477,7 @@ impl OpenCADStudio {
             let block_handle = self.tabs[i].scene.current_layout_block_handle_pub();
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| {
                     e.common().owner_handle == block_handle
@@ -503,7 +503,7 @@ impl OpenCADStudio {
                 .is_some(),
             VpOverrideChannel::Linetype => self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .line_types
                 .iter()
                 .any(|lt| lt.name.eq_ignore_ascii_case(value)),
@@ -538,7 +538,7 @@ impl OpenCADStudio {
                     else {
                         continue;
                     };
-                    self.tabs[i].scene.document.set_layer_viewport_override(
+                    self.tabs[i].scene.session.document.set_layer_viewport_override(
                         layer_handle,
                         Kind::LayerViewportColorOverride,
                         *target_handle,
@@ -549,7 +549,7 @@ impl OpenCADStudio {
                     let Some(line_type) = self
                         .tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .line_types
                         .iter()
                         .find(|lt| lt.name.eq_ignore_ascii_case(value))
@@ -557,7 +557,7 @@ impl OpenCADStudio {
                     else {
                         continue;
                     };
-                    self.tabs[i].scene.document.set_layer_viewport_override(
+                    self.tabs[i].scene.session.document.set_layer_viewport_override(
                         layer_handle,
                         Kind::LayerViewportLinetypeOverride,
                         *target_handle,
@@ -577,7 +577,7 @@ impl OpenCADStudio {
                             .map(|mm| LineWeight::Value((mm * 100.0).round() as i16))
                             .unwrap_or(LineWeight::ByBlock),
                     };
-                    self.tabs[i].scene.document.set_layer_viewport_override(
+                    self.tabs[i].scene.session.document.set_layer_viewport_override(
                         layer_handle,
                         Kind::LayerViewportLineweightOverride,
                         *target_handle,
@@ -588,7 +588,7 @@ impl OpenCADStudio {
                     let percent = value.trim_end_matches('%').trim().parse::<f64>().unwrap_or(0.0);
                     let alpha = (percent * 2.55).round() as u32;
                     let packed = 0x0200_0000u32 | (255 - alpha);
-                    self.tabs[i].scene.document.set_layer_viewport_override(
+                    self.tabs[i].scene.session.document.set_layer_viewport_override(
                         layer_handle,
                         Kind::LayerViewportAlphaOverride,
                         *target_handle,
@@ -603,7 +603,7 @@ impl OpenCADStudio {
         if changed > 0 {
             self.tabs[i].dirty = true;
             self.tabs[i].scene.bump_geometry();
-            let doc_layers = self.tabs[i].scene.document.layers.clone();
+            let doc_layers = self.tabs[i].scene.session.document.layers.clone();
             let vp_info = self.tabs[i].scene.viewport_list();
             self.tabs[i]
                 .layers
@@ -637,7 +637,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter(|handle| {
                 matches!(
-                    self.tabs[i].scene.document.get_entity(*handle),
+                    self.tabs[i].scene.session.document.get_entity(*handle),
                     Some(document::EntityType::Viewport(viewport)) if viewport.id > 1
                 )
             })
@@ -663,12 +663,12 @@ impl OpenCADStudio {
             // The drawing turns one way when the camera rolls the other.
             camera.roll_by(-twist as f32 - camera.roll());
         };
-        if self.tabs[i].scene.active_viewport.is_some() {
+        if self.tabs[i].scene.session.active_viewport.is_some() {
             self.tabs[i].scene.mutate_active_viewport_camera(set);
         } else {
             set(&mut self.tabs[i].scene.view_state.camera.borrow_mut());
         }
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
         if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt()) {
             self.command_line.push_info(&prompt);
         }
@@ -676,7 +676,7 @@ impl OpenCADStudio {
 
     pub(super) fn handle_set_plot_window(&mut self, p1: glam::DVec3, p2: glam::DVec3) {
         let i = self.active_tab;
-        let layout_name = self.tabs[i].scene.current_layout.clone();
+        let layout_name = self.tabs[i].scene.session.current_layout.clone();
         if layout_name == "Model" {
             // Model space: remember the window, in the view's own axes, for
             // the plot dialog.
@@ -756,7 +756,7 @@ fn clip_boundary_extents(
     clip: Handle,
 ) -> Option<([f64; 2], [f64; 2])> {
     let exact = scene
-        .document
+        .session.document
         .get_entity(clip)
         .and_then(crate::entities::curve::entity_curve_xy)
         .and_then(|curve| ocs_geom::geom2d::analytic_curve_bounds(&[curve]));

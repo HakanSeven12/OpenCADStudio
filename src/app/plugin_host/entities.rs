@@ -148,7 +148,7 @@ impl<'a> HostSession<'a> {
     pub(super) fn new_entity_layer_locked(&self, entity: &EntityType) -> bool {
         self.app.tabs[self.tab]
             .scene
-            .document
+            .session.document
             .layers
             .get(&entity.common().layer)
             .is_some_and(|layer| layer.is_locked())
@@ -534,7 +534,7 @@ impl<'a> HostSession<'a> {
         for &handle in handles {
             if self.app.tabs[self.tab]
                 .scene
-                .reference_only
+                .visibility.reference_only
                 .is_marked(handle)
             {
                 self.app

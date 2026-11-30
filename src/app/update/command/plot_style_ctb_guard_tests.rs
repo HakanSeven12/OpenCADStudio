@@ -21,7 +21,7 @@ fn ctb_mode_plot_style_choice_pushes_no_undo_entry() {
     // `property_target_handles` returns the line.
     app.tabs[i].properties.source_handles = vec![h];
     // CTB mode: the B15 `plot_style` arm is a no-op early return.
-    app.tabs[i].scene.document.header.plotstyle_mode = true;
+    app.tabs[i].scene.session.document.header.plotstyle_mode = true;
     // Settle any pending snapshot left by the fixture setup.
     app.finish_pending_history(i);
     assert!(

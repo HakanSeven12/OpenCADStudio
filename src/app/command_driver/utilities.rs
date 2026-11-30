@@ -100,7 +100,7 @@ impl OpenCADStudio {
 
         if let Some(handle) = tab.last_draw_anchor {
             if tab.scene.entity_belongs_to_active_space(handle) {
-                if let Some(point) = tab.scene.document.get_entity(handle).and_then(endpoint) {
+                if let Some(point) = tab.scene.session.document.get_entity(handle).and_then(endpoint) {
                     return point;
                 }
             }
@@ -108,7 +108,7 @@ impl OpenCADStudio {
 
         let recovered = tab
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| {
                 let handle = entity.common().handle;
@@ -198,13 +198,13 @@ impl OpenCADStudio {
                 .iter()
                 .any(|(original, _)| *original == handle)
             {
-                if let Some(entity) = self.tabs[i].scene.document.get_entity(handle).cloned() {
+                if let Some(entity) = self.tabs[i].scene.session.document.get_entity(handle).cloned() {
                     self.grip_originals.push((handle, entity));
                 }
             }
             if !self.grip_preview_handles.contains(&handle) {
                 self.grip_preview_handles.push(handle);
-                if !self.tabs[i].scene.meshes.contains_key(&handle) {
+                if !self.tabs[i].scene.models.meshes.contains_key(&handle) {
                     self.tabs[i].scene.previews.preview_hidden.insert(handle);
                 }
             }
@@ -215,7 +215,7 @@ impl OpenCADStudio {
             .flat_map(|target| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(target.handle)
                     .map(|entity| {
                         crate::scene::parametric_constraints::grip_solve_anchor_refs(
@@ -239,7 +239,7 @@ impl OpenCADStudio {
             &self.grip_originals,
         );
         for (handle, entity) in solved {
-            if let Some(slot) = self.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(slot) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                 *slot = entity;
             }
         }
@@ -256,10 +256,10 @@ impl OpenCADStudio {
                 // An annotative object's per-scale context records follow the
                 // grip too (INSERT attributes, a dimension's points), so the
                 // undo has to put them back with the entity (#3102).
-                if let Some(entity) = self.tabs[i].scene.document.get_entity(handle) {
+                if let Some(entity) = self.tabs[i].scene.session.document.get_entity(handle) {
                     objects.extend(
                         crate::scene::annotative::annotation_context_objects_for_entity(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             entity,
                         ),
                     );
@@ -293,7 +293,7 @@ impl OpenCADStudio {
         // Grip-menu toggles live only as long as the gesture.
         self.tabs[i].grip_copy = false;
         self.tabs[i].grip_base_pending = false;
-        self.tabs[i].scene.table_fill_fields = None;
+        self.tabs[i].scene.table_edit.table_fill_fields = None;
         let had_grip = self.tabs[i].active_grip.take().is_some()
             || had_plugin_grip
             || self.grip_add_provisional.is_some()
@@ -308,7 +308,7 @@ impl OpenCADStudio {
         // An Add-Leader arrow being placed is still provisional.
         if let Some((handle, grip_id)) = self.grip_add_provisional.take() {
             use crate::entities::traits::EntityTypeOps;
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                 entity.apply_grip_menu(
                     grip_id,
                     crate::scene::model::object::GripMenuAction::RemoveLeader,
@@ -330,7 +330,7 @@ impl OpenCADStudio {
             for (object_handle, object) in objects {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .objects
                     .insert(object_handle, object);
             }
@@ -341,7 +341,7 @@ impl OpenCADStudio {
             if !history_handles.contains(&handle) {
                 let current = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handle)
                     .and_then(crate::entities::solid3d::point_of_reference)
                     .map(|point| [point.x, point.y, point.z]);
@@ -358,14 +358,14 @@ impl OpenCADStudio {
                     );
                 }
             }
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                 *entity = original;
             }
         }
         for handle in history_handles {
             let restored = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .solid_history_operation(handle)
                 .cloned()
                 .is_some_and(|operation| {
@@ -554,7 +554,7 @@ impl OpenCADStudio {
             )
             .is_none()
                 && crate::scene::dimension_assoc::constraint_from_associative_dimension(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     *handle,
                 )
                 .is_some()
@@ -594,7 +594,7 @@ impl OpenCADStudio {
         }
         let (kept, dropped): (Vec<Handle>, Vec<Handle>) = handles.into_iter().partition(|h| {
             matches!(
-                self.tabs[i].scene.document.get_entity(*h),
+                self.tabs[i].scene.session.document.get_entity(*h),
                 Some(document::EntityType::Insert(_))
             )
         });
@@ -633,7 +633,7 @@ impl OpenCADStudio {
             .is_some_and(|command| command.selection_entity_filter_reports());
         let (kept, dropped): (Vec<Handle>, Vec<Handle>) = handles
             .into_iter()
-            .partition(|h| self.tabs[i].scene.document.get_entity(*h).is_some_and(keep));
+            .partition(|h| self.tabs[i].scene.session.document.get_entity(*h).is_some_and(keep));
         for handle in &dropped {
             self.tabs[i].scene.deselect_entity(*handle);
         }
@@ -671,7 +671,7 @@ impl OpenCADStudio {
         let (dropped, kept): (Vec<Handle>, Vec<Handle>) = handles.into_iter().partition(|h| {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(*h)
                 .is_some_and(crate::scene::is_locked_point_cloud)
         });
@@ -965,7 +965,7 @@ impl OpenCADStudio {
             let i = self.active_tab;
             let tab = &mut self.tabs[i];
             if let Some(command) = tab.active_cmd.as_mut() {
-                let document = &tab.scene.document;
+                let document = &tab.scene.session.document;
                 command.inject_clipped(&|h| {
                     crate::scene::pick::xclip::filter_handle(document, h).is_some()
                 });
@@ -1036,7 +1036,7 @@ impl OpenCADStudio {
                 return (Task::none(), true);
             }
             let solid_pick = matches!(
-                self.tabs[i].scene.document.get_entity(*handle),
+                self.tabs[i].scene.session.document.get_entity(*handle),
                 Some(
                     document::EntityType::Solid3D(_)
                         | document::EntityType::Surface(_)
@@ -1051,7 +1051,7 @@ impl OpenCADStudio {
             } else {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(*handle)
                     .and_then(|entity| {
                         crate::scene::model::sweep_model::extrusion_axis(
@@ -1069,11 +1069,11 @@ impl OpenCADStudio {
                 .as_ref()
                 .is_some_and(|command| command.inject_before_entity_pick())
             {
-                if let Some(entity) = self.tabs[i].scene.document.get_entity(*handle).cloned() {
+                if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() {
                     let tab = &mut self.tabs[i];
                     if let Some(command) = tab.active_cmd.as_mut() {
                         command.inject_picked_entity(entity);
-                        command.inject_picked_from(&tab.scene.document);
+                        command.inject_picked_from(&tab.scene.session.document);
                     }
                 }
             }
@@ -1089,11 +1089,11 @@ impl OpenCADStudio {
                     .iter()
                     .filter(|handle| !exclude_locked || !scene.is_layer_locked(**handle))
                     .filter_map(|handle| {
-                        scene.document.get_entity(*handle).cloned().map(|entity| {
+                        scene.session.document.get_entity(*handle).cloned().map(|entity| {
                             let surface_area = scene
-                                .meshes
+                                .models.meshes
                                 .get(handle)
-                                .or_else(|| scene.block_meshes.get(handle))
+                                .or_else(|| scene.models.block_meshes.get(handle))
                                 .map(|mesh| mesh.metrics.surface_area);
                             SelectionEntity {
                                 handle: *handle,
@@ -1750,7 +1750,7 @@ impl OpenCADStudio {
                         .entities
                         .iter()
                         .copied()
-                        .filter(|h| self.tabs[i].scene.document.get_entity(*h).is_some())
+                        .filter(|h| self.tabs[i].scene.session.document.get_entity(*h).is_some())
                         .collect()
                 });
             let Some(add) = members else {
@@ -1971,12 +1971,12 @@ impl OpenCADStudio {
                 .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
                 .collect();
             let fills: Vec<Handle> = scene
-                .hatches
+                .models.hatches
                 .keys()
                 .copied()
                 .filter(|h| {
                     !handles.contains(h)
-                        && scene.document.get_entity(*h).is_some_and(|e| {
+                        && scene.session.document.get_entity(*h).is_some_and(|e| {
                             let owner = e.common().owner_handle;
                             owner == space || owner.is_null()
                         })
@@ -1992,7 +1992,7 @@ impl OpenCADStudio {
                 .prev_selection
                 .iter()
                 .copied()
-                .filter(|&h| self.tabs[i].scene.document.get_entity(h).is_some())
+                .filter(|&h| self.tabs[i].scene.session.document.get_entity(h).is_some())
                 .collect(),
             // Highest handle among the selectable wires of the current space —
             // handles are handed out monotonically, so that is the most
@@ -2300,7 +2300,7 @@ impl OpenCADStudio {
         let wcs = self.typed_wcs(i, token)?;
         let owner = self.tabs[i]
             .current_parametric_scope()
-            .owner_handle(&self.tabs[i].scene.document);
+            .owner_handle(&self.tabs[i].scene.session.document);
         // A typed point off the screen finds nothing, as a click there could
         // not: the object prompt then reads it as empty space.
         // It finds what a click there would: an object within the pick box
@@ -2313,7 +2313,7 @@ impl OpenCADStudio {
         });
         let found = self
             .typed_point_in_view(i, wcs)
-            .then(|| entity_at_typed_point(&self.tabs[i].scene.document, owner, wcs, keep, tolerance))
+            .then(|| entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance))
             .flatten();
         if gathering {
             self.last_point = Some(wcs);
@@ -2329,7 +2329,7 @@ impl OpenCADStudio {
                 Some(handle)
                     if self.selection_subobject == Some(key)
                         && !matches!(
-                            self.tabs[i].scene.document.get_entity(handle),
+                            self.tabs[i].scene.session.document.get_entity(handle),
                             Some(
                                 document::EntityType::Solid3D(_)
                                     | document::EntityType::Region(_)
@@ -2435,7 +2435,7 @@ impl OpenCADStudio {
                 let handle = Handle::new(v);
                 let pt = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handle)
                     .map(|e| {
                         let bb = e.as_entity().bounding_box();

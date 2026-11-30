@@ -74,8 +74,8 @@ impl OpenCADStudio {
                 let typed = self.ribbon.text_height.trim().replace(',', ".");
                 match typed.parse::<f64>() {
                     Ok(height) if height.is_finite() && height > 0.0 => {
-                        if (self.tabs[i].scene.document.header.text_height - height).abs() > 1e-12 {
-                            self.tabs[i].scene.document.header.text_height = height;
+                        if (self.tabs[i].scene.session.document.header.text_height - height).abs() > 1e-12 {
+                            self.tabs[i].scene.session.document.header.text_height = height;
                             self.tabs[i].dirty = true;
                         }
                     }

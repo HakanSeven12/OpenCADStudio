@@ -28,13 +28,13 @@ fn fixture_dynamic_block(app: &mut crate::app::OpenCADStudio) -> String {
     let i = app.active_tab;
     let reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new(name, Vector3::ZERO)))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 6,2 3,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let p = crate::scene::block_actions::all_parameters(doc, definition)[0].handle;
     let target = doc.block_records.get(name).unwrap().entity_handles[0];
     crate::scene::block_actions::create(
@@ -249,7 +249,7 @@ fn tool_creation_from_selected_insert_preserves_transform() {
 
     let ins_handle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(ins))
         .expect("add_entity");
     app.tabs[i].scene.select_entity(ins_handle, true);
@@ -276,7 +276,7 @@ fn cross_drawing_insertion_imports_block_and_dependencies() {
     let i = app.active_tab;
     let mut custom_layer = document::tables::Layer::new("EQUIPMENT_LAYER".to_string());
     custom_layer.color = Color::from_index(3);
-    let _ = app.tabs[i].scene.document.layers.add(custom_layer);
+    let _ = app.tabs[i].scene.session.document.layers.add(custom_layer);
 
     let mut line = Line::from_points(Vector3::ZERO, Vector3::new(20.0, 0.0, 0.0));
     line.common.layer = "EQUIPMENT_LAYER".to_string();
@@ -295,7 +295,7 @@ fn cross_drawing_insertion_imports_block_and_dependencies() {
     assert!(
         app.tabs[new_tab]
             .scene
-            .document
+            .session.document
             .block_records
             .get("EQUIPMENT")
             .is_none(),
@@ -304,7 +304,7 @@ fn cross_drawing_insertion_imports_block_and_dependencies() {
     assert!(
         app.tabs[new_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get("EQUIPMENT_LAYER")
             .is_none(),
@@ -319,7 +319,7 @@ fn cross_drawing_insertion_imports_block_and_dependencies() {
     assert!(
         app.tabs[new_tab]
             .scene
-            .document
+            .session.document
             .block_records
             .get("EQUIPMENT")
             .is_some(),
@@ -328,7 +328,7 @@ fn cross_drawing_insertion_imports_block_and_dependencies() {
     assert!(
         app.tabs[new_tab]
             .scene
-            .document
+            .session.document
             .layers
             .get("EQUIPMENT_LAYER")
             .is_some(),
@@ -338,7 +338,7 @@ fn cross_drawing_insertion_imports_block_and_dependencies() {
     // Verify an Insert entity was created at the drop point
     let inserted = app.tabs[new_tab]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|e| matches!(e, EntityType::Insert(ins) if ins.block_name == "EQUIPMENT"));
     assert!(
@@ -360,7 +360,7 @@ fn dynamic_block_preservation_across_drawings() {
     let dyn_name = fixture_dynamic_block(&mut app);
     let record_handle = app.tabs[tab0]
         .scene
-        .document
+        .session.document
         .block_records
         .get(&dyn_name)
         .map(|br| br.handle)
@@ -368,7 +368,7 @@ fn dynamic_block_preservation_across_drawings() {
     assert!(
         app.tabs[tab0]
             .scene
-            .document
+            .session.document
             .is_dynamic_block(record_handle),
         "DYN_VALVE must be recognized as dynamic in Tab 0"
     );
@@ -395,14 +395,14 @@ fn dynamic_block_preservation_across_drawings() {
     // Verify imported definition in Tab 1 preserves dynamic status
     let imported_record = app.tabs[tab1]
         .scene
-        .document
+        .session.document
         .block_records
         .get(&dyn_name)
         .expect("DYN_VALVE definition imported in Tab 1");
     assert!(
         app.tabs[tab1]
             .scene
-            .document
+            .session.document
             .is_dynamic_block(imported_record.handle),
         "Imported block definition must retain dynamic block status in new drawing"
     );
@@ -417,7 +417,7 @@ fn undo_redo_tool_palette_insertion() {
     let i = app.active_tab;
     let count_before = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(ins) if ins.block_name == "STOOL"))
         .count();
@@ -428,7 +428,7 @@ fn undo_redo_tool_palette_insertion() {
 
     let count_after_insert = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(ins) if ins.block_name == "STOOL"))
         .count();
@@ -438,7 +438,7 @@ fn undo_redo_tool_palette_insertion() {
     let _ = app.update(Message::Undo);
     let count_after_undo = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(ins) if ins.block_name == "STOOL"))
         .count();
@@ -448,7 +448,7 @@ fn undo_redo_tool_palette_insertion() {
     let _ = app.update(Message::Redo);
     let count_after_redo = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(ins) if ins.block_name == "STOOL"))
         .count();
@@ -539,7 +539,7 @@ fn selected_tool_preserves_mirrored_axis_scales_on_insertion() {
     source.rotation = 0.5;
     let handle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(source))
         .unwrap();
     app.tabs[i].scene.select_entity(handle, true);
@@ -549,7 +549,7 @@ fn selected_tool_preserves_mirrored_axis_scales_on_insertion() {
     let _ = app.insert_from_tool_palette(0, Some(glam::DVec3::new(20., 30., 0.)));
     let inserted = app.tabs[j]
         .scene
-        .document
+        .session.document
         .entities()
         .find_map(|e| {
             if let EntityType::Insert(i) = e {
@@ -573,10 +573,10 @@ fn dynamic_tool_redefinition_is_refused_without_mutation() {
     assert!(app.add_block_to_tool_palette(&name));
     app.block_redefine_mode = 2;
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.insert_from_tool_palette(0, Some(glam::DVec3::ZERO));
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert!(app.command_line.last_error.is_some());
 }
@@ -595,18 +595,18 @@ fn recursive_tool_import_is_refused_before_creating_dependencies() {
     let _ = app.update(Message::TabNew);
     let j = app.active_tab;
     define_block(&mut app, "CONTAINER");
-    app.tabs[j].scene.block_edit_block = Some(
+    app.tabs[j].scene.block_edit.block_edit_block = Some(
         app.tabs[j]
             .scene
-            .document
+            .session.document
             .block_records
             .get("CONTAINER")
             .unwrap()
             .handle,
     );
-    let before = app.tabs[j].scene.document.clone();
+    let before = app.tabs[j].scene.session.document.clone();
     let _ = app.insert_from_tool_palette(0, Some(glam::DVec3::ZERO));
-    assert_eq!(app.tabs[j].scene.document, before);
+    assert_eq!(app.tabs[j].scene.session.document, before);
     assert!(app.command_line.last_error.is_some());
 }
 
@@ -619,7 +619,7 @@ fn imported_dynamic_tool_evaluates_its_remapped_action_targets() {
     let _ = app.update(Message::TabNew);
     let j = app.active_tab;
     let _ = app.insert_from_tool_palette(0, Some(glam::DVec3::ZERO));
-    let doc = &app.tabs[j].scene.document;
+    let doc = &app.tabs[j].scene.session.document;
     let definition = doc.block_records.get(&name).unwrap().handle;
     let insert = doc
         .entities()
@@ -667,12 +667,12 @@ fn cancelled_tool_placement_clears_the_palette_highlight() {
     define_block(&mut app, "CANCEL_TOOL");
     assert!(app.add_block_to_tool_palette("CANCEL_TOOL"));
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let _ = app.insert_from_tool_palette(0, None);
     assert!(app.tabs[i].active_cmd.is_some());
     assert!(app.tool_palettes.placing.is_some());
     let _ = app.update(Message::CommandEscape);
     assert!(app.tabs[i].active_cmd.is_none());
     assert!(app.tool_palettes.placing.is_none());
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
 }

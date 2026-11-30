@@ -58,7 +58,7 @@ pub(super) fn block_reference_count(
     scene: &crate::scene::Scene,
     definition: document::Handle,
 ) -> usize {
-    let document = &scene.document;
+    let document = &scene.session.document;
     // Model- and paper-space records also list their contents; only records
     // without a layout are definitions whose children are not drawn directly.
     let inside_definition: FxHashSet<document::Handle> = document
@@ -91,7 +91,7 @@ impl OpenCADStudio {
             return;
         };
         let name = session.block_name.clone();
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         let Some(record) = document.block_records.get(&name) else {
             return;
         };
@@ -112,19 +112,19 @@ impl OpenCADStudio {
 
     fn block_edit_checkpoint(&mut self, i: usize) -> BlockEditCheckpoint {
         let tab = &mut self.tabs[i];
-        let structure = tab.scene.document.snapshot_structure();
+        let structure = tab.scene.session.document.snapshot_structure();
         BlockEditCheckpoint {
-            document: tab.scene.document.clone(),
+            document: tab.scene.session.document.clone(),
             structure,
             constraints: tab.scene.parametrics.parametric_constraints.clone(),
             parameters: tab.scene.parametrics.named_parameters.clone(),
             dirty: tab.dirty,
             active_layer: tab.active_layer.clone(),
-            hatches: tab.scene.hatches.clone(),
-            images: tab.scene.images.clone(),
-            meshes: tab.scene.meshes.clone(),
-            block_meshes: tab.scene.block_meshes.clone(),
-            solid_models: tab.scene.solid_models.clone(),
+            hatches: tab.scene.models.hatches.clone(),
+            images: tab.scene.models.images.clone(),
+            meshes: tab.scene.models.meshes.clone(),
+            block_meshes: tab.scene.models.block_meshes.clone(),
+            solid_models: tab.scene.models.solid_models.clone(),
         }
     }
 
@@ -134,7 +134,7 @@ impl OpenCADStudio {
         self.finish_pending_history(i);
         let checkpoint = self.block_edit_checkpoint(i);
         let main = std::mem::take(&mut self.tabs[i].history);
-        let return_isolation = self.tabs[i].scene.object_isolation.clone();
+        let return_isolation = self.tabs[i].scene.visibility.object_isolation.clone();
         self.tabs[i].block_edit_history = Some(BlockEditHistory {
             main,
             id: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
@@ -146,7 +146,7 @@ impl OpenCADStudio {
     fn block_edit_delta(&mut self, i: usize, for_save: bool) -> Option<DeltaSnapshot> {
         self.reconcile_block_edit_membership(i);
         self.finish_pending_history(i);
-        let current_structure = self.tabs[i].scene.document.snapshot_structure();
+        let current_structure = self.tabs[i].scene.session.document.snapshot_structure();
         let tab = &self.tabs[i];
         let history = tab.block_edit_history.as_ref()?;
         let checkpoint = &history.checkpoint;
@@ -172,7 +172,7 @@ impl OpenCADStudio {
                 candidate_handles.insert(record.block_end_handle);
             }
         }
-        if let Some(record) = tab.scene.document.block_records.get(&session.block_name) {
+        if let Some(record) = tab.scene.session.document.block_records.get(&session.block_name) {
             candidate_handles.extend(record.entity_handles.iter().copied());
             if !record.block_entity_handle.is_null() {
                 candidate_handles.insert(record.block_entity_handle);
@@ -188,7 +188,7 @@ impl OpenCADStudio {
             let prior: FxHashSet<_> = before_doc.block_records.iter().map(|b| b.handle).collect();
             for record in tab
                 .scene
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .filter(|b| !prior.contains(&b.handle))
@@ -200,7 +200,7 @@ impl OpenCADStudio {
         }
         // Action-set edits can rebuild external references to this definition,
         // and nested property edits can rebuild a child representation.
-        for document in [before_doc, &tab.scene.document] {
+        for document in [before_doc, &tab.scene.session.document] {
             for entity in document.entities() {
                 if let EntityType::Insert(insert) = entity {
                     let definition = document.dynamic_definition_for_insert(insert.common.handle);
@@ -222,7 +222,7 @@ impl OpenCADStudio {
         }
         let mut sub_handles = Vec::new();
         for &h in &candidate_handles {
-            for document in [before_doc, &tab.scene.document] {
+            for document in [before_doc, &tab.scene.session.document] {
                 if let Some(EntityType::Insert(insert)) = document.get_entity(h) {
                     sub_handles.extend(insert.attributes.iter().map(|a| a.common.handle));
                     sub_handles.extend(insert.seqend_handle);
@@ -235,7 +235,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter_map(|h| {
                 let a = before_doc.get_entity_arc(h);
-                let b = tab.scene.document.get_entity_arc(h);
+                let b = tab.scene.session.document.get_entity_arc(h);
                 match (&a, &b) {
                     (Some(a_arc), Some(b_arc)) if std::sync::Arc::ptr_eq(a_arc, b_arc) => None,
                     (Some(a_arc), Some(b_arc)) if a_arc == b_arc => None,
@@ -369,7 +369,7 @@ impl OpenCADStudio {
             crate::scene::block_service::validate_block_name(raw).map_err(|e| e.to_string())?;
         if self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get(&name)
             .is_some()
@@ -395,7 +395,7 @@ impl OpenCADStudio {
         }
 
         let existing_names =
-            crate::scene::block_service::bedit_candidate_block_names(&self.tabs[i].scene.document);
+            crate::scene::block_service::bedit_candidate_block_names(&self.tabs[i].scene.session.document);
 
         let initial_name = if let Some(session) = self.tabs[i].active_block_edit_session() {
             session.block_name.clone()
@@ -414,7 +414,7 @@ impl OpenCADStudio {
         let description = if !initial_name.is_empty() {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get(&initial_name)
                 .map(|b| b.description.clone())
@@ -468,7 +468,7 @@ impl OpenCADStudio {
         self.active_modal = None;
         self.reset_modal_geometry();
 
-        if let Some(record) = self.tabs[i].scene.document.block_records.get(&name) {
+        if let Some(record) = self.tabs[i].scene.session.document.block_records.get(&name) {
             let real_name = record.name.clone();
             self.dispatch_command(&format!("BEDIT_OPEN:{real_name}"))
         } else {
@@ -552,7 +552,7 @@ impl OpenCADStudio {
             return false;
         };
         let copied = match super::block_save_as::copy_definition(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             history.checkpoint.document.clone(),
             &source_name,
             &name,
@@ -622,10 +622,10 @@ impl OpenCADStudio {
         }
         let parameters = self.tabs[i].scene.parametrics.named_parameters.clone();
         let active_layer = self.tabs[i].active_layer.clone();
-        let before = std::mem::replace(&mut self.tabs[i].scene.document, copied.document);
+        let before = std::mem::replace(&mut self.tabs[i].scene.session.document, copied.document);
         let touched = crate::app::update::blocks_palette::changed_block_names(
             &before,
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
         );
         drop(before);
         self.tabs[i].scene.parametrics.parametric_constraints = constraints;
@@ -662,7 +662,7 @@ impl OpenCADStudio {
         session.br_handle = copied.record;
         session.block_name = name.clone();
         session.unpersisted_pre_document = None;
-        self.tabs[i].scene.block_edit_block = Some(copied.record);
+        self.tabs[i].scene.block_edit.block_edit_block = Some(copied.record);
         self.reset_block_constraint_display(i);
         self.tabs[i].scene.deselect_all();
         self.tabs[i].active_grip = None;
@@ -699,14 +699,14 @@ impl OpenCADStudio {
         changes: &[(document::Handle, crate::scene::ChangeKind)],
     ) {
         let tab = &mut self.tabs[i];
-        let mut doc_snapshot = tab.scene.document.snapshot_structure();
+        let mut doc_snapshot = tab.scene.session.document.snapshot_structure();
         let before_snapshot = before.snapshot_structure();
         let structure_changed = before_snapshot != doc_snapshot;
         let _ = &mut doc_snapshot;
         if changes.is_empty() && !structure_changed {
             return;
         }
-        let doc = &tab.scene.document;
+        let doc = &tab.scene.session.document;
         let mut entity_diffs = Vec::new();
         for &(handle, _) in changes {
             let a = before.get_entity_arc(handle);
@@ -774,7 +774,7 @@ impl OpenCADStudio {
         }
         let nested: Vec<_> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities_in_block(&name)
             .filter_map(|entity| match entity {
                 EntityType::Insert(ins) => Some(ins.block_name.clone()),
@@ -783,7 +783,7 @@ impl OpenCADStudio {
             .collect();
         for child in nested {
             if crate::scene::block_service::would_create_cycle(
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 &name,
                 &child,
             ) {
@@ -800,7 +800,7 @@ impl OpenCADStudio {
         if self.block_edit_delta(i, true).is_some() {
             self.reconcile_block_edit_membership(i);
             self.finish_pending_history(i);
-            let before_sync = self.tabs[i].scene.document.clone();
+            let before_sync = self.tabs[i].scene.session.document.clone();
             let mut staged = before_sync.clone();
             crate::scene::block_visibility::finish_editing(&mut staged, definition);
             crate::scene::block_actions::prune_erased_targets(&mut staged, definition);
@@ -826,12 +826,12 @@ impl OpenCADStudio {
                     return false;
                 }
             }
-            self.tabs[i].scene.visibility_states.remove(&definition);
+            self.tabs[i].scene.visibility.visibility_states.remove(&definition);
         }
         // The saved definition advertises attributes because its body holds
         // them, so an attribute authored here marks the record and erasing the
         // last one takes the mark off again.
-        crate::scene::Scene::sync_attribute_flag(&mut self.tabs[i].scene.document, &name);
+        crate::scene::Scene::sync_attribute_flag(&mut self.tabs[i].scene.session.document, &name);
         // The saved definition's terminator belongs after its body. The undo
         // entry below is taken afterwards, so it carries the swap.
         if let Err(error) = self.tabs[i].scene.reterminate_block_definition(&name) {
@@ -873,22 +873,22 @@ impl OpenCADStudio {
         if let Some(history) = self.tabs[i].block_edit_history.take() {
             if discard {
                 if let Some(pre_doc) = session.unpersisted_pre_document {
-                    self.tabs[i].scene.document = pre_doc;
+                    self.tabs[i].scene.session.document = pre_doc;
                 } else {
-                    self.tabs[i].scene.document = history.checkpoint.document;
+                    self.tabs[i].scene.session.document = history.checkpoint.document;
                 }
                 self.tabs[i].scene.parametrics.parametric_constraints = history.checkpoint.constraints;
                 self.tabs[i].scene.parametrics.named_parameters = history.checkpoint.parameters;
                 self.tabs[i].active_layer = history.checkpoint.active_layer;
                 self.tabs[i].dirty = history.checkpoint.dirty;
-                self.tabs[i].scene.hatches = history.checkpoint.hatches;
-                self.tabs[i].scene.images = history.checkpoint.images;
-                self.tabs[i].scene.meshes = history.checkpoint.meshes;
-                self.tabs[i].scene.block_meshes = history.checkpoint.block_meshes;
-                self.tabs[i].scene.solid_models = history.checkpoint.solid_models;
+                self.tabs[i].scene.models.hatches = history.checkpoint.hatches;
+                self.tabs[i].scene.models.images = history.checkpoint.images;
+                self.tabs[i].scene.models.meshes = history.checkpoint.meshes;
+                self.tabs[i].scene.models.block_meshes = history.checkpoint.block_meshes;
+                self.tabs[i].scene.models.solid_models = history.checkpoint.solid_models;
             }
             self.tabs[i].history = history.main;
-            self.tabs[i].scene.object_isolation = history.return_isolation;
+            self.tabs[i].scene.visibility.object_isolation = history.return_isolation;
         }
         self.tabs[i].active_block_edit = None;
         // An open Parameters Manager cell belongs to the session that ended.

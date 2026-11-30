@@ -31,7 +31,7 @@ impl OpenCADStudio {
             .map(|session| session.br_handle)
             .collect();
         let mut lists = super::commands::purge_pass(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             &open_edits,
             [true; KINDS],
             &self.tabs[i].active_mleader_style,

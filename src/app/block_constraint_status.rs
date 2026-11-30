@@ -11,7 +11,7 @@ impl OpenCADStudio {
 
     pub(super) fn sync_block_constraint_colors(&mut self) {
         for tab in &mut self.tabs {
-            let enabled = tab.scene.block_constraint_status_mode;
+            let enabled = tab.scene.block_edit.block_constraint_status_mode;
             tab.scene.set_block_constraint_display(
                 enabled,
                 self.block_editor_preferences.constraint_colors.clone(),
@@ -28,7 +28,7 @@ impl OpenCADStudio {
             let enabled = match value {
                 "0" => false,
                 "1" => true,
-                "TOGGLE" => !self.tabs[i].scene.block_constraint_status_mode,
+                "TOGGLE" => !self.tabs[i].scene.block_edit.block_constraint_status_mode,
                 _ => {
                     self.command_line
                         .push_rejection(crate::t!("BCONSTATUSMODE requires 0 or 1.").as_ref());
@@ -45,7 +45,7 @@ impl OpenCADStudio {
             self.command_line
                 .push_output(&format!("BCONSTATUSMODE = {}", u8::from(enabled)));
         } else {
-            let value = u8::from(self.tabs[i].scene.block_constraint_status_mode);
+            let value = u8::from(self.tabs[i].scene.block_edit.block_constraint_status_mode);
             self.command_line
                 .push_output(&crate::ui::command_line::value_prompt(
                     "BCONSTATUSMODE",

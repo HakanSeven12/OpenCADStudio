@@ -24,11 +24,11 @@ impl OpenCADStudio {
     pub(super) fn nested_block_property_session(&self, i: usize, insert: Handle) -> Option<u64> {
         let tab = &self.tabs[i];
         let session = tab.active_block_edit_session()?;
-        let entity = tab.scene.document.get_entity(insert)?;
+        let entity = tab.scene.session.document.get_entity(insert)?;
         let document::EntityType::Insert(reference) = entity else {
             return None;
         };
-        let definition = tab.scene.document.dynamic_definition_for_insert(insert)?;
+        let definition = tab.scene.session.document.dynamic_definition_for_insert(insert)?;
         if reference.common.owner_handle != session.br_handle || definition == session.br_handle {
             return None;
         }
@@ -48,8 +48,8 @@ impl OpenCADStudio {
         // A BricsCAD parametric block's references, whether they show the
         // block or a copy of it, share the block.
         let definition = |handle| {
-            crate::scene::bricscad_parameters::master_block(&tab.scene.document, handle).or_else(
-                || crate::scene::block_actions::instance::definition(&tab.scene.document, handle),
+            crate::scene::bricscad_parameters::master_block(&tab.scene.session.document, handle).or_else(
+                || crate::scene::block_actions::instance::definition(&tab.scene.session.document, handle),
             )
         };
         let first = definition(handles[0])?;
@@ -73,7 +73,7 @@ impl OpenCADStudio {
         let (_, editor_session) = self.batch_block_scope(i, handles)?;
         let tab = &self.tabs[i];
         let rows = |insert| {
-            let doc = &tab.scene.document;
+            let doc = &tab.scene.session.document;
             let mut rows = native::properties(doc, None, tab.id, insert);
             rows.extend(Self::indexed_visibility_property(doc, tab.id, insert));
             rows.extend(Self::bricscad_visibility_properties(
@@ -183,13 +183,13 @@ impl OpenCADStudio {
         }
         let definition = if matches!(key.component, BlockParameterComponent::Visibility(_)) {
             tab.scene
-                .document
+                .session.document
                 .dynamic_visibility_for_insert(key.insert)
                 .map(|(definition, _)| definition)
         } else if matches!(key.component, BlockParameterComponent::Bricscad(_)) {
-            crate::scene::bricscad_parameters::master_block(&tab.scene.document, key.insert)
+            crate::scene::bricscad_parameters::master_block(&tab.scene.session.document, key.insert)
         } else {
-            crate::scene::block_actions::instance::definition(&tab.scene.document, key.insert)
+            crate::scene::block_actions::instance::definition(&tab.scene.session.document, key.insert)
         };
         self.property_target_handles(i).as_slice() == [key.insert]
             && definition == Some(key.definition)
@@ -232,7 +232,7 @@ impl OpenCADStudio {
                 .source_handles
                 .iter()
                 .try_for_each(|&insert| {
-                    let source = staged.as_ref().unwrap_or(&tab.scene.document);
+                    let source = staged.as_ref().unwrap_or(&tab.scene.session.document);
                     let target = BlockParameterKey {
                         insert,
                         batch_generation: None,
@@ -256,12 +256,12 @@ impl OpenCADStudio {
         } else {
             match (key.component, input) {
                 (BlockParameterComponent::Visibility(_), Input::Choice(state)) => {
-                    Self::stage_visibility_property(&tab.scene.document, key, state)
+                    Self::stage_visibility_property(&tab.scene.session.document, key, state)
                 }
                 (BlockParameterComponent::Bricscad(_), Input::Choice(state)) => {
-                    Self::stage_bricscad_visibility(&tab.scene.document, key, state)
+                    Self::stage_bricscad_visibility(&tab.scene.session.document, key, state)
                 }
-                _ => native::evaluate(&tab.scene.document, baseline, key, input),
+                _ => native::evaluate(&tab.scene.session.document, baseline, key, input),
             }
         };
         match result {

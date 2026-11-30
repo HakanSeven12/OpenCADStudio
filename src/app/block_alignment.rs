@@ -29,7 +29,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let tab = &self.tabs[i];
         if tab.active_cmd.is_some()
-            || tab.scene.selection_set.selected.len() != 1
+            || tab.scene.session.selection_set.selected.len() != 1
             || tab.selected_handle != Some(insert)
         {
             return false;
@@ -87,7 +87,7 @@ impl OpenCADStudio {
                     i,
                     super::tab_document::HistoryLabel::Message("Align block reference"),
                 );
-                let mut staged = self.tabs[i].scene.document.clone();
+                let mut staged = self.tabs[i].scene.session.document.clone();
                 *staged.get_entity_mut(insert).unwrap() = entity;
                 self.apply_action_document_and_bump(i, staged);
                 self.tabs[i].dirty = true;

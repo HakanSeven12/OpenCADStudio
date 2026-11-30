@@ -129,7 +129,7 @@ fn plugin_sets_custom_properties_in_one_undo_step() {
     let props = |app: &OpenCADStudio| {
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .summary_info
             .custom_properties
             .clone()
@@ -142,7 +142,7 @@ fn plugin_sets_custom_properties_in_one_undo_step() {
     let set = |p: &[(&str, &str)]| Op::CustomPropertiesSet {
         properties: pairs(p),
     };
-    let document = &mut app.tabs[0].scene.document;
+    let document = &mut app.tabs[0].scene.session.document;
     document.summary_info.custom_properties = pairs(&[("Cost", "12,5"), ("Keep", "k")]);
     let text = document
         .add_entity(EntityType::MText(Box::new(MText::new())))
@@ -181,7 +181,7 @@ fn plugin_sets_custom_properties_in_one_undo_step() {
         pairs(&[("Cost", "99"), ("Keep", "k"), ("Added", "a")])
     );
     assert!(app.tabs[0].dirty);
-    let Some(EntityType::MText(shown)) = app.tabs[0].scene.document.get_entity(text) else {
+    let Some(EntityType::MText(shown)) = app.tabs[0].scene.session.document.get_entity(text) else {
         panic!("the text stays");
     };
     assert_eq!(shown.value, "99", "the field shows the new value");
@@ -373,23 +373,23 @@ fn nested_insert_attribute_crud_uses_parent_storage_and_undo() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(insert_handle),
+        matches!(app.tabs[0].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(insert)) if insert.attributes.len() == 1
                 && insert.attributes[0].value == "PN-102")
     );
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(insert_handle),
+        matches!(app.tabs[0].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(insert)) if insert.attributes[0].value == "PN-101")
     );
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(insert_handle),
+        matches!(app.tabs[0].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(insert)) if insert.attributes.is_empty())
     );
     app.redo_steps(3);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(insert_handle),
+        matches!(app.tabs[0].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(insert)) if insert.attributes.is_empty())
     );
 }
@@ -457,17 +457,17 @@ fn entity_transaction_validates_before_mutation_and_undoes_as_one_step() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 1);
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(first), Some(EntityType::Point(p)) if p.location.x == 1.0)
+        matches!(app.tabs[0].scene.session.document.get_entity(first), Some(EntityType::Point(p)) if p.location.x == 1.0)
     );
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(second), Some(EntityType::Point(p)) if p.location.x == 2.0)
+        matches!(app.tabs[0].scene.session.document.get_entity(second), Some(EntityType::Point(p)) if p.location.x == 2.0)
     );
     app.redo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(first), Some(EntityType::Point(p)) if p.location.x == 10.0)
+        matches!(app.tabs[0].scene.session.document.get_entity(first), Some(EntityType::Point(p)) if p.location.x == 10.0)
     );
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(second), Some(EntityType::Point(p)) if p.location.x == 20.0)
+        matches!(app.tabs[0].scene.session.document.get_entity(second), Some(EntityType::Point(p)) if p.location.x == 20.0)
     );
 }
 
@@ -829,20 +829,20 @@ fn run_mesh_lifecycle(case: &MeshCase) {
     );
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&expected)
     );
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&created)
     );
     if !update_only {
         app.undo_steps(1);
-        assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+        assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
     }
     app.redo_steps(if update_only { 2 } else { 3 });
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
 }
 
 #[test]
@@ -2216,10 +2216,10 @@ step('undo_move', lambda: M.move([u], (0, 0, 0), (7, 0, 0)))
     app.finish_pending_history(0);
     app.undo_steps(2);
     assert!(
-        moved(&app.tabs[0].scene.document, 1000.0),
+        moved(&app.tabs[0].scene.session.document, 1000.0),
         "undo put the circle back"
     );
-    assert!(!moved(&app.tabs[0].scene.document, 1007.0));
+    assert!(!moved(&app.tabs[0].scene.session.document, 1007.0));
 }
 
 /// A scripted dict is checked all the way down: a nested record (a polyline
@@ -2342,7 +2342,7 @@ fn script_commands_setting_gates_the_runner() {
         .unwrap_err();
     assert!(refused.contains("turned off"), "{refused}");
     assert_eq!(
-        app.tabs[0].scene.document.entities().count(),
+        app.tabs[0].scene.session.document.entities().count(),
         1,
         "nothing ran while it was off"
     );
@@ -2355,7 +2355,7 @@ fn script_commands_setting_gates_the_runner() {
     app.automation_op(r#"{"op":"run","cmd":"SCRIPTCOMMANDS 1"}"#);
     assert!(app.script_commands);
     assert!(run(&mut app, "LINE 0,0 20,0").is_ok());
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 2);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 2);
 }
 
 /// Exploration harness (not a gate): prints how the real commands answer
@@ -2552,7 +2552,7 @@ fn audit_python_raster_image_definition_linkage_over_real_ipc() {
     drop(host);
     app.finish_pending_history(0);
     app.undo_steps(1);
-    let (_, entries, defs, images) = structure(&app.tabs[0].scene.document);
+    let (_, entries, defs, images) = structure(&app.tabs[0].scene.session.document);
     assert!(images.len() < 3);
     for (key, handle) in &entries {
         assert!(
@@ -3162,7 +3162,7 @@ fn unmapped_canvas_kind_layer_change_undoes() {
     assert_eq!(
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common()
@@ -3197,7 +3197,7 @@ fn insert_transform_transaction_undoes_without_changing_block_identity() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 1);
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(handle), Some(EntityType::Insert(insert))
+        matches!(app.tabs[0].scene.session.document.get_entity(handle), Some(EntityType::Insert(insert))
             if insert.insert_point.x == 1.0 && insert.x_scale() == 1.0 && insert.block_name == "DOOR")
     );
 }
@@ -3376,7 +3376,7 @@ fn plugin_interactive_command_drives_host_flow() {
         let r = app.tabs[0].active_cmd.as_mut().unwrap().on_point(pt);
         let _ = app.apply_cmd_result(r);
     }
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 1);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 1);
     assert!(
         app.tabs[0].active_cmd.is_none(),
         "command should have ended"
@@ -3430,7 +3430,7 @@ fn app_collecting_two_points(
         let r = app.tabs[0].active_cmd.as_mut().unwrap().on_point(pt);
         let _ = app.apply_cmd_result(r);
     }
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 1);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 1);
     let points = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     {
         let mut host = HostSession::new(&mut app, 0);
@@ -3458,7 +3458,7 @@ fn ctrl_z_steps_a_plugin_command_back_without_undoing_the_drawing() {
     let _ = app.update(crate::app::Message::Undo);
     assert_eq!(*points.lock().unwrap(), vec![[1.0, 0.0, 0.0]]);
     assert_eq!(
-        app.tabs[0].scene.document.entities().count(),
+        app.tabs[0].scene.session.document.entities().count(),
         1,
         "the committed point survives"
     );
@@ -3473,7 +3473,7 @@ fn ctrl_z_runs_the_document_undo_when_the_plugin_command_declines() {
     let (mut app, points) = app_collecting_two_points(false);
     let _ = app.update(crate::app::Message::Undo);
     assert_eq!(points.lock().unwrap().len(), 2);
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 0);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 0);
 }
 
 /// A plugin command that previews a rubber-band line to the cursor.
@@ -3670,7 +3670,7 @@ fn plugin_object_pick_routes_to_command() {
         .on_entity_pick(target, glam::DVec3::new(3.0, 4.0, 0.0));
     let _ = app.apply_cmd_result(r);
     // Original point + the mark the command committed.
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 2);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 2);
 }
 
 #[test]
@@ -3785,7 +3785,7 @@ fn entity_creation_with_novel_layer_refreshes_gui() {
     assert!(
         !app.tabs[0]
             .scene
-            .document
+            .session.document
             .layers
             .contains("DYNAMIC_PLUGIN_LINES")
     );
@@ -3809,7 +3809,7 @@ fn entity_creation_with_novel_layer_refreshes_gui() {
     assert!(
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .layers
             .contains("DYNAMIC_PLUGIN_LINES")
     );
@@ -3838,7 +3838,7 @@ fn entity_creation_with_novel_layer_refreshes_gui() {
     assert!(
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .layers
             .contains("SURVEY_TRAVERSE")
     );
@@ -4025,7 +4025,7 @@ fn parametric_staging_is_reference_only_in_one_undo_step() {
     app.undo_steps(1);
     for handle in &handles {
         assert!(
-            app.tabs[0].scene.document.get_entity(*handle).is_none(),
+            app.tabs[0].scene.session.document.get_entity(*handle).is_none(),
             "undo removed the staged display set (byte-exact restore)"
         );
         assert!(
@@ -4036,7 +4036,7 @@ fn parametric_staging_is_reference_only_in_one_undo_step() {
     // Redo re-applies the whole step.
     app.redo_steps(1);
     for handle in &handles {
-        assert!(app.tabs[0].scene.document.get_entity(*handle).is_some());
+        assert!(app.tabs[0].scene.session.document.get_entity(*handle).is_some());
         assert!(app.tabs[0].scene.is_reference_only(*handle));
     }
 }
@@ -4047,7 +4047,7 @@ fn parametric_staging_refusals_change_nothing_and_record_no_steps() {
     app.tabs[0].is_start = false;
     let mut broken = staging_plan_chain();
     let mut host = HostSession::new(&mut app, 0);
-    let epoch_before = host.app.tabs[0].scene.geometry_epoch;
+    let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
     // Broken tolerances refuse before anything changes.
     assert!(host.stage_parametric_chain("bad", &broken, 0.0).is_err());
     assert!(host.stage_parametric_chain("bad", &broken, -1.0).is_err());
@@ -4055,7 +4055,7 @@ fn parametric_staging_refusals_change_nothing_and_record_no_steps() {
     broken.segments[0].def.length = -1.0;
     assert!(host.stage_parametric_chain("bad", &broken, 1e-3).is_err());
     assert_eq!(host.document().entities().count(), 0);
-    assert_eq!(host.app.tabs[0].scene.geometry_epoch, epoch_before);
+    assert_eq!(host.app.tabs[0].scene.epochs.geometry_epoch, epoch_before);
 }
 
 mod quad_panels;
@@ -4112,7 +4112,7 @@ fn parametric_sample_is_a_pure_read() {
     let chain = staging_profile_chain();
     {
         let host = HostSession::new(&mut app, 0);
-        let epoch_before = host.app.tabs[0].scene.geometry_epoch;
+        let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
         // The profile parabola h(s) = 100 + s^2/(2*800): the midpoint value.
         let mid = host.sample_parametric(&chain, 40.0).unwrap().unwrap();
         assert!((mid.point[1] - 101.0).abs() < 1e-9);
@@ -4121,7 +4121,7 @@ fn parametric_sample_is_a_pure_read() {
         assert!((mid.direction[1] / mid.direction[0] - 0.05).abs() < 1e-9);
         assert!(host.sample_parametric(&chain, -1.0).unwrap().is_none());
         assert!(host.sample_parametric(&chain, 141.0).unwrap().is_none());
-        assert_eq!(host.app.tabs[0].scene.geometry_epoch, epoch_before);
+        assert_eq!(host.app.tabs[0].scene.epochs.geometry_epoch, epoch_before);
     }
     assert_eq!(
         app.tabs[0].history.undo_stack.len(),
@@ -4154,7 +4154,7 @@ fn parametric_validation_is_pure_and_rejects_a_hard_corner() {
         });
 
     let host = HostSession::new(&mut app, 0);
-    let epoch_before = host.app.tabs[0].scene.geometry_epoch;
+    let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
     let document_before = host.document().clone();
     let undo_before = host.app.tabs[0].history.undo_stack.len();
     let dirty_before = host.app.tabs[0].dirty;
@@ -4176,7 +4176,7 @@ fn parametric_validation_is_pure_and_rejects_a_hard_corner() {
             .contains("at least one segment")
     );
 
-    assert_eq!(host.app.tabs[0].scene.geometry_epoch, epoch_before);
+    assert_eq!(host.app.tabs[0].scene.epochs.geometry_epoch, epoch_before);
     assert_eq!(host.document(), &document_before);
     assert_eq!(host.app.tabs[0].history.undo_stack.len(), undo_before);
     assert_eq!(host.app.tabs[0].dirty, dirty_before);
@@ -4665,7 +4665,7 @@ fn plugin_class_parameters_panel_binds_and_commits() {
     app.finish_pending_history(0);
 
     // Select the anchor entity; the panel builds the section.
-    app.tabs[0].scene.selection_set.selected.insert(handle);
+    app.tabs[0].scene.session.selection_set.selected.insert(handle);
     app.refresh_properties();
     {
         let panel = &app.tabs[0].properties;
@@ -4727,7 +4727,7 @@ fn plugin_class_parameters_panel_binds_and_commits() {
         let unstamped = host.add_entity(EntityType::Point(Point::at(
             document::types::Vector3::new(1.0, 1.0, 0.0),
         )));
-        plain.tabs[0].scene.selection_set.selected.insert(unstamped);
+        plain.tabs[0].scene.session.selection_set.selected.insert(unstamped);
     }
     plain.refresh_properties();
     assert!(
@@ -4769,7 +4769,7 @@ fn undo_group_keeps_execute_command_and_entity_writes_in_one_step() {
         host.end_undo_group();
     }
 
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 3);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 3);
     assert_eq!(
         app.tabs[0].history.undo_stack.len(),
         undo_before + 1,
@@ -4787,14 +4787,14 @@ fn undo_group_keeps_execute_command_and_entity_writes_in_one_step() {
 
     app.undo_active_tab();
     assert_eq!(
-        app.tabs[0].scene.document.entities().count(),
+        app.tabs[0].scene.session.document.entities().count(),
         0,
         "one undo must remove every entity created in the group"
     );
 
     app.redo_active_tab();
     assert_eq!(
-        app.tabs[0].scene.document.entities().count(),
+        app.tabs[0].scene.session.document.entities().count(),
         3,
         "one redo must restore every entity created in the group"
     );
@@ -4808,7 +4808,7 @@ fn undo_group_keeps_push_undo_snapshot_and_layer_commands_in_one_step() {
     app.tabs[0].is_start = false;
     app.finish_all_pending_history();
     let undo_before = app.tabs[0].history.undo_stack.len();
-    let layer0_color_before = app.tabs[0].scene.document.layers.get("0").unwrap().color;
+    let layer0_color_before = app.tabs[0].scene.session.document.layers.get("0").unwrap().color;
 
     {
         let mut host = HostSession::new(&mut app, 0);
@@ -4830,7 +4830,7 @@ fn undo_group_keeps_push_undo_snapshot_and_layer_commands_in_one_step() {
             let undo = req.app.begin_layer_undo(0, "LAYER COLOR", &["0".to_owned()]);
             req.app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get_mut("0")
                 .unwrap()
@@ -4844,14 +4844,14 @@ fn undo_group_keeps_push_undo_snapshot_and_layer_commands_in_one_step() {
         host.end_undo_group();
     }
 
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 1);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 1);
     assert_eq!(
-        app.tabs[0].scene.document.header.current_layer_name,
+        app.tabs[0].scene.session.document.header.current_layer_name,
         "WALLS"
     );
-    assert!(app.tabs[0].scene.document.layers.contains("WALLS"));
+    assert!(app.tabs[0].scene.session.document.layers.contains("WALLS"));
     assert_eq!(
-        app.tabs[0].scene.document.layers.get("0").unwrap().color,
+        app.tabs[0].scene.session.document.layers.get("0").unwrap().color,
         document::types::Color::Index(1)
     );
     assert_eq!(
@@ -4861,23 +4861,23 @@ fn undo_group_keeps_push_undo_snapshot_and_layer_commands_in_one_step() {
     );
 
     app.undo_active_tab();
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 0);
-    assert_eq!(app.tabs[0].scene.document.header.current_layer_name, "0");
-    assert!(!app.tabs[0].scene.document.layers.contains("WALLS"));
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 0);
+    assert_eq!(app.tabs[0].scene.session.document.header.current_layer_name, "0");
+    assert!(!app.tabs[0].scene.session.document.layers.contains("WALLS"));
     assert_eq!(
-        app.tabs[0].scene.document.layers.get("0").unwrap().color,
+        app.tabs[0].scene.session.document.layers.get("0").unwrap().color,
         layer0_color_before
     );
 
     app.redo_active_tab();
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 1);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 1);
     assert_eq!(
-        app.tabs[0].scene.document.header.current_layer_name,
+        app.tabs[0].scene.session.document.header.current_layer_name,
         "WALLS"
     );
-    assert!(app.tabs[0].scene.document.layers.contains("WALLS"));
+    assert!(app.tabs[0].scene.session.document.layers.contains("WALLS"));
     assert_eq!(
-        app.tabs[0].scene.document.layers.get("0").unwrap().color,
+        app.tabs[0].scene.session.document.layers.get("0").unwrap().color,
         document::types::Color::Index(1)
     );
 }
@@ -4914,18 +4914,18 @@ fn undo_group_survives_refused_block_table_operation() {
         host.end_undo_group();
     }
 
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 2);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 2);
     assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before + 1);
 
     app.undo_active_tab();
     assert_eq!(
-        app.tabs[0].scene.document.entities().count(),
+        app.tabs[0].scene.session.document.entities().count(),
         0,
         "refused BlockDelete inside begin_undo_group must not discard the held undo group"
     );
 
     app.redo_active_tab();
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 2);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 2);
 }
 
 #[test]
@@ -4979,7 +4979,7 @@ fn undo_group_keeps_interactive_plugin_command_commit_in_one_step() {
         host.end_undo_group();
     }
 
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 2);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 2);
     assert_eq!(
         app.tabs[0].history.undo_stack.len(),
         undo_before + 1,
@@ -4996,10 +4996,10 @@ fn undo_group_keeps_interactive_plugin_command_commit_in_one_step() {
     );
 
     app.undo_active_tab();
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 0);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 0);
 
     app.redo_active_tab();
-    assert_eq!(app.tabs[0].scene.document.entities().count(), 2);
+    assert_eq!(app.tabs[0].scene.session.document.entities().count(), 2);
 }
 
 #[test]

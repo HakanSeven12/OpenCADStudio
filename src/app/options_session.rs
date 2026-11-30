@@ -38,7 +38,7 @@ pub(super) struct OptionsSnapshot {
 impl OpenCADStudio {
     fn options_snapshot(&self) -> OptionsSnapshot {
         let header = self.tabs.get(self.active_tab).map(|tab| {
-            let h = &tab.scene.document.header;
+            let h = &tab.scene.session.document.header;
             HeaderVars {
                 isolines: h.isolines,
                 display_silhouette: h.display_silhouette,
@@ -124,7 +124,7 @@ impl OpenCADStudio {
             if now != then {
                 let i = self.active_tab;
                 if let Some(tab) = self.tabs.get_mut(i) {
-                    let h = &mut tab.scene.document.header;
+                    let h = &mut tab.scene.session.document.header;
                     h.isolines = then.isolines;
                     h.display_silhouette = then.display_silhouette;
                     h.surface_u_density = then.surface_u_density;
@@ -224,8 +224,8 @@ mod tests {
     fn drawing_variables_of_the_modeling_page_are_reverted_too() {
         let mut app = app();
         let i = app.active_tab;
-        let isolines = app.tabs[i].scene.document.header.isolines;
-        let silhouette = app.tabs[i].scene.document.header.display_silhouette;
+        let isolines = app.tabs[i].scene.session.document.header.isolines;
+        let silhouette = app.tabs[i].scene.session.document.header.display_silhouette;
         let _ = app.update(Message::Options(OptionsMsg::Open));
         let _ = app.update(Message::IsolinesChanged(isolines + 4));
         let _ = app.update(Message::DispSilhChanged(!silhouette));
@@ -233,7 +233,7 @@ mod tests {
         assert!(app.tabs[i].dirty);
         let _ = app.update(Message::Options(OptionsMsg::Close));
         let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
-        let h = &app.tabs[i].scene.document.header;
+        let h = &app.tabs[i].scene.session.document.header;
         assert_eq!(h.isolines, isolines);
         assert_eq!(h.display_silhouette, silhouette);
         assert!(!app.tabs[i].dirty, "the drawing is as unmodified as it was");

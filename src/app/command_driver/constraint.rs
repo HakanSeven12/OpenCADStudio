@@ -178,7 +178,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let datum_line = self.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(datum.entity)
             .and_then(|entity| match entity {
                 document::EntityType::Line(line) if datum.marker.is_none() => Some(line.clone()),
@@ -187,7 +187,7 @@ impl OpenCADStudio {
         if moving.marker.is_some() {
             return None;
         }
-        let before = self.tabs[i].scene.document.get_entity_arc(moving.entity)?;
+        let before = self.tabs[i].scene.session.document.get_entity_arc(moving.entity)?;
         let document::EntityType::Line(moving_line) = before.as_ref() else {
             return None;
         };
@@ -224,7 +224,7 @@ impl OpenCADStudio {
             .scene
             .record_undo_before(moving.entity, Some(before.clone()));
         if let Some(document::EntityType::Line(line)) =
-            self.tabs[i].scene.document.get_entity_mut(moving.entity)
+            self.tabs[i].scene.session.document.get_entity_mut(moving.entity)
         {
             line.end = end;
         }
@@ -262,11 +262,11 @@ impl OpenCADStudio {
                     .scene
                     .validate_parametric_constraint(ConstraintKind::Equal, &refs, None)
                     .is_err()
-                || equal_size_follower(&self.tabs[i].scene.document, first, other).is_none()
+                || equal_size_follower(&self.tabs[i].scene.session.document, first, other).is_none()
             {
                 // The reference names the kind the first object
                 // asks for.
-                let message = match equal_size(&self.tabs[i].scene.document, first) {
+                let message = match equal_size(&self.tabs[i].scene.session.document, first) {
                     Some(EqualSize::Radius(_)) => EqualConstraintCommand::INVALID_RADIUS_OBJECT,
                     _ => EqualConstraintCommand::INVALID_LENGTH_OBJECT,
                 };
@@ -306,7 +306,7 @@ impl OpenCADStudio {
         }
         self.tabs[i].snap_result = None;
         if finishing {
-            let summary = match equal_size(&self.tabs[i].scene.document, first) {
+            let summary = match equal_size(&self.tabs[i].scene.session.document, first) {
                 Some(EqualSize::Radius(_)) => "Radius of objects made equal",
                 _ => "Length of objects made equal",
             };
@@ -339,7 +339,7 @@ impl OpenCADStudio {
             .filter_map(|handle| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(*handle)
                     .cloned()
                     .map(|entity| (*handle, entity))
@@ -351,7 +351,7 @@ impl OpenCADStudio {
         // the relation then hold what already fits.
         for follower in &followers {
             if let Some(resized) =
-                equal_size_follower(&self.tabs[i].scene.document, first, *follower)
+                equal_size_follower(&self.tabs[i].scene.session.document, first, *follower)
             {
                 self.tabs[i].scene.update_entity(resized);
             }
@@ -394,7 +394,7 @@ impl OpenCADStudio {
         };
         let scope = self.tabs[i].current_parametric_scope();
         let resolved = {
-            let document = &self.tabs[i].scene.document;
+            let document = &self.tabs[i].scene.session.document;
             let world = document::types::Vector3::new(pick.point.x, pick.point.y, pick.point.z);
             let reference = match pick.handle {
                 Some(handle) => nearest_parametric_point_on_entity(document, scope, handle, world),
@@ -435,13 +435,13 @@ impl OpenCADStudio {
     ) {
         if scope == crate::scene::parametric_constraints::ParametricScope::ModelSpace {
             if let Some(document::EntityType::Dimension(d)) =
-                self.tabs[tab].scene.document.get_entity_mut(dimension)
+                self.tabs[tab].scene.session.document.get_entity_mut(dimension)
             {
                 d.base_mut().common.entity_mode = Some(2);
             }
         }
         crate::modules::draw::modify::explode::bake_dimension_blocks(
-            &mut self.tabs[tab].scene.document,
+            &mut self.tabs[tab].scene.session.document,
         );
     }
 
@@ -515,7 +515,7 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         let anchors = crate::scene::parametric_constraints::dimensional_anchor_refs(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             &refs,
         );
         let name = name.trim().to_string();
@@ -570,7 +570,7 @@ impl OpenCADStudio {
             )
         };
         crate::scene::creation_style::apply_current_creation_styles(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             &mut entity,
         );
         if annotational {
@@ -760,7 +760,7 @@ impl OpenCADStudio {
             return Some(Task::none());
         };
         crate::scene::creation_style::apply_current_creation_styles(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             &mut entity,
         );
         if annotational {
@@ -921,7 +921,7 @@ impl OpenCADStudio {
             }
         };
         let annotational = self.constraint_form_annotational;
-        let decimals = angle_decimals(&self.tabs[i].scene.document, None);
+        let decimals = angle_decimals(&self.tabs[i].scene.session.document, None);
         let text = dynamic_dimension_text(
             &name,
             value,
@@ -954,7 +954,7 @@ impl OpenCADStudio {
             return Some(Task::none());
         };
         crate::scene::creation_style::apply_current_creation_styles(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             &mut entity,
         );
         if annotational {
@@ -989,7 +989,7 @@ impl OpenCADStudio {
         // value other than the measured one turns the other side.
         let anchors: Vec<ParametricRef> =
             crate::scene::parametric_constraints::dimensional_anchor_refs(
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 &refs,
             );
         let association = if kind == ConstraintKind::Angle {
@@ -1083,7 +1083,7 @@ impl OpenCADStudio {
         // line and boxed: this arm's locals would otherwise sit in
         // `apply_cmd_result`'s frame, which is on every click's stack.
         let placed_entity = two_lines_placed_entity(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             first_ends,
             first_pick,
             second_line,
@@ -1140,7 +1140,7 @@ impl OpenCADStudio {
             }
         }
         let ends = {
-            let document = &self.tabs[i].scene.document;
+            let document = &self.tabs[i].scene.session.document;
             document.get_entity(second_line.entity).and_then(|entity| {
                 let world = |reference: crate::scene::parametric_constraints::ParametricRef| {
                     let point = resolve_point(entity, reference.marker?)?;
@@ -1176,7 +1176,7 @@ impl OpenCADStudio {
         };
 
         let scope = self.tabs[i].current_parametric_scope();
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let world = document::types::Vector3::new(pick.point.x, pick.point.y, pick.point.z);
         let resolved = match (pick.whole_curve, pick.handle) {
             (true, Some(handle)) => parametric_curve_ref_for_pick(document, scope, handle, world)
@@ -1226,7 +1226,7 @@ impl OpenCADStudio {
         // asks for it again; a hit moves on to the second point.
         let scope = self.tabs[i].current_parametric_scope();
         let found = nearest_parametric_point(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             scope,
             document::types::Vector3::new(pick.point.x, pick.point.y, pick.point.z),
             None,
@@ -1294,14 +1294,14 @@ impl OpenCADStudio {
                 let resolve = |pick: crate::command::CoincidentPick| {
                     if let Some(handle) = pick.handle {
                         nearest_parametric_point_on_entity(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             scope,
                             handle,
                             to_world(pick.point),
                         )
                     } else {
                         nearest_parametric_point(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             scope,
                             to_world(pick.point),
                             None,
@@ -1393,7 +1393,7 @@ impl OpenCADStudio {
             .filter_map(|handle| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(*handle)
                     .cloned()
                     .map(|entity| (*handle, entity))
@@ -1408,7 +1408,7 @@ impl OpenCADStudio {
                 let position = |reference: &ParametricRef| {
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .get_entity(reference.entity)
                         .zip(reference.marker)
                         .and_then(|(entity, marker)| resolve_point(entity, marker))
@@ -1439,7 +1439,7 @@ impl OpenCADStudio {
         // constraint hold what already fits.
         if let Some((handle, anchor, end, vertex)) =
             crate::scene::parametric_constraints::axis_alignment_target(
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 &refs,
             )
         {
@@ -1455,7 +1455,7 @@ impl OpenCADStudio {
             if length > 1.0e-9 && angle.abs() > 1.0e-9 {
                 match vertex {
                     Some(index) => {
-                        let moved = self.tabs[i].scene.document.get_entity(handle).cloned();
+                        let moved = self.tabs[i].scene.session.document.get_entity(handle).cloned();
                         if let Some(mut entity) = moved {
                             if crate::scene::parametric_constraints::set_polyline_vertex(
                                 &mut entity,
@@ -1525,14 +1525,14 @@ impl OpenCADStudio {
         let resolve_point = |pick: crate::command::CoincidentPick| {
             if let Some(handle) = pick.handle {
                 crate::scene::parametric_constraints::nearest_parametric_point_on_entity(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     scope,
                     handle,
                     to_world(pick.point),
                 )
             } else {
                 crate::scene::parametric_constraints::nearest_parametric_point(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     scope,
                     to_world(pick.point),
                     None,
@@ -1795,7 +1795,7 @@ impl OpenCADStudio {
             return None;
         }
         let (cx, cy, radius) = {
-            let document = &self.tabs[i].scene.document;
+            let document = &self.tabs[i].scene.session.document;
             match document.get_entity(datum.entity)? {
                 document::EntityType::Circle(circle) => {
                     (circle.center.x, circle.center.y, circle.radius)
@@ -1804,7 +1804,7 @@ impl OpenCADStudio {
                 _ => return None,
             }
         };
-        let before = self.tabs[i].scene.document.get_entity_arc(moving.entity)?;
+        let before = self.tabs[i].scene.session.document.get_entity_arc(moving.entity)?;
         let document::EntityType::Line(line) = before.as_ref() else {
             return None;
         };
@@ -1839,7 +1839,7 @@ impl OpenCADStudio {
             .scene
             .record_undo_before(moving.entity, Some(before.clone()));
         if let Some(document::EntityType::Line(line)) =
-            self.tabs[i].scene.document.get_entity_mut(moving.entity)
+            self.tabs[i].scene.session.document.get_entity_mut(moving.entity)
         {
             line.start = start;
             line.end = end;
@@ -1952,7 +1952,7 @@ impl OpenCADStudio {
             if pick.whole_curve {
                 pick.handle.and_then(|handle| {
                     crate::scene::parametric_constraints::parametric_curve_ref_for_pick(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         scope,
                         handle,
                         to_world(pick.point),
@@ -1960,14 +1960,14 @@ impl OpenCADStudio {
                 })
             } else if let Some(handle) = pick.handle {
                 crate::scene::parametric_constraints::nearest_parametric_point_on_entity(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     scope,
                     handle,
                     to_world(pick.point),
                 )
             } else {
                 crate::scene::parametric_constraints::nearest_parametric_point(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     scope,
                     to_world(pick.point),
                     exclude,
@@ -2141,7 +2141,7 @@ impl OpenCADStudio {
         let scope = self.tabs[i].current_parametric_scope();
         let to_world = |p: glam::DVec3| document::types::Vector3::new(p.x, p.y, p.z);
         let resolved = crate::scene::parametric_constraints::nearest_parametric_point(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             scope,
             to_world(point),
             Some(target),
@@ -2188,7 +2188,7 @@ impl OpenCADStudio {
         let mut refs = Vec::with_capacity(4);
         for p in points {
             let Some(r) = crate::scene::parametric_constraints::nearest_parametric_point(
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 scope,
                 to_world(p),
                 None,

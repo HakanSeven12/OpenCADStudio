@@ -25,7 +25,7 @@ impl OpenCADStudio {
                 self.scale_rename = None;
                 let cur = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .current_annotation_scale
                     .clone();

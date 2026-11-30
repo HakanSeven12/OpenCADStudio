@@ -52,7 +52,7 @@ fn items(doc: &document::Document, kind: &str) -> Vec<String> {
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_rename_dialog(&mut self) {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let kind = KINDS.iter().position(|kind| *kind == "LAYER").unwrap_or(0);
         self.rename_dialog = Some(State {
             kind,
@@ -72,7 +72,7 @@ impl OpenCADStudio {
         match msg {
             RenameMsg::Kind(kind) => {
                 state.kind = kind;
-                state.items = items(&self.tabs[i].scene.document, KINDS[kind]);
+                state.items = items(&self.tabs[i].scene.session.document, KINDS[kind]);
                 state.item = None;
                 state.new_name.clear();
             }
@@ -84,7 +84,7 @@ impl OpenCADStudio {
                 if let Some(old_name) = state.item.clone().filter(|_| !new_name.is_empty()) {
                     if self.rename_named_object(i, kind, &old_name, &new_name) {
                         if let Some(state) = self.rename_dialog.as_mut() {
-                            state.items = items(&self.tabs[i].scene.document, kind);
+                            state.items = items(&self.tabs[i].scene.session.document, kind);
                             state.item = Some(new_name);
                             state.new_name.clear();
                         }

@@ -14,14 +14,14 @@ fn add_line(scene: &mut Scene, x1: f64, y1: f64, x2: f64, y2: f64) -> Handle {
 }
 
 fn line_endpoints(scene: &Scene, handle: Handle) -> (Vector3, Vector3) {
-    match scene.document.get_entity(handle).expect("entity exists") {
+    match scene.session.document.get_entity(handle).expect("entity exists") {
         EntityType::Line(l) => (l.start, l.end),
         other => panic!("expected a Line, got {other:?}"),
     }
 }
 
 fn set_line_end(scene: &mut Scene, handle: Handle, end: Vector3) {
-    if let Some(EntityType::Line(l)) = scene.document.get_entity_mut(handle) {
+    if let Some(EntityType::Line(l)) = scene.session.document.get_entity_mut(handle) {
         l.end = end;
     }
 }
@@ -33,7 +33,7 @@ fn add_circle(scene: &mut Scene, cx: f64, cy: f64, radius: f64) -> Handle {
 }
 
 fn circle_geom(scene: &Scene, handle: Handle) -> (Vector3, f64) {
-    match scene.document.get_entity(handle).expect("entity exists") {
+    match scene.session.document.get_entity(handle).expect("entity exists") {
         EntityType::Circle(c) => (c.center, c.radius),
         other => panic!("expected a Circle, got {other:?}"),
     }
@@ -118,7 +118,7 @@ fn add_arc(
 }
 
 fn arc_geom(scene: &Scene, handle: Handle) -> (Vector3, f64) {
-    match scene.document.get_entity(handle).expect("entity exists") {
+    match scene.session.document.get_entity(handle).expect("entity exists") {
         EntityType::Arc(a) => (a.center, a.radius),
         other => panic!("expected an Arc, got {other:?}"),
     }
@@ -135,7 +135,7 @@ fn add_ellipse(scene: &mut Scene, cx: f64, cy: f64, major_axis: (f64, f64), rati
 }
 
 fn ellipse_geom(scene: &Scene, handle: Handle) -> (Vector3, Vector3, f64) {
-    match scene.document.get_entity(handle).expect("entity exists") {
+    match scene.session.document.get_entity(handle).expect("entity exists") {
         EntityType::Ellipse(e) => (e.center, e.major_axis, e.minor_axis_ratio),
         other => panic!("expected an Ellipse, got {other:?}"),
     }
@@ -201,7 +201,7 @@ fn horizontal_constraint_levels_a_polyline_segment() {
         );
 
     scene.bump_entities(&[(polyline, ChangeKind::Modified)]);
-    let EntityType::LwPolyline(polyline) = scene.document.get_entity(polyline).unwrap() else {
+    let EntityType::LwPolyline(polyline) = scene.session.document.get_entity(polyline).unwrap() else {
         panic!("expected a lightweight polyline");
     };
     assert!(
@@ -226,7 +226,7 @@ fn horizontal_constraint_does_not_flatten_a_polyline_arc_segment() {
         );
 
     scene.bump_entities(&[(polyline, ChangeKind::Modified)]);
-    let EntityType::LwPolyline(polyline) = scene.document.get_entity(polyline).unwrap() else {
+    let EntityType::LwPolyline(polyline) = scene.session.document.get_entity(polyline).unwrap() else {
         panic!("expected a lightweight polyline");
     };
     assert_eq!(polyline.vertices[0].location.y, 0.0);
@@ -668,13 +668,13 @@ fn two_conflicting_distance_targets_are_reported_as_conflicting() {
 }
 
 fn set_circle_center(scene: &mut Scene, handle: Handle, center: Vector3) {
-    if let Some(EntityType::Circle(c)) = scene.document.get_entity_mut(handle) {
+    if let Some(EntityType::Circle(c)) = scene.session.document.get_entity_mut(handle) {
         c.center = center;
     }
 }
 
 fn set_line_start(scene: &mut Scene, handle: Handle, start: Vector3) {
-    if let Some(EntityType::Line(l)) = scene.document.get_entity_mut(handle) {
+    if let Some(EntityType::Line(l)) = scene.session.document.get_entity_mut(handle) {
         l.start = start;
     }
 }
@@ -810,7 +810,7 @@ fn midpoint_constraint_supports_a_point_entity() {
 
     scene.bump_entities(&[(base, ChangeKind::Modified)]);
     let (start, end) = line_endpoints(&scene, base);
-    let EntityType::Point(point) = scene.document.get_entity(point).unwrap() else {
+    let EntityType::Point(point) = scene.session.document.get_entity(point).unwrap() else {
         panic!("expected a point");
     };
     assert!((point.location.x - (start.x + end.x) / 2.0).abs() < 1e-6);
@@ -838,7 +838,7 @@ fn coincident_constraint_supports_a_block_insertion_point() {
 
     scene.bump_entities(&[(line, ChangeKind::Modified)]);
     let (_, end) = line_endpoints(&scene, line);
-    let EntityType::Insert(insert) = scene.document.get_entity(insert).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(insert).unwrap() else {
         panic!("expected a block reference");
     };
     assert!((insert.insert_point.x - end.x).abs() < 1e-6);
@@ -1169,7 +1169,7 @@ fn concentric_constraint_between_an_arc_and_a_circle_pulls_centers_together() {
 // path every other point-ref constraint already uses.
 
 fn arc_start_point(scene: &Scene, handle: Handle) -> Vector3 {
-    match scene.document.get_entity(handle).expect("entity exists") {
+    match scene.session.document.get_entity(handle).expect("entity exists") {
         EntityType::Arc(a) => a.start_point(),
         other => panic!("expected an Arc, got {other:?}"),
     }
@@ -1193,7 +1193,7 @@ fn coincident_constraint_pulls_a_lines_endpoint_onto_an_arcs_start_point() {
     // equivalent Circle/Ellipse CenterPoint tests — the constraint is a
     // symmetric point-equality, so what's checked is that both sides end
     // up equal to *each other*, not at some hardcoded absolute position.
-    if let Some(EntityType::Arc(a)) = scene.document.get_entity_mut(arc) {
+    if let Some(EntityType::Arc(a)) = scene.session.document.get_entity_mut(arc) {
         a.center = Vector3::new(-8.0, 3.0, 0.0);
     }
     scene.bump_entities(&[(arc, ChangeKind::Modified)]);
@@ -1235,7 +1235,7 @@ fn an_arcs_endpoint_stays_consistent_with_its_center_radius_and_angle_after_solv
     scene.bump_entities(&[(arc, ChangeKind::Modified)]);
 
     let (center, radius, start_angle, _) = {
-        match scene.document.get_entity(arc).expect("entity exists") {
+        match scene.session.document.get_entity(arc).expect("entity exists") {
             EntityType::Arc(a) => (a.center, a.radius, a.start_angle, a.end_angle),
             other => panic!("expected an Arc, got {other:?}"),
         }
@@ -1272,7 +1272,7 @@ fn point_on_curve_constraint_keeps_a_point_within_an_arcs_sweep() {
     scene.bump_entities(&[(marker, ChangeKind::Modified)]);
 
     let (center, radius, start_angle, end_angle) =
-        match scene.document.get_entity(arc).expect("entity exists") {
+        match scene.session.document.get_entity(arc).expect("entity exists") {
             EntityType::Arc(arc) => (arc.center, arc.radius, arc.start_angle, arc.end_angle),
             other => panic!("expected an Arc, got {other:?}"),
         };
@@ -1314,7 +1314,7 @@ fn point_on_curve_constraint_keeps_a_point_within_a_polyline_arc_segment() {
     scene.bump_entities(&[(marker, ChangeKind::Modified)]);
 
     let (point, _) = line_endpoints(&scene, marker);
-    let EntityType::LwPolyline(polyline) = scene.document.get_entity(polyline).unwrap() else {
+    let EntityType::LwPolyline(polyline) = scene.session.document.get_entity(polyline).unwrap() else {
         panic!("expected a lightweight polyline");
     };
     let arc = ocs_geom::geom2d::BulgeArc::from_bulge(
@@ -1520,7 +1520,7 @@ fn center_point_constraint_pulls_a_lines_endpoint_onto_an_ellipses_center() {
     // solve, same as the equivalent Circle test — the constraint is a
     // symmetric point-equality, so what's checked is that both sides end
     // up equal to *each other*, not at some hardcoded absolute position.
-    if let Some(EntityType::Ellipse(e)) = scene.document.get_entity_mut(ellipse) {
+    if let Some(EntityType::Ellipse(e)) = scene.session.document.get_entity_mut(ellipse) {
         e.center = Vector3::new(-6.0, 9.0, 0.0);
     }
     scene.bump_entities(&[(ellipse, ChangeKind::Modified)]);
@@ -1728,14 +1728,14 @@ fn a_zero_residual_write_to_the_other_tangency_side_is_not_displaced() {
     // angle 2*pi through the complement sweep) and line 2's start follows
     // the joint. Every constraint above is satisfied EXACTLY by this state
     // too: zero residual across the whole scope.
-    let mut far_arc = match scene.document.get_entity(arc) {
+    let mut far_arc = match scene.session.document.get_entity(arc) {
         Some(EntityType::Arc(a)) => a.clone(),
         other => panic!("expected an Arc, got {other:?}"),
     };
     far_arc.center = Vector3::new(-15.0, -15.0, 0.0);
     far_arc.start_angle = std::f64::consts::FRAC_PI_2;
     far_arc.end_angle = std::f64::consts::TAU;
-    let mut far_line2 = match scene.document.get_entity(line2) {
+    let mut far_line2 = match scene.session.document.get_entity(line2) {
         Some(EntityType::Line(l)) => l.clone(),
         other => panic!("expected a Line, got {other:?}"),
     };
@@ -1751,7 +1751,7 @@ fn a_zero_residual_write_to_the_other_tangency_side_is_not_displaced() {
         .into_iter()
         .filter_map(|handle| {
             scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .cloned()
                 .map(|entity| (handle, entity))
@@ -1816,7 +1816,7 @@ fn a_zero_residual_write_to_the_other_tangency_side_is_not_displaced() {
         (start_marker_center.x - -45.0).abs() < 1e-6 && (start_marker_center.y - 0.0).abs() < 1e-6
     );
     assert!((end_marker_center.x - 0.0).abs() < 1e-6 && (end_marker_center.y - 45.0).abs() < 1e-6);
-    let arc_end = match scene.document.get_entity(arc) {
+    let arc_end = match scene.session.document.get_entity(arc) {
         Some(EntityType::Arc(a)) => a.end_point(),
         other => panic!("expected an Arc, got {other:?}"),
     };
@@ -1846,7 +1846,7 @@ fn a_constraint_violating_write_still_solves_back_to_tangency() {
     // The plugin's write route, with the arc written 3 units off: its start
     // point (center + R at angle -pi/2) lands at (-15, 3), off line 1's end
     // (-15, 0) - the joint's Coincident row carries a real residual now.
-    let mut bumped_arc = match scene.document.get_entity(arc) {
+    let mut bumped_arc = match scene.session.document.get_entity(arc) {
         Some(EntityType::Arc(a)) => a.clone(),
         other => panic!("expected an Arc, got {other:?}"),
     };
@@ -1864,7 +1864,7 @@ fn a_constraint_violating_write_still_solves_back_to_tangency() {
     // And the reconciliation leaves the graph satisfied again.
     let line1_end = line_endpoints(&scene, line1).1;
     let arc_start = {
-        match scene.document.get_entity(arc).expect("entity exists") {
+        match scene.session.document.get_entity(arc).expect("entity exists") {
             EntityType::Arc(a) => a.start_point(),
             other => panic!("expected an Arc, got {other:?}"),
         }
@@ -1875,7 +1875,7 @@ fn a_constraint_violating_write_still_solves_back_to_tangency() {
     );
     let line2_start = line_endpoints(&scene, line2).0;
     let arc_end = {
-        match scene.document.get_entity(arc).expect("entity exists") {
+        match scene.session.document.get_entity(arc).expect("entity exists") {
             EntityType::Arc(a) => a.end_point(),
             other => panic!("expected an Arc, got {other:?}"),
         }
@@ -2100,8 +2100,8 @@ fn a_crossing_far_side_write_through_the_plugin_route_is_not_displaced() {
     // construction bug, never a solver verdict.
     let far = chain_layout(a, c, b1, radius, true);
     let (mut written_arc, mut written_line2) = match (
-        scene.document.get_entity(arc),
-        scene.document.get_entity(line2),
+        scene.session.document.get_entity(arc),
+        scene.session.document.get_entity(line2),
     ) {
         (Some(EntityType::Arc(a)), Some(EntityType::Line(l))) => (a.clone(), l.clone()),
         _ => panic!("expected an Arc and a Line"),
@@ -2111,12 +2111,12 @@ fn a_crossing_far_side_write_through_the_plugin_route_is_not_displaced() {
     written_arc.end_angle = far.arc_end_angle;
     written_line2.start = Vector3::new(far.line2[0].0, far.line2[0].1, 0.0);
     written_line2.end = Vector3::new(far.line2[1].0, far.line2[1].1, 0.0);
-    let mut written_line1 = match scene.document.get_entity(line1) {
+    let mut written_line1 = match scene.session.document.get_entity(line1) {
         Some(EntityType::Line(l)) => l.clone(),
         other => panic!("expected a Line, got {other:?}"),
     };
     written_line1.end = Vector3::new(far.line1[1].0, far.line1[1].1, 0.0);
-    let mut written_middle = match scene.document.get_entity(middle_marker) {
+    let mut written_middle = match scene.session.document.get_entity(middle_marker) {
         Some(EntityType::Circle(m)) => m.clone(),
         other => panic!("expected a Circle, got {other:?}"),
     };
@@ -2247,7 +2247,7 @@ fn a_crossing_far_side_write_through_the_plugin_route_is_not_displaced() {
     // The written sweep (the complement, the far-body ordering) survives:
     // the angles are held modulo the run's 2*pi lane drifts.
     {
-        let angles = match scene.document.get_entity(arc) {
+        let angles = match scene.session.document.get_entity(arc) {
             Some(EntityType::Arc(a)) => (a.start_angle, a.end_angle),
             other => panic!("expected an Arc, got {other:?}"),
         };
@@ -2312,14 +2312,14 @@ fn a_within_tolerance_nudge_of_a_consistent_write_accumulates_no_drift() {
 
     // A 1e-12 shift on one coordinate of the consistent chain - far inside
     // the solver's convergence tolerance (every row stays below 1e-10).
-    if let Some(EntityType::Arc(a)) = scene.document.get_entity_mut(arc) {
+    if let Some(EntityType::Arc(a)) = scene.session.document.get_entity_mut(arc) {
         a.center.x = -15.0 + 1.0e-12;
     }
     scene.bump_entities(&[(arc, ChangeKind::Modified)]);
 
     // The nudged coordinate kept bit-exactly: the solve was a no-op, so no
     // iteration could massage the low bits or creep anywhere else.
-    match scene.document.get_entity(arc).expect("entity exists") {
+    match scene.session.document.get_entity(arc).expect("entity exists") {
         EntityType::Arc(a) => {
             assert_eq!(
                 a.center.x,

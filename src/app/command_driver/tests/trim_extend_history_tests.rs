@@ -18,7 +18,7 @@ mod trim_extend_history_tests {
         assert!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .any(|entity| {
                     matches!(entity, document::EntityType::Line(line)
@@ -83,7 +83,7 @@ mod trim_extend_history_tests {
         let _boundary = add_line(&mut app, [6.0, -2.0], [6.0, 2.0]);
         let all: Vec<_> = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .cloned()
             .collect();
@@ -110,7 +110,7 @@ mod trim_extend_history_tests {
         let _boundary = add_line(&mut app, [8.0, -2.0], [8.0, 2.0]);
         let all: Vec<_> = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .cloned()
             .collect();

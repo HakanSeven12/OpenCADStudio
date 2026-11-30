@@ -67,7 +67,7 @@ mod parametric_constraint_undo_tests {
         const EPS: f64 = 1.0e-10;
         let actual = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap_or_else(|| panic!("{stage}: entity {handle:?} disappeared"));
         match (expected, actual) {
@@ -107,7 +107,7 @@ mod parametric_constraint_undo_tests {
     }
 
     fn circle_center_radius(app: &OpenCADStudio, handle: Handle) -> ([f64; 2], f64) {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Circle(circle)) => {
                 ([circle.center.x, circle.center.y], circle.radius)
             }
@@ -116,7 +116,7 @@ mod parametric_constraint_undo_tests {
     }
 
     fn line_angle_deg(app: &OpenCADStudio, handle: Handle) -> f64 {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Line(l)) => (l.end.y - l.start.y)
                 .atan2(l.end.x - l.start.x)
                 .to_degrees(),
@@ -125,7 +125,7 @@ mod parametric_constraint_undo_tests {
     }
 
     fn line_segment(app: &OpenCADStudio, handle: Handle) -> ([f64; 2], [f64; 2]) {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Line(l)) => ([l.start.x, l.start.y], [l.end.x, l.end.y]),
             other => panic!("expected a Line, got {other:?}"),
         }
@@ -152,7 +152,7 @@ mod parametric_constraint_undo_tests {
         let vertical = add_line(&mut app, 0.0, 0.0, 0.0, 100.0);
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity_mut(vertical)
             .unwrap()
             .common_mut()
@@ -170,7 +170,7 @@ mod parametric_constraint_undo_tests {
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .get_entity(vertical)
                 .unwrap()
                 .common()
@@ -233,7 +233,7 @@ mod parametric_constraint_undo_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let horizontal = add_line(&mut app, 0.0, 0.0, 100.0, 0.0);
         let vertical = add_line(&mut app, 0.0, 0.0, 0.0, 100.0);
-        let epoch = app.tabs[app.active_tab].scene.geometry_epoch;
+        let epoch = app.tabs[app.active_tab].scene.epochs.geometry_epoch;
         let _ = app.apply_cmd_result(CmdResult::AddParametricConstraint {
             kind: ConstraintKind::Parallel,
             refs: vec![
@@ -407,7 +407,7 @@ mod parametric_constraint_undo_tests {
             label: "Perpendicular constraint",
         });
 
-        let line = |handle| match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        let line = |handle| match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Line(line)) => line.clone(),
             other => panic!("expected a Line, got {other:?}"),
         };
@@ -445,7 +445,7 @@ mod parametric_constraint_undo_tests {
             .add_entity(document::EntityType::LwPolyline(polyline));
         let corner = |app: &OpenCADStudio, k: usize| {
             let Some(document::EntityType::LwPolyline(p)) =
-                app.tabs[app.active_tab].scene.document.get_entity(handle)
+                app.tabs[app.active_tab].scene.session.document.get_entity(handle)
             else {
                 panic!("expected the polyline");
             };
@@ -472,7 +472,7 @@ mod parametric_constraint_undo_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let handle = add_line(&mut app, 0.0, 0.0, 5.0, 2.0);
         let (original_start, original_end, original_length) =
-            match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+            match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
                 Some(document::EntityType::Line(line)) => (line.start, line.end, line.length()),
                 other => panic!("expected a Line, got {other:?}"),
             };
@@ -487,7 +487,7 @@ mod parametric_constraint_undo_tests {
             label: "Horizontal constraint",
         });
 
-        let line = match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        let line = match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Line(line)) => line,
             other => panic!("expected a Line, got {other:?}"),
         };
@@ -502,7 +502,7 @@ mod parametric_constraint_undo_tests {
         assert_eq!(constraint.axis_direction, Some(direction));
 
         app.undo_steps(1);
-        let line = match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        let line = match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Line(line)) => line,
             other => panic!("expected a Line after undo, got {other:?}"),
         };
@@ -517,7 +517,7 @@ mod parametric_constraint_undo_tests {
         );
 
         app.redo_steps(1);
-        let line = match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        let line = match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Line(line)) => line,
             other => panic!("expected a Line after redo, got {other:?}"),
         };
@@ -552,7 +552,7 @@ mod parametric_constraint_undo_tests {
             label: "Horizontal constraint",
         });
 
-        let line = |handle| match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        let line = |handle| match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Line(line)) => line,
             other => panic!("expected a Line, got {other:?}"),
         };
@@ -581,7 +581,7 @@ mod parametric_constraint_undo_tests {
             label: "Horizontal constraint",
         });
 
-        let ellipse = match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        let ellipse = match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Ellipse(ellipse)) => ellipse,
             other => panic!("expected an Ellipse, got {other:?}"),
         };
@@ -692,7 +692,7 @@ mod parametric_constraint_undo_tests {
             .unwrap()
             .constraints[0]
             .id;
-        app.tabs[app.active_tab].scene.selection_set.selected_constraint = Some(id);
+        app.tabs[app.active_tab].scene.session.selection_set.selected_constraint = Some(id);
 
         app.delete_parametric_constraint(id);
         assert!(app.tabs[app.active_tab]
@@ -701,7 +701,7 @@ mod parametric_constraint_undo_tests {
             .unwrap()
             .constraints
             .is_empty());
-        assert_eq!(app.tabs[app.active_tab].scene.selection_set.selected_constraint, None);
+        assert_eq!(app.tabs[app.active_tab].scene.session.selection_set.selected_constraint, None);
 
         app.undo_steps(1);
         assert_eq!(
@@ -751,7 +751,7 @@ mod parametric_constraint_undo_tests {
                 .resolve("target_len"),
             Ok(8.0)
         );
-        let (start, end) = match app.tabs[app.active_tab].scene.document.get_entity(line) {
+        let (start, end) = match app.tabs[app.active_tab].scene.session.document.get_entity(line) {
             Some(document::EntityType::Line(l)) => (l.start, l.end),
             other => panic!("expected a Line, got {other:?}"),
         };
@@ -764,7 +764,7 @@ mod parametric_constraint_undo_tests {
         // Redefining the parameter and re-applying should ripple again.
         app.named_parameter_editor_rows[0].formula = "3".to_string();
         app.apply_named_parameter_editor_rows();
-        let (start, end) = match app.tabs[app.active_tab].scene.document.get_entity(line) {
+        let (start, end) = match app.tabs[app.active_tab].scene.session.document.get_entity(line) {
             Some(document::EntityType::Line(l)) => (l.start, l.end),
             other => panic!("expected a Line, got {other:?}"),
         };
@@ -782,7 +782,7 @@ mod parametric_constraint_undo_tests {
                 .resolve("target_len"),
             Ok(8.0)
         );
-        let length_after_undo = match app.tabs[app.active_tab].scene.document.get_entity(line) {
+        let length_after_undo = match app.tabs[app.active_tab].scene.session.document.get_entity(line) {
             Some(document::EntityType::Line(line)) => line.length(),
             other => panic!("expected a Line, got {other:?}"),
         };
@@ -947,7 +947,7 @@ mod parametric_constraint_undo_tests {
                 .resolve("len"),
             Ok(8.0)
         );
-        let (start, end) = match app.tabs[app.active_tab].scene.document.get_entity(line) {
+        let (start, end) = match app.tabs[app.active_tab].scene.session.document.get_entity(line) {
             Some(document::EntityType::Line(l)) => (l.start, l.end),
             other => panic!("expected a Line, got {other:?}"),
         };
@@ -1121,12 +1121,12 @@ mod parametric_constraint_undo_tests {
             "the constraint should reference both lines"
         );
         let Some(document::EntityType::Line(first)) =
-            app.tabs[app.active_tab].scene.document.get_entity(a)
+            app.tabs[app.active_tab].scene.session.document.get_entity(a)
         else {
             panic!("expected first line");
         };
         let Some(document::EntityType::Line(second)) =
-            app.tabs[app.active_tab].scene.document.get_entity(b)
+            app.tabs[app.active_tab].scene.session.document.get_entity(b)
         else {
             panic!("expected second line");
         };
@@ -1158,7 +1158,7 @@ mod parametric_constraint_undo_tests {
             .map(|&handle| {
                 app.tabs[app.active_tab]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handle)
                     .unwrap()
                     .clone()
@@ -1200,7 +1200,7 @@ mod parametric_constraint_undo_tests {
         let second = add_line(&mut app, 20.0, 0.0, 20.0, 5.0);
         let first_before = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(first)
             .unwrap()
             .clone();
@@ -1223,7 +1223,7 @@ mod parametric_constraint_undo_tests {
 
         let (document::EntityType::Line(expected), Some(document::EntityType::Line(actual))) = (
             &first_before,
-            app.tabs[app.active_tab].scene.document.get_entity(first),
+            app.tabs[app.active_tab].scene.session.document.get_entity(first),
         ) else {
             panic!("the first reference changed entity type");
         };

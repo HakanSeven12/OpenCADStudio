@@ -436,7 +436,7 @@ impl<'a> HostSession<'a> {
                         }
                     }
                 }
-                if self.app.tabs[self.tab].scene.current_layout == from {
+                if self.app.tabs[self.tab].scene.session.current_layout == from {
                     self.app.tabs[self.tab].scene.set_current_layout(to);
                 }
                 self.finish_layout_change();
@@ -448,7 +448,7 @@ impl<'a> HostSession<'a> {
                     return Err("the Model layout cannot be deleted".to_owned());
                 }
                 self.push_undo("Delete layout");
-                if self.app.tabs[self.tab].scene.current_layout == name {
+                if self.app.tabs[self.tab].scene.session.current_layout == name {
                     let _ = self.app.on_layout_switch("Model".to_owned());
                 }
                 if !self.app.tabs[self.tab].scene.delete_layout(&name) {
@@ -622,7 +622,7 @@ impl<'a> HostSession<'a> {
         }
         self.push_undo("Drawing properties");
         let tab = &mut self.app.tabs[self.tab];
-        tab.scene.document.summary_info.custom_properties = list;
+        tab.scene.session.document.summary_info.custom_properties = list;
         tab.dirty = true;
         // Fields showing a custom property read it again, as after DWGPROPS OK.
         tab.scene.update_summary_field_hosts();
@@ -778,7 +778,7 @@ impl<'a> HostSession<'a> {
                             .to_owned(),
                     );
                 }
-                if self.app.tabs[self.tab].scene.block_edit_block.is_some() {
+                if self.app.tabs[self.tab].scene.block_edit.block_edit_block.is_some() {
                     return Err(
                         "finish the open block editor before adding entities to a block".to_owned(),
                     );
@@ -812,9 +812,9 @@ impl<'a> HostSession<'a> {
                 entity.common_mut().owner_handle = record_handle;
                 // The scene routes an add into the block being edited; reuse that
                 // path so the entity gets the same preparation as any new entity.
-                self.app.tabs[self.tab].scene.block_edit_block = Some(record_handle);
+                self.app.tabs[self.tab].scene.block_edit.block_edit_block = Some(record_handle);
                 let handle = self.add_entity(entity);
-                self.app.tabs[self.tab].scene.block_edit_block = None;
+                self.app.tabs[self.tab].scene.block_edit.block_edit_block = None;
                 if handle.is_null() {
                     return Err(format!("the entity could not be added to block {name:?}"));
                 }

@@ -217,7 +217,7 @@ impl OpenCADStudio {
 
     fn layer_import_open(&mut self, source: String, document: &Document) {
         let i = self.active_tab;
-        let here = &self.tabs[i].scene.document;
+        let here = &self.tabs[i].scene.session.document;
         let rows: Vec<ImportRow> = offered_layers(document)
             .into_iter()
             .map(|layer| {
@@ -291,10 +291,10 @@ impl OpenCADStudio {
             return;
         }
         self.push_undo_snapshot(i, "LAYER IMPORT");
-        let report = import_layers(&mut self.tabs[i].scene.document, &state);
+        let report = import_layers(&mut self.tabs[i].scene.session.document, &state);
         if state.bring_groups && !state.filters.is_empty() {
             // Filters the drawing has not got, in the same undo step.
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             let mut stored = super::layer_filter_store::stored_layer_filters(document);
             for filter in &state.filters {
                 if !stored
@@ -309,7 +309,7 @@ impl OpenCADStudio {
         if state.bring_groups {
             // Only the layers that came in join their groups, under the name
             // they got here; a skipped one leaves the drawing's layer alone.
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             for (group, names) in &state.groups {
                 let mut members: Vec<Handle> = super::layer_groups::layer_groups(document)
                     .into_iter()
@@ -858,11 +858,11 @@ mod tests {
         let before = app.tabs[i].history.undo_stack.len();
         let _ = app.update(Message::LayerImport(LayerImportMsg::Import));
         assert!(app.layer_import.is_none());
-        assert!(app.tabs[i].scene.document.layers.contains("Walls"));
-        assert!(app.tabs[i].scene.document.layers.contains("Doors"));
+        assert!(app.tabs[i].scene.session.document.layers.contains("Walls"));
+        assert!(app.tabs[i].scene.session.document.layers.contains("Doors"));
         assert_eq!(app.tabs[i].history.undo_stack.len(), before + 1);
         app.undo_active_tab();
-        assert!(!app.tabs[i].scene.document.layers.contains("Walls"));
+        assert!(!app.tabs[i].scene.session.document.layers.contains("Walls"));
     }
 
     /// #2610 (F1): a same-named layer says what differs; Only new ticks the
@@ -882,8 +882,8 @@ mod tests {
         super::super::layer_groups::store_layer_group(&mut from, "Shell", &[walls]);
         // The drawing has its own, red "Doors".
         let mut doors = DocLayer::with_color("Doors", document::types::Color::Index(1));
-        doors.handle = app.tabs[i].scene.document.allocate_handle();
-        let _ = app.tabs[i].scene.document.layers.add(doors);
+        doors.handle = app.tabs[i].scene.session.document.allocate_handle();
+        let _ = app.tabs[i].scene.session.document.layers.add(doors);
         app.layer_import_open("standard.dwg".into(), &from);
         let state = app.layer_import.as_ref().unwrap();
         let row = state.rows.iter().find(|r| r.layer.name == "Doors").unwrap();
@@ -894,14 +894,14 @@ mod tests {
         let state = app.layer_import.as_ref().unwrap();
         assert!(state.rows.iter().all(|r| r.ticked != r.exists));
         let _ = app.update(Message::LayerImport(LayerImportMsg::Import));
-        let groups = super::super::layer_groups::layer_groups(&app.tabs[i].scene.document);
+        let groups = super::super::layer_groups::layer_groups(&app.tabs[i].scene.session.document);
         let shell = groups
             .iter()
             .find(|g| g.name == "Shell")
             .expect("the group came along");
         let walls_here = app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .find(|l| l.name == "Walls")

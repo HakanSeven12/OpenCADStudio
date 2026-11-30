@@ -1255,7 +1255,7 @@ impl OpenCADStudio {
         // How far right the viewport's centre moved.
         let shift = ((left - was_left) - (right - was_right)) * 0.5;
         tab.scene.view_state.camera.borrow_mut().pan_screen(-shift, 0.0, vh);
-        tab.scene.camera_generation += 1;
+        tab.scene.epochs.camera_generation += 1;
     }
 
     /// Size a panel takes when floated: its current floating size, or its

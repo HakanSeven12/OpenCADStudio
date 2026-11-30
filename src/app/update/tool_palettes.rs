@@ -36,7 +36,7 @@ impl OpenCADStudio {
         if i >= self.tabs.len() {
             return;
         }
-        let available = user_block_names(&self.tabs[i].scene.document);
+        let available = user_block_names(&self.tabs[i].scene.session.document);
         if self
             .tool_palettes
             .selected_drawing_block
@@ -49,7 +49,7 @@ impl OpenCADStudio {
             for tool in &mut tab.tools {
                 if self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .block_records
                     .get(&tool.name)
                     .is_some()
@@ -78,7 +78,7 @@ impl OpenCADStudio {
         block_name: &str,
     ) -> Option<BlockTool> {
         let tab = self.tabs.get_mut(tab_idx)?;
-        let br = tab.scene.document.block_records.get(block_name)?;
+        let br = tab.scene.session.document.block_records.get(block_name)?;
         if br.flags.is_xref
             || br.is_anonymous()
             || br.name.eq_ignore_ascii_case("*Model_Space")
@@ -89,13 +89,13 @@ impl OpenCADStudio {
         let canonical_name = br.name.clone();
         let record_handle = br.handle;
         let description = br.description.clone();
-        let dynamic = tab.scene.document.is_dynamic_block(record_handle)
-            || crate::scene::block_authoring::export_graph(&tab.scene.document, record_handle)
+        let dynamic = tab.scene.session.document.is_dynamic_block(record_handle)
+            || crate::scene::block_authoring::export_graph(&tab.scene.session.document, record_handle)
                 .is_some();
         let annotative =
-            crate::scene::annotative::block_is_annotative(&tab.scene.document, &canonical_name);
+            crate::scene::annotative::block_is_annotative(&tab.scene.session.document, &canonical_name);
         let probe = EntityType::Insert(Insert::new(canonical_name.clone(), Vector3::ZERO));
-        let captured = ClipboardDeps::capture(&tab.scene.document, &[probe]);
+        let captured = ClipboardDeps::capture(&tab.scene.session.document, &[probe]);
         let wires = tab.scene.block_preview_wires(&canonical_name);
         let preview = BlockPreview::default();
         preview.fill(wires);
@@ -181,17 +181,17 @@ impl OpenCADStudio {
         let handles = self.tabs[i].scene.selected_handles_in_order();
         let mut specs: Vec<(String, [f64; 3], f64)> = Vec::new();
         for h in handles {
-            let Some(EntityType::Insert(ins)) = self.tabs[i].scene.document.get_entity(h) else {
+            let Some(EntityType::Insert(ins)) = self.tabs[i].scene.session.document.get_entity(h) else {
                 continue;
             };
             let canonical_name = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .dynamic_definition_for_insert(h)
                 .and_then(|def_h| {
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .block_records
                         .iter()
                         .find(|br| br.handle == def_h)
@@ -247,7 +247,7 @@ impl OpenCADStudio {
     fn ensure_tool_block_in_drawing(&mut self, i: usize, tool: &BlockTool, redefine: bool) -> bool {
         let already_exists = self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get(&tool.name)
             .is_some();
@@ -262,7 +262,7 @@ impl OpenCADStudio {
         }
         self.merge_dependencies(i, &deps);
         let apps =
-            crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.document, &deps);
+            crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);
         let mut created = Vec::new();
         for def in &deps.blocks {
             let scene = &mut self.tabs[i].scene;
@@ -277,9 +277,9 @@ impl OpenCADStudio {
                 {
                     return false;
                 }
-            } else if scene.document.block_records.get(&def.name).is_none() {
+            } else if scene.session.document.block_records.get(&def.name).is_none() {
                 if entities.iter().any(|entity| matches!(entity, EntityType::Insert(reference)
-                    if crate::scene::block_service::would_create_cycle(&scene.document, &def.name, &reference.block_name))) {
+                    if crate::scene::block_service::would_create_cycle(&scene.session.document, &def.name, &reference.block_name))) {
                     return false;
                 }
                 scene.define_block_raw(&def.name, def.base_point, entities);
@@ -287,7 +287,7 @@ impl OpenCADStudio {
             }
         }
         use crate::app::command_driver::clipboard::{block_record_map, import_block_def_graph};
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(document, &deps.blocks);
         for def in created {
             import_block_def_graph(document, def, &records);
@@ -295,13 +295,13 @@ impl OpenCADStudio {
         if tool.annotative {
             if let Some(br_handle) = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get(&tool.name)
                 .map(|br| br.handle)
             {
                 crate::scene::annotative::set_entity_annotative(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     br_handle,
                     true,
                 );
@@ -331,10 +331,10 @@ impl OpenCADStudio {
 
         // Refuse unsupported redefinition before changing definitions or tables.
         if self.block_redefine_mode == 2 {
-            if let Some(record) = self.tabs[i].scene.document.block_records.get(&tool.name) {
+            if let Some(record) = self.tabs[i].scene.session.document.block_records.get(&tool.name) {
                 if tool.dynamic
                     || crate::scene::block_authoring::export_graph(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         record.handle,
                     )
                     .is_some()
@@ -345,10 +345,10 @@ impl OpenCADStudio {
                 }
             }
         }
-        if let Some(container) = self.tabs[i].scene.block_edit_block.and_then(|handle| {
+        if let Some(container) = self.tabs[i].scene.block_edit.block_edit_block.and_then(|handle| {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .find(|r| r.handle == handle)
@@ -361,7 +361,7 @@ impl OpenCADStudio {
             });
             if captured_cycle
                 || crate::scene::block_service::would_create_cycle(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &container,
                     &tool.name,
                 )
@@ -375,13 +375,13 @@ impl OpenCADStudio {
 
         let needs_import = self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get(&tool.name)
             .is_none()
             || self.block_redefine_mode == 2;
 
-        let before_import = needs_import.then(|| self.tabs[i].scene.document.clone());
+        let before_import = needs_import.then(|| self.tabs[i].scene.session.document.clone());
         let before_dirty = self.tabs[i].dirty;
         if needs_import && tool.captured.is_some() {
             // Open an undo snapshot before importing the block definition so
@@ -392,7 +392,7 @@ impl OpenCADStudio {
 
         if !self.ensure_tool_block_in_drawing(i, &tool, self.block_redefine_mode == 2) {
             if let Some(before) = before_import {
-                self.tabs[i].scene.document = before;
+                self.tabs[i].scene.session.document = before;
                 self.tabs[i].scene.populate_meshes_from_document();
                 self.tabs[i].dirty = before_dirty;
             }
@@ -407,13 +407,13 @@ impl OpenCADStudio {
 
         let Some(canonical_name) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get(&tool.name)
             .map(|br| br.name.clone())
         else {
             if let Some(before) = before_import {
-                self.tabs[i].scene.document = before;
+                self.tabs[i].scene.session.document = before;
                 self.tabs[i].scene.populate_meshes_from_document();
                 self.tabs[i].dirty = before_dirty;
             }
@@ -421,22 +421,22 @@ impl OpenCADStudio {
             return Task::none();
         };
 
-        if let Some(edit_handle) = self.tabs[i].scene.block_edit_block {
+        if let Some(edit_handle) = self.tabs[i].scene.block_edit.block_edit_block {
             let container_name = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .find(|br| br.handle == edit_handle)
                 .map(|br| br.name.clone());
             if let Some(container) = container_name {
                 if crate::scene::block_service::would_create_cycle(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &container,
                     &canonical_name,
                 ) {
                     if let Some(before) = before_import {
-                        self.tabs[i].scene.document = before;
+                        self.tabs[i].scene.session.document = before;
                         self.tabs[i].scene.populate_meshes_from_document();
                         self.tabs[i].dirty = before_dirty;
                     }
@@ -477,8 +477,8 @@ impl OpenCADStudio {
         let tab = &mut self.tabs[i];
         let wires = tab.scene.block_preview_wires(&canonical_name);
         let mut cmd = InsertBlockCommand::palette(canonical_name.clone(), wires, &opts);
-        if let Some(record) = tab.scene.document.block_records.get(&canonical_name) {
-            let doc = &tab.scene.document;
+        if let Some(record) = tab.scene.session.document.block_records.get(&canonical_name) {
+            let doc = &tab.scene.session.document;
             cmd.set_insertion_points(
                 crate::scene::render_graph::block_base_point(doc, &canonical_name),
                 crate::scene::block_grips::insertion_points(doc, record.handle),
@@ -642,6 +642,6 @@ fn preview_wires_from_captured(
     }
     doc.block_records.get(block_name)?;
     let mut scene = crate::scene::Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     Some(scene.block_preview_wires(block_name))
 }

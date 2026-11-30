@@ -26,7 +26,7 @@ use iced::{Background, Element, Length, Theme};
 
 /// Short "Kind handle" label for an entity without a user-facing name.
 fn entity_label(scene: &Scene, handle: Handle) -> String {
-    match scene.document.get_entity(handle) {
+    match scene.session.document.get_entity(handle) {
         Some(EntityType::Line(_)) => format!("Line {handle}"),
         Some(EntityType::Circle(_)) => format!("Circle {handle}"),
         Some(EntityType::Arc(_)) => format!("Arc {handle}"),

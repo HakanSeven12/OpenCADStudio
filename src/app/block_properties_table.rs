@@ -12,12 +12,12 @@ impl OpenCADStudio {
             );
         };
         let definition = session.br_handle;
-        if table::columns(&tab.scene.document, definition).is_empty() {
+        if table::columns(&tab.scene.session.document, definition).is_empty() {
             return Some(
                 "Place a Linear or Polar parameter before editing the Block Properties Table.",
             );
         }
-        table::table(&tab.scene.document, definition).err()
+        table::table(&tab.scene.session.document, definition).err()
     }
     pub(in crate::app) fn open_block_properties_table(&mut self) -> Task<Message> {
         if let Some(error) = self.properties_table_error() {
@@ -26,14 +26,14 @@ impl OpenCADStudio {
         }
         let tab = &self.tabs[self.active_tab];
         let definition = tab.active_block_edit_session().unwrap().br_handle;
-        let original = match table::table(&tab.scene.document, definition) {
+        let original = match table::table(&tab.scene.session.document, definition) {
             Ok(value) => value,
             Err(error) => {
                 self.command_line.push_error(crate::t!(error).as_ref());
                 return Task::none();
             }
         };
-        let (_, columns, rows) = match table::grid_table(&tab.scene.document, definition) {
+        let (_, columns, rows) = match table::grid_table(&tab.scene.session.document, definition) {
             Ok(Some(value)) => value,
             Ok(None) => (document::Handle::NULL, vec![], vec![]),
             Err(error) => {
@@ -45,11 +45,11 @@ impl OpenCADStudio {
         self.block_properties_table = Some(State {
             document: tab.id,
             definition,
-            epoch: tab.scene.geometry_epoch,
+            epoch: tab.scene.epochs.geometry_epoch,
             original,
             must_match,
             columns,
-            properties: table::columns(&tab.scene.document, definition),
+            properties: table::columns(&tab.scene.session.document, definition),
             selected_property: None,
             rows,
             error: None,
@@ -104,8 +104,8 @@ impl OpenCADStudio {
         let tab = &self.tabs[i];
         let stale = tab.id != state.document
             || tab.active_block_edit_session().map(|s| s.br_handle) != Some(state.definition)
-            || tab.scene.geometry_epoch != state.epoch
-            || table::table(&tab.scene.document, state.definition)
+            || tab.scene.epochs.geometry_epoch != state.epoch
+            || table::table(&tab.scene.session.document, state.definition)
                 .ok()
                 .flatten()
                 .as_ref()
@@ -127,7 +127,7 @@ impl OpenCADStudio {
             self.active_modal = None;
             return Task::none();
         }
-        let mut working = tab.scene.document.clone();
+        let mut working = tab.scene.session.document.clone();
         if let Err(error) = table::apply(
             &mut working,
             state.definition,

@@ -19,7 +19,7 @@ mod block_base_point_tests {
         let i = app.active_tab;
         // These tests follow the prompt chain, so the insertion form that
         // answers it in one go has to stay out of the way.
-        app.tabs[i].scene.document.header.attribute_dialog = false;
+        app.tabs[i].scene.session.document.header.attribute_dialog = false;
         // Block "ATTREQ_BP": base (10,5,0); LINE (10,5)-(30,5); ATTDEF TAG1 at
         // (12,8). Rendering convention (see scene::block_base_point_tests): the
         // ATTDEF lands at (100,100) + Rot(30)*Scale(2)*((12,8) - (10,5))
@@ -71,7 +71,7 @@ mod block_base_point_tests {
 
         let attribute = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 EntityType::Insert(ins) if ins.block_name == "ATTREQ_BP" => {
@@ -101,7 +101,7 @@ mod block_base_point_tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.attribute_dialog = false;
+        app.tabs[i].scene.session.document.header.attribute_dialog = false;
         app.tabs[i].scene.define_block_raw(
             "ATTREQ_ID",
             Vector3::ZERO,
@@ -148,7 +148,7 @@ mod block_base_point_tests {
 
         let insert = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 EntityType::Insert(candidate) if candidate.block_name == "ATTREQ_ID" => {
@@ -174,9 +174,9 @@ mod block_base_point_tests {
 
         for ext in ["dxf", "dwg"] {
             let bytes = crate::io::save_to_bytes(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 ext,
-                app.tabs[i].scene.document.version,
+                app.tabs[i].scene.session.document.version,
             )
             .unwrap_or_else(|error| panic!("save {ext}: {error}"));
             let read = crate::io::load_bytes(&format!("attreq.{ext}"), bytes)
@@ -249,7 +249,7 @@ mod block_base_point_tests {
 
         let insert = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 EntityType::Insert(candidate) if candidate.block_name == "ATTREQ_CONST" => {
@@ -354,7 +354,7 @@ mod block_base_point_tests {
             .clone();
         let line = temp
             .iter()
-            .find_map(|h| match app.tabs[i].scene.document.get_entity(*h) {
+            .find_map(|h| match app.tabs[i].scene.session.document.get_entity(*h) {
                 Some(EntityType::Line(line)) => Some(line.clone()),
                 _ => None,
             })
@@ -378,13 +378,13 @@ mod block_base_point_tests {
         assert!(app.tabs[i].refedit_session.is_none());
         let stored = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("REFEDIT_BP")
             .expect("the block record")
             .entity_handles
             .iter()
-            .find_map(|h| match app.tabs[i].scene.document.get_entity(*h) {
+            .find_map(|h| match app.tabs[i].scene.session.document.get_entity(*h) {
                 Some(EntityType::Line(line)) => Some(line.clone()),
                 _ => None,
             })
@@ -401,7 +401,7 @@ mod block_base_point_tests {
             stored.end.y
         );
         assert_eq!(
-            crate::scene::render_graph::block_base_point(&app.tabs[i].scene.document, "REFEDIT_BP"),
+            crate::scene::render_graph::block_base_point(&app.tabs[i].scene.session.document, "REFEDIT_BP"),
             Vector3::new(10.0, 5.0, 0.0),
             "the base point survives the round trip"
         );
@@ -423,7 +423,7 @@ mod block_base_point_tests {
         assert!(app.tabs[i].refedit_session.is_none());
         let record = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("REFEDIT_ORDER")
             .expect("the block record");
@@ -442,7 +442,7 @@ mod block_base_point_tests {
             matches!(
                 app.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(document::Handle::new(end)),
                 Some(EntityType::BlockEnd(_))
             ),
@@ -461,7 +461,7 @@ mod block_base_point_tests {
 
         let def_block = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("VIS_BP")
             .expect("the block record")
@@ -471,7 +471,7 @@ mod block_base_point_tests {
         param.def_point = Vector3::new(12.0, 3.0, 0.0);
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_visibility_params
             .insert(document::Handle::new(0x70), param);
         app.tabs[i].selected_handle = Some(handle);
@@ -503,7 +503,7 @@ mod block_base_point_tests {
         let i = app.active_tab;
         let def_block = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("VIS_DOWN")
             .expect("the block record")
@@ -513,7 +513,7 @@ mod block_base_point_tests {
         param.def_point = Vector3::new(12.0, 3.0, 0.0);
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_visibility_params
             .insert(document::Handle::new(0x70), param);
         app.tabs[i].selected_handle = Some(handle);

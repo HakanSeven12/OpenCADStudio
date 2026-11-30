@@ -24,7 +24,7 @@ mod tests {
     fn invisible(app: &OpenCADStudio, handle: Handle) -> bool {
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common()
@@ -35,7 +35,7 @@ mod tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity_mut(handle)
             .unwrap()
             .common_mut()
@@ -55,7 +55,7 @@ mod tests {
             .define_block_raw("STATE", Vector3::ZERO, vec![line(2.0)]);
         let child = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("STATE")
             .unwrap()
@@ -141,7 +141,7 @@ mod tests {
         assert!(app.tabs[i].scene.has_hidden_objects());
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity_mut(a)
             .unwrap()
             .common_mut()
@@ -167,12 +167,12 @@ mod tests {
         let i = app.active_tab;
         let block = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("STATE")
             .unwrap()
             .handle;
-        app.tabs[i].scene.block_edit_block = Some(block);
+        app.tabs[i].scene.block_edit.block_edit_block = Some(block);
         assert!(app.tabs[i].scene.persisted_hidden_objects().is_empty());
         assert!(!app.tabs[i].scene.has_hidden_objects());
     }

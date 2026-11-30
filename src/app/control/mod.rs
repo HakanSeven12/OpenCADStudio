@@ -648,13 +648,13 @@ impl OpenCADStudio {
     pub(super) fn control_state(&self) -> Value {
         let tab = &self.tabs[self.active_tab];
         let command = tab.active_cmd.as_deref().map(active_command_metadata);
-        let missing_fonts = crate::io::font_repo::missing_shx_fonts(&tab.scene.document);
+        let missing_fonts = crate::io::font_repo::missing_shx_fonts(&tab.scene.session.document);
         json!({"ok":true,"protocol":1,"session_id":session_id(),"version":env!("OCS_APP_VERSION"),
             "mode":if self.main_window.is_some(){"gui"}else{"headless"},"enabled":self.control.enabled,
             "read_only":self.read_only,"missing_fonts":missing_fonts,
             "xrefs":tab.xref_report.iter().map(|(name,path,status)|json!({"name":name,"path":path,"status":status})).collect::<Vec<_>>(),
-            "document_id":tab.id,"revision":tab.edit_revision,"geometry_revision":tab.scene.geometry_epoch,"camera_revision":tab.scene.camera_generation,
-            "hand_seed":format!("{:X}",tab.scene.document.header.handle_seed.max(tab.scene.document.next_handle())),
+            "document_id":tab.id,"revision":tab.edit_revision,"geometry_revision":tab.scene.epochs.geometry_epoch,"camera_revision":tab.scene.epochs.camera_generation,
+            "hand_seed":format!("{:X}",tab.scene.session.document.header.handle_seed.max(tab.scene.session.document.next_handle())),
             "plugins":plugin_ids(),
             "documents":self.tabs.iter().map(|t|json!({"id":t.id,"title":t.tab_title,"path":t.current_path,"dirty":t.dirty,"revision":t.edit_revision,"start":t.is_start})).collect::<Vec<_>>(),
             "clean_screen":self.clean_screen,
@@ -689,7 +689,7 @@ impl OpenCADStudio {
             "selection_revision":self.control.selection_revision,
             "command":command,"command_owner_client_id":self.control.owner.as_ref().filter(|(owner_tab,_)|*owner_tab==tab.id).map(|(_,owner)|owner.clone()),"modal":self.active_modal.as_ref().map(|m|format!("{m:?}")),
             "tool_windows":self.tool_windows.iter().map(|t|format!("{:?}",t.kind)).collect::<Vec<_>>(),
-            "layout":tab.scene.current_layout,
+            "layout":tab.scene.session.current_layout,
             "block_editor":tab.active_block_edit
                 .and_then(|index| tab.block_edits.get(index))
                 .map(|session|json!({"name":session.block_name,"handle":format!("{:X}",session.br_handle.value())})),
@@ -1064,10 +1064,10 @@ impl OpenCADStudio {
             .is_some_and(|v| v != tab.edit_revision)
             || req["geometry_revision"]
                 .as_u64()
-                .is_some_and(|v| v != tab.scene.geometry_epoch)
+                .is_some_and(|v| v != tab.scene.epochs.geometry_epoch)
             || req["camera_revision"]
                 .as_u64()
-                .is_some_and(|v| v != tab.scene.camera_generation)
+                .is_some_and(|v| v != tab.scene.epochs.camera_generation)
         {
             return (
                 json!({"ok":false,"status":"failed","code":"stale_state","error":"Nothing ran. Read state (ocs_read op state) and retry, omitting revision or using state.revision","state":self.control_state()}),
@@ -1239,7 +1239,7 @@ impl OpenCADStudio {
             error_revision: self.command_line.error_revision,
             document_id: doc,
             origin_document: tab.id,
-            geometry_revision: tab.scene.geometry_epoch,
+            geometry_revision: tab.scene.epochs.geometry_epoch,
             result: json!({}),
             cancelled: false,
             failure: None,
@@ -1335,7 +1335,7 @@ impl OpenCADStudio {
                         Ok(()) => {
                             self.set_control_result(json!({
                                 "template": template,
-                                "total": self.tabs[i].scene.document.entities().count(),
+                                "total": self.tabs[i].scene.session.document.entities().count(),
                             }));
                             Task::none()
                         }
@@ -1429,7 +1429,7 @@ impl OpenCADStudio {
                     }
                     "entity" | "structure" => {
                         let h = handle(req)?;
-                        if self.tabs[i].scene.document.get_entity(h).is_none() {
+                        if self.tabs[i].scene.session.document.get_entity(h).is_none() {
                             return Err(failure("entity_absent", "Unknown entity"));
                         }
                         let p = point(req)?;
@@ -1455,7 +1455,7 @@ impl OpenCADStudio {
                                     .map_err(|_| {
                                         failure("invalid_handle", "Expected hexadecimal handle")
                                     })?;
-                                    if self.tabs[i].scene.document.get_entity(h).is_none() {
+                                    if self.tabs[i].scene.session.document.get_entity(h).is_none() {
                                         return Err(failure(
                                             "entity_absent",
                                             format!("Entity {} does not exist", v),
@@ -1485,7 +1485,7 @@ impl OpenCADStudio {
                         )
                         .map(document::Handle::new)
                         .map_err(|_| failure("invalid_handle", "Expected hexadecimal handle"))?;
-                        if self.tabs[i].scene.document.get_entity(h).is_none() {
+                        if self.tabs[i].scene.session.document.get_entity(h).is_none() {
                             return Err(failure(
                                 "entity_absent",
                                 format!("Entity {} does not exist", v),
@@ -1598,17 +1598,17 @@ impl OpenCADStudio {
                 }
                 let default_is_dxf = crate::io::source_is_dxf(
                     self.tabs[i].current_path.as_deref(),
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 );
                 let (version, is_dxf) = super::automation::requested_save_target(
                     req,
-                    self.tabs[i].scene.document.version,
+                    self.tabs[i].scene.session.document.version,
                     default_is_dxf,
                     Some(&path),
                 )
                 .map_err(|error| failure("invalid_target", error))?;
                 let losses = super::automation::SaveLosses::of(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     version,
                     is_dxf,
                 );
@@ -1671,16 +1671,16 @@ impl OpenCADStudio {
                     ));
                 }
                 use base64::Engine as _;
-                let default_is_dxf = crate::io::source_is_dxf(None, &self.tabs[i].scene.document);
+                let default_is_dxf = crate::io::source_is_dxf(None, &self.tabs[i].scene.session.document);
                 let (version, is_dxf) = super::automation::requested_save_target(
                     req,
-                    self.tabs[i].scene.document.version,
+                    self.tabs[i].scene.session.document.version,
                     default_is_dxf,
                     None,
                 )
                 .map_err(|error| failure("invalid_target", error))?;
                 let losses = super::automation::SaveLosses::of(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     version,
                     is_dxf,
                 );
@@ -1691,7 +1691,7 @@ impl OpenCADStudio {
                 let ext = if is_dxf { "dxf" } else { "dwg" };
                 if let Some(session) = &self.tabs[i].ifccad_session {
                     session
-                        .check_destination(&self.tabs[i].scene.document, ext)
+                        .check_destination(&self.tabs[i].scene.session.document, ext)
                         .map_err(|error| failure("save_failed", error))?;
                 }
                 self.sync_view_state_for_save(i);
@@ -1699,7 +1699,7 @@ impl OpenCADStudio {
                 self.stamp_header_sysvars(i);
                 self.sync_solid_models_for_save(i);
                 self.tabs[i].scene.sync_native_parametric_graph();
-                let bytes = crate::io::save_to_bytes(&self.tabs[i].scene.document, ext, version)
+                let bytes = crate::io::save_to_bytes(&self.tabs[i].scene.session.document, ext, version)
                     .map_err(|error| failure("save_failed", error))?;
                 self.tabs[i].dirty = false;
                 let name = req["name"].as_str().filter(|name| !name.is_empty());
@@ -2040,17 +2040,17 @@ impl OpenCADStudio {
             .unwrap_or_else(|| tab.scene.selected_handles_in_order());
         let mut out = Vec::new();
         for handle in requested {
-            let Some(entity) = tab.scene.document.get_entity(handle) else {
+            let Some(entity) = tab.scene.session.document.get_entity(handle) else {
                 continue;
             };
             let metrics = tab
                 .scene
-                .meshes
+                .models.meshes
                 .get(&handle)
-                .or_else(|| tab.scene.block_meshes.get(&handle))
+                .or_else(|| tab.scene.models.block_meshes.get(&handle))
                 .cloned()
                 .or_else(|| {
-                    let h = &tab.scene.document.header;
+                    let h = &tab.scene.session.document.header;
                     crate::scene::convert::solid3d_tess::tessellate_volume(
                         entity,
                         [1.; 4],
@@ -2097,7 +2097,7 @@ impl OpenCADStudio {
                 None
             };
             let (min, max) = solid_bounds.unwrap_or_else(|| {
-                crate::scene::convert::tess::entity_bounds_in(&tab.scene.document, entity)
+                crate::scene::convert::tess::entity_bounds_in(&tab.scene.session.document, entity)
             });
             let curve = crate::entities::curve::entity_curve(entity).map(|planar| {
                 let length = planar.curve.length();
@@ -2110,7 +2110,7 @@ impl OpenCADStudio {
             });
             out.push(json!({"handle":format!("{:X}",handle.value()),"type":crate::entities::names::ui_name(entity),"bounds":{"min":min,"max":max},"curve":curve,"mesh":metrics.map(|m|json!({"vertices":m.metrics.vertices,"triangles":m.metrics.triangles,"surface_area":m.metrics.surface_area,"volume":m.metrics.volume,"centroid":m.metrics.centroid,"moment_of_inertia":m.metrics.moment_of_inertia,"principal_directions":m.metrics.principal_directions,"principal_moments":m.metrics.principal_moments,"product_of_inertia":m.metrics.product_of_inertia,"radii_of_gyration":m.metrics.radii_of_gyration}))}));
         }
-        json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.geometry_epoch,"measurements":out})
+        json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.epochs.geometry_epoch,"measurements":out})
     }
 
     pub(super) fn control_screenshot(
@@ -2226,7 +2226,7 @@ impl OpenCADStudio {
             let doc_unit = crate::app::properties::insunits_name(
                 self.tabs[self.active_tab]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .insertion_units,
             );
@@ -2237,7 +2237,7 @@ impl OpenCADStudio {
             Ok(json!({
                 "path": path,
                 "scope": actual_scope,
-                "layout": self.tabs[self.active_tab].scene.current_layout,
+                "layout": self.tabs[self.active_tab].scene.session.current_layout,
                 "offscreen": false,
                 "width": image.width(),
                 "height": image.height(),
@@ -2245,7 +2245,7 @@ impl OpenCADStudio {
                 "waited_for_frame": waited_for_frame,
                 "document_id": self.tabs[self.active_tab].id,
                 "revision": self.tabs[self.active_tab].edit_revision,
-                "camera_revision": self.tabs[self.active_tab].scene.camera_generation,
+                "camera_revision": self.tabs[self.active_tab].scene.epochs.camera_generation,
                 "_spatial": spatial_obj,
                 "pixel_to_world_matrix": grounding.pixel_to_world_matrix,
                 "world_to_pixel_matrix": grounding.world_to_pixel_matrix,
@@ -2471,7 +2471,7 @@ mod tests {
         assert_eq!(app.active_tab, visible, "the visible tab must not change");
         let count = |app: &OpenCADStudio, id: u64| {
             let tab = app.tabs.iter().find(|t| t.id == id).unwrap();
-            tab.scene.document.entities().count()
+            tab.scene.session.document.entities().count()
         };
         assert_eq!(count(&app, target), 1);
         assert_eq!(count(&app, app.tabs[visible].id), 0);
@@ -2569,7 +2569,7 @@ mod tests {
             app.main_window = Some(iced::window::Id::unique());
             assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
             let i = app.active_tab;
-            app.tabs[i].scene.document.summary_info.custom_properties =
+            app.tabs[i].scene.session.document.summary_info.custom_properties =
                 vec![("Client".into(), "ACME".into())];
             let path = std::env::temp_dir().join(format!(
                 "ocs_allow_lossy_{}_{allow_lossy}.dwg",
@@ -2598,12 +2598,12 @@ mod tests {
         app.main_window = Some(iced::window::Id::unique());
         assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
         let i = app.active_tab;
-        app.tabs[i].scene.document.summary_info.custom_properties =
+        app.tabs[i].scene.session.document.summary_info.custom_properties =
             vec![("Client".into(), "ACME".into())];
         // IFCX has no ray: a real converter loss.
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(document::entities::EntityType::Ray(
                 document::entities::Ray::new(
                     document::types::Vector3::ZERO,
@@ -2713,7 +2713,7 @@ mod tests {
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .next()
                 .unwrap()
@@ -2768,18 +2768,18 @@ mod tests {
             ))],
         );
         let definition = scene
-            .document
+            .session.document
             .block_records
             .get("DYN_PROPS")
             .unwrap()
             .handle;
         let member = scene
-            .document
+            .session.document
             .block_records
             .get("DYN_PROPS")
             .unwrap()
             .entity_handles[0];
-        let doc = &mut scene.document;
+        let doc = &mut scene.session.document;
         let parameter = distance::create(
             doc,
             definition,
@@ -2869,8 +2869,8 @@ mod tests {
 
         // The text a row prints is accepted back unchanged, even when the
         // drawing writes lengths as fractions.
-        app.tabs[i].scene.document.header.linear_unit_format = 5;
-        app.tabs[i].scene.document.header.linear_unit_precision = 4;
+        app.tabs[i].scene.session.document.header.linear_unit_format = 5;
+        app.tabs[i].scene.session.document.header.linear_unit_precision = 4;
         let set = request(
             &mut app,
             json!({"op":"property","field":x["id"],"value":5.75}),
@@ -2915,18 +2915,18 @@ mod tests {
                 EntityType::Line(Line::from_coords(0.0, 3.0, 0.0, 5.0, 3.0, 0.0)),
             ],
         );
-        let definition = scene.document.block_records.get("VISIBILITY_TEST").unwrap();
+        let definition = scene.session.document.block_records.get("VISIBILITY_TEST").unwrap();
         let owner = definition.handle;
         let first = definition.entity_handles[0];
         let second = definition.entity_handles[1];
         let parameter =
-            block_visibility::create(&mut scene.document, owner, Vector3::ZERO).unwrap();
+            block_visibility::create(&mut scene.session.document, owner, Vector3::ZERO).unwrap();
         let other =
-            block_visibility::add_state(&mut scene.document, parameter, "Other", 0).unwrap();
+            block_visibility::add_state(&mut scene.session.document, parameter, "Other", 0).unwrap();
         assert_eq!(other, 1);
-        block_visibility::set_visible(&mut scene.document, parameter, 0, &[second], false);
-        block_visibility::set_visible(&mut scene.document, parameter, other, &[first], false);
-        block_visibility::finish_editing(&mut scene.document, owner);
+        block_visibility::set_visible(&mut scene.session.document, parameter, 0, &[second], false);
+        block_visibility::set_visible(&mut scene.session.document, parameter, other, &[first], false);
+        block_visibility::finish_editing(&mut scene.session.document, owner);
         let reference = scene.add_entity(EntityType::Insert(Insert::new(
             "VISIBILITY_TEST",
             Vector3::ZERO,
@@ -2941,7 +2941,7 @@ mod tests {
             json!({"op":"property","field":"dyn_visibility","value":"Other"}),
         );
         assert_eq!(changed["ok"], true, "{changed}");
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let EntityType::Insert(insert) = doc.get_entity(reference).unwrap() else {
             panic!("expected the block reference");
         };
@@ -2969,13 +2969,13 @@ mod tests {
         assert_eq!(invalid["code"], "invalid_choice", "{invalid}");
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         assert_eq!(request(&mut app, json!({"op":"undo"}))["ok"], true);
-        let EntityType::Insert(insert) = app.tabs[i].scene.document.get_entity(reference).unwrap()
+        let EntityType::Insert(insert) = app.tabs[i].scene.session.document.get_entity(reference).unwrap()
         else {
             panic!("expected the restored block reference");
         };
         assert_eq!(insert.block_name, "VISIBILITY_TEST");
         let row =
-            OpenCADStudio::visibility_property(&app.tabs[i].scene.document, reference).unwrap();
+            OpenCADStudio::visibility_property(&app.tabs[i].scene.session.document, reference).unwrap();
         assert_eq!(property_json(&row)["value"], "VisibilityState0");
     }
     #[test]
@@ -3103,7 +3103,7 @@ mod tests {
         let applied = request(&mut app, json!({"op":"input","kind":"enter"}));
         assert_eq!(applied["ok"], true, "{applied}");
 
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         let document::EntityType::Line(line) = document
             .get_entity(document::Handle::new(
                 u64::from_str_radix(&handle, 16).unwrap(),
@@ -3389,7 +3389,7 @@ mod tests {
         let line_length = |app: &OpenCADStudio, handle: &str| {
             let document::EntityType::Line(line) = app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .get_entity(document::Handle::new(
                     u64::from_str_radix(handle, 16).unwrap(),
                 ))
@@ -3451,7 +3451,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        let revision = |app: &OpenCADStudio| app.tabs[app.active_tab].scene.geometry_epoch;
+        let revision = |app: &OpenCADStudio| app.tabs[app.active_tab].scene.epochs.geometry_epoch;
         let mut moved: Vec<(&str, u64)> = Vec::new();
         let mut check = |app: &mut OpenCADStudio, label: &'static str, before: u64| {
             let after = revision(app);
@@ -3595,14 +3595,14 @@ mod tests {
         );
         let definition = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("HIDE_ME")
             .unwrap()
             .handle;
         let reference = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Insert(
                 document::entities::Insert::new("HIDE_ME", document::types::Vector3::ZERO),
             ))
@@ -3611,7 +3611,7 @@ mod tests {
         assert!(app.tabs[i].active_block_edit.is_some());
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("HIDE_ME")
             .unwrap()
@@ -4097,7 +4097,7 @@ mod tests {
         });
         app.drive_headless_task(task).unwrap();
 
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         let document::EntityType::Line(line_entity) = document.get_entity(line).unwrap() else {
             panic!("the picked entity is the line");
         };
@@ -4125,7 +4125,7 @@ mod tests {
             .expect("the constraint drives a dimension");
         let document::EntityType::Dimension(printed) = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(dimension)
             .unwrap()
         else {
@@ -4192,7 +4192,7 @@ mod tests {
                 printed.base().text_user_positioned,
             )
         };
-        let (definition, text, positioned) = placement(&app.tabs[app.active_tab].scene.document);
+        let (definition, text, positioned) = placement(&app.tabs[app.active_tab].scene.session.document);
         assert!(
             (definition.x - 740.0).abs() < 1e-6,
             "the dimension line keeps the side the label was given on: {definition:?}"
@@ -4201,7 +4201,7 @@ mod tests {
             text == document::types::Vector3::ZERO && !positioned,
             "a dynamic label is placed automatically, not pinned: {text:?}"
         );
-        let bytes = document::DxfWriter::new(&app.tabs[app.active_tab].scene.document)
+        let bytes = document::DxfWriter::new(&app.tabs[app.active_tab].scene.session.document)
             .write_to_vec()
             .unwrap();
         let reopened = document::DxfReader::from_reader(std::io::Cursor::new(bytes))
@@ -4252,7 +4252,7 @@ mod tests {
         });
         app.drive_headless_task(task).unwrap();
         let end_x = |app: &OpenCADStudio| {
-            let document = &app.tabs[app.active_tab].scene.document;
+            let document = &app.tabs[app.active_tab].scene.session.document;
             let document::EntityType::Line(line_entity) = document.get_entity(line).unwrap() else {
                 panic!("the picked entity is the line");
             };
@@ -4538,9 +4538,9 @@ mod tests {
                     u64::from_str_radix(handle.as_str().unwrap(), 16).unwrap(),
                 );
                 let scene = &mut app.tabs[app.active_tab].scene;
-                assert!(scene.meshes.contains_key(&key));
+                assert!(scene.models.meshes.contains_key(&key));
                 // Keep the real mesh but force bounds to use its double-single vertices.
-                let Some(document::EntityType::Solid3D(solid)) = scene.document.get_entity_mut(key)
+                let Some(document::EntityType::Solid3D(solid)) = scene.session.document.get_entity_mut(key)
                 else {
                     panic!("expected a torus solid");
                 };
@@ -4593,8 +4593,8 @@ mod tests {
                     "completed"
                 );
             } else if stage == 1 {
-                app.tabs[app.active_tab].scene.meshes.clear();
-                app.tabs[app.active_tab].scene.block_meshes.clear();
+                app.tabs[app.active_tab].scene.models.meshes.clear();
+                app.tabs[app.active_tab].scene.models.block_meshes.clear();
             }
         }
         let _ = std::fs::remove_file(path);
@@ -4657,13 +4657,13 @@ mod tests {
         request(&mut app, json!({"op":"new"}));
         let scene = &mut app.tabs[app.active_tab].scene;
         let handle = scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Solid3D(
                 document::entities::Solid3D::new(),
             ))
             .unwrap();
-        let entity = scene.document.get_entity(handle).unwrap();
-        let (min, max) = crate::scene::convert::tess::entity_bounds_in(&scene.document, entity);
+        let entity = scene.session.document.get_entity(handle).unwrap();
+        let (min, max) = crate::scene::convert::tess::entity_bounds_in(&scene.session.document, entity);
         let measured = request(
             &mut app,
             json!({"op":"measure","handles":[format!("{:X}", handle.value())]}),
@@ -4700,7 +4700,7 @@ mod tests {
         );
         let handle = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| {
                 matches!(entity, document::EntityType::Solid3D(_)).then(|| entity.common().handle)
@@ -4731,7 +4731,7 @@ mod tests {
         assert!(matches!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .solid_history_operation(handle),
             Some(document::objects::SolidHistoryOperation::Brep(_))
         ));
@@ -4994,7 +4994,7 @@ mod tests {
         );
         let reference = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(Insert::new("EDIT_ME", Vector3::ZERO)))
             .unwrap();
         app.tabs[i].dirty = false;
@@ -5040,7 +5040,7 @@ mod tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Line(Line::from_points(
                 Vector3::ZERO,
                 Vector3::UNIT_X,
@@ -5109,7 +5109,7 @@ mod tests {
         assert_ne!(app.active_modal, Some(ModalKind::BlockDefinition));
         let record = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .block_records
             .get("ROBOT_BA_5")
             .cloned();
@@ -5258,7 +5258,7 @@ mod tests {
         assert_eq!(opened["status"], "completed", "{opened}");
         assert!(app.tabs.iter().any(|t| t.id == id));
         assert_eq!(
-            app.tabs[app.active_tab].scene.document.entities().count(),
+            app.tabs[app.active_tab].scene.session.document.entities().count(),
             1
         );
         let _ = std::fs::remove_file(path);
@@ -5398,7 +5398,7 @@ mod tests {
         assert_eq!(moved["status"], "completed", "{moved}");
         let circle = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 document::EntityType::Circle(c) => Some(c.center.y),
@@ -5425,7 +5425,7 @@ mod tests {
         let ole_count = |app: &OpenCADStudio| {
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| matches!(e, document::EntityType::Ole2Frame(_)))
                 .count()
@@ -5907,7 +5907,7 @@ mod tests {
             ] {
                 let mut layer = document::tables::Layer::new(name);
                 layer.line_weight = weight;
-                let _ = scene.document.layers.add(layer);
+                let _ = scene.session.document.layers.add(layer);
             }
             for (name, origin) in [("THIN", 0.0), ("THICK", 3000.0)] {
                 let mut line = document::entities::Line::new();
@@ -5963,11 +5963,11 @@ mod tests {
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 100,80"}));
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .header
             .insertion_units = 6;
         let crs = crate::io::crs::CrsDefinition::from_epsg(5514).unwrap();
-        crate::io::crs::set_document_crs(&mut app.tabs[app.active_tab].scene.document, &crs)
+        crate::io::crs::set_document_crs(&mut app.tabs[app.active_tab].scene.session.document, &crs)
             .unwrap();
         app.plot_dialog.geopdf = true;
         // The destination extension, not this stale device selection, decides
@@ -6128,7 +6128,7 @@ mod tests {
             // Frame layer carries the classic cyan ACI 4; its entity is ByLayer.
             let mut frame = document::tables::Layer::new("FRAME-CYAN");
             frame.color = document::types::Color::Index(4);
-            let _ = scene.document.layers.add(frame);
+            let _ = scene.session.document.layers.add(frame);
             let mut frame_line = document::entities::Line::new();
             frame_line.common.layer = "FRAME-CYAN".to_string();
             frame_line.start = document::types::Vector3::new(0.0, 0.0, 0.0);
@@ -6734,7 +6734,7 @@ mod tests {
             .named_selection("A")
             .is_none());
         assert_eq!(
-            app.tabs[app.active_tab].scene.document.entities().count(),
+            app.tabs[app.active_tab].scene.session.document.entities().count(),
             2
         );
     }
@@ -6999,7 +6999,7 @@ mod tests {
         // the corrupted list again; the document content itself is unchanged.
         let scene = &mut app.tabs[i].scene;
         let viewport_owner = scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Viewport(vp) => Some(vp.common.owner_handle),
@@ -7007,7 +7007,7 @@ mod tests {
             })
             .expect("Layout1 carries a content viewport");
         let record = scene
-            .document
+            .session.document
             .block_records
             .iter_mut()
             .find(|record| record.handle == viewport_owner)
@@ -7074,7 +7074,7 @@ mod tests {
         let mut state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
         state.owner_plugin_id = Some("opencad.civil_ifc".into());
         app.plugin_panels.insert(panel_id.into(), state);
-        let before = app.tabs[0].scene.document.clone();
+        let before = app.tabs[0].scene.session.document.clone();
         let before_undo = app.tabs[0].history.undo_stack.len();
 
         let response = request(
@@ -7094,7 +7094,7 @@ mod tests {
                 .map(String::as_str),
             Some("101.5"),
         );
-        assert_eq!(app.tabs[0].scene.document, before);
+        assert_eq!(app.tabs[0].scene.session.document, before);
         assert_eq!(app.tabs[0].history.undo_stack.len(), before_undo);
 
         let response = request(
@@ -7120,7 +7120,7 @@ mod tests {
         let declared_action =
             OpenCADStudio::panel_button_action(&app.plugin_panels[panel_id].def.controls, "apply");
         assert_eq!(declared_action.as_deref(), Some("CVI_IFC_PANEL_APPLY"));
-        assert_eq!(app.tabs[0].scene.document, before);
+        assert_eq!(app.tabs[0].scene.session.document, before);
         assert_eq!(app.tabs[0].history.undo_stack.len(), before_undo);
 
         let response = request(
@@ -7132,7 +7132,7 @@ mod tests {
             }),
         );
         assert_eq!(response["ok"], true, "{response}");
-        assert_eq!(app.tabs[0].scene.document, before);
+        assert_eq!(app.tabs[0].scene.session.document, before);
         assert_eq!(app.tabs[0].history.undo_stack.len(), before_undo);
     }
 }

@@ -6,7 +6,7 @@ impl OpenCADStudio {
         use document::EntityType;
         let scene = &mut self.tabs[i].scene;
         let targets: Vec<(document::Handle, bool)> = scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| {
                 let EntityType::Solid3D(solid) = entity else {
@@ -17,13 +17,13 @@ impl OpenCADStudio {
             })
             .collect();
         for (h, needs_wires) in targets {
-            let body = scene.solid_models.get(&h);
+            let body = scene.models.solid_models.get(&h);
             let sat = body.and_then(crate::scene::convert::acis_export::solid_to_sat);
             let wires = needs_wires.then(|| {
                 if let Some(body) = body {
                     return crate::scene::model::solid_model::edge_wires(body);
                 }
-                let Some(mesh) = scene.meshes.get(&h).or_else(|| scene.block_meshes.get(&h)) else {
+                let Some(mesh) = scene.models.meshes.get(&h).or_else(|| scene.models.block_meshes.get(&h)) else {
                     return Vec::new();
                 };
                 mesh.edge_verts
@@ -55,7 +55,7 @@ impl OpenCADStudio {
                     })
                     .collect()
             });
-            if let Some(EntityType::Solid3D(solid)) = scene.document.get_entity_mut(h) {
+            if let Some(EntityType::Solid3D(solid)) = scene.session.document.get_entity_mut(h) {
                 if let Some(sat) = sat {
                     solid.set_sat_document(&sat);
                 }
@@ -73,7 +73,7 @@ impl OpenCADStudio {
     ) {
         let i = self.active_tab;
         if let Some(tab) = self.tabs.get_mut(i) {
-            write(&mut tab.scene.document.header);
+            write(&mut tab.scene.session.document.header);
             tab.dirty = true;
         }
     }
@@ -725,13 +725,13 @@ impl OpenCADStudio {
             return;
         }
         let (ortho, osmode) = {
-            let h = &self.tabs[i].scene.document.header;
+            let h = &self.tabs[i].scene.session.document.header;
             (h.ortho_mode, h.object_snap_mode)
         };
         // Header dimension variables that differ from the current style are
         // its overrides.
-        self.tabs[i].scene.dim_overrides =
-            crate::scene::creation_style::header_dim_overrides(&self.tabs[i].scene.document);
+        self.tabs[i].scene.annotation_edits.dim_overrides =
+            crate::scene::creation_style::header_dim_overrides(&self.tabs[i].scene.session.document);
         self.ortho_mode = ortho;
         // Ortho and Polar are mutually exclusive (ToggleOrtho clears Polar).
         if ortho {
@@ -759,15 +759,15 @@ impl OpenCADStudio {
             self.snapper.enabled.iter(),
             self.snapper.snap_enabled,
         );
-        let h = &mut self.tabs[i].scene.document.header;
+        let h = &mut self.tabs[i].scene.session.document.header;
         h.ortho_mode = self.ortho_mode;
         h.object_snap_mode = osmode;
         // The header's dimension variables are the current style with its
         // overrides, so the overrides stay with the drawing.
         let scene = &mut self.tabs[i].scene;
         crate::scene::creation_style::stamp_header_dim_overrides(
-            &mut scene.document,
-            scene.dim_overrides.as_ref(),
+            &mut scene.session.document,
+            scene.annotation_edits.dim_overrides.as_ref(),
         );
     }
 
@@ -779,10 +779,10 @@ impl OpenCADStudio {
         if tab.is_start {
             return;
         }
-        tab.scene.model_lineweight_scale = self.lineweight_display_scale as f32 / 100.0;
-        tab.scene.selection_color = self.model_space.resolve_selection_color();
-        tab.scene.selection_effect = self.model_space.selection_effect;
-        tab.scene.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
+        tab.scene.display_settings.model_lineweight_scale = self.lineweight_display_scale as f32 / 100.0;
+        tab.scene.display_settings.selection_color = self.model_space.resolve_selection_color();
+        tab.scene.display_settings.selection_effect = self.model_space.selection_effect;
+        tab.scene.display_settings.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
         tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
             return;
@@ -1209,15 +1209,15 @@ impl OpenCADStudio {
             let old_bg = tab.scene.view_state.bg_color;
             let old_paper = tab.scene.view_state.paper_bg_color;
             let old_desk = std::mem::replace(&mut tab.scene.view_state.desk_bg_color, desk_bg);
-            let old_sel_color = tab.scene.selection_color;
-            let old_sel_effect = tab.scene.selection_effect;
+            let old_sel_color = tab.scene.display_settings.selection_color;
+            let old_sel_effect = tab.scene.display_settings.selection_effect;
             tab.scene.view_state.bg_color = model_bg;
             tab.scene.view_state.paper_bg_color = paper_bg;
-            tab.scene.selection_color = sel_color;
-            tab.scene.selection_effect = sel_effect;
-            let old_sel_widen = std::mem::replace(&mut tab.scene.selection_widen, sel_widen);
-            tab.scene.edge_color = self.model_space.edge_color;
-            tab.scene.occluded_edges = self.model_space.occluded_edges;
+            tab.scene.display_settings.selection_color = sel_color;
+            tab.scene.display_settings.selection_effect = sel_effect;
+            let old_sel_widen = std::mem::replace(&mut tab.scene.display_settings.selection_widen, sel_widen);
+            tab.scene.display_settings.edge_color = self.model_space.edge_color;
+            tab.scene.display_settings.occluded_edges = self.model_space.occluded_edges;
             tab.bg_color = Some(model_bg);
             tab.paper_bg_color = Some(paper_bg);
 
@@ -1225,7 +1225,7 @@ impl OpenCADStudio {
                 || old_sel_effect != sel_effect
                 || old_sel_widen != sel_widen
             {
-                tab.scene.selection_set.selection_generation = tab.scene.selection_set.selection_generation.wrapping_add(1);
+                tab.scene.session.selection_set.selection_generation = tab.scene.session.selection_set.selection_generation.wrapping_add(1);
             }
 
             if geometry_changed

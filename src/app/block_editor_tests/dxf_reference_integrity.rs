@@ -65,7 +65,7 @@ fn synthetic_dimcontainer2_dynamic_block_fixture() -> DimContainerFixture {
     let target_line = members(&app)[0];
 
     let param_handle = crate::scene::block_distance_parameter::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         block_def,
         crate::scene::block_distance_parameter::Kind::Linear,
         Vector3::ZERO,
@@ -74,7 +74,7 @@ fn synthetic_dimcontainer2_dynamic_block_fixture() -> DimContainerFixture {
     )
     .expect("create linear parameter");
     crate::scene::block_actions::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         block_def,
         crate::scene::block_actions::Kind::Move,
         param_handle,
@@ -85,16 +85,16 @@ fn synthetic_dimcontainer2_dynamic_block_fixture() -> DimContainerFixture {
     app.close_block_edit(i, false);
 
     let evaluated = crate::scene::block_actions::instance::evaluate(
-        &app.tabs[i].scene.document,
+        &app.tabs[i].scene.session.document,
         reference,
         param_handle,
         glam::DVec3::new(15.0, 0.0, 0.0),
     )
     .expect("evaluate dynamic block")
     .expect("evaluated document");
-    app.tabs[i].scene.document = evaluated;
+    app.tabs[i].scene.session.document = evaluated;
 
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     doc.version = DxfVersion::AC1032;
     doc.dwg_source_version = Some(DxfVersion::AC1032);
 
@@ -368,7 +368,7 @@ fn same_version_dwg_preserves_dimcontainer2_records_and_dynamic_block_graph() {
     let mut fx = synthetic_dimcontainer2_dynamic_block_fixture();
     let i = fx.app.active_tab;
     assert_eq!(
-        crate::io::dropped_on_save_count(&fx.app.tabs[i].scene.document, DxfVersion::AC1032, false),
+        crate::io::dropped_on_save_count(&fx.app.tabs[i].scene.session.document, DxfVersion::AC1032, false),
         0
     );
 
@@ -421,7 +421,7 @@ fn dxf_export_warns_when_unacknowledged_and_prunes_dangling_references_when_ackn
     let mut fx = synthetic_dimcontainer2_dynamic_block_fixture();
     let i = fx.app.active_tab;
     assert_eq!(
-        crate::io::dropped_on_save_count(&fx.app.tabs[i].scene.document, DxfVersion::AC1032, true),
+        crate::io::dropped_on_save_count(&fx.app.tabs[i].scene.session.document, DxfVersion::AC1032, true),
         3
     );
 
@@ -567,10 +567,10 @@ fn dxf_verification_still_rejects_broken_essential_dynamic_block_references() {
 
     // Corrupt an essential expression handle inside the surviving EvaluationGraph
     // to a non-existent handle (0xDEAD) that is NOT an omitted unsupported record.
-    let eval_graph_handle = evaluation_graph_handle(&fx.app.tabs[i].scene.document);
+    let eval_graph_handle = evaluation_graph_handle(&fx.app.tabs[i].scene.session.document);
     let Some(ObjectType::DynamicBlock(eval_obj)) = fx.app.tabs[i]
         .scene
-        .document
+        .session.document
         .objects
         .get_mut(&eval_graph_handle)
     else {

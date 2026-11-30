@@ -65,10 +65,10 @@ fn typed_at_the_command_line_the_run_leaves_what_bricscad_leaves() {
         visibility_states(&mut app, parameter, state, action, lines);
     }
     let ours = crate::scene::bricscad_parameters::author_tests::describe(
-        &app.tabs[app.active_tab].scene.document,
+        &app.tabs[app.active_tab].scene.session.document,
     );
     let theirs = crate::scene::bricscad_parameters::author_tests::describe(
-        &opened("authoring-select.dwg").tabs[0].scene.document,
+        &opened("authoring-select.dwg").tabs[0].scene.session.document,
     );
     // The test runs in English; BricsCAD named them in German.
     let ours: Vec<String> = ours
@@ -89,14 +89,14 @@ fn typed_at_the_command_line_the_run_leaves_what_bricscad_leaves() {
 fn each_run_is_one_undo_step_and_a_refusal_changes_nothing() {
     let mut app = opened("authoring-start.dwg");
     let i = app.active_tab;
-    let start = app.tabs[i].scene.document.clone();
+    let start = app.tabs[i].scene.session.document.clone();
     visibility_states(&mut app, "P1", "S1", "A", &[1, 2]);
-    assert_ne!(app.tabs[i].scene.document, start);
+    assert_ne!(app.tabs[i].scene.session.document, start);
     let _ = app.update(Message::Undo);
     assert!(
         crate::scene::bricscad_parameters::parameter_states(
-            &app.tabs[i].scene.document,
-            app.tabs[i].scene.document.header.model_space_block_handle
+            &app.tabs[i].scene.session.document,
+            app.tabs[i].scene.session.document.header.model_space_block_handle
         )
         .is_empty(),
         "undo takes the parameter away"
@@ -104,19 +104,19 @@ fn each_run_is_one_undo_step_and_a_refusal_changes_nothing() {
     let _ = app.update(Message::Redo);
     assert_eq!(
         crate::scene::bricscad_parameters::parameter_states(
-            &app.tabs[i].scene.document,
-            app.tabs[i].scene.document.header.model_space_block_handle
+            &app.tabs[i].scene.session.document,
+            app.tabs[i].scene.session.document.header.model_space_block_handle
         ),
         [("P1".to_string(), vec!["S1".to_string()])],
         "redo brings it back"
     );
     let _ = app.update(Message::Undo);
     // A state to select that does not exist is refused, the drawing unchanged.
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let undo = app.tabs[i].history.undo_stack.len();
     visibility_states(&mut app, "P9", "S1", "S", &[]);
     assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
-    assert!(app.tabs[i].scene.document == before);
+    assert!(app.tabs[i].scene.session.document == before);
 }
 
 #[test]
@@ -125,10 +125,10 @@ fn in_the_block_editor_the_command_changes_nothing() {
     let i = app.active_tab;
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", 0xEE));
     assert!(app.tabs[i].active_block_edit.is_some());
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let _ = app.dispatch_command("VISIBILITYSTATES");
     assert!(app.tabs[i].active_cmd.is_none());
-    assert!(app.tabs[i].scene.document == before);
+    assert!(app.tabs[i].scene.session.document == before);
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn objects_picked_when_the_command_asks_are_the_ones_it_takes() {
     assert!(app.tabs[i].active_cmd.is_none());
 
     let mut scene = crate::scene::bricscad_parameters::author_tests::fixture("authoring-start.dwg");
-    let model = scene.document.header.model_space_block_handle;
+    let model = scene.session.document.header.model_space_block_handle;
     scene
         .edit_bricscad_visibility(
             model,
@@ -163,8 +163,8 @@ fn objects_picked_when_the_command_asks_are_the_ones_it_takes() {
         )
         .unwrap();
     assert_eq!(
-        crate::scene::bricscad_parameters::author_tests::describe(&app.tabs[i].scene.document),
-        crate::scene::bricscad_parameters::author_tests::describe(&scene.document)
+        crate::scene::bricscad_parameters::author_tests::describe(&app.tabs[i].scene.session.document),
+        crate::scene::bricscad_parameters::author_tests::describe(&scene.session.document)
     );
 }
 

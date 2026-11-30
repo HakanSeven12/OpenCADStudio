@@ -23,7 +23,7 @@ impl OpenCADStudio {
                     "" | "LIST" | "?" => {
                         let info: Vec<String> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .layers
                             .iter()
                             .map(|l| {
@@ -47,7 +47,7 @@ impl OpenCADStudio {
                         if name.is_empty() {
                             self.command_line
                                 .push_error(crate::t!("Usage: LAYER NEW <name>").as_ref());
-                        } else if self.tabs[i].scene.document.layers.contains(&name) {
+                        } else if self.tabs[i].scene.session.document.layers.contains(&name) {
                             self.command_line.push_error(
                                 crate::tf!("LAYER: '{}' already exists.", name).as_ref(),
                             );
@@ -58,8 +58,8 @@ impl OpenCADStudio {
                             let mut layer = Layer::new(&name);
                             // Allocate a unique handle so the layer survives a
                             // DWG save (handle-based format; issue #67).
-                            layer.handle = self.tabs[i].scene.document.allocate_handle();
-                            let _ = self.tabs[i].scene.document.layers.add(layer);
+                            layer.handle = self.tabs[i].scene.session.document.allocate_handle();
+                            let _ = self.tabs[i].scene.session.document.layers.add(layer);
                             self.tabs[i].dirty = true;
                             self.command_line
                                 .push_output(crate::tf!("LAYER: '{}' created.", name).as_ref());
@@ -68,7 +68,7 @@ impl OpenCADStudio {
                     "ON" => {
                         self.push_undo_snapshot(i, "LAYER ON");
                         for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 l.flags.off = false;
                                 l.flags.frozen = false;
                             }
@@ -80,7 +80,7 @@ impl OpenCADStudio {
                     "OFF" => {
                         self.push_undo_snapshot(i, "LAYER OFF");
                         for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 l.flags.off = true;
                             }
                         }
@@ -91,7 +91,7 @@ impl OpenCADStudio {
                     "FREEZE" | "FR" => {
                         self.push_undo_snapshot(i, "LAYER FREEZE");
                         for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 l.flags.frozen = true;
                             }
                         }
@@ -102,7 +102,7 @@ impl OpenCADStudio {
                     "THAW" | "TH" => {
                         self.push_undo_snapshot(i, "LAYER THAW");
                         for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 l.flags.frozen = false;
                             }
                         }
@@ -115,7 +115,7 @@ impl OpenCADStudio {
                         let names: Vec<String> =
                             parts[1..].iter().map(|name| (*name).to_string()).collect();
                         for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 l.flags.locked = true;
                             }
                         }
@@ -130,7 +130,7 @@ impl OpenCADStudio {
                         let names: Vec<String> =
                             parts[1..].iter().map(|name| (*name).to_string()).collect();
                         for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 l.flags.locked = false;
                             }
                         }
@@ -149,7 +149,7 @@ impl OpenCADStudio {
                         let first = parts.get(1).map(|s| s.trim()).unwrap_or("");
                         let second = parts.get(2).map(|s| s.trim()).unwrap_or("");
                         let exists = |name: &str| {
-                            self.tabs[i].scene.document.layers.contains(name)
+                            self.tabs[i].scene.session.document.layers.contains(name)
                         };
                         let parsed = if !first.is_empty() && exists(first) {
                             crate::ui::window::attman_dialog::parse_color(second)
@@ -167,7 +167,7 @@ impl OpenCADStudio {
                         };
                         self.push_undo_snapshot(i, "LAYER COLOR");
                         let Some(layer) =
-                            self.tabs[i].scene.document.layers.get_mut(&layer_name)
+                            self.tabs[i].scene.session.document.layers.get_mut(&layer_name)
                         else {
                             self.command_line.push_error(
                                 crate::tf!("LAYER: '{}' not found.", layer_name).as_ref(),
@@ -198,7 +198,7 @@ impl OpenCADStudio {
                     }
                     "SET" | "S" | "CURRENT" => {
                         let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        if self.tabs[i].scene.document.layers.contains(&name) {
+                        if self.tabs[i].scene.session.document.layers.contains(&name) {
                             self.tabs[i].layers.current_layer = name.clone();
                             self.command_line.push_output(
                                 crate::tf!("LAYER: current layer set to '{}'.", name).as_ref(),
@@ -243,7 +243,7 @@ impl OpenCADStudio {
                             .unwrap_or_else(|| "WCS".into());
                         let names: Vec<String> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .ucss
                             .iter()
                             .map(|u| u.name.clone())
@@ -284,13 +284,13 @@ impl OpenCADStudio {
                             };
                             ucs.handle = self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .ucss
                                 .get(&name)
                                 .map(|existing| existing.handle)
                                 .filter(|handle| !handle.is_null())
-                                .unwrap_or_else(|| self.tabs[i].scene.document.allocate_handle());
-                            self.tabs[i].scene.document.ucss.add_or_replace(ucs.clone());
+                                .unwrap_or_else(|| self.tabs[i].scene.session.document.allocate_handle());
+                            self.tabs[i].scene.session.document.ucss.add_or_replace(ucs.clone());
                             self.tabs[i].scene.bump_ucs_epoch();
                             self.tabs[i].active_ucs = Some(ucs);
                             active_changed = true;
@@ -304,11 +304,11 @@ impl OpenCADStudio {
                         if name.is_empty() {
                             self.command_line
                                 .push_error(crate::t!("Usage: UCS DELETE <name>").as_ref());
-                        } else if let Some(removed) = self.tabs[i].scene.document.ucss.remove(&name)
+                        } else if let Some(removed) = self.tabs[i].scene.session.document.ucss.remove(&name)
                         {
                             self.tabs[i].scene.bump_ucs_epoch();
                             let removed_handle = removed.handle;
-                            for entity in self.tabs[i].scene.document.entities_mut() {
+                            for entity in self.tabs[i].scene.session.document.entities_mut() {
                                 if let document::EntityType::Viewport(viewport) = entity {
                                     if viewport.ucs_handle == removed_handle {
                                         viewport.ucs_handle = document::Handle::NULL;
@@ -396,7 +396,7 @@ impl OpenCADStudio {
                                 let built =
                                     self.tabs[i]
                                         .scene
-                                        .solid_models
+                                        .models.solid_models
                                         .get(&handle)
                                         .and_then(|body| {
                                             use crate::scene::model::solid_model;
@@ -449,7 +449,7 @@ impl OpenCADStudio {
                                     .get(3)
                                     .and_then(|value| super::super::helpers::parse_coord(value))
                                     .map(|(point, _)| point);
-                                let entity = self.tabs[i].scene.document.get_entity(handle);
+                                let entity = self.tabs[i].scene.session.document.get_entity(handle);
                                 let by_rule = entity
                                     .and_then(|e| object_ucs_axes(e, pick))
                                     .map(|(origin, x, y)| {
@@ -685,7 +685,7 @@ impl OpenCADStudio {
                     _ => {
                         // UCS <name> — activate a named UCS
                         let name = sub.clone();
-                        if let Some(named) = self.tabs[i].scene.document.ucss.get(&name).cloned() {
+                        if let Some(named) = self.tabs[i].scene.session.document.ucss.get(&name).cloned() {
                             self.tabs[i].active_ucs = Some(named);
                             active_changed = true;
                             self.command_line
@@ -800,7 +800,7 @@ impl OpenCADStudio {
                         } else {
                             let ucs = self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .ucss
                                 .iter()
                                 .find(|u| u.name.eq_ignore_ascii_case(name))
@@ -865,7 +865,7 @@ impl OpenCADStudio {
                     "" | "LIST" | "?" => {
                         let views: Vec<String> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .views
                             .iter()
                             .map(|v| v.name.clone())
@@ -886,7 +886,7 @@ impl OpenCADStudio {
                                 .push_error(crate::t!("Usage: VIEW SAVE <name>").as_ref());
                         } else {
                             let new_view = self.tabs[i].scene.current_as_named_view(&name);
-                            self.tabs[i].scene.document.views.add_or_replace(new_view);
+                            self.tabs[i].scene.session.document.views.add_or_replace(new_view);
                             self.command_line
                                 .push_output(crate::tf!("View '{}' saved.", name).as_ref());
                         }
@@ -924,7 +924,7 @@ impl OpenCADStudio {
                                 };
                                 view.width = (b.0 - a.0).abs();
                                 view.height = (b.1 - a.1).abs();
-                                self.tabs[i].scene.document.views.add_or_replace(view);
+                                self.tabs[i].scene.session.document.views.add_or_replace(view);
                                 self.command_line
                                     .push_output(crate::tf!("View '{}' saved.", name).as_ref());
                             }
@@ -939,9 +939,9 @@ impl OpenCADStudio {
                             self.command_line
                                 .push_error(crate::t!("Usage: VIEW DELETE <name>").as_ref());
                         } else {
-                            if let Some(view) = self.tabs[i].scene.document.views.remove(&name) {
+                            if let Some(view) = self.tabs[i].scene.session.document.views.remove(&name) {
                                 crate::scene::erase_background(
-                                    &mut self.tabs[i].scene.document,
+                                    &mut self.tabs[i].scene.session.document,
                                     view.background_handle,
                                 );
                                 self.command_line
@@ -958,7 +958,7 @@ impl OpenCADStudio {
                             self.command_line
                                 .push_error(crate::t!("Usage: VIEW RESTORE <name>").as_ref());
                         } else {
-                            let found = self.tabs[i].scene.document.views.get(&name).cloned();
+                            let found = self.tabs[i].scene.session.document.views.get(&name).cloned();
                             if let Some(v) = found {
                                 self.tabs[i].scene.restore_named_view(&v);
                                 self.apply_view_render_mode(i, &v);
@@ -983,7 +983,7 @@ impl OpenCADStudio {
                     // VIEW <name> shortcut for restore
                     _ => {
                         let name = sub.clone();
-                        let found = self.tabs[i].scene.document.views.get(&name).cloned();
+                        let found = self.tabs[i].scene.session.document.views.get(&name).cloned();
                         if let Some(v) = found {
                             self.tabs[i].scene.restore_named_view(&v);
                             self.apply_view_render_mode(i, &v);
@@ -1010,7 +1010,7 @@ impl OpenCADStudio {
                         return Some(Task::done(Message::TableStyle(TableStyleMsg::DialogOpen)));
                     }
                     "LIST" | "?" => {
-                        let doc = &self.tabs[i].scene.document;
+                        let doc = &self.tabs[i].scene.session.document;
                         let styles: Vec<String> = doc
                             .objects
                             .values()
@@ -1046,7 +1046,7 @@ impl OpenCADStudio {
                             self.command_line
                                 .push_error(crate::t!("Usage: TABLESTYLE NEW <name>").as_ref());
                         } else {
-                            let doc = &self.tabs[i].scene.document;
+                            let doc = &self.tabs[i].scene.session.document;
                             let exists = doc.objects.values().any(|o| {
                                 matches!(o, ObjectType::TableStyle(s) if s.name.eq_ignore_ascii_case(&name))
                             });
@@ -1059,12 +1059,12 @@ impl OpenCADStudio {
                                 let mut style = TableStyle::standard();
                                 style.name = name.clone();
                                 let nh = document::Handle::new(
-                                    self.tabs[i].scene.document.next_handle(),
+                                    self.tabs[i].scene.session.document.next_handle(),
                                 );
                                 style.handle = nh;
                                 self.tabs[i]
                                     .scene
-                                    .document
+                                    .session.document
                                     .objects
                                     .insert(nh, ObjectType::TableStyle(style));
                                 self.tabs[i].dirty = true;
@@ -1084,7 +1084,7 @@ impl OpenCADStudio {
                                 .as_ref(),
                             );
                         } else {
-                            let doc = &self.tabs[i].scene.document;
+                            let doc = &self.tabs[i].scene.session.document;
                             let handle = doc.objects.iter().find_map(|(handle, object)| {
                                 match object {
                                     ObjectType::TableStyle(s)
@@ -1104,7 +1104,7 @@ impl OpenCADStudio {
                             };
                             if parts.len() < 4 {
                                 self.push_undo_snapshot(i, "TABLESTYLE SET");
-                                let doc = &mut self.tabs[i].scene.document;
+                                let doc = &mut self.tabs[i].scene.session.document;
                                 let style_name = match doc.objects.get(&handle) {
                                     Some(ObjectType::TableStyle(s)) => s.name.clone(),
                                     _ => name.clone(),
@@ -1155,7 +1155,7 @@ impl OpenCADStudio {
                                 "margin" | "cellmargin" => number(0.0).map(Change::BothMargins),
                                 "textheight" | "height" => number(0.0).map(Change::TextHeight),
                                 "textstyle" | "style" => {
-                                    self.tabs[i].scene.document.text_styles.get(value).map(
+                                    self.tabs[i].scene.session.document.text_styles.get(value).map(
                                         |text_style| {
                                             Change::TextStyle(
                                                 text_style.name.clone(),
@@ -1187,7 +1187,7 @@ impl OpenCADStudio {
                                 return Some(Task::none());
                             };
                             self.push_undo_snapshot(i, "TABLESTYLE SET");
-                            let doc = &mut self.tabs[i].scene.document;
+                            let doc = &mut self.tabs[i].scene.session.document;
                             let Some(ObjectType::TableStyle(style)) = doc.objects.get_mut(&handle)
                             else {
                                 return Some(Task::none());
@@ -1260,7 +1260,7 @@ impl OpenCADStudio {
                         return Some(Task::done(Message::Ml(MlMsg::StyleDialogOpen)));
                     }
                     "LIST" | "?" => {
-                        let doc = &self.tabs[i].scene.document;
+                        let doc = &self.tabs[i].scene.session.document;
                         let current = &doc.header.multiline_style;
                         let styles: Vec<String> = doc
                             .objects
@@ -1292,7 +1292,7 @@ impl OpenCADStudio {
                             self.command_line
                                 .push_error(crate::t!("Usage: MLSTYLE NEW <name>").as_ref());
                         } else {
-                            let doc = &self.tabs[i].scene.document;
+                            let doc = &self.tabs[i].scene.session.document;
                             let exists = doc.objects.values().any(|o| {
                                 matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
                             });
@@ -1305,12 +1305,12 @@ impl OpenCADStudio {
                                 let mut style = MLineStyle::standard();
                                 style.name = name.clone();
                                 let nh = document::Handle::new(
-                                    self.tabs[i].scene.document.next_handle(),
+                                    self.tabs[i].scene.session.document.next_handle(),
                                 );
                                 style.handle = nh;
                                 self.tabs[i]
                                     .scene
-                                    .document
+                                    .session.document
                                     .objects
                                     .insert(nh, ObjectType::MLineStyle(style));
                                 self.tabs[i].dirty = true;
@@ -1326,13 +1326,13 @@ impl OpenCADStudio {
                             self.command_line
                                 .push_error(crate::t!("Usage: MLSTYLE SET <name>").as_ref());
                         } else {
-                            let doc = &self.tabs[i].scene.document;
+                            let doc = &self.tabs[i].scene.session.document;
                             let exists = doc.objects.values().any(|o| {
                                 matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
                             });
                             if exists {
                                 self.push_undo_snapshot(i, "MLSTYLE SET");
-                                self.tabs[i].scene.document.header.multiline_style = name.clone();
+                                self.tabs[i].scene.session.document.header.multiline_style = name.clone();
                                 self.tabs[i].dirty = true;
                                 self.command_line.push_output(
                                     crate::tf!("MLSTYLE: current style set to '{}'.", name)
@@ -1352,7 +1352,7 @@ impl OpenCADStudio {
                                 crate::t!("Cannot delete the Standard style.").as_ref(),
                             );
                         } else {
-                            let doc = &self.tabs[i].scene.document;
+                            let doc = &self.tabs[i].scene.session.document;
                             let handle = doc.objects.iter().find_map(|(&h, o)| {
                                 if let ObjectType::MLineStyle(s) = o {
                                     if s.name.eq_ignore_ascii_case(&name) {
@@ -1366,7 +1366,7 @@ impl OpenCADStudio {
                             });
                             if let Some(h) = handle {
                                 self.push_undo_snapshot(i, "MLSTYLE DEL");
-                                self.tabs[i].scene.document.objects.remove(&h);
+                                self.tabs[i].scene.session.document.objects.remove(&h);
                                 self.tabs[i].dirty = true;
                                 self.command_line.push_output(
                                     crate::tf!("MLSTYLE: '{}' deleted.", name).as_ref(),
@@ -1404,7 +1404,7 @@ impl OpenCADStudio {
                     "LIST" | "?" => {
                         let styles: Vec<String> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .dim_styles
                             .iter()
                             .map(|s| {
@@ -1426,7 +1426,7 @@ impl OpenCADStudio {
                         if name.is_empty() {
                             self.command_line
                                 .push_error(crate::t!("Usage: DIMSTYLE NEW <name>").as_ref());
-                        } else if self.tabs[i].scene.document.dim_styles.contains(&name) {
+                        } else if self.tabs[i].scene.session.document.dim_styles.contains(&name) {
                             self.command_line.push_error(
                                 crate::tf!("DIMSTYLE: '{}' already exists.", name).as_ref(),
                             );
@@ -1437,7 +1437,7 @@ impl OpenCADStudio {
                                 std::slice::from_ref(&name),
                             );
                             let style = DimStyle::new(&name);
-                            let _ = self.tabs[i].scene.document.dim_styles.add(style);
+                            let _ = self.tabs[i].scene.session.document.dim_styles.add(style);
                             self.tabs[i].dirty = true;
                             self.commit_dim_style_undo(i, undo);
                             self.command_line
@@ -1457,7 +1457,7 @@ impl OpenCADStudio {
                                 std::slice::from_ref(&style_name),
                             );
                             if let Some(ds) =
-                                self.tabs[i].scene.document.dim_styles.get_mut(&style_name)
+                                self.tabs[i].scene.session.document.dim_styles.get_mut(&style_name)
                             {
                                 match prop.as_str() {
                                     "dimtxt" => {
@@ -1554,7 +1554,7 @@ impl OpenCADStudio {
                     "LIST" | "?" => {
                         let used: std::collections::HashMap<document::Handle, usize> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .entities()
                             .filter_map(|entity| match entity {
                                 document::EntityType::MultiLeader(leader) => leader.style_handle,
@@ -1566,7 +1566,7 @@ impl OpenCADStudio {
                             });
                         let styles: Vec<String> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .objects
                             .values()
                             .filter_map(|o| {
@@ -1630,7 +1630,7 @@ impl OpenCADStudio {
                                 crate::t!("MLEADERSTYLE: an option is missing its value.").as_ref(),
                             );
                         } else {
-                            let already_exists = self.tabs[i].scene.document.objects.values().any(
+                            let already_exists = self.tabs[i].scene.session.document.objects.values().any(
                                 |o| matches!(o, ObjectType::MultiLeaderStyle(s) if s.name.eq_ignore_ascii_case(&name)),
                             );
                             if already_exists {
@@ -1638,17 +1638,17 @@ impl OpenCADStudio {
                                     crate::tf!("MLEADERSTYLE: '{}' already exists.", name).as_ref(),
                                 );
                             } else {
-                                let handle = self.tabs[i].scene.document.allocate_handle();
+                                let handle = self.tabs[i].scene.session.document.allocate_handle();
                                 let mut style = MultiLeaderStyle::new(&name);
                                 style.description = name.clone();
                                 style.handle = handle;
                                 self.tabs[i]
                                     .scene
-                                    .document
+                                    .session.document
                                     .objects
                                     .insert(handle, ObjectType::MultiLeaderStyle(style));
                                 crate::app::style_ops::sync_mleaderstyle_dictionary(
-                                    &mut self.tabs[i].scene.document,
+                                    &mut self.tabs[i].scene.session.document,
                                 );
                                 self.push_undo_snapshot(i, "MLEADERSTYLE NEW");
                                 let mut applied_options = Vec::new();
@@ -1692,7 +1692,7 @@ impl OpenCADStudio {
                                 crate::t!("Usage: MLEADERSTYLE SET <name> <property> <value>")
                                     .as_ref(),
                             );
-                        } else if mleader_style_by_name(&self.tabs[i].scene.document, &style_name)
+                        } else if mleader_style_by_name(&self.tabs[i].scene.session.document, &style_name)
                             .is_none()
                         {
                             self.command_line.push_error(
@@ -1724,7 +1724,7 @@ impl OpenCADStudio {
                             .get(2)
                             .is_some_and(|word| word.eq_ignore_ascii_case("ALL"));
                         let Some(style) =
-                            mleader_style_by_name(&self.tabs[i].scene.document, &style_name)
+                            mleader_style_by_name(&self.tabs[i].scene.session.document, &style_name)
                         else {
                             self.command_line.push_error(
                                 crate::tf!("MLEADERSTYLE: '{}' not found.", style_name).as_ref(),
@@ -1732,7 +1732,7 @@ impl OpenCADStudio {
                             return Some(Task::none());
                         };
                         let handles: Vec<document::Handle> = if all {
-                            mleader_handles(&self.tabs[i].scene.document)
+                            mleader_handles(&self.tabs[i].scene.session.document)
                         } else {
                             self.tabs[i]
                                 .scene
@@ -1741,7 +1741,7 @@ impl OpenCADStudio {
                                 .map(|(handle, _)| handle)
                                 .filter(|handle| {
                                     matches!(
-                                        self.tabs[i].scene.document.get_entity(*handle),
+                                        self.tabs[i].scene.session.document.get_entity(*handle),
                                         Some(document::EntityType::MultiLeader(_))
                                     )
                                 })
@@ -1760,7 +1760,7 @@ impl OpenCADStudio {
                         let mut changed_handles = Vec::new();
                         for &handle in &handles {
                             if crate::scene::annotative::apply_mleader_style_to_object(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 handle,
                                 &style,
                             ) {
@@ -1784,7 +1784,7 @@ impl OpenCADStudio {
                             .get(1)
                             .is_some_and(|word| word.eq_ignore_ascii_case("ALL"));
                         let handles: Vec<document::Handle> = if all {
-                            mleader_handles(&self.tabs[i].scene.document)
+                            mleader_handles(&self.tabs[i].scene.session.document)
                         } else {
                             self.tabs[i]
                                 .scene
@@ -1793,7 +1793,7 @@ impl OpenCADStudio {
                                 .map(|(handle, _)| handle)
                                 .filter(|handle| {
                                     matches!(
-                                        self.tabs[i].scene.document.get_entity(*handle),
+                                        self.tabs[i].scene.session.document.get_entity(*handle),
                                         Some(document::EntityType::MultiLeader(_))
                                     )
                                 })
@@ -1809,10 +1809,10 @@ impl OpenCADStudio {
                             return Some(Task::none());
                         }
                         for handle in handles {
-                            let style = match self.tabs[i].scene.document.get_entity(handle) {
+                            let style = match self.tabs[i].scene.session.document.get_entity(handle) {
                                 Some(document::EntityType::MultiLeader(leader)) => {
                                     mleader_style_name(
-                                        &self.tabs[i].scene.document,
+                                        &self.tabs[i].scene.session.document,
                                         leader.style_handle,
                                     )
                                 }
@@ -1835,7 +1835,7 @@ impl OpenCADStudio {
                             );
                         } else {
                             let exists = name.eq_ignore_ascii_case("Standard")
-                                || mleader_style_by_name(&self.tabs[i].scene.document, &name)
+                                || mleader_style_by_name(&self.tabs[i].scene.session.document, &name)
                                     .is_some();
                             if exists {
                                 self.tabs[i].active_mleader_style = name.clone();
@@ -1878,7 +1878,7 @@ impl OpenCADStudio {
                     "LIST" | "?" => {
                         let styles: Vec<String> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .text_styles
                             .iter()
                             .map(|s| {
@@ -1904,7 +1904,7 @@ impl OpenCADStudio {
                     "SET" | "S" => {
                         // STYLE SET <name> — set active text style (for future text commands)
                         let name = parts.get(1).map(|s| s.trim()).unwrap_or("");
-                        if self.tabs[i].scene.document.text_styles.get(name).is_some() {
+                        if self.tabs[i].scene.session.document.text_styles.get(name).is_some() {
                             self.command_line.push_output(
                                 crate::tf!("{prefix}: active style set to '{name}'.").as_ref(),
                             );
@@ -1919,7 +1919,7 @@ impl OpenCADStudio {
                         if name.is_empty() {
                             self.command_line
                                 .push_error(crate::tf!("Usage: {prefix} NEW <name>").as_ref());
-                        } else if self.tabs[i].scene.document.text_styles.contains(&name) {
+                        } else if self.tabs[i].scene.session.document.text_styles.contains(&name) {
                             self.command_line.push_error(
                                 crate::tf!("{prefix}: style '{name}' already exists.").as_ref(),
                             );
@@ -1930,7 +1930,7 @@ impl OpenCADStudio {
                                 std::slice::from_ref(&name),
                             );
                             let style = document::tables::TextStyle::new(&name);
-                            let _ = self.tabs[i].scene.document.text_styles.add(style);
+                            let _ = self.tabs[i].scene.session.document.text_styles.add(style);
                             self.tabs[i].dirty = true;
                             self.commit_text_style_undo(i, undo);
                             self.command_line.push_output(
@@ -1953,7 +1953,7 @@ impl OpenCADStudio {
                                 std::slice::from_ref(&style_name),
                             );
                             if let Some(style) =
-                                self.tabs[i].scene.document.text_styles.get_mut(&style_name)
+                                self.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
                             {
                                 style.font_file = font.clone();
                                 self.tabs[i].dirty = true;
@@ -1984,7 +1984,7 @@ impl OpenCADStudio {
                                 std::slice::from_ref(&style_name),
                             );
                             if let Some(style) =
-                                self.tabs[i].scene.document.text_styles.get_mut(&style_name)
+                                self.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
                             {
                                 style.width_factor = factor;
                                 self.tabs[i].dirty = true;
@@ -2021,7 +2021,7 @@ impl OpenCADStudio {
                                 std::slice::from_ref(&style_name),
                             );
                             if let Some(style) =
-                                self.tabs[i].scene.document.text_styles.get_mut(&style_name)
+                                self.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
                             {
                                 style.oblique_angle = deg.to_radians();
                                 self.tabs[i].dirty = true;
@@ -2072,7 +2072,7 @@ impl OpenCADStudio {
     fn open_sketch(&mut self, i: usize) {
         let opened_with: std::collections::HashSet<document::Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .map(|entity| entity.common().handle)
             .collect();
@@ -2105,7 +2105,7 @@ impl OpenCADStudio {
         };
         let created: Vec<document::Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .map(|entity| entity.common().handle)
             .filter(|handle| !session.opened_with.contains(handle))
@@ -2143,7 +2143,7 @@ impl OpenCADStudio {
         use document::objects::ObjectType;
         let handle = self.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -2164,14 +2164,14 @@ impl OpenCADStudio {
                         .unwrap_or(value),
                 };
                 let block = crate::entities::arrowheads::resolve(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     canonical,
                 )
                 .ok_or_else(|| {
                     crate::tf!("unknown arrowhead '{value}'.").to_string()
                 })?;
                 if let Some(ObjectType::MultiLeaderStyle(style)) =
-                    self.tabs[i].scene.document.objects.get_mut(&handle)
+                    self.tabs[i].scene.session.document.objects.get_mut(&handle)
                 {
                     style.arrowhead_handle = if block.is_null() { None } else { Some(block) };
                 }
@@ -2183,7 +2183,7 @@ impl OpenCADStudio {
                     crate::tf!("'{prop}' takes a number, not '{value}'.").to_string()
                 })?;
                 if let Some(ObjectType::MultiLeaderStyle(style)) =
-                    self.tabs[i].scene.document.objects.get_mut(&handle)
+                    self.tabs[i].scene.session.document.objects.get_mut(&handle)
                 {
                     match prop.as_str() {
                         "text_height" | "textheight" | "txth" | "text" | "txt" => {
@@ -2206,7 +2206,7 @@ impl OpenCADStudio {
             }
         }
         Ok(reapply_mleader_style(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
             handle,
         ))
     }
@@ -2216,7 +2216,7 @@ impl OpenCADStudio {
             crate::scene::CubeRegion::Face(crate::scene::pipeline::viewcube::FACE_TOP)
                 .snap_direction(),
         );
-        if self.tabs[i].scene.active_viewport.is_some() {
+        if self.tabs[i].scene.session.active_viewport.is_some() {
             self.tabs[i]
                 .scene
                 .mutate_active_viewport_camera(|c| c.snap_to_face(eye_dir, r_ucs));
@@ -2228,7 +2228,7 @@ impl OpenCADStudio {
                 .borrow_mut()
                 .snap_to_face(eye_dir, r_ucs);
         }
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
     }
 }
 
@@ -2424,12 +2424,12 @@ mod tests {
     }
 
     fn layers(app: &OpenCADStudio) -> Vec<document::tables::Layer> {
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         doc.layers.iter().cloned().collect()
     }
 
     fn entities(app: &OpenCADStudio) -> usize {
-        app.tabs[app.active_tab].scene.document.entities().count()
+        app.tabs[app.active_tab].scene.session.document.entities().count()
     }
 
     /// Each option of `LAYER` is one undo step: UNDO puts the layer table

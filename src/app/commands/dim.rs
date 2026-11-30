@@ -86,7 +86,7 @@ fn selected_edge_body(app: &OpenCADStudio, tab: usize) -> Option<document::Handl
     };
 
     if matches!(
-        scene.document.get_entity(*handle),
+        scene.session.document.get_entity(*handle),
         Some(document::EntityType::Solid3D(_) | document::EntityType::Surface(_))
     ) {
         Some(*handle)
@@ -101,7 +101,7 @@ fn solid_edge_sources(
 ) -> Vec<(document::Handle, ocs_solid::model::Brep)> {
     let handles = app.tabs[tab]
         .scene
-        .document
+        .session.document
         .entities()
         .filter_map(|entity| {
             matches!(
@@ -117,7 +117,7 @@ fn solid_edge_sources(
         .filter_map(|handle| {
             app.tabs[tab]
                 .scene
-                .solid_models
+                .models.solid_models
                 .get(&handle)
                 .cloned()
                 .map(|body| (handle, body))
@@ -159,7 +159,7 @@ impl OpenCADStudio {
             "DIMJOGGED" | "DIMJOG" => {
                 use crate::modules::annotate::jogged_radius_dim::JoggedRadiusDimensionCommand;
                 let defaults = crate::scene::creation_style::current_dimension_defaults(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 );
                 let multiplier = self.tabs[i].scene.creation_annotation_multiplier();
                 let new_cmd = JoggedRadiusDimensionCommand::new(defaults, multiplier);
@@ -193,7 +193,7 @@ impl OpenCADStudio {
             "LEADER" | "QLEADER" => {
                 use crate::modules::annotate::leader_cmd::LeaderCommand;
                 let defaults = crate::scene::creation_style::current_dimension_defaults(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 );
                 let multiplier = self.tabs[i].scene.creation_annotation_multiplier();
                 let new_cmd = LeaderCommand::with_defaults(defaults, multiplier);
@@ -263,7 +263,7 @@ impl OpenCADStudio {
                 for h in &handles {
                     if let Some(e) = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .entities_mut()
                         .find(|e| e.common().handle == *h)
                     {
@@ -338,7 +338,7 @@ impl OpenCADStudio {
                     match tokens.next().and_then(|v| v.parse::<f64>().ok()) {
                         Some(value) if value >= 0.0 && value.is_finite() => {
                             crate::io::set_drawing_variable(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 TEXTMASK_OFFSET_VAR,
                                 &value.to_string(),
                             );
@@ -440,7 +440,7 @@ impl OpenCADStudio {
                     }
                     if let Some(document::EntityType::Text(t)) = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .entities_mut()
                         .find(|e| e.common().handle == *h)
                     {
@@ -529,7 +529,7 @@ impl OpenCADStudio {
                 for (h, _, _) in &texts {
                     if let Some(document::EntityType::Text(t)) = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .entities_mut()
                         .find(|e| e.common().handle == *h)
                     {
@@ -570,14 +570,14 @@ impl OpenCADStudio {
                 use crate::modules::annotate::mleader_cmd::MLeaderCommand;
                 let name = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .current_mleader_style_name
                     .clone();
                 let style =
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .objects
                         .iter()
                         .find_map(|(handle, object)| match object {
@@ -593,7 +593,7 @@ impl OpenCADStudio {
                 let multiplier = self.tabs[i].scene.creation_annotation_multiplier();
                 let block_sources = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .block_records
                     .iter()
                     .filter(|block| !block.name.is_empty() && !block.name.starts_with('*'))
@@ -601,14 +601,14 @@ impl OpenCADStudio {
                     .collect();
                 let layers = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .map(|layer| layer.name.clone())
                     .collect();
                 let text_styles = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .text_styles
                     .iter()
                     .map(|style| (style.name.clone(), style.handle))
@@ -661,7 +661,7 @@ impl OpenCADStudio {
 
             "QDIM" => {
                 use crate::modules::annotate::qdim::QdimCommand;
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let dim_spacing = document
                     .dim_styles
                     .iter()
@@ -887,7 +887,7 @@ impl OpenCADStudio {
                 use crate::modules::view::dview::DviewCommand;
                 let twist = {
                     let scene = &self.tabs[i].scene;
-                    let roll = match scene.active_viewport {
+                    let roll = match scene.session.active_viewport {
                         Some(_) => scene.navigation_camera().roll(),
                         None => scene.view_state.camera.borrow().roll(),
                     };
@@ -1129,7 +1129,7 @@ impl OpenCADStudio {
             "CHAMFEREDGE" | "SOLIDCHAMFER" => {
                 use crate::modules::model::edge_cmd::SolidEdgeCommand;
                 let target = selected_edge_body(self, i);
-                let header = &self.tabs[i].scene.document.header;
+                let header = &self.tabs[i].scene.session.document.header;
                 let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
                 let bodies = solid_edge_sources(self, i);
                 let command = SolidEdgeCommand::new_chamfer(
@@ -1154,7 +1154,7 @@ impl OpenCADStudio {
             "CHAMFER" if selected_edge_body(self, i).is_some() => {
                 use crate::modules::model::edge_cmd::SolidEdgeCommand;
                 let target = selected_edge_body(self, i);
-                let header = &self.tabs[i].scene.document.header;
+                let header = &self.tabs[i].scene.session.document.header;
                 let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
                 let bodies = solid_edge_sources(self, i);
                 let command = SolidEdgeCommand::new_chamfer(
@@ -1223,7 +1223,7 @@ impl OpenCADStudio {
                 } else {
                     use crate::modules::draw::modify::explode::apply_explode_replacements;
                     use crate::modules::draw::modify::txtexp::plan_text_explode;
-                    let replacements = plan_text_explode(&selected, &self.tabs[i].scene.document);
+                    let replacements = plan_text_explode(&selected, &self.tabs[i].scene.session.document);
                     let exploded = replacements.len();
                     if exploded > 0 {
                         self.push_undo_snapshot(i, "TXTEXP");
@@ -1242,7 +1242,7 @@ impl OpenCADStudio {
             // TXT2MTXT — TEXT / MTEXT combined into MTEXT. A preselection is
             // used at once; otherwise the selection prompt with SEttings.
             "TXT2MTXT" => {
-                if !self.tabs[i].scene.selection_set.selected.is_empty() {
+                if !self.tabs[i].scene.session.selection_set.selected.is_empty() {
                     return Some(self.dispatch_command("_TXT2MTXTSEL"));
                 }
                 use crate::modules::draw::select::SelectObjectsCommand;
@@ -1309,7 +1309,7 @@ impl OpenCADStudio {
                 for handle in self.tabs[i].scene.visible_hatch_handles_for_edit() {
                     if seen.insert(handle) {
                         if let Some(entity) =
-                            self.tabs[i].scene.document.get_entity(handle).cloned()
+                            self.tabs[i].scene.session.document.get_entity(handle).cloned()
                         {
                             entities.push((handle, entity));
                         }
@@ -1329,7 +1329,7 @@ impl OpenCADStudio {
                 let visible_inserts = self.tabs[i].scene.visible_entities_for_edit(|entity| {
                     matches!(entity, document::EntityType::Insert(_))
                 });
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let block_boundaries = visible_inserts
                     .into_iter()
                     .filter_map(|entity| {
@@ -1486,7 +1486,7 @@ impl OpenCADStudio {
                     use crate::entities::dim_override as dov;
                     let style = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_dimstyle_name
                         .clone();
@@ -1495,15 +1495,15 @@ impl OpenCADStudio {
                     let mut current = 0usize;
                     for handle in &handles {
                         if !keep {
-                            dov::replace(&mut self.tabs[i].scene.document, *handle, Vec::new());
+                            dov::replace(&mut self.tabs[i].scene.session.document, *handle, Vec::new());
                         }
                         let already = matches!(
-                            self.tabs[i].scene.document.get_entity(*handle),
+                            self.tabs[i].scene.session.document.get_entity(*handle),
                             Some(document::EntityType::Dimension(dimension))
                                 if dimension.base().style_name.eq_ignore_ascii_case(&style)
                         );
                         if let Some(document::EntityType::Dimension(dimension)) =
-                            self.tabs[i].scene.document.get_entity_mut(*handle)
+                            self.tabs[i].scene.session.document.get_entity_mut(*handle)
                         {
                             dimension.base_mut().style_name = style.clone();
                             crate::entities::dimension::reset_automatic_text_position(
@@ -1534,7 +1534,7 @@ impl OpenCADStudio {
 
             "DIMOVERRIDE" => {
                 use crate::modules::annotate::dimoverride::DimOverrideCommand;
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let style = document
                     .dim_styles
                     .iter()
@@ -1595,7 +1595,7 @@ impl OpenCADStudio {
                     return Some(self.finish_dispatch(cmd));
                 }
                 use crate::entities::dim_override as dov;
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let block_name = |handle: document::Handle| {
                     doc.block_records
                         .iter()
@@ -1684,7 +1684,7 @@ impl OpenCADStudio {
                 let mut resolved_handles = Vec::new();
                 for (name, value) in handle_values {
                     use crate::entities::dim_override as dov;
-                    let doc = &mut self.tabs[i].scene.document;
+                    let doc = &mut self.tabs[i].scene.session.document;
                     let (code, handle) = if name == "DIMTXSTY" {
                         let found = doc
                             .text_styles
@@ -1741,7 +1741,7 @@ impl OpenCADStudio {
                     use crate::entities::dim_override as dov;
                     self.push_undo_snapshot(i, "DIMOVERRIDE");
                     for &handle in &handles {
-                        let doc = &mut self.tabs[i].scene.document;
+                        let doc = &mut self.tabs[i].scene.session.document;
                         if values.is_empty() {
                             dov::replace(doc, handle, Vec::new());
                         }
@@ -1763,7 +1763,7 @@ impl OpenCADStudio {
             "_DIMREASSOCIATE_DISASSOCIATED" => {
                 let scene = &self.tabs[i].scene;
                 let handles: Vec<document::Handle> = scene
-                    .document
+                    .session.document
                     .entities()
                     .filter_map(|entity| match entity {
                         document::EntityType::Dimension(dimension) => {
@@ -1772,7 +1772,7 @@ impl OpenCADStudio {
                         _ => None,
                     })
                     .filter(|&handle| {
-                        scene.document.get_entity(handle).is_some_and(|entity| {
+                        scene.session.document.get_entity(handle).is_some_and(|entity| {
                             entity.common().owner_handle == scene.current_layout_block_handle_pub()
                         }) && scene.dimension_association(handle).is_none()
                             && !scene.is_layer_locked(handle)
@@ -1795,7 +1795,7 @@ impl OpenCADStudio {
                 let (refreshed, broken, pictures, total, associated) = {
                     let scene = &mut self.tabs[i].scene;
                     let dimensions: Vec<document::Handle> = scene
-                        .document
+                        .session.document
                         .entities()
                         .filter_map(|entity| match entity {
                             document::EntityType::Dimension(dimension) => {
@@ -1815,7 +1815,7 @@ impl OpenCADStudio {
                     // association records themselves), so walking objects
                     // would never match a source handle.
                     let changes: Vec<(document::Handle, ChangeKind)> = scene
-                        .document
+                        .session.document
                         .entities()
                         .map(|entity| (entity.common().handle, ChangeKind::Modified))
                         .collect();
@@ -1832,7 +1832,7 @@ impl OpenCADStudio {
                     // Pictures saved with a dimension bypass generated
                     // rendering, so they are dropped after a resolved solve.
                     let pictures: Vec<document::Handle> = scene
-                        .document
+                        .session.document
                         .entities()
                         .filter(|entity| {
                             matches!(entity, document::EntityType::Dimension(d)
@@ -1925,7 +1925,7 @@ impl OpenCADStudio {
                         .iter()
                         .filter_map(|&handle| {
                             let dimension = scene
-                                .document
+                                .session.document
                                 .get_entity(handle)
                                 .and_then(crate::entities::dimension::as_dimension)?;
                             let points = match dimension {
@@ -2005,7 +2005,7 @@ impl OpenCADStudio {
         }
         // EXPLMODE 0 keeps references that are not uniformly and positively
         // scaled whole.
-        let selected: Vec<_> = if super::blockvars::explmode(&self.tabs[i].scene.document) == 0 {
+        let selected: Vec<_> = if super::blockvars::explmode(&self.tabs[i].scene.session.document) == 0 {
             selected
                 .into_iter()
                 .filter(|(_, entity)| match entity {
@@ -2025,11 +2025,11 @@ impl OpenCADStudio {
             selected
         };
         let replacements = if keep_attributes {
-            plan_burst(&selected, &self.tabs[i].scene.document)
+            plan_burst(&selected, &self.tabs[i].scene.session.document)
         } else {
             plan_explode_in_context(
                 &selected,
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 self.tabs[i].scene.displayed_annotation_scale_handle(),
             )
         };
@@ -2080,7 +2080,7 @@ impl OpenCADStudio {
         if let Some(name) = &overrides.layer {
             let Some(layer) = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .iter()
                 .find(|layer| layer.name.eq_ignore_ascii_case(name))
@@ -2095,7 +2095,7 @@ impl OpenCADStudio {
         use crate::modules::draw::modify::explode::plan_explode_in_context;
         let mut replacements = plan_explode_in_context(
             &selected,
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             self.tabs[i].scene.displayed_annotation_scale_handle(),
         );
         for (_, pieces) in &mut replacements {
@@ -2172,11 +2172,11 @@ impl OpenCADStudio {
         let plan = {
             let selected: Vec<(document::Handle, &document::EntityType)> = handles
                 .iter()
-                .filter_map(|h| scene.document.get_entity(*h).map(|e| (*h, e)))
+                .filter_map(|h| scene.session.document.get_entity(*h).map(|e| (*h, e)))
                 .collect();
             crate::modules::annotate::txt2mtxt::plan(
                 &selected,
-                &scene.document,
+                &scene.session.document,
                 self.txt2mtxt_settings,
             )
         };
@@ -2211,7 +2211,7 @@ impl OpenCADStudio {
     /// The requested mask offset in drawing units, or `None` when the offset
     /// follows the text height.
     fn textmask_offset(&self, i: usize) -> Option<f64> {
-        crate::io::drawing_variable(&self.tabs[i].scene.document, TEXTMASK_OFFSET_VAR)
+        crate::io::drawing_variable(&self.tabs[i].scene.session.document, TEXTMASK_OFFSET_VAR)
             .and_then(|value| value.trim().parse::<f64>().ok())
             .filter(|value| value.is_finite() && *value >= 0.0)
     }
@@ -2228,7 +2228,7 @@ impl OpenCADStudio {
         handle: document::Handle,
     ) -> Option<(document::entities::Wipeout, f64)> {
         use document::types::{Vector2, Vector3};
-        let entity = self.tabs[i].scene.document.get_entity(handle)?;
+        let entity = self.tabs[i].scene.session.document.get_entity(handle)?;
         let (origin, rotation) = match entity {
             document::EntityType::Text(text) => (text.insertion_point, text.rotation),
             document::EntityType::MText(text) => (text.insertion_point, text.rotation),
@@ -2326,7 +2326,7 @@ impl OpenCADStudio {
         use document::xdata::XDataValue;
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, document::EntityType::Wipeout(_)))
             .filter(|entity| {
@@ -2359,7 +2359,7 @@ impl OpenCADStudio {
             let Some((mut mask, pad)) = self.textmask_mask(i, *handle) else {
                 continue;
             };
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(*handle) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) {
                 let mut record = ExtendedDataRecord::new(TEXTMASK_APP);
                 record.add_value(XDataValue::Real(pad));
                 entity.common_mut().extended_data.upsert_record(record);
@@ -2368,7 +2368,7 @@ impl OpenCADStudio {
             let mask = self.tabs[i]
                 .scene
                 .add_entity_clone(document::EntityType::Wipeout(mask));
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(mask) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(mask) {
                 let mut record = ExtendedDataRecord::new(TEXTMASK_APP);
                 record.add_value(XDataValue::Handle(*handle));
                 entity.common_mut().extended_data.upsert_record(record);
@@ -2385,7 +2385,7 @@ impl OpenCADStudio {
         let texts: Vec<document::Handle> = scope.unwrap_or_else(|| {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|entity| {
                     !matches!(entity, document::EntityType::Wipeout(_))
@@ -2407,7 +2407,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.erase_entities(&masks);
         }
         for text in &texts {
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(*text) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*text) {
                 entity
                     .common_mut()
                     .extended_data

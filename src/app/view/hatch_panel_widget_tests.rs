@@ -161,7 +161,7 @@ fn editing_hatch() -> (OpenCADStudio, document::Handle) {
 }
 
 fn the_hatch(app: &OpenCADStudio, handle: document::Handle) -> document::entities::Hatch {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(document::EntityType::Hatch(hatch)) => (**hatch).clone(),
         other => panic!("hatch expected, got {other:?}"),
     }

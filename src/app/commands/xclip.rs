@@ -9,7 +9,7 @@ impl OpenCADStudio {
     /// insert transform — the base-point-aware one, because that is where the
     /// renderer puts the contents the user drew the boundary around.
     fn insert_extents(&self, i: usize, insert: document::Handle) -> ([f64; 2], [f64; 2]) {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let Some(document::EntityType::Insert(ins)) = document.get_entity(insert) else {
             return ([0.0; 2], [0.0; 2]);
         };
@@ -46,14 +46,14 @@ impl OpenCADStudio {
         let extents: Vec<_> = inserts.iter().map(|h| self.insert_extents(i, *h)).collect();
         let current_layer = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_layer_name
             .clone();
         let scene = &mut self.tabs[i].scene;
         let mut polylines = Vec::new();
         for (n, insert) in inserts.iter().enumerate() {
-            let doc = &mut scene.document;
+            let doc = &mut scene.session.document;
             match &action {
                 XclipAction::Enable(on) => {
                     clip::set_insert_clip_enabled(doc, *insert, *on);

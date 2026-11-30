@@ -241,7 +241,7 @@ mod tests {
         let ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
         app.tabs[i].scene.page_setup_save("Site", ps.clone());
         app.tabs[i].scene.page_setup_save("Detail", ps);
-        let names: Vec<String> = crate::scene::document_page_setups(&app.tabs[i].scene.document)
+        let names: Vec<String> = crate::scene::document_page_setups(&app.tabs[i].scene.session.document)
             .into_iter()
             .map(|(name, _)| name)
             .collect();

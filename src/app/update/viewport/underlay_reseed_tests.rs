@@ -16,8 +16,8 @@ fn app_with_underlay(name: &str) -> (OpenCADStudio, document::Handle) {
     let path = format!("memory://reseed-app-{name}.pdf");
     crate::scene::model::pdf_raster::register_source(&path, std::sync::Arc::new(bytes));
     let scene = &mut app.tabs[app.active_tab].scene;
-    let definition = scene.document.allocate_handle();
-    scene.document.objects.insert(
+    let definition = scene.session.document.allocate_handle();
+    scene.session.document.objects.insert(
         definition,
         document::objects::ObjectType::UnderlayDefinition(
             document::objects::UnderlayDefinition::pdf(&path, "1"),
@@ -49,15 +49,15 @@ fn rest(app: &mut OpenCADStudio, i: usize) {
 fn the_worker_rasters_reach_their_drawing_only() {
     let (mut app, handle) = app_with_underlay("reach");
     let i = app.active_tab;
-    let old = std::sync::Arc::clone(&app.tabs[i].scene.images[&handle].pixels);
+    let old = std::sync::Arc::clone(&app.tabs[i].scene.models.images[&handle].pixels);
     rest(&mut app, i);
     let task = app.start_underlay_reseed(i);
     assert!(std::sync::Arc::ptr_eq(
         &old,
-        &app.tabs[i].scene.images[&handle].pixels
+        &app.tabs[i].scene.models.images[&handle].pixels
     ));
     app.drive_headless_task(task).expect("the worker's task");
-    let new = std::sync::Arc::clone(&app.tabs[i].scene.images[&handle].pixels);
+    let new = std::sync::Arc::clone(&app.tabs[i].scene.models.images[&handle].pixels);
     assert!(
         !std::sync::Arc::ptr_eq(&old, &new),
         "the new raster is taken"
@@ -68,7 +68,7 @@ fn the_worker_rasters_reach_their_drawing_only() {
     app.tabs[i].document_generation += 1;
     app.drive_headless_task(task).expect("the worker's task");
     assert!(
-        std::sync::Arc::ptr_eq(&new, &app.tabs[i].scene.images[&handle].pixels),
+        std::sync::Arc::ptr_eq(&new, &app.tabs[i].scene.models.images[&handle].pixels),
         "a replaced drawing keeps its raster"
     );
 }
@@ -90,13 +90,13 @@ fn rest_again(app: &mut OpenCADStudio, i: usize) {
 fn a_tick_after_a_zoom_step_starts_the_worker() {
     let (mut app, handle) = app_with_underlay("tick");
     let i = app.active_tab;
-    let old = std::sync::Arc::clone(&app.tabs[i].scene.images[&handle].pixels);
+    let old = std::sync::Arc::clone(&app.tabs[i].scene.models.images[&handle].pixels);
     rest(&mut app, i);
     let task = app.on_tick(iced::time::Instant::now());
     assert!(task.units() > 0, "the tick starts the worker");
     app.drive_headless_task(task).expect("the worker's task");
     assert!(!std::sync::Arc::ptr_eq(
         &old,
-        &app.tabs[i].scene.images[&handle].pixels
+        &app.tabs[i].scene.models.images[&handle].pixels
     ));
 }

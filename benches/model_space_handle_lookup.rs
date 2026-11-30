@@ -70,16 +70,16 @@ fn build_scene() -> Scene {
             .expect("the synthesized layout names are unique");
     }
     let mut scene = Scene::new();
-    scene.document = document;
+    scene.session.document = document;
     scene
 }
 
 fn main() {
     let scene = build_scene();
-    let objects = scene.document.objects.len();
-    let expected = scene.document.header.model_space_block_handle;
+    let objects = scene.session.document.objects.len();
+    let expected = scene.session.document.header.model_space_block_handle;
     let model_record = scene
-        .document
+        .session.document
         .block_records
         .get("*Model_Space")
         .expect("Document::new creates the *Model_Space block record")

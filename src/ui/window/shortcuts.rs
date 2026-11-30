@@ -247,22 +247,24 @@ pub fn view_window<'a>(
             .spacing(4)
             .align_y(iced::Center)
         } else {
-            row![
-                button(crate::ui::icons::themed_danger_text(
-                    crate::ui::icons::TRASH,
-                    12.0,
-                ))
-                .on_press(Message::Shortcut(ShortcutMsg::EditorRemove(idx)))
-                .padding([2, 6])
-                .style(button::danger)
-            ]
+            // The grey trash of the Customize lists, not a red button.
+            row![crate::ui::kit::tool_button(
+                crate::ui::kit::tool_icon(crate::ui::icons::TRASH),
+                t!("Remove"),
+                Some(Message::Shortcut(ShortcutMsg::EditorRemove(idx))),
+                false,
+            )]
             .align_y(iced::Center)
         };
         list = list.push(
             row![
                 key_box,
                 command_box,
-                container(remove).width(Length::Fixed(ACTIONS_WIDTH))
+                // Right-aligned: a lone trash sits by the scroll bar, not
+                // in the middle of the column sized for check + cancel.
+                container(remove)
+                    .width(Length::Fixed(ACTIONS_WIDTH))
+                    .align_x(iced::alignment::Horizontal::Right)
             ]
                 .spacing(8)
                 .align_y(iced::Center),
@@ -280,11 +282,14 @@ pub fn view_window<'a>(
         dialog_button(format!("+ {}", t!("Add")), Message::Shortcut(ShortcutMsg::EditorAdd), false)
     };
     let toolbar = row![
+        // Framed like the Command cells below, so it reads as an edit box
+        // on the dialog's fill.
         crate::ui::kit::search_field(
             t!("Search…").as_ref(),
             filter,
             |v0| Message::Shortcut(ShortcutMsg::EditorFilter(v0))
-        ),
+        )
+        .style(text_input::default),
         add,
     ]
     .spacing(8)

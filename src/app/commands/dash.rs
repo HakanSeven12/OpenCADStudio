@@ -1050,7 +1050,7 @@ impl OpenCADStudio {
                 // -LAYER keeps asking for options until an empty Enter.
                 let current = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .current_layer_name
                     .clone();
@@ -1100,7 +1100,7 @@ impl OpenCADStudio {
                     .push_output(crate::tf!("PURGE: {} are not purged yet.", arg(0)).as_ref());
             }
             "-STYLE" if rest.is_empty() => {
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let styles = doc
                     .text_styles
                     .iter()
@@ -1154,7 +1154,7 @@ impl OpenCADStudio {
             "-STYLE" => self.dash_style(i, &args),
             "-DIMSTYLE" if rest.is_empty() => {
                 self.push_current_dimstyle(i);
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let current = doc.header.current_dimstyle_name.clone();
                 let existing = doc.dim_styles.iter().map(|s| s.name.clone()).collect();
                 let flow = dimstyle_flow(current, existing);
@@ -1165,7 +1165,7 @@ impl OpenCADStudio {
                 // After a new style from ANnotative the options come again.
                 if arg(0) == "ANNOTATIVE" {
                     self.push_current_dimstyle(i);
-                    let doc = &self.tabs[i].scene.document;
+                    let doc = &self.tabs[i].scene.session.document;
                     let current = doc.header.current_dimstyle_name.clone();
                     let existing = doc.dim_styles.iter().map(|s| s.name.clone()).collect();
                     let flow = dimstyle_flow(current, existing);
@@ -1173,7 +1173,7 @@ impl OpenCADStudio {
                 }
             }
             "-LAYOUT" | "LAYOUT" if rest.is_empty() => {
-                let current = self.tabs[i].scene.current_layout.clone();
+                let current = self.tabs[i].scene.session.current_layout.clone();
                 let next = Self::next_layout_name(&self.tabs[i].scene.layout_names());
                 start(
                     self,
@@ -1198,7 +1198,7 @@ impl OpenCADStudio {
                     .map(|path| path.with_extension("").to_string_lossy().into_owned())
                     .unwrap_or_else(|| self.tabs[i].tab_title.clone());
                 let defaults = PlotDefaults {
-                    layout: self.tabs[i].scene.current_layout.clone(),
+                    layout: self.tabs[i].scene.session.current_layout.clone(),
                     stem,
                     paper: self.plot_dialog.paper.clone(),
                     orientation: self.plot_dialog.orientation.clone(),
@@ -1218,7 +1218,7 @@ impl OpenCADStudio {
     /// a plain name that matches nothing is reported.
     fn listed_layers(&mut self, i: usize, list: &str) -> Vec<String> {
         let names = crate::app::layer_filters::expand_layer_list(
-            self.tabs[i].scene.document.layers.iter(),
+            self.tabs[i].scene.session.document.layers.iter(),
             &self.layer_filters,
             list,
         );
@@ -1242,7 +1242,7 @@ impl OpenCADStudio {
         }
         let undo = self.begin_layer_undo(i, label, names);
         for name in names {
-            if let Some(layer) = self.tabs[i].scene.document.layers.get_mut(name) {
+            if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                 edit(layer);
             }
         }
@@ -1255,7 +1255,7 @@ impl OpenCADStudio {
 
     /// Add the layers in `list` that do not exist yet (one undo step).
     fn create_layers(&mut self, i: usize, list: &str) {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let new: Vec<String> = list
             .split(',')
             .map(str::trim)
@@ -1269,8 +1269,8 @@ impl OpenCADStudio {
         for name in &new {
             let mut layer = document::tables::Layer::new(name);
             // A layer needs a real handle or a DWG save drops it (#67).
-            layer.handle = self.tabs[i].scene.document.allocate_handle();
-            let _ = self.tabs[i].scene.document.layers.add(layer);
+            layer.handle = self.tabs[i].scene.session.document.allocate_handle();
+            let _ = self.tabs[i].scene.session.document.layers.add(layer);
             self.command_line
                 .push_output(crate::tf!("LAYER: '{}' created.", name).as_ref());
         }
@@ -1315,13 +1315,13 @@ impl OpenCADStudio {
                     );
                     return Task::none();
                 };
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 match service::plan_create(document, arg(1), description, &pattern) {
                     Err(error) => report(self, error),
                     Ok(linetype) => {
                         let name = linetype.name.clone();
                         self.push_undo_snapshot(i, "LINETYPE");
-                        match service::apply_create(&mut self.tabs[i].scene.document, linetype) {
+                        match service::apply_create(&mut self.tabs[i].scene.session.document, linetype) {
                             Err(error) => {
                                 self.discard_last_undo_entry(i);
                                 report(self, error);
@@ -1337,12 +1337,12 @@ impl OpenCADStudio {
                 }
             }
             ("R" | "RENAME", 3) => {
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 match service::plan_rename(document, arg(1), arg(2)) {
                     Err(error) => report(self, error),
                     Ok(rename) => {
                         self.push_undo_snapshot(i, "LINETYPE");
-                        match service::apply_rename(&mut self.tabs[i].scene.document, &rename) {
+                        match service::apply_rename(&mut self.tabs[i].scene.session.document, &rename) {
                             Err(error) => {
                                 self.discard_last_undo_entry(i);
                                 report(self, error);
@@ -1359,12 +1359,12 @@ impl OpenCADStudio {
                 }
             }
             ("D" | "DELETE", 2) => {
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 match service::plan_delete(document, arg(1)) {
                     Err(error) => report(self, error),
                     Ok(linetype) => {
                         self.push_undo_snapshot(i, "LINETYPE");
-                        service::apply_delete(&mut self.tabs[i].scene.document, &linetype);
+                        service::apply_delete(&mut self.tabs[i].scene.session.document, &linetype);
                         let name = linetype.name;
                         self.command_line
                             .push_output(crate::tf!("Linetype \"{name}\" deleted.").as_ref());
@@ -1441,7 +1441,7 @@ impl OpenCADStudio {
             );
             return;
         }
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let wanted: Vec<_> = document
             .line_types
             .iter()
@@ -1478,7 +1478,7 @@ impl OpenCADStudio {
             );
             return;
         };
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         match writer::save_definition(&path, document, name, catalog_has) {
             Ok(output) => {
                 self.report_lin_output(&output);
@@ -1537,7 +1537,7 @@ impl OpenCADStudio {
         let arg = |n: usize| args.get(n).cloned().unwrap_or_default();
         let current = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_layer_name
             .clone();
@@ -1545,7 +1545,7 @@ impl OpenCADStudio {
             "?" => {
                 let info: Vec<String> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .filter(|layer| listed(&layer.name, &arg(1)))
@@ -1572,7 +1572,7 @@ impl OpenCADStudio {
                 }
             }
             "SET" => {
-                if self.tabs[i].scene.document.layers.contains(&arg(1)) {
+                if self.tabs[i].scene.session.document.layers.contains(&arg(1)) {
                     let _ = self.set_current_layer_name(i, &arg(1));
                 } else {
                     self.command_line
@@ -1597,7 +1597,7 @@ impl OpenCADStudio {
             "LTYPE" => {
                 let linetype = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .line_types
                     .iter()
                     .find(|lt| lt.name.eq_ignore_ascii_case(&arg(1)))
@@ -1656,7 +1656,7 @@ impl OpenCADStudio {
                     if name.is_empty() || name.eq_ignore_ascii_case("BYLAYER") {
                         document::Handle::NULL
                     } else {
-                        let found = self.tabs[i].scene.document.objects.iter().find_map(
+                        let found = self.tabs[i].scene.session.document.objects.iter().find_map(
                             |(handle, object)| match object {
                                 document::objects::ObjectType::Material(m)
                                     if m.name.eq_ignore_ascii_case(&name) =>
@@ -1747,7 +1747,7 @@ impl OpenCADStudio {
         // step.
         let before = self.capture_style_state(false);
         let dirty_before = self.tabs[i].dirty;
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         if doc.text_styles.get(&name).is_none() {
             let mut style = document::tables::TextStyle::new(&name);
             style.handle = doc.allocate_handle();
@@ -1809,7 +1809,7 @@ impl OpenCADStudio {
     /// from line `from` on. The list stops every 22 lines (even inside a
     /// style's lines) at "Press ENTER to continue:", whose answer lists on.
     fn list_text_styles(&mut self, i: usize, pattern: &str, from: usize) {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let mut styles: Vec<&document::tables::TextStyle> = doc
             .text_styles
             .iter()
@@ -1890,7 +1890,7 @@ impl OpenCADStudio {
 
     /// "Current dimension style: X   Annotative: No".
     fn push_current_dimstyle(&mut self, i: usize) {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let current = doc.header.current_dimstyle_name.clone();
         let annotative = crate::scene::annotative::dim_style_is_annotative(doc, &current);
         let yes_no = if annotative {
@@ -1916,7 +1916,7 @@ impl OpenCADStudio {
             // annotative setting asked for, and made current.
             "ANNOTATIVE" => {
                 self.dash_dimstyle(i, &["SAVE".to_string(), name.clone()]);
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 if let Some(style) = doc.dim_styles.get_mut(&name) {
                     style.annotative = arg(2) == "1";
                     self.tabs[i].scene.invalidate_dim_style_dependencies(&name);
@@ -1948,10 +1948,10 @@ impl OpenCADStudio {
                 if handles.is_empty() {
                     return;
                 }
-                let current = scene.document.header.current_dimstyle_name.clone();
+                let current = scene.session.document.header.current_dimstyle_name.clone();
                 self.push_undo_snapshot(i, "DIMSTYLE APPLY");
                 for &handle in &handles {
-                    let doc = &mut self.tabs[i].scene.document;
+                    let doc = &mut self.tabs[i].scene.session.document;
                     if let Some(document::EntityType::Dimension(dimension)) =
                         doc.get_entity_mut(handle)
                     {
@@ -1992,7 +1992,7 @@ impl OpenCADStudio {
                 }
             }
             "SAVE" => {
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let current = doc.header.current_dimstyle_name.clone();
                 let Some(mut style) = doc.dim_styles.get(&current).cloned() else {
                     self.command_line
@@ -2001,7 +2001,7 @@ impl OpenCADStudio {
                 };
                 let undo =
                     self.begin_dim_style_undo(i, "DIMSTYLE SAVE", std::slice::from_ref(&name));
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 match doc.dim_styles.get_mut(&name) {
                     Some(existing) => {
                         style.name = existing.name.clone();
@@ -2022,7 +2022,7 @@ impl OpenCADStudio {
             "RESTORE" => {
                 let found = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .dim_styles
                     .iter()
                     .find(|style| style.name.eq_ignore_ascii_case(&name))
@@ -2049,7 +2049,7 @@ impl OpenCADStudio {
                 let Some(old_name) = self
                     .tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .dim_styles
                     .iter()
                     .find(|style| style.name.eq_ignore_ascii_case(&name))
@@ -2063,7 +2063,7 @@ impl OpenCADStudio {
                 if self
                     .tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .dim_styles
                     .iter()
                     .any(|style| style.name.eq_ignore_ascii_case(&new_name))
@@ -2079,14 +2079,14 @@ impl OpenCADStudio {
                 match self
                     .tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .dim_styles
                     .rename(&old_name, new_name.clone())
                 {
                     Ok(()) => {
                         let restyle: Vec<document::Handle> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .entities()
                             .filter_map(|entity| match entity {
                                 document::EntityType::Dimension(dimension)
@@ -2100,7 +2100,7 @@ impl OpenCADStudio {
                         let mut restyled = 0usize;
                         for handle in &restyle {
                             if let Some(document::EntityType::Dimension(dimension)) =
-                                self.tabs[i].scene.document.get_entity_mut(*handle)
+                                self.tabs[i].scene.session.document.get_entity_mut(*handle)
                             {
                                 dimension.base_mut().style_name = new_name.clone();
                                 restyled += 1;
@@ -2109,7 +2109,7 @@ impl OpenCADStudio {
                         }
                         if self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .header
                             .current_dimstyle_name
                             .eq_ignore_ascii_case(&old_name)
@@ -2148,7 +2148,7 @@ impl OpenCADStudio {
                 let Some(style_name) = self
                     .tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .dim_styles
                     .iter()
                     .find(|style| style.name.eq_ignore_ascii_case(&name))
@@ -2161,7 +2161,7 @@ impl OpenCADStudio {
                 };
                 let current = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .current_dimstyle_name
                     .clone();
@@ -2177,7 +2177,7 @@ impl OpenCADStudio {
                 }
                 let in_use = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter(|entity| {
                         matches!(entity, document::EntityType::Dimension(dimension)
@@ -2200,7 +2200,7 @@ impl OpenCADStudio {
                     "DIMSTYLE DELETE",
                     std::slice::from_ref(&style_name),
                 );
-                let _ = self.tabs[i].scene.document.dim_styles.remove(&style_name);
+                let _ = self.tabs[i].scene.session.document.dim_styles.remove(&style_name);
                 self.commit_dim_style_undo(i, pending);
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.invalidate_dim_style_dependencies(&style_name);
@@ -2220,7 +2220,7 @@ impl OpenCADStudio {
                     let Some(style_name) = self
                         .tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .dim_styles
                         .iter()
                         .find(|s| s.name.eq_ignore_ascii_case(&name))
@@ -2237,7 +2237,7 @@ impl OpenCADStudio {
                         std::slice::from_ref(&style_name),
                     );
                     let result = {
-                        let doc = &mut self.tabs[i].scene.document;
+                        let doc = &mut self.tabs[i].scene.session.document;
                         // Owned lookup tables: the closures that resolve block
                         // and text-style names hold nothing borrowed from the
                         // document, so the style table can be borrowed mutably.
@@ -2298,7 +2298,7 @@ impl OpenCADStudio {
                     }
                     return;
                 }
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let Some(s) = doc.dim_styles.get(&name) else {
                     self.command_line
                         .push_error(crate::tf!("DIMSTYLE: '{}' not found.", name).as_ref());
@@ -2318,7 +2318,7 @@ impl OpenCADStudio {
                     );
                     return;
                 }
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let Some(first) = doc
                     .dim_styles
                     .iter()
@@ -2383,13 +2383,13 @@ impl OpenCADStudio {
             _ => {
                 let current = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .current_dimstyle_name
                     .clone();
                 let names: Vec<String> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .dim_styles
                     .iter()
                     .filter(|style| listed(&style.name, &name))
@@ -2524,7 +2524,7 @@ mod tests {
                 "{line} still asks"
             );
         }
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         let layer = doc.layers.get("SCANTEST").expect("-LAYER Make");
         assert_eq!(layer.color, document::types::Color::Index(1));
         assert_eq!(doc.header.current_layer_name, "SCANTEST");

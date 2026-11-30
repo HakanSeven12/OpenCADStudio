@@ -14,13 +14,13 @@ use OpenCADStudio::scene::{Scene, WireModel};
 
 fn embedded_scene() -> Scene {
     let mut scene = Scene::new();
-    scene.document = OpenCADStudio::io::load_bytes(
+    scene.session.document = OpenCADStudio::io::load_bytes(
         "embedded-image-print.dxf",
         include_bytes!("fixtures/embedded-image-print.dxf").to_vec(),
     )
     .expect("synthetic embedded bitmap DXF");
-    scene.images =
-        OpenCADStudio::scene::build_derived_caches_with_progress(&scene.document, &|_| {}, None)
+    scene.models.images =
+        OpenCADStudio::scene::build_derived_caches_with_progress(&scene.session.document, &|_| {}, None)
             .images;
     scene.set_current_layout("Layout1".into());
     scene
@@ -162,7 +162,7 @@ fn embedded_ole_inside_insert_reaches_rendered_pdf() {
     assert_eq!(images.len(), 1);
     assert_eq!((images[0].image.width, images[0].image.height), (64, 32));
     assert!(scene
-        .images
+        .models.images
         .values()
         .any(|source| Arc::ptr_eq(&source.pixels, &images[0].image.pixels)));
     let mut input = page(images);
@@ -178,14 +178,14 @@ fn embedded_ole_inside_insert_reaches_rendered_pdf() {
 fn rotated_nonuniform_insert_preserves_pixel_orientation() {
     let mut scene = embedded_scene();
     let handle = scene
-        .document
+        .session.document
         .entities()
         .find_map(|e| match e {
             EntityType::Insert(i) if i.block_name == "SyntheticImage" => Some(i.common.handle),
             _ => None,
         })
         .unwrap();
-    let Some(EntityType::Insert(insert)) = scene.document.get_entity_mut(handle) else {
+    let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(handle) else {
         panic!()
     };
     insert.insert_point = Vector3::new(60.0, 20.0, 0.0);
@@ -341,18 +341,18 @@ fn viewport_projection_clips_images_and_respects_frozen_and_nonplot_layers() {
     raster.assert_color(42.0, 43.0, [255, 0, 0]);
     raster.assert_color(58.0, 57.0, [0, 0, 255]);
     raster.assert_color(35.0, 45.0, [255, 255, 255]);
-    let layer = scene.document.layers.get("Bitmap").unwrap().handle;
-    let Some(EntityType::Viewport(vp)) = scene.document.get_entity_mut(handle) else {
+    let layer = scene.session.document.layers.get("Bitmap").unwrap().handle;
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(handle) else {
         panic!()
     };
     vp.frozen_layers.push(layer);
     assert!(scene.viewport_plot_fills().3.is_empty());
-    let Some(EntityType::Viewport(vp)) = scene.document.get_entity_mut(handle) else {
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(handle) else {
         panic!()
     };
     vp.frozen_layers.clear();
     scene
-        .document
+        .session.document
         .layers
         .get_mut("Bitmap")
         .unwrap()
@@ -385,7 +385,7 @@ fn linked_image_uses_decoded_pixels_and_its_image_clip_without_reopening() {
     assert_eq!(images.len(), 1);
     assert!(Arc::ptr_eq(
         &images[0].image.pixels,
-        &scene.images[&handle].pixels
+        &scene.models.images[&handle].pixels
     ));
     let rendered = Raster::from_pdf(&export(&[page(images)]), 0);
     rendered.assert_color(20.0, 40.0, [255, 0, 0]);

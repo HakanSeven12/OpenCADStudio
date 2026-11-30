@@ -6,12 +6,12 @@ const GEO_SIZE: [f64; 2] = [20.0, 10.0];
 
 fn set_epsg(app: &mut OpenCADStudio, code: u16) {
     let crs = crate::io::crs::CrsDefinition::from_epsg(code).unwrap();
-    crate::io::crs::set_document_crs(&mut app.tabs[app.active_tab].scene.document, &crs)
+    crate::io::crs::set_document_crs(&mut app.tabs[app.active_tab].scene.session.document, &crs)
         .unwrap();
 }
 
 fn remove_crs(app: &mut OpenCADStudio) {
-    let document = &mut app.tabs[app.active_tab].scene.document;
+    let document = &mut app.tabs[app.active_tab].scene.session.document;
     let handle = crate::io::crs::model_space_geo_data_handle(document).unwrap();
     assert!(document.objects.remove(&handle).is_some());
     // Removing a GEODATA through the native owner graph also detaches the
@@ -41,7 +41,7 @@ fn geopdf_model_app() -> OpenCADStudio {
             ),
         ),
     ));
-    app.tabs[i].scene.document.header.insertion_units = 6;
+    app.tabs[i].scene.session.document.header.insertion_units = 6;
     set_epsg(&mut app, 5514);
     app.plot_dialog.geopdf = true;
     app.plot_dialog.to_file = true;
@@ -125,13 +125,13 @@ fn geopdf_missing_crs_or_units_falls_back_but_unsupported_scenes_are_errors() {
     set_epsg(&mut app, 5514);
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .header
         .insertion_units = 0;
     assert!(app.geopdf_frame_for_window(window).unwrap().is_none());
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .header
         .insertion_units = 6;
     assert!(app
@@ -161,14 +161,14 @@ fn geopdf_missing_crs_or_units_falls_back_but_unsupported_scenes_are_errors() {
         .contains("top-down"));
     app.tabs[app.active_tab].scene.view_state.camera.borrow_mut().rotation = original_rotation;
 
-    app.tabs[app.active_tab].scene.current_layout = "Layout1".into();
+    app.tabs[app.active_tab].scene.session.current_layout = "Layout1".into();
     assert!(app
         .geopdf_frame_for_window(window)
         .unwrap_err()
         .contains("root model-space"));
-    app.tabs[app.active_tab].scene.current_layout = "Model".into();
+    app.tabs[app.active_tab].scene.session.current_layout = "Model".into();
     let block = app.tabs[app.active_tab].scene.model_space_block_handle();
-    app.tabs[app.active_tab].scene.block_edit_block = Some(block);
+    app.tabs[app.active_tab].scene.block_edit.block_edit_block = Some(block);
     assert!(app
         .geopdf_frame_for_window(window)
         .unwrap_err()
@@ -253,7 +253,7 @@ fn an_export_path_ending_in_dwf_writes_a_dwf() {
         ));
     app.plot_dialog.background = false;
     app.plot_dialog.open_when_done = false;
-    let layout = app.tabs[app.active_tab].scene.current_layout.clone();
+    let layout = app.tabs[app.active_tab].scene.session.current_layout.clone();
     let path = std::env::temp_dir().join(format!(
         "ocs-export-by-extension-{}.DWF",
         std::process::id()

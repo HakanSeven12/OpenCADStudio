@@ -44,7 +44,7 @@ fn fixture() -> (OpenCADStudio, Handle) {
     let handle = app.tabs[i]
         .scene
         .add_entity(EntityType::Table(Box::new(source)));
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let xdict = doc.allocate_handle();
     let record = doc.allocate_handle();
     let content_handle = doc.allocate_handle();
@@ -96,7 +96,7 @@ fn edit_with(app: &mut OpenCADStudio, handle: Handle, delta: bool) {
         app.push_undo_snapshot(i, "TABLEEDIT");
         None
     };
-    let mut edited = table(&app.tabs[i].scene.document, handle).clone();
+    let mut edited = table(&app.tabs[i].scene.session.document, handle).clone();
     for column in &mut edited.columns {
         column.width = 30.0;
     }
@@ -127,7 +127,7 @@ fn assert_content_matches(doc: &Document, handle: Handle) {
 fn table_content_follows_table_edit() {
     let (mut app, handle) = fixture();
     edit(&mut app, handle);
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(widths(table(doc, handle)), vec![30.0; 4]);
     assert_content_matches(doc, handle);
 }
@@ -136,7 +136,7 @@ fn table_content_follows_table_edit() {
 fn table_content_edit_survives_dwg() {
     let (mut app, handle) = fixture();
     edit(&mut app, handle);
-    let bytes = document::DwgWriter::write_to_vec(&app.tabs[app.active_tab].scene.document)
+    let bytes = document::DwgWriter::write_to_vec(&app.tabs[app.active_tab].scene.session.document)
         .expect("DWG write");
     let reopened = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
         .read()
@@ -162,11 +162,11 @@ fn check_undo(delta: bool) {
     let (mut app, handle) = fixture();
     edit_with(&mut app, handle, delta);
     let _ = app.update(Message::Undo);
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(widths(table(doc, handle)), vec![20.0; 4]);
     assert_eq!(widths(content(doc, handle)), vec![20.0; 4]);
     let _ = app.update(Message::Redo);
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(widths(table(doc, handle)), vec![30.0; 4]);
     assert_content_matches(doc, handle);
 }
@@ -182,7 +182,7 @@ fn table_scaling_command_grip_and_affine_rebuild_picture_and_content() {
         let (mut app, h) = fixture();
         let i = app.active_tab;
         app.tabs[i].scene.select_entity(h, false);
-        let before = table(&app.tabs[i].scene.document, h).clone();
+        let before = table(&app.tabs[i].scene.session.document, h).clone();
         if path == 2 {
             app.push_undo_snapshot(i, "SCALE");
             app.tabs[i].scene.transform_entities(
@@ -207,7 +207,7 @@ fn table_scaling_command_grip_and_affine_rebuild_picture_and_content() {
             };
             let _ = app.feed_command(input);
         }
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let scaled = table(doc, h);
         assert!((scaled.total_width() - 80.0 * factor).abs() < 1e-6);
         assert_eq!(
@@ -233,20 +233,20 @@ fn table_scaling_command_grip_and_affine_rebuild_picture_and_content() {
         }
         app.undo_steps(1);
         assert_eq!(
-            widths(table(&app.tabs[i].scene.document, h)),
+            widths(table(&app.tabs[i].scene.session.document, h)),
             widths(&before)
         );
         assert_eq!(
-            widths(content(&app.tabs[i].scene.document, h)),
+            widths(content(&app.tabs[i].scene.session.document, h)),
             widths(&before)
         );
-        assert_table_scaling_picture_width(&app.tabs[i].scene.document, h, 80.0);
+        assert_table_scaling_picture_width(&app.tabs[i].scene.session.document, h, 80.0);
         app.redo_steps(1);
         assert_eq!(
-            widths(table(&app.tabs[i].scene.document, h)),
+            widths(table(&app.tabs[i].scene.session.document, h)),
             vec![20.0 * factor; 4]
         );
-        assert_table_scaling_picture_width(&app.tabs[i].scene.document, h, 80.0 * factor);
+        assert_table_scaling_picture_width(&app.tabs[i].scene.session.document, h, 80.0 * factor);
     }
 }
 
@@ -256,7 +256,7 @@ fn table_scaling_keeps_shared_style_dimensions_on_other_instances() {
     use document::entities::table::CellStylePropertyFlags as P;
     let (mut app, h) = fixture();
     let i = app.active_tab;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let style_handle = doc.allocate_handle();
     let mut shared = document::objects::TableStyle::new("Shared dimensions");
     shared.handle = style_handle;
@@ -280,7 +280,7 @@ fn table_scaling_keeps_shared_style_dimensions_on_other_instances() {
             factor: 0.01,
         },
     );
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let scaled = table(doc, h);
     let style = crate::entities::table::style_for_property(
         scaled,

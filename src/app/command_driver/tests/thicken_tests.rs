@@ -29,7 +29,7 @@ mod thicken_tests {
                 SurfaceKind::Generic,
             ))));
         let original =
-            serde_json::to_value(app.tabs[i].scene.document.get_entity(source).unwrap()).unwrap();
+            serde_json::to_value(app.tabs[i].scene.session.document.get_entity(source).unwrap()).unwrap();
         let before = app.tabs[i].history.undo_stack.len();
         let _ = app.apply_cmd_result(CmdResult::ThickenEntities {
             handles: vec![source],
@@ -43,7 +43,7 @@ mod thicken_tests {
         assert_eq!(app.tabs[i].history.undo_stack.len(), before + 1);
         let result = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| {
                 matches!(entity, document::EntityType::Solid3D(_)).then_some(entity.common().handle)
@@ -51,48 +51,48 @@ mod thicken_tests {
             .unwrap();
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .solid_history_operation(result)
             .is_some());
         assert_eq!(
-            serde_json::to_value(app.tabs[i].scene.document.get_entity(source).unwrap()).unwrap(),
+            serde_json::to_value(app.tabs[i].scene.session.document.get_entity(source).unwrap()).unwrap(),
             original
         );
-        let expected = ocs_solid::model::mass_properties(&app.tabs[i].scene.solid_models[&result])
+        let expected = ocs_solid::model::mass_properties(&app.tabs[i].scene.models.solid_models[&result])
             .unwrap()
             .volume;
         let bytes = crate::io::save_to_bytes(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             "dwg",
-            app.tabs[i].scene.document.version,
+            app.tabs[i].scene.session.document.version,
         )
         .unwrap();
         let document = crate::io::load_bytes("thicken.dwg", bytes).unwrap();
         let mut restored = crate::scene::Scene::new();
-        restored.document = document;
+        restored.session.document = document;
         restored.restore_solid_models(&[result]);
-        let actual = ocs_solid::model::mass_properties(&restored.solid_models[&result])
+        let actual = ocs_solid::model::mass_properties(&restored.models.solid_models[&result])
             .unwrap()
             .volume;
         assert!((expected - actual).abs() < 1e-8 * expected.max(1.0));
         app.undo_active_tab();
-        assert!(app.tabs[i].scene.document.get_entity(result).is_none());
+        assert!(app.tabs[i].scene.session.document.get_entity(result).is_none());
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .solid_history_operation(result)
             .is_none());
-        assert!(app.tabs[i].scene.document.get_entity(source).is_some());
-        assert!(app.tabs[i].scene.document.get_entity(invalid).is_some());
+        assert!(app.tabs[i].scene.session.document.get_entity(source).is_some());
+        assert!(app.tabs[i].scene.session.document.get_entity(invalid).is_some());
         app.redo_active_tab();
-        assert!(app.tabs[i].scene.document.get_entity(result).is_some());
+        assert!(app.tabs[i].scene.session.document.get_entity(result).is_some());
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .solid_history_operation(result)
             .is_some());
         assert_eq!(
-            serde_json::to_value(app.tabs[i].scene.document.get_entity(source).unwrap()).unwrap(),
+            serde_json::to_value(app.tabs[i].scene.session.document.get_entity(source).unwrap()).unwrap(),
             original
         );
     }
@@ -123,21 +123,21 @@ mod thicken_tests {
 
         let solids = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| {
                 matches!(entity, document::EntityType::Solid3D(_)).then_some(entity.common().handle)
             })
             .collect::<Vec<_>>();
         assert_eq!(solids.len(), 1);
-        let solid = &app.tabs[i].scene.solid_models[&solids[0]];
+        let solid = &app.tabs[i].scene.models.solid_models[&solids[0]];
         assert!(ocs_solid::model::check(solid).is_empty());
         assert!(solid.edges.iter().all(|edge| edge.uses.len() == 2));
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .solid_history_operation(solids[0])
             .is_some());
-        assert!(app.tabs[i].scene.document.get_entity(source).is_some());
+        assert!(app.tabs[i].scene.session.document.get_entity(source).is_some());
     }
 }

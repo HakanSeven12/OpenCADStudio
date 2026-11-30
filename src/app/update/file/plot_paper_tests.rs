@@ -108,7 +108,7 @@ fn app_with_printer_named_sheet() -> OpenCADStudio {
     let i = app.active_tab;
     // Millimetre drawing units, so a ratio plots as written; the metre
     // case has its own test.
-    app.tabs[i].scene.document.header.insertion_units = 4;
+    app.tabs[i].scene.session.document.header.insertion_units = 4;
     let mut ps = app.tabs[i]
         .scene
         .plot_settings_for("Layout1")
@@ -287,7 +287,7 @@ fn a_metre_drawing_stores_the_millimetres_it_really_plots_per_unit() {
     // Insertion units: metres. "1:100" then plots 10 mm per drawing unit.
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .header
         .insertion_units = 6;
     let _ = app.on_plot_dialog_open();
@@ -316,7 +316,7 @@ fn metre_model_a3_layout_uses_millimetre_paper_space() {
 
     let mut app = app_with_printer_named_sheet();
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.insertion_units = 6; // Metres.
+    app.tabs[i].scene.session.document.header.insertion_units = 6; // Metres.
     let _ = app.on_plot_dialog_open();
     let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A3_(297.00_x_420.00_MM)".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::Orientation("Landscape".into()));
@@ -333,7 +333,7 @@ fn metre_model_a3_layout_uses_millimetre_paper_space() {
     let ((x0, y0), (x1, y1)) = app.tabs[i].scene.paper_limits().unwrap();
     assert!(((x1 - x0) - 420.0).abs() < 1e-9);
     assert!(((y1 - y0) - 297.0).abs() < 1e-9);
-    assert_eq!(app.tabs[i].scene.document.header.insertion_units, 6);
+    assert_eq!(app.tabs[i].scene.session.document.header.insertion_units, 6);
 }
 
 #[test]
@@ -342,7 +342,7 @@ fn metre_model_inch_page_still_uses_millimetre_paper_space() {
 
     let mut app = app_with_printer_named_sheet();
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.insertion_units = 6; // Metres.
+    app.tabs[i].scene.session.document.header.insertion_units = 6; // Metres.
     let _ = app.on_plot_dialog_open();
     let _ = app.on_plot_dlg(PlotDlgMsg::PaperUnits("Inches".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::Area("Layout".into()));
@@ -357,7 +357,7 @@ fn metre_model_inch_page_still_uses_millimetre_paper_space() {
     let ((x0, y0), (x1, y1)) = app.tabs[i].scene.paper_limits().unwrap();
     assert!(((x1 - x0) - 297.0).abs() < 1e-9);
     assert!(((y1 - y0) - 210.0).abs() < 1e-9);
-    assert_eq!(app.tabs[i].scene.document.header.insertion_units, 6);
+    assert_eq!(app.tabs[i].scene.session.document.header.insertion_units, 6);
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn border_plotted(vpb_plots: bool) -> bool {
     let scene = &mut app.tabs[i].scene;
     let mut layer = document::tables::Layer::new("VPB");
     layer.is_plottable = vpb_plots;
-    scene.document.layers.add(layer).unwrap();
+    scene.session.document.layers.add(layer).unwrap();
     let mut viewport = document::entities::Viewport::new();
     viewport.center = document::types::Vector3::new(150.0, 105.0, 0.0);
     viewport.width = 100.0;
@@ -477,7 +477,7 @@ fn border_plotted(vpb_plots: bool) -> bool {
     viewport.status = document::entities::ViewportStatusFlags::default_on();
     viewport.common.layer = "VPB".into();
     let handle = scene
-        .document
+        .session.document
         .add_entity_to_layout(
             document::EntityType::Viewport(Box::new(viewport)),
             "Layout1",
@@ -525,14 +525,14 @@ fn layout_with_margins_and_stale_limmin(
             document::objects::PaperMargin::new(margins.0, margins.1, margins.2, margins.3);
     });
     let i = app.active_tab;
-    for object in app.tabs[i].scene.document.objects.values_mut() {
+    for object in app.tabs[i].scene.session.document.objects.values_mut() {
         if let document::objects::ObjectType::Layout(layout) = object {
             if layout.name == "Layout1" {
                 layout.min_limits = (-20.0, -7.5);
             }
         }
     }
-    app.tabs[i].scene.geometry_epoch += 1;
+    app.tabs[i].scene.epochs.geometry_epoch += 1;
     app
 }
 
@@ -618,7 +618,7 @@ fn layout_sheet_origin_follows_the_paper_image_origin() {
     let mut app =
         layout_with_margins_and_stale_limmin((2.0, 3.0, 0.0, 0.0), PlotRotation::None);
     let i = app.active_tab;
-    for object in app.tabs[i].scene.document.objects.values_mut() {
+    for object in app.tabs[i].scene.session.document.objects.values_mut() {
         if let document::objects::ObjectType::Layout(layout) = object {
             if layout.name == "Layout1" {
                 layout.paper_image_origin_x = -40.0;
@@ -626,7 +626,7 @@ fn layout_sheet_origin_follows_the_paper_image_origin() {
             }
         }
     }
-    app.tabs[i].scene.geometry_epoch += 1;
+    app.tabs[i].scene.epochs.geometry_epoch += 1;
     let ((x0, y0), _) = app.tabs[i].scene.paper_limits().unwrap();
     assert!(
         (x0 - 38.0).abs() < 1e-9 && (y0 - 22.0).abs() < 1e-9,

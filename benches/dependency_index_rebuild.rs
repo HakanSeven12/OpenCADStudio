@@ -40,10 +40,10 @@ fn fixture() -> Scene {
 
     // The referenced block and its member lines, owned by the block record.
     let mut bracket = BlockRecord::new("Bracket");
-    bracket.handle = scene.document.allocate_handle();
+    bracket.handle = scene.session.document.allocate_handle();
     let bracket_handle = bracket.handle;
     scene
-        .document
+        .session.document
         .block_records
         .add(bracket)
         .expect("the block name is unique");
@@ -54,7 +54,7 @@ fn fixture() -> Scene {
         );
         line.common.owner_handle = bracket_handle;
         scene
-            .document
+            .session.document
             .add_entity(EntityType::Line(line))
             .expect("the block member is accepted");
     }
@@ -84,7 +84,7 @@ fn fixture() -> Scene {
 fn main() {
     let scene = fixture();
     assert_eq!(
-        scene.document.entities().count(),
+        scene.session.document.entities().count(),
         LINES + BLOCK_LINES + TEXTS + INSERTS,
         "the fixture entity count"
     );

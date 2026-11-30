@@ -28,7 +28,7 @@ fn style_name(entity: &EntityType) -> String {
 fn committed(app: &OpenCADStudio) -> Vec<EntityType> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| matches!(entity, EntityType::Dimension(_)))
         .cloned()
@@ -147,14 +147,14 @@ fn continue_and_baseline_previews_follow_style_inheritance() {
     let (mut app, i) = app();
     let default_style = app.tabs[i]
         .scene
-        .document
+        .session.document
         .header
         .current_dimstyle_name
         .clone();
     let mut style = document::tables::DimStyle::new("Inherit");
     style.dimlfac = 2.0;
-    app.tabs[i].scene.document.dim_styles.add(style).unwrap();
-    app.tabs[i].scene.document.header.current_dimstyle_name = "Inherit".into();
+    app.tabs[i].scene.session.document.dim_styles.add(style).unwrap();
+    app.tabs[i].scene.session.document.header.current_dimstyle_name = "Inherit".into();
     let base = place_linear(
         &mut app,
         DVec3::ZERO,
@@ -162,11 +162,11 @@ fn continue_and_baseline_previews_follow_style_inheritance() {
         DVec3::new(50.0, -20.0, 0.0),
     );
     assert_eq!(text(&app, committed(&app).last().unwrap()), "200");
-    app.tabs[i].scene.document.header.current_dimstyle_name = default_style;
+    app.tabs[i].scene.session.document.header.current_dimstyle_name = default_style;
 
     // DIMCONTINUEMODE=1 keeps the base dimension's style in the preview.
     app.dimension_continue_mode = 1;
-    app.tabs[i].scene.last_created_dimension = Some(base);
+    app.tabs[i].scene.annotation_edits.last_created_dimension = Some(base);
     let _ = app.dispatch_command("DIMCONTINUE");
     let inherited = commit_and_compare(&mut app, i, DVec3::new(250.0, 0.0, 0.0));
     assert_eq!(style_name(&inherited), "Inherit");
@@ -175,12 +175,12 @@ fn continue_and_baseline_previews_follow_style_inheritance() {
     // DIMCONTINUEMODE=0 runs the current creation defaults over the built
     // dimension instead; preview and commit must still agree.
     app.dimension_continue_mode = 0;
-    app.tabs[i].scene.last_created_dimension = Some(inherited.common().handle);
+    app.tabs[i].scene.annotation_edits.last_created_dimension = Some(inherited.common().handle);
     let _ = app.dispatch_command("DIMCONTINUE");
     commit_and_compare(&mut app, i, DVec3::new(350.0, 0.0, 0.0));
 
     app.dimension_continue_mode = 1;
-    app.tabs[i].scene.last_created_dimension = Some(base);
+    app.tabs[i].scene.annotation_edits.last_created_dimension = Some(base);
     let _ = app.dispatch_command("DIMBASELINE");
     let baseline = commit_and_compare(&mut app, i, DVec3::new(300.0, 0.0, 0.0));
     assert_eq!(style_name(&baseline), "Inherit");
@@ -248,12 +248,12 @@ fn annotative_dimension_text_follows_the_scale_once() {
     let _ = app.dispatch_command("CANNOSCALE 1:1");
     app.dimstyle_selected = app.tabs[i]
         .scene
-        .document
+        .session.document
         .header
         .current_dimstyle_name
         .clone();
     let name = app.dimstyle_selected.clone();
-    if let Some(style) = app.tabs[i].scene.document.dim_styles.get_mut(&name) {
+    if let Some(style) = app.tabs[i].scene.session.document.dim_styles.get_mut(&name) {
         style.annotative = true;
         style.dimscale = 0.0;
     }
@@ -267,7 +267,7 @@ fn annotative_dimension_text_follows_the_scale_once() {
     app.annotation_auto_scale = 4;
     let _ = app.dispatch_command("CANNOSCALE 1:2");
     let scales: Vec<_> =
-        crate::scene::annotative::object_scale_memberships(&app.tabs[i].scene.document, dimension)
+        crate::scene::annotative::object_scale_memberships(&app.tabs[i].scene.session.document, dimension)
             .into_iter()
             .map(|(name, _)| name)
             .collect();
@@ -387,7 +387,7 @@ fn region_arc_length_preview_and_commit_for_circular_arc_edges() {
 fn region_dimension_association_refreshes_after_same_topology_change() {
     use ocs_geom::geom2d::{Arc as KernelArc, Circle as KernelCircle, Curve, Line as KernelLine};
     let (mut app, i) = app();
-    app.tabs[i].scene.document.header.dimension_associativity = 2;
+    app.tabs[i].scene.session.document.header.dimension_associativity = 2;
     let initial_region = crate::scene::model::presspull_model::region_from_loops(
         &[
             vec![
@@ -700,7 +700,7 @@ fn annotative_dimension_follows_the_scale_after_metres_become_millimetres() {
     // high on a 5000 mm square.
     let (mut app, i) = app();
     let _ = app.dispatch_command("INSUNITS 4");
-    app.tabs[i].scene.document.header.current_dimstyle_name = "Annotative".into();
+    app.tabs[i].scene.session.document.header.current_dimstyle_name = "Annotative".into();
     app.dimstyle_selected = "Annotative".into();
     let _ = app.dispatch_command("CANNOSCALE 1:50");
     let dimension = place_linear(

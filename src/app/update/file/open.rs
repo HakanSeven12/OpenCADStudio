@@ -275,7 +275,7 @@ impl OpenCADStudio {
                 .unwrap_or_else(|| std::path::PathBuf::from("."));
             let mut keys: rustc_hash::FxHashSet<document::Handle> = tab
                 .scene
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .filter(|br| {
@@ -299,7 +299,7 @@ impl OpenCADStudio {
                 }
             } else {
                 let entries = crate::io::xref::collect_entries_with_prev(
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                     &base_dir,
                     tab.xref_unloaded.as_set(),
                     &tab.xref_stat_cache.0,
@@ -341,7 +341,7 @@ impl OpenCADStudio {
                 .unwrap_or_else(|| std::path::PathBuf::from("."));
             let xref_session = self.tabs[j].ifccad_session.clone();
             let infos = crate::io::xref::resolve_xrefs_for_keys_in_session(
-                &mut self.tabs[j].scene.document,
+                &mut self.tabs[j].scene.session.document,
                 &base_dir,
                 &keys,
                 xref_session.as_ref(),
@@ -351,7 +351,7 @@ impl OpenCADStudio {
             }
             // The stat cache reports the saved file as current again.
             let fresh = crate::io::xref::collect_entries_with_prev(
-                &self.tabs[j].scene.document,
+                &self.tabs[j].scene.session.document,
                 &base_dir,
                 self.tabs[j].xref_unloaded.as_set(),
                 &self.tabs[j].xref_stat_cache.0,
@@ -377,7 +377,7 @@ impl OpenCADStudio {
         path: std::path::PathBuf,
         set_current_path: bool,
     ) -> Result<(), crate::io::SaveFailure> {
-        let version = self.tabs[i].scene.document.version;
+        let version = self.tabs[i].scene.session.document.version;
         self.save_tab_synchronously_protected_as(i, path, version, set_current_path, false)
     }
 
@@ -494,7 +494,7 @@ impl OpenCADStudio {
 
         if set_current_path {
             self.tabs[i].current_path = Some(path.clone());
-            self.tabs[i].scene.document.version = version;
+            self.tabs[i].scene.session.document.version = version;
             if path_changed {
                 self.adopt_saved_path(i, &path);
             }
@@ -713,7 +713,7 @@ impl OpenCADStudio {
             !t.is_start
                 && t.current_path.is_none()
                 && !t.dirty
-                && self.tabs[self.active_tab].scene.document.entities().count() == 0
+                && self.tabs[self.active_tab].scene.session.document.entities().count() == 0
         };
         let i = if current_is_empty {
             self.active_tab
@@ -792,10 +792,10 @@ impl OpenCADStudio {
         self.tabs[i].current_path = Some(path.clone());
         #[cfg(not(target_arch = "wasm32"))]
         self.install_native_edit_guard(i, &path, opened_fingerprint);
-        self.tabs[i].scene.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
-        self.tabs[i].scene.document = doc;
+        self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
+        self.tabs[i].scene.session.document = doc;
         self.tabs[i].xref_unloaded =
-            crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.document);
+            crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.session.document);
         self.tabs[i].ifccad_alpha_acknowledged = false;
         if let Some(session) = ifccad_session.as_ref().filter(|s| s.has_blocked_entities()) {
             for (id, reason) in session.blocked_entities() {
@@ -823,17 +823,17 @@ impl OpenCADStudio {
         self.tabs[i].scene.mark_loaded_native_graph_current();
         self.tabs[i].active_layer = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_layer_name
             .clone();
         // A file saved without the built-in Standard styles (foreign
         // or damaged) gets them re-seeded so nothing dangles (#366).
-        crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.document);
+        crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.session.document);
         // Copies made by earlier releases kept their source's dimension
         // association; such a file is reported as damaged elsewhere.
         crate::scene::dimension_assoc::drop_stray_dimension_reactors(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
         );
         // Follow the file's saved current UCS from the moment it opens.
         self.tabs[i].adopt_active_ucs_from_header();
@@ -845,7 +845,7 @@ impl OpenCADStudio {
         // glyph cache if it changed so Han re-resolves to the new
         // language's font; geometry is (re)built below regardless. (#141)
         if crate::scene::text::web_font::set_cjk_lang_from_codepage(
-            &self.tabs[i].scene.document.header.code_page,
+            &self.tabs[i].scene.session.document.header.code_page,
         ) {
             crate::scene::text::ttf_glyph::clear_fallback_cache();
         }
@@ -869,12 +869,12 @@ impl OpenCADStudio {
         );
 
         // Caches were built on the background thread inside open_path().
-        self.tabs[i].scene.local_extent_max = caches.local_extent_max;
-        self.tabs[i].scene.local_center = caches.local_center;
-        self.tabs[i].scene.hatches = caches.hatches;
-        self.tabs[i].scene.images = caches.images;
-        self.tabs[i].scene.meshes = caches.meshes;
-        self.tabs[i].scene.block_meshes = caches.block_meshes;
+        self.tabs[i].scene.display_settings.local_extent_max = caches.local_extent_max;
+        self.tabs[i].scene.display_settings.local_center = caches.local_center;
+        self.tabs[i].scene.models.hatches = caches.hatches;
+        self.tabs[i].scene.models.images = caches.images;
+        self.tabs[i].scene.models.meshes = caches.meshes;
+        self.tabs[i].scene.models.block_meshes = caches.block_meshes;
         self.tabs[i].scene.caches.object_data_cache = caches.object_data;
         let prepared_geometry = caches.prepared_geometry.take();
         // Invalidate the wire cache so the new document is tessellated.
@@ -893,11 +893,11 @@ impl OpenCADStudio {
         // instead of always landing in Model.
         {
             let names = self.tabs[i].scene.layout_names();
-            let saved = crate::io::saved_active_layout(&self.tabs[i].scene.document)
+            let saved = crate::io::saved_active_layout(&self.tabs[i].scene.session.document)
                 .and_then(|n| names.iter().find(|x| x.eq_ignore_ascii_case(&n)).cloned());
-            self.tabs[i].scene.current_layout = match saved {
+            self.tabs[i].scene.session.current_layout = match saved {
                 Some(n) => n,
-                None if self.tabs[i].scene.document.header.show_model_space => "Model".to_string(),
+                None if self.tabs[i].scene.session.document.header.show_model_space => "Model".to_string(),
                 // Paper was active but no CTAB — fall back to the first
                 // paper layout (names[0] is always "Model").
                 None => names
@@ -926,7 +926,7 @@ impl OpenCADStudio {
         // not inherit the previous tab's filter, and persisted entity
         // visibility remains independent (not an isolation session).
         self.tabs[i].scene.reset_transient_visibility();
-        crate::io::linetypes::repair_document(&mut self.tabs[i].scene.document);
+        crate::io::linetypes::repair_document(&mut self.tabs[i].scene.session.document);
         self.tabs[i].properties = PropertiesPanel::empty();
         // Seed the current table / multileader style from the file's
         // header so the ✓ marks the right one (text/dim/mline come from
@@ -934,7 +934,7 @@ impl OpenCADStudio {
         // $CTABLESTYLE / $CMLEADERSTYLE; DWG leaves them at "Standard".
         self.ribbon.active_table_style = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_table_style_name
             .clone();
@@ -942,11 +942,11 @@ impl OpenCADStudio {
         self.notice_newer_autosave(i, &path);
         self.tabs[i].active_mleader_style = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_mleader_style_name
             .clone();
-        let doc_layers = self.tabs[i].scene.document.layers.clone();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
         self.tabs[i]
             .layers
@@ -969,7 +969,7 @@ impl OpenCADStudio {
         // file's active viewport state rather than a global preference.
         self.adopt_view_display(i);
         self.sync_render_mode_to_active_tile(i);
-        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         self.tabs[i].dirty = document_repaired;
         self.tabs[i].recovery_save_as_required = document_repaired;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();
@@ -1022,7 +1022,7 @@ impl OpenCADStudio {
                 // studies garbled substitute text (unless recovery already
                 // owns the modal slot).
                 let mut missing =
-                    crate::io::font_repo::missing_shx_fonts(&self.tabs[i].scene.document);
+                    crate::io::font_repo::missing_shx_fonts(&self.tabs[i].scene.session.document);
                 missing.retain(|name| {
                     !self
                         .suppressed_missing_fonts

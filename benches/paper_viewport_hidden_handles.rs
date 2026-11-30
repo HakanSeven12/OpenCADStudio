@@ -44,11 +44,11 @@ fn fixture() -> (Scene, Handle) {
     // set, so a frame's cost is the hidden-handle lookup, not tessellation.
     let mut frozen = document::tables::layer::Layer::new("HIDDEN");
     frozen.flags.frozen = true;
-    scene.document.layers.add_or_replace(frozen);
+    scene.session.document.layers.add_or_replace(frozen);
 
     // The sheet and its content viewports.
     scene
-        .document
+        .session.document
         .add_layout("Sheet")
         .expect("the layout name is unique");
     scene.set_current_layout("Sheet".to_string());
@@ -74,7 +74,7 @@ fn fixture() -> (Scene, Handle) {
     let content: Vec<Handle> = {
         let sheet = scene.current_layout_block_handle_pub();
         scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|block| block.handle == sheet)
@@ -107,7 +107,7 @@ fn fixture() -> (Scene, Handle) {
         insert.view_rep_handle = Some(vp);
         references.push(scene.add_entity(EntityType::Insert(insert)));
     }
-    scene.document.classes.add_or_update(DxfClass {
+    scene.session.document.classes.add_or_update(DxfClass {
         dxf_name: "ACIDBLOCKREFERENCE".to_string(),
         cpp_class_name: "AcDbBlockRepresentationContext".to_string(),
         application_name: "ObjectDBX Classes".to_string(),
@@ -139,7 +139,7 @@ fn fixture() -> (Scene, Handle) {
 
 fn main() {
     let (scene, first) = fixture();
-    let entities = scene.document.entities().count();
+    let entities = scene.session.document.entities().count();
     assert!(
         entities >= ENTITIES + VIEWPORTS + VIEWPORTS,
         "model lines + references + viewports"
@@ -188,7 +188,7 @@ fn main() {
     assert!(listed.iter().all(|vp| vp.frozen.is_empty()));
     assert!(listed.iter().any(|vp| vp.handle == first));
     assert_eq!(
-        scene.document.entities().count(),
+        scene.session.document.entities().count(),
         entities,
         "a frame must not add or drop entities"
     );

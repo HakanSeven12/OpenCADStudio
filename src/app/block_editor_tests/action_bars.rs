@@ -12,13 +12,13 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
     assert!(app.block_editor_preferences.action_bars);
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let parameter = actions::all_parameters(&app.tabs[i].scene.document, definition)[0].clone();
+    let parameter = actions::all_parameters(&app.tabs[i].scene.session.document, definition)[0].clone();
     let targets = members(&app);
     let mut handles = vec![];
     for kind in [Kind::Move, Kind::Scale] {
         handles.push(
             actions::create(
-                &mut app.tabs[i].scene.document,
+                &mut app.tabs[i].scene.session.document,
                 definition,
                 kind,
                 parameter.handle,
@@ -28,11 +28,11 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
             .unwrap(),
         );
     }
-    let groups = bars::groups(&app.tabs[i].scene.document, definition);
+    let groups = bars::groups(&app.tabs[i].scene.session.document, definition);
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].parameter, parameter.handle);
     assert_eq!(groups[0].entries.len(), 2);
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let local_depth = main_depth(&app);
     let _ = app.update(Message::BlockActionBarSelect(handles[0]));
@@ -64,7 +64,7 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
     let _ = app.dispatch_command("BACTIONBAR Reset");
     assert!(app.tabs[i].action_bars.hidden.is_empty());
     assert!(app.tabs[i].action_bars.offsets.is_empty());
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert_eq!(main_depth(&app), local_depth);
     let _ = app.update(Message::BlockActionBarEdit(handles[0]));
@@ -102,12 +102,12 @@ fn action_bars_at_one_anchor_are_stacked_without_overlapping() {
     let _ = app.run_command_line("BPARAMETER LINEAR 0.2,0 0.3,0 0.25,0");
     let _ = app.run_command_line("BPARAMETER LINEAR 0.2,0 0.3,0 0.25,0");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let parameters = actions::all_parameters(&app.tabs[i].scene.document, definition);
+    let parameters = actions::all_parameters(&app.tabs[i].scene.session.document, definition);
     assert_eq!(parameters.len(), 2);
     let targets = members(&app);
     for parameter in &parameters {
         actions::create(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             definition,
             Kind::Move,
             parameter.handle,
@@ -149,12 +149,12 @@ fn action_bars_near_the_bottom_edge_stack_upwards_without_overlapping() {
         let _ = app.run_command_line("BPARAMETER LINEAR 0.2,-0.19 0.3,-0.19 0.25,-0.19");
     }
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let parameters = actions::all_parameters(&app.tabs[i].scene.document, definition);
+    let parameters = actions::all_parameters(&app.tabs[i].scene.session.document, definition);
     assert_eq!(parameters.len(), 6);
     let targets = members(&app);
     for parameter in &parameters {
         actions::create(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             definition,
             Kind::Move,
             parameter.handle,
@@ -195,12 +195,12 @@ fn a_dragged_action_bar_keeps_its_place_and_the_others_make_room() {
     let _ = app.run_command_line("BPARAMETER LINEAR 0.2,0 0.3,0 0.25,0");
     let _ = app.run_command_line("BPARAMETER LINEAR 0.2,0 0.3,0 0.25,0");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let parameters = actions::all_parameters(&app.tabs[i].scene.document, definition);
+    let parameters = actions::all_parameters(&app.tabs[i].scene.session.document, definition);
     assert_eq!(parameters.len(), 2);
     let targets = members(&app);
     for parameter in &parameters {
         actions::create(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             definition,
             Kind::Move,
             parameter.handle,
@@ -256,7 +256,7 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let lookup =
-        crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)[0].0;
+        crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)[0].0;
     let _ = app.update(Message::BlockActionBarEdit(lookup));
     assert_eq!(app.active_modal, Some(ModalKind::BlockLookup));
     assert_eq!(
@@ -265,10 +265,10 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
         lookup
     );
     let _ = app.update(Message::CloseModal);
-    let parameter = actions::all_parameters(&app.tabs[i].scene.document, definition)[0].clone();
+    let parameter = actions::all_parameters(&app.tabs[i].scene.session.document, definition)[0].clone();
     let targets = members(&app);
     let action = actions::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         definition,
         Kind::Move,
         parameter.handle,
@@ -277,7 +277,7 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
     )
     .unwrap();
     let Some(document::objects::ObjectType::DynamicBlock(object)) =
-        app.tabs[i].scene.document.objects.get_mut(&action)
+        app.tabs[i].scene.session.document.objects.get_mut(&action)
     else {
         panic!()
     };
@@ -288,7 +288,7 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
         .connections
         .iter_mut()
         .for_each(|connection| connection.code = -1);
-    assert!(bars::groups(&app.tabs[i].scene.document, definition)
+    assert!(bars::groups(&app.tabs[i].scene.session.document, definition)
         .iter()
         .any(|group| group.entries.iter().any(
             |entry| entry.handle == action && matches!(entry.kind, bars::EntryKind::Orphan(_))
@@ -300,7 +300,7 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
     );
     let _ = app.update(Message::CommandEscape);
     let _ = app.dispatch_command("BEDIT_DISCARD");
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let _ = app.update(Message::BlockActionBarMove(
         parameter.handle,
         iced::Vector::new(2., 3.),
@@ -309,5 +309,5 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
     let _ = app.update(Message::BlockActionBarEdit(action));
     assert!(app.tabs[i].active_cmd.is_none());
     assert!(app.tabs[i].action_bars.offsets.is_empty());
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
 }

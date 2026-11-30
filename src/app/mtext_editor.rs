@@ -844,12 +844,12 @@ impl super::OpenCADStudio {
         // Seed attachment / line-spacing / box width from the entity being edited.
         let has_template = template.is_some();
         if let Some(h) = handle {
-            match self.tabs[self.active_tab].scene.document.get_entity(h) {
+            match self.tabs[self.active_tab].scene.session.document.get_entity(h) {
                 Some(EntityType::MText(m)) => {
                     seed_mtext_state(&mut state, m);
                     // Native fields located in the value: the text around
                     // them becomes editable, the fields stay atomic.
-                    let doc = &self.tabs[self.active_tab].scene.document;
+                    let doc = &self.tabs[self.active_tab].scene.session.document;
                     state.field_host = raw_field::FieldHost::locate(doc, h, initial);
                 }
                 Some(EntityType::MultiLeader(ml)) => {
@@ -871,7 +871,7 @@ impl super::OpenCADStudio {
             // not the "Standard" default. See #92.
             let cur_style = self.tabs[self.active_tab]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_text_style_name
                 .clone();
@@ -879,11 +879,11 @@ impl super::OpenCADStudio {
                 state.style = cur_style;
             }
         }
-        state.seed_object_values(&self.tabs[self.active_tab].scene.document);
+        state.seed_object_values(&self.tabs[self.active_tab].scene.session.document);
         // The Font field marks a missing font before the list is opened.
         state
             .font_picker
-            .refresh(&self.tabs[self.active_tab].scene.document, true);
+            .refresh(&self.tabs[self.active_tab].scene.session.document, true);
         // A rotation typed for a new text turns about the working plane's Z,
         // supported only where that is the drawing's.
         if handle.is_none() && self.tabs[self.active_tab].editing_model_space() {
@@ -896,7 +896,7 @@ impl super::OpenCADStudio {
         // Render the draft instead of the original MTEXT so the original
         // doesn't show through the translucent editor or duplicate its text.
         if let Some(h) = handle.filter(|&h| matches!(
-            self.tabs[self.active_tab].scene.document.get_entity(h), Some(EntityType::MText(_))
+            self.tabs[self.active_tab].scene.session.document.get_entity(h), Some(EntityType::MText(_))
         )) {
             state.hidden_source_tab = Some(self.tabs[self.active_tab].id);
             self.tabs[self.active_tab].scene.set_mtext_editor_hidden(Some(h));
@@ -972,7 +972,7 @@ impl super::OpenCADStudio {
         let anno = 1.0;
         let bg = self.tabs[i].scene.view_state.bg_color;
         let wires: Vec<WireModel> = tessellate::tessellate(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             ed.editing.unwrap_or(Handle::new(1)),
             &entity,
             false,
@@ -989,7 +989,7 @@ impl super::OpenCADStudio {
             true,
         );
         // Per-character boxes share the preview wires' absolute coordinate frame.
-        let boxes = crate::entities::mtext::glyph_boxes(&mt, &self.tabs[i].scene.document);
+        let boxes = crate::entities::mtext::glyph_boxes(&mt, &self.tabs[i].scene.session.document);
         if let Some(ed) = self.mtext_editor.as_mut() {
             ed.preview_wires = wires;
             ed.glyph_boxes = boxes;
@@ -1164,7 +1164,7 @@ impl super::OpenCADStudio {
     /// The face a bold run without its own font is stamped with, so the
     /// bold flag has a name to ride on and still draws the same font.
     pub(super) fn format_face(&self) -> String {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         self.mtext_editor
             .as_ref()
             .map(|ed| {
@@ -1368,7 +1368,7 @@ impl super::OpenCADStudio {
         // Effective name to stamp — never empty (so bold/italic survive
         // serialization): the picked font, or the resolved style font.
         let name: String = if default {
-            let doc = &self.tabs[self.active_tab].scene.document;
+            let doc = &self.tabs[self.active_tab].scene.session.document;
             self.mtext_editor
                 .as_ref()
                 .map(|ed| {

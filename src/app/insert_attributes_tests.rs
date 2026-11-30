@@ -64,7 +64,7 @@ pub(super) fn placed_attributes(
 ) -> Vec<(String, String)> {
     app.tabs[tab]
         .scene
-        .document
+        .session.document
         .entities()
         .find_map(|entity| match entity {
             EntityType::Insert(ins) if ins.block_name == block => Some(
@@ -214,7 +214,7 @@ fn with_the_form_off_the_placement_prompts_on_the_command_line() {
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.attribute_dialog = false;
+    app.tabs[i].scene.session.document.header.attribute_dialog = false;
     define(
         &mut app,
         i,
@@ -290,7 +290,7 @@ fn with_nothing_asked_the_placement_takes_its_defaults_and_no_form_appears() {
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.attribute_request = false;
+    app.tabs[i].scene.session.document.header.attribute_request = false;
     define(
         &mut app,
         i,
@@ -368,7 +368,7 @@ fn a_verifiable_attribute_is_asked_again_on_the_command_line() {
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.attribute_dialog = false;
+    app.tabs[i].scene.session.document.header.attribute_dialog = false;
     let mut verified = askable("TAG1", "Tag one", "100");
     verified.flags.verify = true;
     define(&mut app, i, "VERIFY_LINE", vec![verified]);

@@ -38,7 +38,7 @@ impl OpenCADStudio {
         let Some(name) = self.tabs[i].active_cmd.as_ref().map(|command| command.name()) else {
             return;
         };
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let annotative = match name {
             "TEXT" | "MTEXT" => doc
                 .text_styles
@@ -88,7 +88,7 @@ impl OpenCADStudio {
     /// A block reference was just placed: an annotative block asks for the
     /// annotation scale, once per session.
     pub(in crate::app) fn ask_annotation_scale_after_insert(&mut self, block: &str) {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         if crate::scene::annotative::block_is_annotative(doc, block) {
             self.ask_annotation_scale();
         }
@@ -106,7 +106,7 @@ impl OpenCADStudio {
         {
             return;
         }
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         ASKED.store(true, Ordering::Relaxed);
         let scales: Vec<String> = self.tabs[i]
             .scene

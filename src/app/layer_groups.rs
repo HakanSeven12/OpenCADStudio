@@ -266,7 +266,7 @@ use iced::Task;
 impl OpenCADStudio {
     /// The drawing's groups by layer name, for the Layer Manager.
     pub(in crate::app) fn layer_group_names(&self, i: usize) -> Vec<(String, Vec<String>)> {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let name_of = |handle: &Handle| {
             document
                 .layers
@@ -286,7 +286,7 @@ impl OpenCADStudio {
     }
 
     fn layer_handles(&self, i: usize, names: &[String]) -> Vec<Handle> {
-        let layers = &self.tabs[i].scene.document.layers;
+        let layers = &self.tabs[i].scene.session.document.layers;
         names
             .iter()
             .filter_map(|name| layers.get(name).map(|layer| layer.handle))
@@ -296,7 +296,7 @@ impl OpenCADStudio {
     /// Change the groups as one undo step, then show the result.
     fn edit_layer_groups(&mut self, i: usize, label: &str, edit: impl FnOnce(&mut Document)) {
         self.push_undo_snapshot(i, label);
-        edit(&mut self.tabs[i].scene.document);
+        edit(&mut self.tabs[i].scene.session.document);
         self.tabs[i].dirty = true;
         self.refresh_layer_panel();
     }
@@ -309,7 +309,7 @@ impl OpenCADStudio {
         layers: &[String],
         add: bool,
     ) {
-        let current = layer_groups(&self.tabs[i].scene.document)
+        let current = layer_groups(&self.tabs[i].scene.session.document)
             .into_iter()
             .find(|group| group.name.eq_ignore_ascii_case(name))
             .map(|group| group.layers);

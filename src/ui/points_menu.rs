@@ -1,6 +1,7 @@
 //! The civil Create Points menu: a panel at the canvas's right edge, opened
-//! from the ribbon's Create Points button. Its point creation groups fold
-//! open one at a time; under them sit the other point tools. Each entry runs
+//! from the ribbon's Create Points button. The drawing's point groups fold
+//! open above the point creation groups, which fold open one at a time;
+//! under them sit the other point tools. Each entry runs
 //! its command through [`Message::Ribbon(RibbonMsg::ToolClick)`], like a ribbon button.
 
 use iced::widget::{button, column, container, row, scrollable, text, tooltip, Space};
@@ -136,7 +137,6 @@ pub const GROUPS: &[Group] = &[
 
 /// The point tools under the groups.
 pub const TOOLS: &[Entry] = &[
-    Entry { label: "Create Point Group", icon: icon!("group"), command: "CREATEPOINTGROUP" },
     Entry { label: "Create COGO Points from Corridor", icon: icon!("corr"), command: "CREATEPOINTSFROMCORRIDOR" },
     Entry { label: "Create Blocks from COGO Points", icon: icon!("blocks"), command: "CREATEBLOCKSFROMPOINTS" },
     Entry { label: "Convert CAD Points", icon: icon!("convert"), command: "CONVERTCADPOINTS" },
@@ -179,11 +179,13 @@ pub fn is_pending(cmd: &str) -> bool {
 pub struct PointsMenu {
     pub open: bool,
     pub expanded: Option<usize>,
+    /// Whether the point group list is folded open.
+    pub groups_open: bool,
 }
 
 impl Default for PointsMenu {
     fn default() -> Self {
-        Self { open: false, expanded: Some(0) }
+        Self { open: false, expanded: Some(0), groups_open: false }
     }
 }
 
@@ -192,6 +194,8 @@ pub enum PointsMenuMsg {
     Close,
     /// Fold group `i` open, or shut it when it already is.
     Expand(usize),
+    /// Fold the point group list open or shut.
+    ToggleGroups,
 }
 
 impl PointsMenu {
@@ -201,6 +205,7 @@ impl PointsMenu {
             PointsMenuMsg::Expand(i) => {
                 self.expanded = (self.expanded != Some(i)).then_some(i);
             }
+            PointsMenuMsg::ToggleGroups => self.groups_open = !self.groups_open,
         }
     }
 }
@@ -306,6 +311,71 @@ fn group_view(i: usize, group: &'static Group, open: bool) -> Element<'static, M
     column![head, body].into()
 }
 
+/// The drawing's point groups: a fold-open list headed by a + that makes a
+/// new group. `groups` holds each group's name and point count.
+fn point_groups_view(open: bool, groups: &[(String, usize)]) -> Element<'static, Message> {
+    let title = text(label("Point Groups")).size(12);
+    // The + sits in its own square, inside the fold button; pressing it
+    // makes a new group without folding the list.
+    let add = button(text("+").size(13).font(bold()).center().width(Length::Fill).height(Length::Fill))
+        .width(Length::Fixed(18.0))
+        .height(Length::Fixed(18.0))
+        .padding(0)
+        .on_press(run("CREATEPOINTGROUP"))
+        .style(|theme: &Theme, status| {
+            let p = theme.palette();
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: hovered.then(|| Background::Color(p.background.strong.color)),
+                border: Border { color: p.background.neutral.color, width: 1.0, radius: 3.0.into() },
+                text_color: p.background.base.text,
+                ..Default::default()
+            }
+        });
+    let head = button(
+        row![
+            crate::ui::icons::semantic(icon!("group"), 18.0),
+            if open { title.font(bold()) } else { title },
+            Space::new().width(Length::Fill),
+            add,
+            crate::ui::icons::themed_secondary(if open { crate::ui::icons::TRI_DOWN } else { crate::ui::icons::TRI_RIGHT }, 10.0),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
+    .padding([5, 12])
+    .width(Length::Fill)
+    .on_press(Message::PointsMenu(PointsMenuMsg::ToggleGroups))
+    .style(row_style(open));
+    if !open {
+        return head.into();
+    }
+    let mut items = column![].spacing(1).padding([4, 0]);
+    if groups.is_empty() {
+        items = items.push(container(text(label("No point groups in the drawing")).size(12)).padding([3, 10]));
+    }
+    for (name, count) in groups {
+        items = items.push(
+            row![text(name.clone()).size(12), Space::new().width(Length::Fill), text(count.to_string()).size(11)]
+                .spacing(8)
+                .padding([3, 10]),
+        );
+    }
+    let accent = container(Space::new())
+        .width(Length::Fixed(2.0))
+        .height(Length::Fill)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().primary.base.color)),
+            ..Default::default()
+        });
+    let body = container(row![accent, container(items).padding(iced::Padding { left: 20.0, ..iced::Padding::ZERO })].height(Length::Shrink))
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().background.weakest.color)),
+            ..Default::default()
+        });
+    column![head, body].into()
+}
+
 fn tool_button(entry: &'static Entry) -> Element<'static, Message> {
     let btn = button(
         column![crate::ui::icons::semantic(entry.icon, 20.0), text(label(entry.label)).size(9).center()]
@@ -321,8 +391,9 @@ fn tool_button(entry: &'static Entry) -> Element<'static, Message> {
 }
 
 /// The menu, pinned to the canvas's right edge, its foot `bottom` above the
-/// canvas's (clear of the command line).
-pub fn view(state: &PointsMenu, bottom: f32) -> Element<'static, Message> {
+/// canvas's (clear of the command line). `groups` lists the drawing's point
+/// groups (name, point count).
+pub fn view(state: &PointsMenu, bottom: f32, groups: &[(String, usize)]) -> Element<'static, Message> {
     let close = button(crate::ui::icons::themed_secondary(crate::ui::icons::CLOSE, 12.0))
         .padding([1, 6])
         .on_press(Message::PointsMenu(PointsMenuMsg::Close))
@@ -343,9 +414,11 @@ pub fn view(state: &PointsMenu, bottom: f32) -> Element<'static, Message> {
         ..Default::default()
     });
 
-    let mut groups = column![].padding([4, 0]);
+    // The right padding keeps the rows clear of the scroll bar.
+    let mut list = column![point_groups_view(state.groups_open, groups)]
+        .padding(iced::Padding { top: 4.0, bottom: 4.0, right: 12.0, left: 0.0 });
     for (i, group) in GROUPS.iter().enumerate() {
-        groups = groups.push(group_view(i, group, state.expanded == Some(i)));
+        list = list.push(group_view(i, group, state.expanded == Some(i)));
     }
 
     let mut tools = row![].spacing(2);
@@ -357,7 +430,7 @@ pub fn view(state: &PointsMenu, bottom: f32) -> Element<'static, Message> {
         ..Default::default()
     });
 
-    let card = container(column![header, rule(), scrollable(groups).height(Length::Fill), rule(), footer])
+    let card = container(column![header, rule(), scrollable(list).height(Length::Fill), rule(), footer])
         .width(Length::Fixed(WIDTH))
         .height(Length::Fill)
         .style(|theme: &Theme| {

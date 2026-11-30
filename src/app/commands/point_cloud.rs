@@ -233,7 +233,7 @@ impl OpenCADStudio {
         }
         let mut referenced = std::collections::HashSet::new();
         for tab in &mut self.tabs {
-            let document = &tab.scene.document;
+            let document = &tab.scene.session.document;
             let mut changed = Vec::new();
             for entity in document.entities() {
                 let document::EntityType::Extended(extended) = entity else {
@@ -316,7 +316,7 @@ impl OpenCADStudio {
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
         let pending = self.begin_undo(i, label, 1, false);
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         // POINTCLOUDLOCK 1 attaches clouds locked.
         let locked = options.locked.unwrap_or_else(|| {
             crate::scene::model::point_cloud::setting("POINTCLOUDLOCK").is_some_and(|setting| {
@@ -365,7 +365,7 @@ impl OpenCADStudio {
         }));
         if let Some(cloud) = self.commit_entity_handle(entity) {
             // The reactor, owned by the cloud, tells the definition who uses it.
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             let reactor = document.allocate_handle();
             let mut object = ClassObject::new(ClassObjectData::PointCloudDefinitionReactorEx(
                 PointCloudDefinitionReactor { class_version: 1 },
@@ -436,7 +436,7 @@ mod attach_read_tests {
     fn clouds(app: &OpenCADStudio, i: usize) -> usize {
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| {
                 matches!(
@@ -756,7 +756,7 @@ mod prompt_read_tests {
         app.drive_headless_task(last).expect("the attach task");
         let clouds = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, document::EntityType::Extended(_)))
             .count();
@@ -797,7 +797,7 @@ mod display_read_tests {
     }
 
     fn cloud_data(app: &OpenCADStudio) -> document::entities::PointCloudExData {
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         document
             .entities()
             .find_map(|entity| match entity {
@@ -827,7 +827,7 @@ mod display_read_tests {
             .and_then(|file| file.set_modified(later))
             .expect("touch the scan");
         let data = cloud_data(&app);
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         // Only the first look is sure to come before the read that it
         // starts: a second look can find the cloud already read.
         assert!(
@@ -835,16 +835,16 @@ mod display_read_tests {
             "the box shows during the read"
         );
         test_wait_for_read(&path);
-        let epoch = app.tabs[app.active_tab].scene.geometry_epoch;
+        let epoch = app.tabs[app.active_tab].scene.epochs.geometry_epoch;
         let _ = app.update(Message::PointCloudRead(point_cloud::ReadDone {
             path: path.clone(),
             failure: None,
         }));
         assert_ne!(
-            app.tabs[app.active_tab].scene.geometry_epoch, epoch,
+            app.tabs[app.active_tab].scene.epochs.geometry_epoch, epoch,
             "the drawing draws the cloud again"
         );
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         assert!(!point_cloud::shows_no_points(document, &data));
         let placed = point_cloud::placed(document, &data, [255; 3], None, &[])
             .expect("the points after the read");
@@ -868,7 +868,7 @@ mod display_read_tests {
             .and_then(|file| file.set_modified(later))
             .expect("touch the scan");
         let scans = |app: &OpenCADStudio| {
-            crate::ui::window::pc_manager::clouds(&app.tabs[app.active_tab].scene.document, &[])
+            crate::ui::window::pc_manager::clouds(&app.tabs[app.active_tab].scene.session.document, &[])
                 .iter()
                 .map(|cloud| cloud.scans.len())
                 .sum::<usize>()

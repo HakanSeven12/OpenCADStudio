@@ -174,12 +174,12 @@ impl OpenCADStudio {
             .and_then(|command| command.sketch_settings());
         if let Some((sketch_type, increment, tolerance)) = settings {
             let tab = &mut self.tabs[self.active_tab];
-            let changed = tab.scene.document.header.sketch_type != sketch_type
-                || (tab.scene.document.header.sketch_increment - increment).abs() > f64::EPSILON
-                || (tab.scene.document.header.sketch_tolerance - tolerance).abs() > f64::EPSILON;
+            let changed = tab.scene.session.document.header.sketch_type != sketch_type
+                || (tab.scene.session.document.header.sketch_increment - increment).abs() > f64::EPSILON
+                || (tab.scene.session.document.header.sketch_tolerance - tolerance).abs() > f64::EPSILON;
             if changed {
                 crate::io::set_sketch_settings(
-                    &mut tab.scene.document,
+                    &mut tab.scene.session.document,
                     sketch_type,
                     increment,
                     tolerance,
@@ -220,10 +220,10 @@ impl OpenCADStudio {
         }
         if let Some((name, value)) = variable {
             let tab = &mut self.tabs[self.active_tab];
-            if crate::io::drawing_variable(&tab.scene.document, name).as_deref()
+            if crate::io::drawing_variable(&tab.scene.session.document, name).as_deref()
                 != Some(value.as_str())
             {
-                crate::io::set_drawing_variable(&mut tab.scene.document, name, &value);
+                crate::io::set_drawing_variable(&mut tab.scene.session.document, name, &value);
                 tab.dirty = true;
             }
         }
@@ -233,7 +233,7 @@ impl OpenCADStudio {
             .and_then(|command| command.mline_settings());
         if let Some((scale, justification, style_name, style_handle)) = mline_settings {
             let tab = &mut self.tabs[self.active_tab];
-            let header = &mut tab.scene.document.header;
+            let header = &mut tab.scene.session.document.header;
             let style_handle = style_handle.unwrap_or(document::Handle::NULL);
             let changed = (header.multiline_scale - scale).abs() > f64::EPSILON
                 || header.multiline_justification != justification
@@ -326,11 +326,11 @@ impl OpenCADStudio {
             && !preserve_selection
             && self.table_cell_editor.is_none()
             && self.tabs[i].active_cmd.is_none()
-            && !self.tabs[i].scene.selection_set.selected.is_empty()
+            && !self.tabs[i].scene.session.selection_set.selected.is_empty()
         {
             // Remember the working set for the "Previous" selection keyword
             // (#426) before dropping it.
-            self.tabs[i].prev_selection = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+            self.tabs[i].prev_selection = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
             self.tabs[i].scene.deselect_all();
             self.refresh_properties();
         }
@@ -366,7 +366,7 @@ impl OpenCADStudio {
         let target = if handle != document::Handle::NULL {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .and_then(|entity| match entity {
                     document::EntityType::Table(table) => Some((handle, table.clone())),
@@ -377,13 +377,13 @@ impl OpenCADStudio {
             // Iterating document.entities() visits entities in draw order;
             // taking the last match selects the table on top if they overlap.
             let mut matched = None;
-            for entity in self.tabs[i].scene.document.entities() {
+            for entity in self.tabs[i].scene.session.document.entities() {
                 if let document::EntityType::Table(table) = entity {
                     let h = table.common.handle;
                     let style = table.table_style_handle.and_then(|style_handle| {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .objects
                             .get(&style_handle)
                             .and_then(|object| match object {
@@ -404,7 +404,7 @@ impl OpenCADStudio {
         let style = table.table_style_handle.and_then(|style_handle| {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .objects
                 .get(&style_handle)
                 .and_then(|object| match object {
@@ -594,7 +594,7 @@ impl OpenCADStudio {
         let same_type = entities.len() == 1
             && self.tabs[tab]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .is_some_and(|original| {
                     std::mem::discriminant(original) == std::mem::discriminant(&entities[0])
@@ -612,7 +612,7 @@ impl OpenCADStudio {
         } else {
             let owner = self.tabs[tab]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .map(|entity| entity.common().owner_handle);
             let pieces: Vec<Handle> = entities
@@ -632,7 +632,7 @@ impl OpenCADStudio {
         };
         for &updated in &handles {
             if matches!(
-                self.tabs[tab].scene.document.get_entity(updated),
+                self.tabs[tab].scene.session.document.get_entity(updated),
                 Some(document::EntityType::Dimension(_))
             ) {
                 self.tabs[tab].scene.invalidate_dim_block_recorded(updated);
@@ -1252,7 +1252,7 @@ impl OpenCADStudio {
                 }
                 let pieces = crate::modules::draw::modify::explode::explode_entity(
                     &insert,
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 );
                 if keep_going {
                     if let Some(task) = self.handle_commit_entities(
@@ -1810,9 +1810,9 @@ impl OpenCADStudio {
         };
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .record_all_entities_for_transaction();
-        self.tabs[i].scene.document = document;
+        self.tabs[i].scene.session.document = document;
         self.tabs[i].dirty = dirty;
         self.tabs[i].selected_authoring = None;
         self.tabs[i].scene.bump_geometry();
@@ -2086,12 +2086,12 @@ impl OpenCADStudio {
         let i = self.active_tab;
         // Polylines gathered by segment (SUbobject) keep their picked
         // segments into the command the selection is handed to.
-        let segments = std::mem::take(&mut self.tabs[i].scene.selection_set.sub_segments);
+        let segments = std::mem::take(&mut self.tabs[i].scene.session.selection_set.sub_segments);
         self.tabs[i].scene.deselect_all();
         for h in &handles {
             self.tabs[i].scene.select_entity(*h, false);
         }
-        self.tabs[i].scene.selection_set.sub_segments = segments
+        self.tabs[i].scene.session.selection_set.sub_segments = segments
             .into_iter()
             .filter(|(handle, _)| handles.contains(handle))
             .collect();
@@ -2113,7 +2113,7 @@ impl OpenCADStudio {
             .strip_prefix("_DIM_SET_DIMDLI ")
             .and_then(|value| value.trim().parse::<f64>().ok())
         {
-            self.tabs[i].scene.document.header.dim_line_increment = value;
+            self.tabs[i].scene.session.document.header.dim_line_increment = value;
             self.tabs[i].dirty = true;
             if let Some(command) = self.tabs[i].active_cmd.as_ref() {
                 let (prompt, options) = (command.prompt(), command.options());
@@ -2140,7 +2140,7 @@ impl OpenCADStudio {
                 .collect();
             if let (Some(new), false) = (new, others.is_empty() || choice == 'N') {
                 let dimdli =
-                    crate::scene::creation_style::drawing_dimdli(&self.tabs[i].scene.document);
+                    crate::scene::creation_style::drawing_dimdli(&self.tabs[i].scene.session.document);
                 self.push_undo_snapshot(i, "DIM");
                 dim_edit::apply_dim_overlap(&mut self.tabs[i].scene, choice, new, &others, dimdli);
                 self.tabs[i].dirty = true;
@@ -2300,7 +2300,7 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|command| command.name() == "PEDIT")
         {
-            let entities: Vec<_> = self.tabs[i].scene.document.entities().cloned().collect();
+            let entities: Vec<_> = self.tabs[i].scene.session.document.entities().cloned().collect();
             if let Some(command) = self.tabs[i].active_cmd.as_mut() {
                 for entity in entities {
                     command.inject_picked_entity(entity);
@@ -2310,7 +2310,7 @@ impl OpenCADStudio {
         {
             let tab = &mut self.tabs[i];
             if let Some(command) = tab.active_cmd.as_mut() {
-                command.on_document_undone(&tab.scene.document);
+                command.on_document_undone(&tab.scene.session.document);
             }
         }
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
@@ -2392,13 +2392,13 @@ impl OpenCADStudio {
 
         if handle == document::Handle::NULL && self.selection_cycling == 2 {
             let mut candidates = Vec::new();
-            for entity in self.tabs[i].scene.document.entities() {
+            for entity in self.tabs[i].scene.session.document.entities() {
                 if let document::EntityType::Table(table) = entity {
                     let h = table.common.handle;
                     let style = table.table_style_handle.and_then(|style_handle| {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .objects
                             .get(&style_handle)
                             .and_then(|object| match object {
@@ -2475,7 +2475,7 @@ impl OpenCADStudio {
         handles.retain(|handle| {
             !self.tabs[i].scene.is_layer_locked(*handle)
                 && matches!(
-                    self.tabs[i].scene.document.get_entity(*handle),
+                    self.tabs[i].scene.session.document.get_entity(*handle),
                     Some(document::EntityType::MultiLeader(_))
                 )
         });
@@ -2510,7 +2510,7 @@ impl OpenCADStudio {
             .filter(|handle| {
                 !self.tabs[i].scene.is_layer_locked(*handle)
                     && matches!(
-                        self.tabs[i].scene.document.get_entity(*handle),
+                        self.tabs[i].scene.session.document.get_entity(*handle),
                         Some(document::EntityType::MultiLeader(leader))
                             if leader.content_type == document::entities::LeaderContentType::Block
                     )
@@ -2548,7 +2548,7 @@ impl OpenCADStudio {
             return;
         }
         // Single shared copy — see `clipboard::merge_table_records`.
-        clipboard::merge_table_records(&mut self.tabs[i].scene.document, deps);
+        clipboard::merge_table_records(&mut self.tabs[i].scene.session.document, deps);
     }
 
     // --- C2d handlers: constraint (thin-router targets, bodies moved verbatim) ---
@@ -2777,7 +2777,7 @@ fn apply_mleader_align(
 ) -> bool {
     use crate::modules::annotate::mleader_edit::MLeaderAlignMode as Mode;
     let leader =
-        |scene: &crate::scene::Scene, h: document::Handle| match scene.document.get_entity(h) {
+        |scene: &crate::scene::Scene, h: document::Handle| match scene.session.document.get_entity(h) {
             Some(document::EntityType::MultiLeader(ml)) => Some((**ml).clone()),
             _ => None,
         };
@@ -2884,7 +2884,7 @@ fn apply_mleader_align(
         if shift.length_squared() <= 1.0e-24 {
             continue;
         }
-        if let Some(document::EntityType::MultiLeader(ml)) = scene.document.get_entity_mut(handle) {
+        if let Some(document::EntityType::MultiLeader(ml)) = scene.session.document.get_entity_mut(handle) {
             shift_mleader_content(ml, shift);
             changed.push((handle, crate::scene::ChangeKind::Modified));
         }
@@ -2908,14 +2908,14 @@ fn apply_mleader_collect(
     let sizes: Vec<(document::Handle, glam::DVec2)> = handles
         .iter()
         .filter_map(|&h| {
-            let document::EntityType::MultiLeader(ml) = scene.document.get_entity(h)? else {
+            let document::EntityType::MultiLeader(ml) = scene.session.document.get_entity(h)? else {
                 return None;
             };
             let name = ml
                 .block_content_handle
-                .and_then(|bh| scene.document.block_records.iter().find(|b| b.handle == bh))
+                .and_then(|bh| scene.session.document.block_records.iter().find(|b| b.handle == bh))
                 .map(|b| b.name.clone())?;
-            let bounds = crate::app::helpers::block_definition_bounds(&scene.document, &name)?;
+            let bounds = crate::app::helpers::block_definition_bounds(&scene.session.document, &name)?;
             let scale = ml.context.block_content_scale;
             Some((
                 h,
@@ -2930,7 +2930,7 @@ fn apply_mleader_collect(
         return false;
     }
     let leader_source = *handles.last().unwrap_or(&sizes[0].0);
-    let arrow_lines = match scene.document.get_entity(leader_source) {
+    let arrow_lines = match scene.session.document.get_entity(leader_source) {
         Some(document::EntityType::MultiLeader(ml)) => ml
             .context
             .leader_roots
@@ -2975,7 +2975,7 @@ fn apply_mleader_collect(
     };
     let mut changed = Vec::new();
     for (index, ((handle, _), centre)) in sizes.iter().zip(&centres).enumerate() {
-        let Some(document::EntityType::MultiLeader(ml)) = scene.document.get_entity_mut(*handle)
+        let Some(document::EntityType::MultiLeader(ml)) = scene.session.document.get_entity_mut(*handle)
         else {
             continue;
         };

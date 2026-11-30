@@ -1900,6 +1900,7 @@ impl Ribbon {
         crate::ui::title_bar::Room {
             start,
             search: self.search_rest_width(),
+            window: self.win_w,
         }
     }
 

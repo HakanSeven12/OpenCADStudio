@@ -13,7 +13,7 @@ fn host(template: &str, values: &[&str]) -> (OpenCADStudio, Handle) {
     app.tabs
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = 1;
-    let doc = &mut app.tabs[1].scene.document;
+    let doc = &mut app.tabs[1].scene.session.document;
     let h = doc
         .add_entity(EntityType::MText(Box::new(MText::with_value(
             "",
@@ -33,7 +33,7 @@ fn children(values: &[&str]) -> Vec<NewField> {
         .collect()
 }
 fn value(app: &OpenCADStudio, h: Handle) -> String {
-    match app.tabs[1].scene.document.get_entity(h) {
+    match app.tabs[1].scene.session.document.get_entity(h) {
         Some(EntityType::MText(t)) => t.value.clone(),
         _ => panic!(),
     }
@@ -58,7 +58,7 @@ fn select(app: &mut OpenCADStudio, a: usize, b: usize) {
 }
 /// Every FIELD-related object except the host's container.
 fn other_field_objects(app: &OpenCADStudio, container: Handle) -> Vec<String> {
-    let doc = &app.tabs[1].scene.document;
+    let doc = &app.tabs[1].scene.session.document;
     let mut out: Vec<String> = doc
         .objects
         .iter()
@@ -71,7 +71,7 @@ fn other_field_objects(app: &OpenCADStudio, container: Handle) -> Vec<String> {
     out
 }
 fn container(app: &OpenCADStudio, h: Handle) -> (Handle, String, String) {
-    let doc = &app.tabs[1].scene.document;
+    let doc = &app.tabs[1].scene.session.document;
     let (handle, field) = doc
         .objects
         .iter()
@@ -109,7 +109,7 @@ fn text_around_a_field_is_edited_and_saved_as_the_codec_would() {
     assert_eq!(raw(&app), "xa 12y b!");
     assert!(app.mtext_commit());
     // A codec-only control: the same template set from scratch.
-    let mut control = app.tabs[1].scene.document.clone();
+    let mut control = app.tabs[1].scene.session.document.clone();
     control
         .set_text_field(h, r"xa %<\_FldIdx 0>%y b!", children(&["12"]))
         .unwrap();
@@ -183,7 +183,7 @@ fn a_key_next_to_a_field_deletes_it_whole() {
         assert_eq!(container(&app, h).1, "a  b");
         let fields = app.tabs[1]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .filter(|o| matches!(o, ObjectType::Field(_)))
@@ -254,7 +254,7 @@ fn formatting_beside_a_field_is_saved_and_over_it_is_refused() {
     assert!(app.mtext_commit());
     assert_eq!(container(&app, h).1, r"\fSimplex;{\La} %<\_FldIdx 0>% b");
     assert_eq!(
-        document::fields::field_spans(&app.tabs[1].scene.document, h, &value(&app, h)),
+        document::fields::field_spans(&app.tabs[1].scene.session.document, h, &value(&app, h)),
         Some(vec![16..18]),
         "the field is found again in the formatted text"
     );
@@ -267,7 +267,7 @@ fn an_edited_field_host_reopens_editable_after_dwg_and_dxf() {
     app.mtext_type("x");
     assert!(app.mtext_commit());
     for (ext, version) in [("dwg", DxfVersion::AC1032), ("dxf", DxfVersion::AC1032)] {
-        let bytes = crate::io::save_to_bytes(&app.tabs[1].scene.document, ext, version).unwrap();
+        let bytes = crate::io::save_to_bytes(&app.tabs[1].scene.session.document, ext, version).unwrap();
         let doc = crate::io::load_bytes(&format!("field.{ext}"), bytes).unwrap();
         let Some(EntityType::MText(t)) = doc.get_entity(h) else {
             panic!()
@@ -283,7 +283,7 @@ fn an_edited_field_host_reopens_editable_after_dwg_and_dxf() {
             .tabs
             .push(crate::app::tab_document::DocumentTab::new_drawing(1));
         reopened.active_tab = 1;
-        reopened.tabs[1].scene.document = doc.clone();
+        reopened.tabs[1].scene.session.document = doc.clone();
         reopened.open_mtext_editor(DVec3::ZERO, Some(h), &t.value, 2.5, None);
         caret(&mut reopened, 0);
         reopened.mtext_type("y");
@@ -293,7 +293,7 @@ fn an_edited_field_host_reopens_editable_after_dwg_and_dxf() {
 
 /// A drawing whose document has the custom property "Job No" = "42-7".
 fn with_job_no(app: &mut OpenCADStudio) {
-    app.tabs[1].scene.document.summary_info.custom_properties =
+    app.tabs[1].scene.session.document.summary_info.custom_properties =
         vec![("Job No".into(), "42-7".into())];
 }
 
@@ -354,7 +354,7 @@ fn a_field_inserted_at_the_caret_is_saved_between_the_texts() {
     assert_eq!(value(&app, h), "a42-7b");
     assert_eq!(container(&app, h).1, r"a%<\_FldIdx 0>%b");
     assert_eq!(
-        document::fields::field_spans(&app.tabs[1].scene.document, h, "a42-7b"),
+        document::fields::field_spans(&app.tabs[1].scene.session.document, h, "a42-7b"),
         Some(vec![1..5])
     );
 }
@@ -368,7 +368,7 @@ fn an_inserted_field_keeps_the_existing_ones_and_leaves_no_orphan() {
     insert_job_no(&mut app);
     assert_eq!(raw(&app), "a 12 b42-7");
     assert!(app.mtext_commit());
-    let doc = &app.tabs[1].scene.document;
+    let doc = &app.tabs[1].scene.session.document;
     assert_eq!(container(&app, h).1, r"a %<\_FldIdx 0>% b%<\_FldIdx 1>%");
     assert_eq!(
         document::fields::field_spans(doc, h, &value(&app, h)),
@@ -387,7 +387,7 @@ fn a_cancelled_insert_changes_nothing() {
     let count = |app: &OpenCADStudio| {
         app.tabs[1]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .filter(|o| matches!(o, ObjectType::Field(_)))
@@ -409,7 +409,7 @@ fn area_text() -> (OpenCADStudio, Handle) {
     app.tabs
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = 1;
-    let doc = &mut app.tabs[1].scene.document;
+    let doc = &mut app.tabs[1].scene.session.document;
     let mut square = document::entities::LwPolyline::new();
     for (x, y) in [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)] {
         square.add_point(document::types::Vector2::new(x, y));
@@ -467,7 +467,7 @@ fn a_double_click_on_a_field_in_the_editor_opens_its_field_dialog() {
     assert!(app.mtext_commit());
     assert_eq!(value(&app, h), "4.000 m²");
     assert_eq!(container(&app, h).1, r"%<\_FldIdx 0>% m²");
-    let doc = &app.tabs[1].scene.document;
+    let doc = &app.tabs[1].scene.session.document;
     let codes: Vec<_> = doc
         .fields
         .values()
@@ -509,7 +509,7 @@ fn a_field_just_inserted_can_be_deleted_whole() {
     assert_eq!(value(&app, h), "ab");
     let fields = app.tabs[1]
         .scene
-        .document
+        .session.document
         .objects
         .values()
         .filter(|o| matches!(o, ObjectType::Field(_)))
@@ -532,7 +532,7 @@ fn an_mtext_open_in_the_editor_hides_its_own_grips() {
     text.rectangle_width = 10.0;
     let h = app.tabs[1]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::MText(Box::new(text)))
         .unwrap();
     app.tabs[1].scene.select_entity(h, true);

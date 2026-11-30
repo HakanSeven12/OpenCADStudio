@@ -10,7 +10,7 @@ fn block_grip_count_command_and_properties_are_atomic_and_undoable() {
     let _ = app.run_command_line("BPARAMETER XY 0,0 10,10 5,5");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameter =
-        crate::scene::block_actions::all_parameters(&app.tabs[i].scene.document, definition)[0]
+        crate::scene::block_actions::all_parameters(&app.tabs[i].scene.session.document, definition)[0]
             .handle;
     app.tabs[i].selected_authoring = Some(parameter);
     app.refresh_properties();
@@ -20,21 +20,21 @@ fn block_grip_count_command_and_properties_are_atomic_and_undoable() {
         .iter()
         .flat_map(|s| &s.props)
         .any(|p| p.field == "authoring_grip_count"));
-    let initial = app.tabs[i].scene.document.clone();
+    let initial = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.run_command_line("BGRIPSET 4");
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, parameter),
+        config::count(&app.tabs[i].scene.session.document, definition, parameter),
         Some(4)
     );
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
-    let changed = app.tabs[i].scene.document.clone();
+    let changed = app.tabs[i].scene.session.document.clone();
     let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_grip_count",
         value: "3".into(),
     }));
     let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_grip_count")));
-    assert_eq!(app.tabs[i].scene.document, changed);
+    assert_eq!(app.tabs[i].scene.session.document, changed);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_grip_count",
@@ -42,28 +42,28 @@ fn block_grip_count_command_and_properties_are_atomic_and_undoable() {
     }));
     let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_grip_count")));
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, parameter),
+        config::count(&app.tabs[i].scene.session.document, definition, parameter),
         Some(0)
     );
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
     app.undo_steps(2);
-    assert_eq!(app.tabs[i].scene.document.objects, initial.objects);
+    assert_eq!(app.tabs[i].scene.session.document.objects, initial.objects);
     app.redo_steps(2);
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, parameter),
+        config::count(&app.tabs[i].scene.session.document, definition, parameter),
         Some(0)
     );
     let _ = app.dispatch_command("BGRIPSET");
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let _ = app.update(Message::CommandEscape);
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     let _ = app.run_command_line("BGRIPSET R");
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     let _ = app.dispatch_command("BEDIT_DISCARD");
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let _ = app.dispatch_command("BGRIPSET");
     assert!(app.tabs[i].active_cmd.is_none());
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
 }
 
 #[test]
@@ -75,27 +75,27 @@ fn block_grip_count_command_rejects_stale_native_snapshot() {
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameter =
-        crate::scene::block_actions::all_parameters(&app.tabs[i].scene.document, definition)[0]
+        crate::scene::block_actions::all_parameters(&app.tabs[i].scene.session.document, definition)[0]
             .handle;
     let mut command = crate::modules::block_editor::grip_set::GripSetCommand::new(
         app.tabs[i].id,
         definition,
-        &app.tabs[i].scene.document,
+        &app.tabs[i].scene.session.document,
         Some(parameter),
     )
     .unwrap();
     let result = command.on_text_input("2").unwrap();
     crate::scene::block_grips::config::set(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         definition,
         parameter,
         Some(0),
     )
     .unwrap();
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.set_block_parameter_grips(result);
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
 }
 
@@ -107,7 +107,7 @@ fn block_grip_count_hides_and_restores_native_visibility_grip_after_save() {
     let _ = app.run_command_line("BPARAMETER VISIBILITY 3,4");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameter =
-        crate::scene::block_visibility::parameter(&app.tabs[i].scene.document, definition)
+        crate::scene::block_visibility::parameter(&app.tabs[i].scene.session.document, definition)
             .unwrap()
             .handle;
     for desired in [0, 1] {
@@ -115,7 +115,7 @@ fn block_grip_count_hides_and_restores_native_visibility_grip_after_save() {
         let _ = app.run_command_line(&format!("BGRIPSET {desired}"));
         assert_eq!(
             crate::scene::block_grips::config::count(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 definition,
                 parameter
             ),
@@ -149,10 +149,10 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
             .unwrap()
             .br_handle;
         let parameter =
-            actions::all_parameters(&app.tabs[source].scene.document, definition)[0].handle;
+            actions::all_parameters(&app.tabs[source].scene.session.document, definition)[0].handle;
         let targets = members(&app);
         actions::create(
-            &mut app.tabs[source].scene.document,
+            &mut app.tabs[source].scene.session.document,
             definition,
             actions::Kind::Move,
             parameter,
@@ -162,7 +162,7 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
         .unwrap();
         app.tabs[source].selected_authoring = Some(parameter);
         app.refresh_properties();
-        let parameter_before = app.tabs[source].scene.document.objects[&parameter].clone();
+        let parameter_before = app.tabs[source].scene.session.document.objects[&parameter].clone();
         let depth = app.tabs[source].history.undo_stack.len();
         for (field, value) in [
             ("authoring_display_grip_end_x", "20+5"),
@@ -175,25 +175,25 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
             let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
         }
         assert_eq!(
-            app.tabs[source].scene.document.objects[&parameter],
+            app.tabs[source].scene.session.document.objects[&parameter],
             parameter_before
         );
         assert_eq!(
-            config::locations(&app.tabs[source].scene.document, definition, parameter).unwrap()[0]
+            config::locations(&app.tabs[source].scene.session.document, definition, parameter).unwrap()[0]
                 .point,
             Vector3::new(25., 7., 0.)
         );
         assert_eq!(app.tabs[source].history.undo_stack.len(), depth + 2);
-        let before = app.tabs[source].scene.document.clone();
+        let before = app.tabs[source].scene.session.document.clone();
         let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_display_grip_end_y",
             value: "NaN".into(),
         }));
         let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_display_grip_end_y")));
-        assert_eq!(app.tabs[source].scene.document, before);
+        assert_eq!(app.tabs[source].scene.session.document, before);
         app.undo_steps(2);
         assert_eq!(
-            config::locations(&app.tabs[source].scene.document, definition, parameter).unwrap()[0]
+            config::locations(&app.tabs[source].scene.session.document, definition, parameter).unwrap()[0]
                 .point,
             Vector3::new(10., 0., 0.)
         );
@@ -210,7 +210,7 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
             .as_ref()
             .map(|test| test.insert)
             .unwrap_or(reference);
-        let EntityType::Insert(native) = app.tabs[i].scene.document.get_entity_mut(insert).unwrap()
+        let EntityType::Insert(native) = app.tabs[i].scene.session.document.get_entity_mut(insert).unwrap()
         else {
             panic!()
         };
@@ -225,7 +225,7 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
         app.tabs[i].selected_grip_handles.clear();
         app.refresh_test_action_grips([0.; 3]);
         let id = crate::scene::block_grips::runtime::id(
-            actions::all_parameters(&app.tabs[i].scene.document, definition)[0].id,
+            actions::all_parameters(&app.tabs[i].scene.session.document, definition)[0].id,
             1,
         )
         .unwrap();
@@ -236,14 +236,14 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
             .unwrap()
             .world;
         assert!(displayed.distance(DVec3::new(86., 250., 0.)) < 1e-8);
-        let grip = config::locations(&app.tabs[i].scene.document, definition, parameter).unwrap()
+        let grip = config::locations(&app.tabs[i].scene.session.document, definition, parameter).unwrap()
             [0]
         .handle;
-        let grip_before = app.tabs[i].scene.document.objects[&grip].clone();
+        let grip_before = app.tabs[i].scene.session.document.objects[&grip].clone();
         assert!(app.start_test_action_grip(insert, id));
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let _ = app.update(Message::CommandEscape);
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         app.tabs[i].scene.select_entity(insert, true);
         app.tabs[i].selected_handle = Some(insert);
         assert!(app.start_test_action_grip(insert, id));
@@ -253,31 +253,31 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
             .unwrap()
             .on_point(DVec3::new(86., 260., 0.));
         let _ = app.handle_block_action_result(result);
-        let p = actions::all_parameters(&app.tabs[i].scene.document, definition).remove(0);
+        let p = actions::all_parameters(&app.tabs[i].scene.session.document, definition).remove(0);
         let value = if testing {
-            actions::value(&app.tabs[i].scene.document, &p)
+            actions::value(&app.tabs[i].scene.session.document, &p)
         } else {
-            actions::instance::value(&app.tabs[i].scene.document, insert, &p)
+            actions::instance::value(&app.tabs[i].scene.session.document, insert, &p)
         }
         .unwrap();
         assert!(
             matches!(value, actions::Value::Point(point) if point.distance(DVec3::new(15.,0.,0.)) < 1e-8)
         );
-        assert_eq!(app.tabs[i].scene.document.objects[&grip], grip_before);
-        let EntityType::Insert(native) = app.tabs[i].scene.document.get_entity(insert).unwrap()
+        assert_eq!(app.tabs[i].scene.session.document.objects[&grip], grip_before);
+        let EntityType::Insert(native) = app.tabs[i].scene.session.document.get_entity(insert).unwrap()
         else {
             panic!()
         };
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get(&native.block_name)
             .unwrap()
             .entity_handles
             .iter()
             .find_map(
-                |handle| match app.tabs[i].scene.document.get_entity(*handle) {
+                |handle| match app.tabs[i].scene.session.document.get_entity(*handle) {
                     Some(EntityType::Line(line)) => Some(line),
                     _ => None,
                 },

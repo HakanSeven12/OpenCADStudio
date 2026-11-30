@@ -18,7 +18,7 @@ impl OpenCADStudio {
 
         // If the camera moved since we last synced, write it back to
         // the document and mark the file dirty.
-        let gen = self.tabs[i].scene.camera_generation;
+        let gen = self.tabs[i].scene.epochs.camera_generation;
         if gen != self.tabs[i].last_synced_camera_gen {
             self.tabs[i].last_synced_camera_gen = gen;
             if self.tabs[i].active_block_edit.is_some() {
@@ -26,7 +26,7 @@ impl OpenCADStudio {
                 if let Some(session) = self.tabs[i].active_block_edit_session_mut() {
                     session.editor_camera = camera;
                 }
-            } else if self.tabs[i].scene.active_viewport.is_some() {
+            } else if self.tabs[i].scene.session.active_viewport.is_some() {
                 // Floating-viewport navigation writes its camera straight to
                 // the viewport entity. Syncing the separate main camera here
                 // can overwrite the saved Model/Paper view with a camera that
@@ -159,15 +159,15 @@ impl OpenCADStudio {
         // the full canvas in model space, or of the active
         // viewport's screen rectangle in a paper layout.
         let i = self.active_tab;
-        if self.tabs[i].scene.active_viewport != expected_viewport
-            || (expected_viewport.is_none() && self.tabs[i].scene.current_layout != "Model")
+        if self.tabs[i].scene.session.active_viewport != expected_viewport
+            || (expected_viewport.is_none() && self.tabs[i].scene.session.current_layout != "Model")
         {
             return Task::none();
         }
         let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
         let (ox, oy) = match self.tabs[i]
             .scene
-            .active_viewport
+            .session.active_viewport
             .and_then(|h| self.tabs[i].scene.viewport_screen_rect(h, (vw, vh)))
         {
             Some(rect) => (
@@ -195,7 +195,7 @@ impl OpenCADStudio {
         // since that's where the cube is actually drawn.
         let tile = match self.tabs[i]
             .scene
-            .active_viewport
+            .session.active_viewport
             .and_then(|h| self.tabs[i].scene.viewport_screen_rect(h, (vw, vh)))
         {
             Some(rect) => rect,
@@ -438,7 +438,7 @@ impl OpenCADStudio {
                 .active_cmd
                 .as_ref()
                 .is_some_and(|cmd| cmd.selection_forces_add());
-        let selected = tab.scene.selection_set.selected.contains(&handle);
+        let selected = tab.scene.session.selection_set.selected.contains(&handle);
         let remove = remove || (shift && (add || selected));
         let replace = !add && !shift && !remove;
         if tab
@@ -477,7 +477,7 @@ impl OpenCADStudio {
             let grouped = scene.handles_expanded_for_selectable_groups(handles);
             let (removed, added): (Vec<_>, Vec<_>) = grouped
                 .into_iter()
-                .partition(|handle| scene.selection_set.selected.contains(handle));
+                .partition(|handle| scene.session.selection_set.selected.contains(handle));
             scene.deselect_entities(&removed);
             scene.select_entities(&added);
             self.last_pick = None;

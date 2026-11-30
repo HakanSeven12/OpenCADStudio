@@ -5,9 +5,9 @@
   "about": "Scope of the coverage goal: production lines of the files in these layers (scripts/arch_check.py), minus generated files and these paths (a folder ends with a slash; anything else is one exact file).",
   "layers": [0, 1, 2, 3, 4],
   "exclude": [
-   {"path": "src/scene/pipeline/", "why": "GPU rendering: needs a graphics device, which unit tests do not have."},
-   {"path": "src/scene/view/render.rs", "why": "GPU rendering: needs a graphics device, which unit tests do not have."},
-   {"path": "src/gpu_backend.rs", "why": "Graphics backend selection: needs a graphics device."}
+   {"path": "crates/ocs_render/src/scene/pipeline/", "why": "GPU rendering: needs a graphics device, which unit tests do not have."},
+   {"path": "crates/ocs_render/src/scene/view/render.rs", "why": "GPU rendering: needs a graphics device, which unit tests do not have."},
+   {"path": "crates/ocs_render/src/gpu_backend.rs", "why": "Graphics backend selection: needs a graphics device."}
   ]
  },
  "measures": [

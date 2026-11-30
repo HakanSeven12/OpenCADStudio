@@ -25,7 +25,7 @@ impl OpenCADStudio {
         let ask = |app: &mut Self| {
             let current = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .header
                 .current_table_style_name
                 .clone();
@@ -43,7 +43,7 @@ impl OpenCADStudio {
         }
         let style = self.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {

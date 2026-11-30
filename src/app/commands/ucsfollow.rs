@@ -29,8 +29,8 @@ impl OpenCADStudio {
             Some("0" | "1") => {
                 let next = value == Some("1");
                 if next
-                    && self.tabs[i].scene.current_layout != "Model"
-                    && self.tabs[i].scene.active_viewport.is_none()
+                    && self.tabs[i].scene.session.current_layout != "Model"
+                    && self.tabs[i].scene.session.active_viewport.is_none()
                 {
                     self.command_line.push_error(
                         crate::t!(
@@ -134,17 +134,17 @@ mod tests {
             .add_entity(document::EntityType::Viewport(Box::new(
                 document::entities::Viewport::new(),
             )));
-        app.tabs[i].scene.active_viewport = Some(first);
+        app.tabs[i].scene.session.active_viewport = Some(first);
         let _ = app.run_command_line("UCSFOLLOW 1");
         assert!(app.tabs[i].scene.ucs_follow());
-        app.tabs[i].scene.active_viewport = Some(second);
+        app.tabs[i].scene.session.active_viewport = Some(second);
         assert!(!app.tabs[i].scene.ucs_follow());
-        app.tabs[i].scene.active_viewport = None;
+        app.tabs[i].scene.session.active_viewport = None;
         assert!(!app.tabs[i].scene.ucs_follow());
-        app.tabs[i].scene.current_layout = "Layout1".into();
+        app.tabs[i].scene.session.current_layout = "Layout1".into();
         let _ = app.run_command_line("UCSFOLLOW 1");
         assert!(!app.tabs[i].scene.ucs_follow());
-        app.tabs[i].scene.active_viewport = Some(first);
+        app.tabs[i].scene.session.active_viewport = Some(first);
         assert!(app.tabs[i].scene.ucs_follow());
     }
 

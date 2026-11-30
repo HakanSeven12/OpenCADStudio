@@ -32,7 +32,7 @@ impl OpenCADStudio {
             point: Point::new(cursor.x - tile.x, cursor.y - tile.y),
             tile_size: (tile.width, tile.height),
             tab: i,
-            camera_generation: self.tabs[i].scene.camera_generation,
+            camera_generation: self.tabs[i].scene.epochs.camera_generation,
         });
     }
 
@@ -75,9 +75,9 @@ impl OpenCADStudio {
     /// viewport's view, or the model camera about the selection or the
     /// surface at the view centre.
     pub(in crate::app) fn orbit_active_view(&mut self, i: usize, dx: f32, dy: f32) {
-        if self.tabs[i].scene.active_viewport.is_some() {
+        if self.tabs[i].scene.session.active_viewport.is_some() {
             self.tabs[i].scene.orbit_active_viewport(dx, dy);
-        } else if self.tabs[i].scene.current_layout == "Model" {
+        } else if self.tabs[i].scene.session.current_layout == "Model" {
             let scene = &self.tabs[i].scene;
             let (vw, vh) = scene.selection.borrow().view.vp_size;
             let bounds = scene.active_model_tile_bounds(vw, vh);
@@ -94,7 +94,7 @@ impl OpenCADStudio {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.tabs[i].scene.prepare_projected_interaction();
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
     }
 
     /// Apply the user's scroll navigation preference to either delta unit.
@@ -205,12 +205,12 @@ impl OpenCADStudio {
         let bounds = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
         // A display-locked viewport keeps its scale: navigating inside it
         // pans the sheet instead.
-        if self.tabs[i].scene.active_viewport.is_some() && !self.tabs[i].scene.navigation_locked() {
+        if self.tabs[i].scene.session.active_viewport.is_some() && !self.tabs[i].scene.navigation_locked() {
             self.tabs[i].scene.pan_active_viewport(dx, dy, bounds);
             // Bump so the GPU re-uploads the viewport's re-culled wire set —
             // otherwise newly-revealed lines stay invisible until MSPACE is
             // exited.
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
         } else {
             // `bounds` is the active tile; pan by its height so the point
             // under the cursor tracks correctly.
@@ -219,7 +219,7 @@ impl OpenCADStudio {
                 .view_state.camera
                 .borrow_mut()
                 .pan_screen(dx, dy, bounds.height);
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
             // Keep an in-progress box selection pinned to the drawing as the
             // view pans under it (#234).
             self.reproject_box_anchor(i, vw, vh);
@@ -246,7 +246,7 @@ impl OpenCADStudio {
             width: vw,
             height: vh,
         };
-        if self.tabs[i].scene.active_viewport.is_some() && !self.tabs[i].scene.navigation_locked() {
+        if self.tabs[i].scene.session.active_viewport.is_some() && !self.tabs[i].scene.navigation_locked() {
             // In MSPACE: zoom the active viewport's model-space view,
             // keeping the model point under the cursor stationary. A
             // display-locked viewport keeps its scale, so the sheet zooms.
@@ -261,7 +261,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.zoom_active_viewport(s, cursor_paper);
             // Bump so the GPU re-uploads the viewport's re-culled wire
             // set after zooming inside it.
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
         } else {
             // Model space: zoom about the cursor within the active
             // tile so the point under it stays put in that pane.
@@ -283,7 +283,7 @@ impl OpenCADStudio {
                 cam.zoom(s);
             }
             drop(cam);
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
             // Keep an in-progress box selection pinned to the drawing
             // as the view zooms under it (#234).
             self.reproject_box_anchor(i, vw, vh);
@@ -413,8 +413,8 @@ impl OpenCADStudio {
             return self.table_editor_click(self.cursor_pos);
         }
         let i = self.active_tab;
-        if self.tabs[i].scene.active_viewport != expected_viewport
-            || (expected_viewport.is_none() && self.tabs[i].scene.current_layout != "Model")
+        if self.tabs[i].scene.session.active_viewport != expected_viewport
+            || (expected_viewport.is_none() && self.tabs[i].scene.session.current_layout != "Model")
         {
             return Task::none();
         }
@@ -427,7 +427,7 @@ impl OpenCADStudio {
         // picks line up with the gizmo.
         let (cx, cy, w, h) = match self.tabs[i]
             .scene
-            .active_viewport
+            .session.active_viewport
             .and_then(|hndl| self.tabs[i].scene.viewport_screen_rect(hndl, (vw, vh)))
         {
             Some(rect) => (
@@ -529,7 +529,7 @@ impl OpenCADStudio {
         // and matches the turntable orbit; snap_to_direction preserves an
         // intentional upside-down sense by sign-flipping only.
         let is_face = matches!(region, scene::CubeRegion::Face(_));
-        if self.tabs[i].scene.active_viewport.is_some() {
+        if self.tabs[i].scene.session.active_viewport.is_some() {
             if is_face {
                 self.tabs[i]
                     .scene
@@ -550,7 +550,7 @@ impl OpenCADStudio {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.tabs[i].scene.prepare_projected_interaction();
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
         if cube {
             self.command_line
                 .push_output(crate::tf!("View: {}", crate::t!(region.label())).as_ref());
@@ -583,13 +583,13 @@ impl OpenCADStudio {
         // O(N) settled pick. The camera generation moved since the cursor
         // came to rest: restart the rest clock on the new view and pick
         // only once that has settled too (#3339).
-        if self.tabs[i].scene.camera_generation != dwell.camera_generation {
+        if self.tabs[i].scene.epochs.camera_generation != dwell.camera_generation {
             self.hover_dwell = Some(crate::app::HoverDwell {
                 last_move_at: Instant::now(),
                 point: dwell.point,
                 tile_size: dwell.tile_size,
                 tab: dwell.tab,
-                camera_generation: self.tabs[i].scene.camera_generation,
+                camera_generation: self.tabs[i].scene.epochs.camera_generation,
             });
             return Task::none();
         }
@@ -605,8 +605,8 @@ impl OpenCADStudio {
                 pick.tab == i
                     && pick.point == dwell.point
                     && pick.move_seq == self.hover_move_seq
-                    && pick.geometry_epoch == self.tabs[i].scene.geometry_epoch
-                    && pick.camera_generation == self.tabs[i].scene.camera_generation
+                    && pick.geometry_epoch == self.tabs[i].scene.epochs.geometry_epoch
+                    && pick.camera_generation == self.tabs[i].scene.epochs.camera_generation
                     && pick.selection_preview == self.model_space.selection_preview
                     && pick.pick_box == self.pick_box
             });
@@ -623,7 +623,7 @@ impl OpenCADStudio {
                         point: dwell.point,
                         tile_size: dwell.tile_size,
                         tab: dwell.tab,
-                        camera_generation: self.tabs[dwell.tab].scene.camera_generation,
+                        camera_generation: self.tabs[dwell.tab].scene.epochs.camera_generation,
                     });
                 } else {
                     self.hover_dwell = None;
@@ -712,7 +712,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                scene.document.header.lineweight_display,
+                scene.session.document.header.lineweight_display,
                 crate::ui::overlay::pick_box_aperture_px(self.pick_box),
             )
             .into_iter()
@@ -735,7 +735,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                self.tabs[i].scene.document.header.lineweight_display,
+                self.tabs[i].scene.session.document.header.lineweight_display,
                 crate::ui::overlay::pick_box_aperture_px(self.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
@@ -818,7 +818,7 @@ impl OpenCADStudio {
             let point = surface_point.unwrap_or(hover_world);
             let is_solid = hovered.is_some_and(|handle| {
                 matches!(
-                    self.tabs[i].scene.document.get_entity(handle),
+                    self.tabs[i].scene.session.document.get_entity(handle),
                     Some(document::EntityType::Solid3D(_)),
                 )
             });
@@ -832,7 +832,7 @@ impl OpenCADStudio {
             }
             let handles = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter_map(|entity| {
                     matches!(entity, document::EntityType::Solid3D(_))
@@ -886,8 +886,8 @@ impl OpenCADStudio {
             tab: i,
             point: p,
             move_seq: self.hover_move_seq,
-            geometry_epoch: self.tabs[i].scene.geometry_epoch,
-            camera_generation: self.tabs[i].scene.camera_generation,
+            geometry_epoch: self.tabs[i].scene.epochs.geometry_epoch,
+            camera_generation: self.tabs[i].scene.epochs.camera_generation,
             selection_preview: self.model_space.selection_preview,
             pick_box: self.pick_box,
         });
@@ -908,7 +908,7 @@ impl OpenCADStudio {
                 point: dwell.point,
                 tile_size: dwell.tile_size,
                 tab: dwell.tab,
-                camera_generation: self.tabs[i].scene.camera_generation,
+                camera_generation: self.tabs[i].scene.epochs.camera_generation,
             });
         } else {
             self.hover_dwell = None;
@@ -924,7 +924,7 @@ impl OpenCADStudio {
             crate::perf_record!(
                 "[perf] hover-dwell        {:>7.1}ms wires={} hit={}",
                 hover_ms,
-                self.tabs[i].scene.last_tess_wires.get(),
+                self.tabs[i].scene.tessellation.last_tess_wires.get(),
                 hovered.is_some(),
             );
         }

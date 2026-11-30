@@ -681,7 +681,7 @@ impl OpenCADStudio {
                     Some(session) => (
                         session.br_handle,
                         crate::scene::block_parameters_manager::rows(
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             session.br_handle,
                         ),
                     ),
@@ -700,17 +700,17 @@ impl OpenCADStudio {
             }
             crate::ui::dock::PanelId::ToolPalettes => crate::ui::window::tool_palettes::view(
                 &self.tool_palettes,
-                &tab.scene.document,
-                &tab.scene.selection_set.selected,
+                &tab.scene.session.document,
+                &tab.scene.session.selection_set.selected,
                 width,
                 chrome,
             ),
             crate::ui::dock::PanelId::ExternalReferences => {
                 self.xref_manager
-                    .view(width, chrome, tab.xref_missing, &tab.scene.document)
+                    .view(width, chrome, tab.xref_missing, &tab.scene.session.document)
             }
             crate::ui::dock::PanelId::Browser => crate::ui::window::browser::view(
-                &tab.scene.document,
+                &tab.scene.session.document,
                 tab.sketch_session
                     .as_ref()
                     .map(|session| session.name.as_str()),
@@ -729,9 +729,9 @@ impl OpenCADStudio {
             crate::ui::dock::PanelId::Count => crate::ui::window::count_palette::view(
                 &self.count_palette,
                 tab.count.as_ref(),
-                &tab.scene.document,
+                &tab.scene.session.document,
                 tab.id,
-                tab.scene.geometry_epoch,
+                tab.scene.epochs.geometry_epoch,
                 width,
                 chrome,
             ),
@@ -743,7 +743,7 @@ impl OpenCADStudio {
             ),
             crate::ui::dock::PanelId::PointCloudManager => crate::ui::window::pc_manager::view(
                 &self.pc_manager,
-                &tab.scene.document,
+                &tab.scene.session.document,
                 &tab.scene.selected_handles_in_order(),
                 width,
                 chrome,
@@ -757,8 +757,8 @@ impl OpenCADStudio {
             crate::ui::dock::PanelId::Layers => {
                 let active_vp = tab
                     .scene
-                    .active_viewport
-                    .filter(|_| tab.scene.current_layout != "Model");
+                    .session.active_viewport
+                    .filter(|_| tab.scene.session.current_layout != "Model");
                 tab.layers.view_panel(
                     self.layer_name_col_w,
                     &self.layer_col_w,

@@ -983,6 +983,10 @@ impl<'a> FormulaParser<'a> {
 
 pub fn evaluate_table_formula(table: &Table, expression: &str) -> Option<String> {
     let body = expression.trim().strip_prefix('=')?.trim();
+    // A formula that read a deleted cell shows the error a spreadsheet shows.
+    if body.contains("#REF!") {
+        return Some("#REF!".to_string());
+    }
     if let Some((row, column)) = table_cell_reference(body) {
         return table
             .cell(row, column)
@@ -1095,6 +1099,16 @@ pub fn content_display_value(
     content: &document::entities::table::CellContent,
 ) -> String {
     if let Some(handle) = content.field_handle {
+        // A formula that read a deleted cell shows the error a spreadsheet
+        // shows, not "####".
+        let broken = document.fields.values().any(|field| {
+            (field.handle == handle || field.owner == handle)
+                && field.evaluator == "AcExpr"
+                && field.code.contains("#REF!")
+        });
+        if broken {
+            return "#REF!".to_string();
+        }
         if let Some(value) =
             crate::entities::field::cell_text(document, handle, table.common.handle)
         {
@@ -1125,6 +1139,19 @@ pub fn typed_formula_to_field(
     row: usize,
     column: usize,
 ) -> bool {
+    typed_formula_to_field_with_format(document, table, row, column, None)
+}
+
+/// `typed_formula_to_field` with a number format kept after the formula
+/// (`\f "%lu2%pr3"`, from `cell_formula_format`): the field shows its
+/// value in that format, as the formula it replaces did.
+pub fn typed_formula_to_field_with_format(
+    document: &mut document::Document,
+    table: document::Handle,
+    row: usize,
+    column: usize,
+    format: Option<&str>,
+) -> bool {
     let Some(document::EntityType::Table(source)) = document.get_entity(table) else {
         return false;
     };
@@ -1147,7 +1174,14 @@ pub fn typed_formula_to_field(
     let Some(shown) = evaluate_table_formula(source, &raw) else {
         return false;
     };
-    let code = format!("\\AcExpr ({body})");
+    let (code, shown) = match format.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(format) => {
+            let code = format!("\\AcExpr ({body}) {format}");
+            let formatted = crate::entities::field::evaluate(document, &code, &[], Some(table));
+            (code, formatted.unwrap_or(shown))
+        }
+        None => (format!("\\AcExpr ({body})"), shown),
+    };
     document
         .set_table_cell_field(
             table,
@@ -1159,15 +1193,14 @@ pub fn typed_formula_to_field(
         .is_some()
 }
 
-/// The formula a formula-field cell holds, as typed ("=A1+C1"): the cell's
-/// only content is a field whose one child is `\AcExpr (body)`. `None` for
-/// any other cell, a nested or mixed field included.
-pub fn cell_formula_text(
+/// A formula cell's formula ("=A1+C1") and the text after it (its number
+/// format, or empty).
+fn cell_formula_parts(
     document: &document::Document,
     table: &Table,
     row: usize,
     column: usize,
-) -> Option<String> {
+) -> Option<(String, String)> {
     let [content] = table.cell(row, column)?.contents.as_slice() else {
         return None;
     };
@@ -1186,18 +1219,66 @@ pub fn cell_formula_text(
         };
         current = field(*child)?;
     }
-    let body = current
-        .code
-        .trim()
-        .strip_prefix("\\AcExpr")?
-        .trim()
-        .strip_prefix('(')?
-        .strip_suffix(')')?
-        .trim();
-    if body.is_empty() || body.contains("%<") || !current.child_fields.is_empty() {
+    let (body, tail) = split_expression_code(&current.code)?;
+    // After the formula only a number format may follow (`\f "%lu2%pr3"`,
+    // as the reference and the Field dialog write it).
+    if body.is_empty()
+        || body.contains("%<")
+        || !current.child_fields.is_empty()
+        || !(tail.is_empty() || tail.starts_with("\\f"))
+    {
         return None;
     }
-    Some(format!("={body}"))
+    Some((format!("={body}"), tail.to_string()))
+}
+
+/// The formula a formula-field cell holds, as typed ("=A1+C1"): the cell's
+/// only content is a field whose one child is `\AcExpr (body)`, a number
+/// format after it allowed. `None` for any other cell, a nested or mixed
+/// field included.
+pub fn cell_formula_text(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Option<String> {
+    cell_formula_parts(document, table, row, column).map(|(formula, _)| formula)
+}
+
+/// The number format after a formula cell's formula (`\f "%lu2%pr3"`), so
+/// an edit of the formula keeps it. `None` when the cell has none.
+pub fn cell_formula_format(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Option<String> {
+    cell_formula_parts(document, table, row, column)
+        .map(|(_, format)| format)
+        .filter(|format| !format.is_empty())
+}
+
+/// `\AcExpr (body) tail` split into the body, which may hold parentheses
+/// of its own (`Sum(B4:G4)`), and what follows its closing parenthesis.
+fn split_expression_code(code: &str) -> Option<(&str, &str)> {
+    let rest = code.trim().strip_prefix("\\AcExpr")?.trim_start();
+    if !rest.starts_with('(') {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (offset, ch) in rest.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((rest[1..offset].trim(), rest[offset + 1..].trim()));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Rewrite a formula cell's picture text to its computed value: the picture
@@ -5741,6 +5822,92 @@ mod tests {
         assert_eq!(column_letters(702), "AAA");
     }
 
+    /// A row or column inserted or deleted moves the references of the
+    /// table's formulas as a spreadsheet does: a reference follows its cell,
+    /// a range follows the rows inside it, a deleted cell becomes #REF!.
+    #[test]
+    fn a_formula_keeps_its_cells_across_an_inserted_or_deleted_row_or_column() {
+        use TableLineEdit::*;
+        let remap = remap_formula_references;
+        // D5 is row 4, column 3.
+        let above = InsertRows { at: 4, count: 1 };
+        assert_eq!(remap("=(D5*515)/1000", above), "=(D6*515)/1000");
+        assert_eq!(
+            remap("=(D5*515)/1000", InsertRows { at: 5, count: 2 }),
+            "=(D5*515)/1000"
+        );
+        assert_eq!(remap("=D5+D3", InsertRows { at: 3, count: 2 }), "=D7+D3");
+        assert_eq!(remap("=D5*2", DeleteRows { first: 4, last: 4 }), "=#REF!*2");
+        assert_eq!(remap("=D5*2", DeleteRows { first: 1, last: 2 }), "=D3*2");
+        // A range grows with a row inserted inside it, moves with one above
+        // it and shrinks to the cells that are left.
+        assert_eq!(
+            remap("=SUM(A2:A5)", InsertRows { at: 2, count: 1 }),
+            "=SUM(A2:A6)"
+        );
+        assert_eq!(
+            remap("=SUM(A2:A5)", InsertRows { at: 1, count: 1 }),
+            "=SUM(A3:A6)"
+        );
+        assert_eq!(
+            remap("=SUM(A2:A5)", DeleteRows { first: 1, last: 2 }),
+            "=SUM(A2:A3)"
+        );
+        assert_eq!(
+            remap("=SUM(A2:A5)", DeleteRows { first: 0, last: 1 }),
+            "=SUM(A1:A3)"
+        );
+        assert_eq!(
+            remap("=SUM(A2:A5)", DeleteRows { first: 3, last: 5 }),
+            "=SUM(A2:A3)"
+        );
+        assert_eq!(
+            remap("=SUM(A2:A3)+1", DeleteRows { first: 1, last: 2 }),
+            "=SUM(#REF!)+1"
+        );
+        // Columns.
+        assert_eq!(remap("=B1+C1", InsertColumns { at: 1, count: 1 }), "=C1+D1");
+        assert_eq!(
+            remap("=B1+C1", DeleteColumns { first: 2, last: 2 }),
+            "=B1+#REF!"
+        );
+        assert_eq!(
+            remap("=AVERAGE(A1:C1)", DeleteColumns { first: 0, last: 0 }),
+            "=AVERAGE(A1:B1)"
+        );
+        // A row edit leaves the columns alone, and function names stay.
+        assert_eq!(
+            remap("=ATAN2(A1,B1)", InsertColumns { at: 0, count: 1 }),
+            "=ATAN2(B1,C1)"
+        );
+        assert_eq!(
+            remap("=SUM(B1:B2)", InsertRows { at: 5, count: 1 }),
+            "=SUM(B1:B2)"
+        );
+        // A field's code: only the expression moves, not its format.
+        assert_eq!(
+            remap_expression_code(r#"\AcExpr (D5*515/1000) \f "%lu2%pr2""#, above).as_deref(),
+            Some(r#"\AcExpr (D6*515/1000) \f "%lu2%pr2""#)
+        );
+        assert_eq!(remap_expression_code(r"\AcVar Date", above), None);
+        // A field nested in the formula stays a field; only the cell moves.
+        assert_eq!(
+            remap_expression_code(
+                r"\AcExpr ((B5*%<\_FldIdx 0>%)/1000)",
+                InsertColumns { at: 1, count: 1 }
+            )
+            .as_deref(),
+            Some(r"\AcExpr ((C5*%<\_FldIdx 0>%)/1000)")
+        );
+        assert_eq!(
+            remap(
+                r"=(B5*%<\AcVar CustomDP.P_W1>%)/1000",
+                InsertColumns { at: 1, count: 1 }
+            ),
+            r"=(C5*%<\AcVar CustomDP.P_W1>%)/1000"
+        );
+    }
+
     #[test]
     fn formula_range_evaluation_is_bounded_by_the_table() {
         let table = sample_table();
@@ -6075,7 +6242,15 @@ pub fn commit_fill_fields(
             .cell(row, column)
             .is_some_and(|cell| cell.text_value().trim_start().starts_with('='));
         if typed_formula {
-            changed |= typed_formula_to_field(document, handle, row, column);
+            // A filled formula keeps the number format of the cell it came from.
+            let format = cell_formula_format(document, table, source_row, source_column);
+            changed |= typed_formula_to_field_with_format(
+                document,
+                handle,
+                row,
+                column,
+                format.as_deref(),
+            );
             continue;
         }
         let Some(container) = table
@@ -6183,6 +6358,260 @@ fn column_letters(mut column: usize) -> String {
         column = column / 26 - 1;
     }
     letters.iter().rev().collect()
+}
+
+/// A row or column insert or delete, as the references in a table's
+/// formulas see it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableLineEdit {
+    InsertRows { at: usize, count: usize },
+    DeleteRows { first: usize, last: usize },
+    InsertColumns { at: usize, count: usize },
+    DeleteColumns { first: usize, last: usize },
+}
+
+impl TableLineEdit {
+    fn is_rows(self) -> bool {
+        matches!(self, Self::InsertRows { .. } | Self::DeleteRows { .. })
+    }
+
+    /// Where row or column `index` (whichever the edit is about) is after
+    /// the edit: `None` when it was deleted.
+    fn map(self, index: usize) -> Option<usize> {
+        match self {
+            Self::InsertRows { at, count } | Self::InsertColumns { at, count } => {
+                Some(if index >= at { index + count } else { index })
+            }
+            Self::DeleteRows { first, last } | Self::DeleteColumns { first, last } => {
+                if index < first {
+                    Some(index)
+                } else if index <= last {
+                    None
+                } else {
+                    Some(index - (last - first + 1))
+                }
+            }
+        }
+    }
+
+    /// The span `lo..=hi` of a range after the edit: deleted rows or columns
+    /// drop out of it, and `None` when all of them were deleted.
+    fn map_span(self, lo: usize, hi: usize) -> Option<(usize, usize)> {
+        match self {
+            Self::DeleteRows { first, last } | Self::DeleteColumns { first, last } => {
+                let gone = last - first + 1;
+                let start = if lo < first {
+                    lo
+                } else if lo <= last {
+                    first
+                } else {
+                    lo - gone
+                };
+                if hi < first {
+                    Some((start, hi))
+                } else if hi > last {
+                    Some((start, hi - gone))
+                } else if lo < first {
+                    Some((start, first - 1))
+                } else {
+                    None
+                }
+            }
+            _ => Some((self.map(lo)?, self.map(hi)?)),
+        }
+    }
+}
+
+/// A formula after a row or column insert or delete, as a spreadsheet keeps
+/// it: each cell reference follows its cell, a range grows or shrinks with
+/// the rows or columns inside it, and a reference to a deleted cell (a
+/// range all of whose cells were deleted) becomes `#REF!`.
+pub fn remap_formula_references(formula: &str, edit: TableLineEdit) -> String {
+    let chars: Vec<char> = formula.chars().collect();
+    // A cell reference starting at `start`: where it ends and its cell.
+    let reference_at = |start: usize| -> Option<(usize, (usize, usize))> {
+        if !chars.get(start)?.is_ascii_alphabetic() {
+            return None;
+        }
+        if start > 0 {
+            let before = chars[start - 1];
+            if before.is_ascii_alphanumeric() || before == '_' || before == '.' {
+                return None;
+            }
+        }
+        let mut end = start;
+        while end < chars.len() && chars[end].is_ascii_alphanumeric() {
+            end += 1;
+        }
+        let word: String = chars[start..end].iter().collect();
+        let letters = word.chars().take_while(char::is_ascii_alphabetic).count();
+        let is_reference = letters <= 3
+            && letters < word.len()
+            && word[letters..].chars().all(|ch| ch.is_ascii_digit())
+            // a function name such as LOG10( is not a cell
+            && chars.get(end) != Some(&'(');
+        is_reference
+            .then(|| table_cell_reference(&word))
+            .flatten()
+            .map(|cell| (end, cell))
+    };
+    let cell_text =
+        |(row, column): (usize, usize)| format!("{}{}", column_letters(column), row + 1);
+    let mut out = String::with_capacity(formula.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let Some((end, first)) = reference_at(index) else {
+            // A word that is no reference is copied whole, so that its tail
+            // ("SUM2X") is not read as one.
+            let mut next = index + 1;
+            if chars[index].is_ascii_alphanumeric() || chars[index] == '_' {
+                while next < chars.len()
+                    && (chars[next].is_ascii_alphanumeric() || chars[next] == '_')
+                {
+                    next += 1;
+                }
+            }
+            out.extend(&chars[index..next]);
+            index = next;
+            continue;
+        };
+        let range = (chars.get(end) == Some(&':'))
+            .then(|| reference_at(end + 1))
+            .flatten();
+        match range {
+            Some((range_end, last)) => {
+                let (rows, columns) = (
+                    (first.0.min(last.0), first.0.max(last.0)),
+                    (first.1.min(last.1), first.1.max(last.1)),
+                );
+                let moved = if edit.is_rows() {
+                    edit.map_span(rows.0, rows.1).map(|rows| (rows, columns))
+                } else {
+                    edit.map_span(columns.0, columns.1)
+                        .map(|columns| (rows, columns))
+                };
+                match moved {
+                    Some((rows, columns)) => {
+                        out.push_str(&cell_text((rows.0, columns.0)));
+                        out.push(':');
+                        out.push_str(&cell_text((rows.1, columns.1)));
+                    }
+                    None => out.push_str("#REF!"),
+                }
+                index = range_end;
+            }
+            None => {
+                let (row, column) = first;
+                let moved = if edit.is_rows() {
+                    edit.map(row).map(|row| (row, column))
+                } else {
+                    edit.map(column).map(|column| (row, column))
+                };
+                match moved {
+                    Some(cell) => out.push_str(&cell_text(cell)),
+                    None => out.push_str("#REF!"),
+                }
+                index = end;
+            }
+        }
+    }
+    out
+}
+
+/// A formula field's code (`\AcExpr (D5*515/1000)`, possibly followed by a
+/// format) with the references of its expression remapped; `None` when the
+/// code holds no expression.
+fn remap_expression_code(code: &str, edit: TableLineEdit) -> Option<String> {
+    let start = code.find("\\AcExpr")? + "\\AcExpr".len();
+    let open = start + code[start..].find('(')?;
+    let mut depth = 0usize;
+    let mut close = None;
+    for (offset, ch) in code[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    Some(format!(
+        "{}{}{}",
+        &code[..=open],
+        remap_formula_references(&code[open + 1..close], edit),
+        &code[close..]
+    ))
+}
+
+/// After a row or column insert or delete made to table `table`: every
+/// formula of the table (a formula field or a typed "=A1+B1") reads the same
+/// cells it read before, and a formula that read a deleted cell reads
+/// `#REF!`, as in a spreadsheet. Returns whether a formula changed.
+pub fn remap_table_formulas(
+    document: &mut document::Document,
+    table: document::Handle,
+    edit: TableLineEdit,
+) -> bool {
+    use document::objects::ObjectType;
+    let Some(document::EntityType::Table(source)) = document.get_entity(table) else {
+        return false;
+    };
+    let containers: std::collections::HashSet<document::Handle> = source
+        .rows
+        .iter()
+        .flat_map(|row| &row.cells)
+        .flat_map(|cell| &cell.contents)
+        .filter_map(|content| content.field_handle)
+        .collect();
+    let expressions: Vec<(document::Handle, String)> = document
+        .fields
+        .values()
+        .filter(|field| {
+            field.evaluator == "AcExpr"
+                && (containers.contains(&field.owner) || containers.contains(&field.handle))
+        })
+        .filter_map(|field| {
+            let code = remap_expression_code(&field.code, edit)?;
+            (code != field.code).then(|| (field.handle, code))
+        })
+        .collect();
+    let mut changed = !expressions.is_empty();
+    // The field is in both stores: the one fields are evaluated from and the
+    // object that is saved.
+    for (handle, code) in expressions {
+        if let Some(field) = document.fields.get_mut(&handle) {
+            field.code = code.clone();
+        }
+        if let Some(ObjectType::Field(field)) = document.objects.get_mut(&handle) {
+            field.code = code;
+        }
+    }
+    if let Some(document::EntityType::Table(target)) = document.get_entity_mut(table) {
+        for content in target
+            .rows
+            .iter_mut()
+            .flat_map(|row| &mut row.cells)
+            .flat_map(|cell| &mut cell.contents)
+            .filter(|content| content.field_handle.is_none())
+        {
+            let raw = format_cell_value(&content.value);
+            if !raw.trim_start().starts_with('=') {
+                continue;
+            }
+            let moved = remap_formula_references(&raw, edit);
+            if moved != raw {
+                content.value.text = moved.clone();
+                content.value.formatted_value = moved;
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 
 fn apply_cell_grip_with(

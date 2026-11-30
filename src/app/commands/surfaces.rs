@@ -93,7 +93,7 @@ impl OpenCADStudio {
     /// CREATESURFACE: the Create Surface window with the measured defaults.
     pub(in crate::app) fn open_create_surface(&mut self, purpose: Purpose) {
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let mut styles = surface_styles(doc);
         // A drawing without surface styles gets the standard one with its
         // first surface (handle 0 here).
@@ -147,7 +147,7 @@ impl OpenCADStudio {
     /// groups by site.
     pub(in crate::app) fn start_detached_grading_surface(&mut self) {
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let mut sites: Vec<(String, Vec<(String, u64)>)> = Vec::new();
         for (h, o) in &doc.objects {
             let Some(c3d::GradingGroupRecord::Group(g)) = arch(o).and_then(|a| a.grading_group()) else { continue };
@@ -169,7 +169,7 @@ impl OpenCADStudio {
     /// (measured messages for a drawing without corridors or surfaces).
     pub(in crate::app) fn start_corridor_extract(&mut self) {
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let corridors: Vec<Handle> = doc.entities().filter(|e| arch_entity(e).is_some_and(|a| a.dxf_name == "AECC_CORRIDOR")).map(|e| e.common().handle).collect();
         if corridors.is_empty() {
             self.command_line.push_error(&crate::t!("There are no corridors in the current drawing."));
@@ -273,7 +273,7 @@ impl OpenCADStudio {
             }
             M::LayerCancel => w.into_iter().for_each(|w| w.layer_step = None),
             M::OpenLayerList => {
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let mut layers: Vec<(String, iced::Color)> = doc
                     .layers
                     .iter()
@@ -465,7 +465,7 @@ impl OpenCADStudio {
     /// The name the template gives: the lowest counter from the starting
     /// number, in steps of the increment, that names no surface yet.
     fn next_surface_name(&self, w: &CreateSurfaceWindow) -> String {
-        let taken: Vec<String> = surfaces(&self.tabs[self.active_tab].scene.document).into_iter().map(|s| s.0).collect();
+        let taken: Vec<String> = surfaces(&self.tabs[self.active_tab].scene.session.document).into_iter().map(|s| s.0).collect();
         if !w.name.contains(NEXT_COUNTER) {
             return w.name.clone();
         }
@@ -475,7 +475,7 @@ impl OpenCADStudio {
     /// The layer `name` (made when missing, as the application makes the
     /// object layer); `false` when it cannot be made.
     fn ensure_layer(&mut self, i: usize, name: &str) -> bool {
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         if doc.layers.get(name).is_some() {
             return true;
         }
@@ -525,7 +525,7 @@ impl OpenCADStudio {
         let source = match w.purpose {
             Purpose::Create => None,
             Purpose::Detach(group) => {
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let surface = doc
                     .objects
                     .get(&Handle::new(group))
@@ -549,7 +549,7 @@ impl OpenCADStudio {
         if !self.ensure_layer(i, &layer) {
             return fail(self, crate::t!("The layer cannot be made.").into_owned());
         }
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         let made = match &source {
             Some(s) => c3d::add_tin_surface_copy(doc, &props, s),
             None => c3d::add_tin_surface_with_properties(doc, &props, &[], false),
@@ -587,7 +587,7 @@ impl OpenCADStudio {
             self.command_line.push_error(&crate::t!("The drawing must be saved before this command can be used."));
             return;
         }
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let surfaces: Vec<(String, u64)> = doc
             .entities()
             .filter_map(|e| arch_entity(e).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").map(|a| (surface_name(a), e.common().handle.value())))
@@ -648,7 +648,7 @@ impl OpenCADStudio {
             }
         };
         let (Some(source), Some((polygon, _))) = (w.source.and_then(|k| w.surfaces.get(k)), w.area.as_ref()) else { return Task::none() };
-        let Some(tin) = self.tabs[i].scene.document.get_entity(Handle::new(source.1)).and_then(arch_entity).and_then(|a| a.tin_surface()) else {
+        let Some(tin) = self.tabs[i].scene.session.document.get_entity(Handle::new(source.1)).and_then(arch_entity).and_then(|a| a.tin_surface()) else {
             fail(self, crate::t!("Error creating surface").into_owned());
             return Task::none();
         };
@@ -680,7 +680,7 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 self.push_undo_snapshot(j, "CREATECROPSURFACE");
-                match add_cropped(&mut self.tabs[j].scene.document, &w.name, &w.description, &definitions) {
+                match add_cropped(&mut self.tabs[j].scene.session.document, &w.name, &w.description, &definitions) {
                     Ok(h) => {
                         self.tabs[j].dirty = true;
                         self.tabs[j].scene.bump_entities(&[(h, ChangeKind::Added)]);
@@ -733,7 +733,7 @@ impl OpenCADStudio {
             }
         }
         self.push_undo_snapshot(i, "CREATECROPSURFACE");
-        match add_cropped(&mut self.tabs[i].scene.document, &name, &description, &definitions) {
+        match add_cropped(&mut self.tabs[i].scene.session.document, &name, &description, &definitions) {
             Ok(h) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
@@ -753,7 +753,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "CORRIDOREXTRACTSURFACES");
         let mut changes = Vec::new();
         for (name, _, style, _, source) in picked {
-            let doc = &self.tabs[i].scene.document;
+            let doc = &self.tabs[i].scene.session.document;
             let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
             let new_name = numbered(&name, &taken);
             let tin = doc.get_entity(Handle::new(source)).and_then(arch_entity).and_then(|a| a.tin_surface()).filter(|t| !t.triangles.is_empty());
@@ -767,7 +767,7 @@ impl OpenCADStudio {
                 continue;
             }
             let props = c3d::SurfaceProperties { name: new_name.clone(), description: String::new(), style, layer: Some(layer.into()) };
-            match c3d::add_tin_surface_copy(&mut self.tabs[i].scene.document, &props, &tin) {
+            match c3d::add_tin_surface_copy(&mut self.tabs[i].scene.session.document, &props, &tin) {
                 Ok(h) => {
                     changes.push((h, ChangeKind::Added));
                     self.command_line.push_output(&crate::tf!("Surface '{}' created.", new_name));

@@ -614,6 +614,7 @@ fn handle_host_request(
         HostRequest::UndoStep { .. } => HostResponse::UndoStep(None),
         HostRequest::ListTools => HostResponse::Tools(Vec::new()),
         HostRequest::GetRibbonTabs => HostResponse::RibbonTabs(Vec::new()),
+        HostRequest::GetRibbonTitle => HostResponse::Text(String::new()),
         HostRequest::CallTool { .. } => {
             HostResponse::Error("AI tools require the V4 protocol".to_string())
         }
@@ -895,6 +896,20 @@ fn handle_host_request_v4(
                 })) {
                     Ok(tabs) => HostResponse::RibbonTabs(tabs.iter().map(Into::into).collect()),
                     Err(_) => HostResponse::Error("plugin ribbon_tabs() panicked".to_string()),
+                },
+            )
+        }
+        // API v34 gate: older plugins keep their manifest name on the tab.
+        HostRequest::GetRibbonTitle => {
+            if api_version < 34 {
+                return Some(HostResponse::Text(String::new()));
+            }
+            Some(
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    plugin.ribbon().title().to_string()
+                })) {
+                    Ok(title) => HostResponse::Text(title),
+                    Err(_) => HostResponse::Error("plugin ribbon() panicked".to_string()),
                 },
             )
         }

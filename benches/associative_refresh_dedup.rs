@@ -92,7 +92,7 @@ fn build_scene() -> (Scene, Vec<Handle>, Vec<Handle>) {
 
 fn main() {
     let (mut scene, sources, carriers) = build_scene();
-    let entities = scene.document.entities().count();
+    let entities = scene.session.document.entities().count();
     assert_eq!(
         entities,
         CARRIERS * 3,
@@ -104,9 +104,9 @@ fn main() {
         .collect();
 
     let bump = |scene: &mut Scene| {
-        let before = scene.geometry_epoch;
+        let before = scene.epochs.geometry_epoch;
         scene.bump_entities(black_box(&changes));
-        scene.geometry_epoch - before
+        scene.epochs.geometry_epoch - before
     };
     for _ in 0..WARMUP {
         black_box(bump(&mut scene));
@@ -129,7 +129,7 @@ fn main() {
 
     let mut verified = 0usize;
     for (index, handle) in carriers.iter().enumerate() {
-        let Some(EntityType::Line(line)) = scene.document.get_entity(*handle) else {
+        let Some(EntityType::Line(line)) = scene.session.document.get_entity(*handle) else {
             panic!("carrier {index} is not a line");
         };
         let y = index as f64 * 20.0 + 5.0;
@@ -142,7 +142,7 @@ fn main() {
         );
         verified += 1;
     }
-    assert_eq!(scene.document.entities().count(), entities);
+    assert_eq!(scene.session.document.entities().count(), entities);
 
     println!(
         "associative_refresh_dedup: {CARRIERS} carriers, {} changed sources, {verified} midlines \

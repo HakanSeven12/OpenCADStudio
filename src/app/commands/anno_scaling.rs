@@ -379,7 +379,7 @@ impl OpenCADStudio {
 
     fn anno_current_scale(&mut self, i: usize) -> Option<(String, Handle)> {
         let handle = self.tabs[i].scene.creation_annotation_scale_handle()?;
-        let name = match self.tabs[i].scene.document.objects.get(&handle) {
+        let name = match self.tabs[i].scene.session.document.objects.get(&handle) {
             Some(document::objects::ObjectType::Scale(scale)) => scale.name.clone(),
             _ => return None,
         };
@@ -398,7 +398,7 @@ impl OpenCADStudio {
     }
 
     fn anno_annotative(&self, i: usize, handles: &[Handle]) -> Vec<Handle> {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         handles
             .iter()
             .copied()
@@ -428,7 +428,7 @@ impl OpenCADStudio {
             .copied()
             .filter(|handle| {
                 !crate::scene::annotative::object_scale_memberships(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     *handle,
                 )
                 .iter()
@@ -439,7 +439,7 @@ impl OpenCADStudio {
             self.anno_snapshot(i, label, session);
             for handle in &missing {
                 crate::scene::annotative::create_annotation_context(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     *handle,
                     scale,
                 );
@@ -480,7 +480,7 @@ impl OpenCADStudio {
         let mut cannot = 0usize;
         for handle in &targets {
             let memberships = crate::scene::annotative::object_scale_memberships(
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 *handle,
             );
             let has = memberships.iter().any(|(_, member)| *member == scale);
@@ -506,7 +506,7 @@ impl OpenCADStudio {
             self.anno_snapshot(i, label, session);
             for (handle, scale) in &removals {
                 crate::scene::annotative::remove_annotation_context_for_scale(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     *handle,
                     *scale,
                 );
@@ -554,7 +554,7 @@ impl OpenCADStudio {
                 continue;
             }
             let current = crate::scene::annotative::object_scale_memberships(
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 handle,
             );
             let add: Vec<String> = names
@@ -583,7 +583,7 @@ impl OpenCADStudio {
             for name in add {
                 if let Some(scale) = self.tabs[i].scene.scale_handle_ensuring(name) {
                     crate::scene::annotative::create_annotation_context(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         *handle,
                         scale,
                     );
@@ -591,7 +591,7 @@ impl OpenCADStudio {
             }
             for scale in remove {
                 crate::scene::annotative::remove_annotation_context_for_scale(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     *handle,
                     *scale,
                 );
@@ -636,7 +636,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter(|handle| {
                 crate::scene::annotative::object_scale_memberships(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     *handle,
                 )
                 .iter()
@@ -664,7 +664,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter(|handle| {
                 crate::scene::annotative::object_scale_memberships(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     *handle,
                 )
                 .len()
@@ -676,7 +676,7 @@ impl OpenCADStudio {
             let mut changed = Vec::new();
             for handle in reset {
                 if crate::scene::annotative::reset_annotation_context_positions(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     handle,
                     scale,
                 ) {
@@ -702,15 +702,15 @@ impl OpenCADStudio {
                 doc.get_entity(*handle)
                     .is_some_and(|entity| crate::scene::annotative::is_annotative(doc, entity))
             };
-            let before = self.tabs[i].scene.document.get_entity(*handle).cloned();
-            let was_annotative = annotative(&self.tabs[i].scene.document);
+            let before = self.tabs[i].scene.session.document.get_entity(*handle).cloned();
+            let was_annotative = annotative(&self.tabs[i].scene.session.document);
             if crate::scene::annotative::update_entity_from_annotation_style(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 *handle,
                 scale,
                 paper_to_model,
-            ) && (self.tabs[i].scene.document.get_entity(*handle) != before.as_ref()
-                || annotative(&self.tabs[i].scene.document) != was_annotative)
+            ) && (self.tabs[i].scene.session.document.get_entity(*handle) != before.as_ref()
+                || annotative(&self.tabs[i].scene.session.document) != was_annotative)
             {
                 changed.push(*handle);
             }
@@ -903,7 +903,7 @@ impl OpenCADStudio {
                     } else {
                         let scene = &mut self.tabs[i].scene;
                         scene.scale_object_handle(text).and_then(|handle| {
-                            match scene.document.objects.get(&handle) {
+                            match scene.session.document.objects.get(&handle) {
                                 Some(document::objects::ObjectType::Scale(scale)) => {
                                     Some((scale.name.clone(), handle))
                                 }
@@ -1010,7 +1010,7 @@ impl OpenCADStudio {
                         .scene
                         .scale_object_handle(text)
                         .and_then(|handle| {
-                            match self.tabs[i].scene.document.objects.get(&handle) {
+                            match self.tabs[i].scene.session.document.objects.get(&handle) {
                                 Some(document::objects::ObjectType::Scale(scale)) => {
                                     Some(scale.name.clone())
                                 }
@@ -1084,7 +1084,7 @@ impl OpenCADStudio {
 
     /// The scales the objects carry, in the drawing's list order.
     fn anno_object_scale_rows(&self, i: usize, handles: &[Handle]) -> Vec<(String, f64, f64)> {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let mut names: Vec<String> = Vec::new();
         for handle in handles {
             for (name, _) in crate::scene::annotative::object_scale_memberships(document, *handle) {
@@ -1103,7 +1103,7 @@ impl OpenCADStudio {
     pub(crate) fn anno_scale_referenced(&self, i: usize, name: &str) -> bool {
         let scene = &self.tabs[i].scene;
         scene
-            .document
+            .session.document
             .header
             .current_annotation_scale
             .eq_ignore_ascii_case(name)
@@ -1115,7 +1115,7 @@ impl OpenCADStudio {
         let value = value.map(str::trim).filter(|value| !value.is_empty());
         match name {
             "CANNOSCALEVALUE" => {
-                let current = self.tabs[i].scene.document.header.annotation_scale_value;
+                let current = self.tabs[i].scene.session.document.header.annotation_scale_value;
                 self.command_line
                     .push_output(&crate::tf!("CANNOSCALEVALUE = {current:.9} (read only)"));
             }
@@ -1123,7 +1123,7 @@ impl OpenCADStudio {
                 None => {
                     let current = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_annotation_scale
                         .clone();

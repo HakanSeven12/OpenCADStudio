@@ -119,18 +119,6 @@ impl QuadTarget {
     }
 }
 
-impl QuadUi {
-    /// Open the quad collapsed at `anchor` for `mode`.
-    pub fn open(anchor: Point, mode: QuadMode) -> Self {
-        Self {
-            anchor,
-            mode,
-            expanded: false,
-            active_tab: 0,
-        }
-    }
-}
-
 /// What a quad interaction produces; translated into app messages by the
 /// quad's pick router (mirrors `on_context_menu_pick`).
 #[derive(Debug, Clone, PartialEq)]

@@ -7,13 +7,13 @@ use crate::scene::Scene;
 /// Sync the model-space annotation scale into its named drawing variable and
 /// numeric header mirror before a save.
 pub(in crate::app) fn sync_annotation_scale_header(scene: &mut Scene) {
-    let anno = scene.annotation_scale;
+    let anno = scene.display_settings.annotation_scale;
     let value = if anno.abs() > 1e-9 {
         1.0 / anno as f64
     } else {
         1.0
     };
-    let current = scene.document.header.current_annotation_scale.clone();
+    let current = scene.session.document.header.current_annotation_scale.clone();
     let current_matches = scene.scale_list().into_iter().any(|(name, factor, _)| {
         name.eq_ignore_ascii_case(&current) && (factor - anno).abs() < 0.001 * anno.max(0.001)
     });
@@ -27,13 +27,13 @@ pub(in crate::app) fn sync_annotation_scale_header(scene: &mut Scene) {
             .map(|(name, _, _)| name)
             .unwrap_or_else(|| format_annotation_scale_name(anno))
     };
-    let hdr = &mut scene.document.header;
+    let hdr = &mut scene.session.document.header;
     hdr.current_annotation_scale = name.clone();
     hdr.annotation_scale_value = value;
     // The UI can display a fallback scale list for a drawing without SCALE
     // objects. Materialize the selected scale before saving its reference.
     let _ = scene.current_annotation_scale_handle();
-    crate::io::set_drawing_variable(&mut scene.document, "CANNOSCALE", &name);
+    crate::io::set_drawing_variable(&mut scene.session.document, "CANNOSCALE", &name);
 }
 
 /// Format an annotation-scale multiplier as a ratio name: 50.0 -> "1:50",

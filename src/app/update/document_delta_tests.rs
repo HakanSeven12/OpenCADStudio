@@ -125,7 +125,7 @@ fn document_delta_built_in_line_create_dispatches_added() {
     // message boundary (the boundary publisher runs at the end of update()).
     app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
     let i = tab(&app);
-    let epoch = app.tabs[i].scene.geometry_epoch;
+    let epoch = app.tabs[i].scene.epochs.geometry_epoch;
 
     let log = dispatch_log();
     let deltas = parse_boundary_deltas(&log);
@@ -356,7 +356,7 @@ fn document_delta_plugin_writes_report_equivalent_deltas() {
     );
 
     // update_entity → ~1 (the same handle, modified).
-    let Some(EntityType::Line(mut moved)) = app.tabs[i].scene.document.get_entity(handle).cloned()
+    let Some(EntityType::Line(mut moved)) = app.tabs[i].scene.session.document.get_entity(handle).cloned()
     else {
         panic!("the plugin line exists");
     };
@@ -607,7 +607,7 @@ fn document_delta_snapshot_correlation_matches_the_document_changed_v4_version()
         .scene
         .add_entity(line([0.0, 5.0, 0.0], [4.0, 5.0, 0.0]));
     assert!(!handle.is_null());
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let correlation: DocumentDeltaSnapshot =
         crate::plugin::v4_support::publish_document_view_v4(tab_id, doc)
             .expect("the V4 publish succeeds")
@@ -687,7 +687,7 @@ fn document_delta_plugin_record_writes_reach_the_delta() {
 
     // Exact tuple counterpart through the real boundary take: the records
     // the boundary drained are the (entity, app) pairs the write marked.
-    let epoch = app.tabs[i].scene.geometry_epoch;
+    let epoch = app.tabs[i].scene.epochs.geometry_epoch;
     app.tabs[i].mark_plugin_record_dirty(handle, "PLUGIN".to_string(), epoch);
     let boundary = app.tabs[i].take_document_boundary(None, false);
     assert_eq!(

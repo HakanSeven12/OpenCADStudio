@@ -228,16 +228,16 @@ impl OpenCADStudio {
                         let i = self.active_tab;
                         self.push_undo_snapshot(i, "IFC2PLAN");
                         let scene = &mut self.tabs[i].scene;
-                        scene.document.header.insertion_units = 4; // millimetres
+                        scene.session.document.header.insertion_units = 4; // millimetres
                         let mut app_id =
                             document::tables::AppId::new(ifc_plan::source::APPLICATION);
-                        app_id.handle = scene.document.allocate_handle();
-                        let _ = scene.document.app_ids.add(app_id);
+                        app_id.handle = scene.session.document.allocate_handle();
+                        let _ = scene.session.document.app_ids.add(app_id);
                         for (name, weight) in ifc_plan::LAYERS {
                             let mut layer = document::tables::Layer::new(name);
-                            layer.handle = scene.document.allocate_handle();
+                            layer.handle = scene.session.document.allocate_handle();
                             layer.line_weight = document::types::LineWeight::from_value(weight);
-                            let _ = scene.document.layers.add(layer);
+                            let _ = scene.session.document.layers.add(layer);
                         }
                         let count = entities.len();
                         scene.add_entities(std::sync::Arc::unwrap_or_clone(entities));

@@ -283,8 +283,8 @@ impl OpenCADStudio {
             parameter.into_iter().collect(),
         );
         self.tabs[i].scene.bump_constraints_epoch();
-        if self.tabs[i].scene.selection_set.selected_constraint == Some(id) {
-            self.tabs[i].scene.selection_set.selected_constraint = None;
+        if self.tabs[i].scene.session.selection_set.selected_constraint == Some(id) {
+            self.tabs[i].scene.session.selection_set.selected_constraint = None;
         }
         let changes: Vec<(Handle, crate::scene::ChangeKind)> = touched
             .into_iter()
@@ -392,7 +392,7 @@ impl OpenCADStudio {
             })
             .flat_map(|c| {
                 crate::scene::parametric_constraints::dimensional_anchor_refs(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &c.refs,
                 )
             })
@@ -455,7 +455,7 @@ impl OpenCADStudio {
             .iter()
             .flat_map(|c| {
                 crate::scene::parametric_constraints::dimensional_anchor_refs(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &c.refs,
                 )
             })
@@ -713,7 +713,7 @@ impl OpenCADStudio {
                 }
                 self.apply_property_op(i, "Constraint form", &[handle], |app, handle| {
                     use crate::entities::dim_override as dov;
-                    let Some(mut entity) = app.tabs[i].scene.document.get_entity(handle).cloned()
+                    let Some(mut entity) = app.tabs[i].scene.session.document.get_entity(handle).cloned()
                     else {
                         return;
                     };
@@ -925,10 +925,10 @@ impl OpenCADStudio {
             return;
         }
         let scope = self.tabs[i].current_parametric_scope();
-        let owner = scope.owner_handle(&self.tabs[i].scene.document);
+        let owner = scope.owner_handle(&self.tabs[i].scene.session.document);
         let candidates = self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.handle == owner)

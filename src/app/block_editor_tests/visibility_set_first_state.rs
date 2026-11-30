@@ -19,7 +19,7 @@ fn visibility_set_row_keeps_every_object_visible_in_the_first_state() {
     feed(&mut app, "");
 
     let parameter =
-        crate::scene::block_visibility::parameter(&app.tabs[i].scene.document, definition)
+        crate::scene::block_visibility::parameter(&app.tabs[i].scene.session.document, definition)
             .expect("the row authors the visibility parameter");
     assert!(
         !parameter.all_blocks.is_empty(),
@@ -55,12 +55,12 @@ fn a_member_drawn_after_the_graph_reaches_the_visibility_copy_tagged() {
     app.apply_visibility_state(insert, 0);
     app.finish_pending_history(i);
 
-    let EntityType::Insert(ins) = app.tabs[i].scene.document.get_entity(insert).unwrap() else {
+    let EntityType::Insert(ins) = app.tabs[i].scene.session.document.get_entity(insert).unwrap() else {
         unreachable!();
     };
     let record = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .iter()
         .find(|record| record.name == ins.block_name)
@@ -76,7 +76,7 @@ fn a_member_drawn_after_the_graph_reaches_the_visibility_copy_tagged() {
         .find(|handle| {
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(*handle)
                 .is_some_and(|entity| {
                     matches!(entity,EntityType::Line(line)
@@ -84,7 +84,7 @@ fn a_member_drawn_after_the_graph_reaches_the_visibility_copy_tagged() {
                 })
         })
         .expect("the member drawn after the graph is in the copy");
-    let EntityType::Line(late) = app.tabs[i].scene.document.get_entity(late).unwrap() else {
+    let EntityType::Line(late) = app.tabs[i].scene.session.document.get_entity(late).unwrap() else {
         unreachable!();
     };
     let tag = late
@@ -114,7 +114,7 @@ fn a_visibility_parameter_tags_a_member_the_existing_graph_has_not_tagged() {
     let i = app.active_tab;
     let late = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|entity| {
             matches!(entity, EntityType::Line(line)
@@ -125,7 +125,7 @@ fn a_visibility_parameter_tags_a_member_the_existing_graph_has_not_tagged() {
     assert!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(late)
             .unwrap()
             .common()
@@ -137,7 +137,7 @@ fn a_visibility_parameter_tags_a_member_the_existing_graph_has_not_tagged() {
     let _ = app.run_command_line("BPARAMETER VISIBILITY 8,8");
     let tag = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(late)
         .unwrap()
         .common()

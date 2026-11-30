@@ -122,29 +122,41 @@ pub fn view<'a>(
                 .style(|theme: &Theme| text::Style {
                     color: Some(chrome::strong(theme)),
                 }),
-        )
-        .push(
-            // Short of room, the product's name gives way first.
+        );
+
+    // The name sits in the middle of the window, as far from both ends as
+    // the wider of them reaches at rest. When it does not fit there it moves
+    // to the middle of the room between the two ends. A collapsed search box
+    // that opens for a moment then draws over the name instead of moving it.
+    let buttons = layout();
+    let title_w = {
+        let font = iced::Font::default();
+        let width = |s: &str| crate::ui::ribbon::text_width(s, ui_text::UI_LARGE, font);
+        let dot = if dirty {
+            crate::ui::ribbon::text_width("●", ui_text::UI_SMALL, font) + 6.0
+        } else {
+            0.0
+        };
+        dot + width(name) + 6.0 + width("— Open CAD Studio")
+    };
+    let (left, right) = room.sides(title_w);
+    // Short of room, the product's name gives way whole, never as "— Op…".
+    if !room.window.is_finite() || room.window - left - right >= title_w {
+        title = title.push(
             text("— Open CAD Studio")
                 .size(ui_text::UI_LARGE)
                 .wrapping(text::Wrapping::None)
-                .ellipsis(text::Ellipsis::End)
                 .style(|theme: &Theme| text::Style {
                     color: Some(chrome::muted(theme)),
                 }),
         );
-
-    // The name sits in the middle of the window, as far from both ends as
-    // the wider of them reaches at rest. A collapsed search box that opens
-    // for a moment then draws over the name instead of moving it.
-    let buttons = layout();
-    let ends = room.ends();
+    }
     // The clip holds the name between the ends: a container clips to its own
     // bounds, so it sits inside the padding, not around it.
     let name_layer =
         container(container(title).center_x(Fill).center_y(Fill).clip(true)).padding(Padding {
-            left: ends,
-            right: ends,
+            left,
+            right,
             ..Padding::ZERO
         });
     let grab = grab(Space::new().width(Fill).height(Fill), pressed);
@@ -216,19 +228,30 @@ pub struct Room {
     /// The search box at rest: the box, or its magnifier while collapsed,
     /// not the box a collapsed search opens for a moment.
     pub search: f32,
+    /// The window's width.
+    pub window: f32,
 }
 
 impl Room {
-    /// How far the name keeps from each end of the bar.
-    fn ends(self) -> f32 {
-        ends(self.start, self.search)
+    /// How far a name `title_w` wide keeps from the left and the right end
+    /// of the bar: the same on both sides, so it sits in the window's
+    /// middle, while it fits there; else each end's own width, so it sits in
+    /// the middle of the room between them.
+    fn sides(self, title_w: f32) -> (f32, f32) {
+        let (left, right) = sides(self.start, self.search);
+        let ends = left.max(right);
+        if self.window - 2.0 * ends >= title_w || !self.window.is_finite() {
+            (ends, ends)
+        } else {
+            (left, right)
+        }
     }
 }
 
-/// How far the name keeps from each end of the bar, with a `start` (logo
-/// and toolbar or menus) and a `search` box this wide: the wider of the two
-/// ends with their window buttons, so the name stays in the window's middle.
-fn ends(start: f32, search: f32) -> f32 {
+/// How far the name keeps from the left and the right end of the bar, with
+/// a `start` (logo and toolbar or menus) and a `search` box this wide: each
+/// end with its window buttons.
+fn sides(start: f32, search: f32) -> (f32, f32) {
     let buttons = layout();
     let group = |n| platform::group_width(buttons.style, n);
     let left = group(buttons.left.len()) + leading_inset() + start;
@@ -237,7 +260,16 @@ fn ends(start: f32, search: f32) -> f32 {
         + metrics::TITLE_SETTINGS_GAP
         + metrics::QAT_BUTTON
         + group(buttons.right.len());
-    left.max(right) + metrics::TITLE_BAR_PAD
+    (
+        left + metrics::TITLE_BAR_PAD,
+        right + metrics::TITLE_BAR_PAD,
+    )
+}
+
+/// The wider of the two ends (see [`sides`]).
+fn ends(start: f32, search: f32) -> f32 {
+    let (left, right) = sides(start, search);
+    left.max(right)
 }
 
 /// The width left to the drawing's name in a window `window_w` wide, with a

@@ -7,7 +7,7 @@ impl OpenCADStudio {
     pub(super) fn block_visibility_context(&self) -> Option<RibbonContext> {
         let tab = self.tabs.get(self.active_tab)?;
         let definition = tab.active_block_edit_session()?.br_handle;
-        let parameter = visibility::parameter(&tab.scene.document, definition)?;
+        let parameter = visibility::parameter(&tab.scene.session.document, definition)?;
         if parameter.states.is_empty() {
             return None;
         }
@@ -44,12 +44,12 @@ impl OpenCADStudio {
             // Resolve imported state flags once when an editor opens, not on
             // every view refresh. Subsequent state identity follows history.
             if let Some(definition) = definition {
-                if !tab.scene.visibility_states.contains_key(&definition) {
-                    if let Some(parameter) = visibility::parameter(&tab.scene.document, definition)
+                if !tab.scene.visibility.visibility_states.contains_key(&definition) {
+                    if let Some(parameter) = visibility::parameter(&tab.scene.session.document, definition)
                     {
                         let current =
-                            visibility::shown_state(&tab.scene.document, parameter.handle);
-                        tab.scene.visibility_states.insert(definition, current);
+                            visibility::shown_state(&tab.scene.session.document, parameter.handle);
+                        tab.scene.visibility.visibility_states.insert(definition, current);
                     }
                 }
             }
@@ -79,7 +79,7 @@ impl OpenCADStudio {
                     };
                 self.sync_block_visibility_display();
                 let original =
-                    visibility::parameter(&self.tabs[i].scene.document, target.definition)
+                    visibility::parameter(&self.tabs[i].scene.session.document, target.definition)
                         .unwrap()
                         .clone();
                 let current = self
@@ -99,7 +99,7 @@ impl OpenCADStudio {
                     name,
                     new_visibility: NewVisibility::Keep,
                     error: None,
-                    epoch: self.tabs[i].scene.geometry_epoch,
+                    epoch: self.tabs[i].scene.epochs.geometry_epoch,
                 });
                 self.active_modal = Some(ModalKind::BlockVisibility);
                 return cancellation;
@@ -109,7 +109,7 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 let parameter =
-                    visibility::parameter(&self.tabs[i].scene.document, target.definition).unwrap();
+                    visibility::parameter(&self.tabs[i].scene.session.document, target.definition).unwrap();
                 let Some(index) = parameter.states.iter().position(|state| state.name == name)
                 else {
                     return Task::none();
@@ -141,8 +141,8 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 if !self.visibility_target_valid(state.target)
-                    || self.tabs[i].scene.geometry_epoch != state.epoch
-                    || visibility::parameter(&self.tabs[i].scene.document, state.target.definition)
+                    || self.tabs[i].scene.epochs.geometry_epoch != state.epoch
+                    || visibility::parameter(&self.tabs[i].scene.session.document, state.target.definition)
                         != Some(&state.original)
                 {
                     self.block_visibility.as_mut().unwrap().error = Some(
@@ -160,7 +160,7 @@ impl OpenCADStudio {
                         super::tab_document::HistoryLabel::Message("Visibility states"),
                     );
                     visibility::replace_states(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         state.target.definition,
                         state.edited,
                     );
@@ -204,7 +204,7 @@ impl OpenCADStudio {
                             state.edited.states[state.selected].name = name;
                         } else {
                             let members = visibility::definition_members(
-                                &self.tabs[i].scene.document,
+                                &self.tabs[i].scene.session.document,
                                 state.target.definition,
                             );
                             visibility::append_state(

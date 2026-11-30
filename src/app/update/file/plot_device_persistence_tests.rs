@@ -10,9 +10,9 @@ fn picked_plot_style_rebinds_same_basename_across_ifccad_save_and_open() {
 
     let mut app = OpenCADStudio::new_for_test();
     let i = app.active_tab;
-    let layout = app.tabs[i].scene.current_layout.clone();
+    let layout = app.tabs[i].scene.session.current_layout.clone();
     let file = "review-binding.stb";
-    app.tabs[i].scene.document.header.plotstyle_mode = false;
+    app.tabs[i].scene.session.document.header.plotstyle_mode = false;
     let make_pick = |rgb| {
         let mut table = PlotStyleTable::identity(file);
         table.is_stb = true;
@@ -40,7 +40,7 @@ fn picked_plot_style_rebinds_same_basename_across_ifccad_save_and_open() {
         assert!(app.tabs[i].dirty);
         let tab = &app.tabs[i];
         let bytes = ocs_save::write_external_for_edit(
-            &tab.scene.document,
+            &tab.scene.session.document,
             ocs_save::external_format("ifccad").unwrap(),
             true,
             tab.ifccad_session.as_ref(),
@@ -53,7 +53,7 @@ fn picked_plot_style_rebinds_same_basename_across_ifccad_save_and_open() {
             .plot_style_source(&opened.document, &layout, file)
             .unwrap();
         assert_eq!(restored, &picked.source);
-        app.tabs[i].scene.document = opened.document;
+        app.tabs[i].scene.session.document = opened.document;
         app.tabs[i].note_document_loaded(session);
         let table = app.load_layout_plot_style(file).unwrap();
         assert_eq!(
@@ -74,7 +74,7 @@ fn reopening_the_plot_dialog_keeps_the_chosen_printer() {
     // auto-applied setup used to reset the choice to the default.
     let mut ps = document::objects::PlotSettings::default();
     ps.printer_name = String::new();
-    let layout = app.tabs[app.active_tab].scene.current_layout.clone();
+    let layout = app.tabs[app.active_tab].scene.session.current_layout.clone();
     assert!(
         app.tabs[app.active_tab]
             .scene
@@ -130,7 +130,7 @@ fn newly_opened_document_forces_first_plot_dialog_to_read_layout() {
     let mut app = OpenCADStudio::new_for_test();
     let i = app.active_tab;
 
-    app.tabs[i].scene.current_layout = "Layout1".into();
+    app.tabs[i].scene.session.current_layout = "Layout1".into();
 
     let mut ps = app.tabs[i]
         .scene
@@ -236,7 +236,7 @@ fn previous_snapshot_is_saved_back_to_its_origin_layout() {
     let mut app = OpenCADStudio::new_for_test();
     let i = app.active_tab;
 
-    app.tabs[i].scene.current_layout = "Layout1".into();
+    app.tabs[i].scene.session.current_layout = "Layout1".into();
 
     // Layout1 still contains an old page setup.
     let mut stored = app.tabs[i]

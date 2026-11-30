@@ -175,11 +175,11 @@ impl<'a> HostSession<'a> {
     }
 
     pub fn document(&self) -> &Document {
-        &self.app.tabs[self.tab].scene.document
+        &self.app.tabs[self.tab].scene.session.document
     }
 
     pub fn document_mut(&mut self) -> &mut Document {
-        &mut self.app.tabs[self.tab].scene.document
+        &mut self.app.tabs[self.tab].scene.session.document
     }
 
     fn nested_attribute(&self, handle: Handle) -> Option<EntityType> {
@@ -239,7 +239,7 @@ impl<'a> HostSession<'a> {
     }
 
     fn publish_document_view(&mut self) {
-        let doc = &self.app.tabs[self.tab].scene.document;
+        let doc = &self.app.tabs[self.tab].scene.session.document;
         // Only publish views that have been opened by a consumer. V3 is lazily
         // created by document_view(); V4 is tracked per-tab by the V4 manager.
         if let Some(store) = self.doc_store.as_mut() {
@@ -252,7 +252,7 @@ impl<'a> HostSession<'a> {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let key = (self.tab_id(), self.app.tabs[self.tab].scene.geometry_epoch);
+            let key = (self.tab_id(), self.app.tabs[self.tab].scene.epochs.geometry_epoch);
             let key_changed = self.app.last_plugin_document != Some(key);
             if key_changed {
                 v4_support::publish_drawing_changed(key.0, key.1);
@@ -280,7 +280,7 @@ impl<'a> HostSession<'a> {
                         self.publish_plugin_dirty_regions(snapshot);
                     }
                     self.app.last_plugin_document =
-                        Some((self.tab_id(), self.app.tabs[self.tab].scene.geometry_epoch));
+                        Some((self.tab_id(), self.app.tabs[self.tab].scene.epochs.geometry_epoch));
                 }
                 Err(e) => {
                     eprintln!(
@@ -308,11 +308,11 @@ impl<'a> HostSession<'a> {
         // `Ok` arm), so no snapshot failure can force the flag here.
         let snapshot_failed = false;
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
-        v4_support::publish_document_delta(tab.id, tab.scene.geometry_epoch, fresh);
+        v4_support::publish_document_delta(tab.id, tab.scene.epochs.geometry_epoch, fresh);
     }
 
     fn geometry_epoch(&self) -> u64 {
-        self.app.tabs[self.tab].scene.geometry_epoch
+        self.app.tabs[self.tab].scene.epochs.geometry_epoch
     }
 
     /// Plugin-driven edits refresh the app-side selection caches exactly

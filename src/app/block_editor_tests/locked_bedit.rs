@@ -15,7 +15,7 @@ fn locked_bedit_no_selection_opens_edit_block_definition_dialog() {
     );
     app.tabs[tab]
         .scene
-        .document
+        .session.document
         .block_records
         .get_mut("DOOR")
         .unwrap()
@@ -130,7 +130,7 @@ fn locked_bedit_dialog_create_new_block_closes_without_saving() {
     assert!(
         app.tabs[tab]
             .scene
-            .document
+            .session.document
             .block_records
             .get("BRAND_NEW")
             .is_none(),
@@ -162,7 +162,7 @@ fn locked_bedit_dialog_create_new_block_discard_dirty_leaves_no_block() {
     assert!(
         app.tabs[tab]
             .scene
-            .document
+            .session.document
             .block_records
             .get("BRAND_NEW2")
             .is_none(),
@@ -186,7 +186,7 @@ fn locked_bedit_dialog_create_new_block_save_persists_and_undoes() {
     let _ = app.dispatch_command("BSAVE");
     assert!(app.tabs[tab]
         .scene
-        .document
+        .session.document
         .block_records
         .get("SAVED_BLOCK")
         .is_some());
@@ -195,7 +195,7 @@ fn locked_bedit_dialog_create_new_block_save_persists_and_undoes() {
     assert!(app.tabs[tab].active_block_edit.is_none());
     assert!(app.tabs[tab]
         .scene
-        .document
+        .session.document
         .block_records
         .get("SAVED_BLOCK")
         .is_some());
@@ -204,7 +204,7 @@ fn locked_bedit_dialog_create_new_block_save_persists_and_undoes() {
     assert!(
         app.tabs[tab]
             .scene
-            .document
+            .session.document
             .block_records
             .get("SAVED_BLOCK")
             .is_none(),
@@ -215,7 +215,7 @@ fn locked_bedit_dialog_create_new_block_save_persists_and_undoes() {
     assert!(
         app.tabs[tab]
             .scene
-            .document
+            .session.document
             .block_records
             .get("SAVED_BLOCK")
             .is_some(),
@@ -246,20 +246,20 @@ fn locked_bedit_with_preselected_insert_opens_directly() {
 fn locked_bedit_clean_close_preserves_block_epoch_and_render_caches() {
     let (mut app, reference) = fixture();
     let tab = app.active_tab;
-    let epoch_before = app.tabs[tab].scene.block_epoch;
+    let epoch_before = app.tabs[tab].scene.epochs.block_epoch;
     begin(&mut app, reference);
     let _ = app.dispatch_command("BCLOSE");
-    assert_eq!(app.tabs[tab].scene.block_epoch, epoch_before);
+    assert_eq!(app.tabs[tab].scene.epochs.block_epoch, epoch_before);
 }
 
 #[test]
 fn locked_bedit_discard_preserves_block_epoch_and_render_caches() {
     let (mut app, reference) = fixture();
     let tab = app.active_tab;
-    let epoch_before = app.tabs[tab].scene.block_epoch;
+    let epoch_before = app.tabs[tab].scene.epochs.block_epoch;
     begin(&mut app, reference);
     circle(&mut app, 1.0);
     let _ = app.dispatch_command("BCLOSE");
     let _ = app.update(Message::BlockEditChangesDiscard);
-    assert_eq!(app.tabs[tab].scene.block_epoch, epoch_before);
+    assert_eq!(app.tabs[tab].scene.epochs.block_epoch, epoch_before);
 }

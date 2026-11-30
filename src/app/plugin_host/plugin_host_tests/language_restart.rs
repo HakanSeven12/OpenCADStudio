@@ -120,3 +120,32 @@ fn a_language_change_waits_for_an_open_plugin_dialog() {
         "the plugin was not started again once its dialog closed"
     );
 }
+
+/// The plugin's main ribbon tab carries the title its ribbon module gives,
+/// as its extra tabs do, so a plugin can name it in the UI language. Runs
+/// with the language probe plugin (`test.langprobe`), whose module title
+/// ("Hello" in English) differs from its manifest name.
+#[test]
+fn a_plugin_tab_is_titled_by_its_ribbon_module() {
+    let Some(path) = test_plugin_path() else {
+        return;
+    };
+    let _serial = crate::plugin::external::PROCESS_TESTS_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut app = OpenCADStudio::new_for_test();
+    let (id, _) = load(&mut app, &path);
+    let title = crate::plugin::ribbon_modules_enabled(&app.disabled_plugins)
+        .iter()
+        .find(|module| module.id() == id)
+        .map(|module| module.title().to_string());
+    crate::plugin::external::remove_plugin_for_tests(&id);
+    if id != "test.langprobe" {
+        return;
+    }
+    assert_eq!(
+        title.as_deref(),
+        Some("Hello"),
+        "the tab carries the manifest name, not the ribbon module's title"
+    );
+}

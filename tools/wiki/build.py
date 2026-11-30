@@ -36,6 +36,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "src")
+CRATES = os.path.join(ROOT, "crates")
 WIKI = os.path.join(ROOT, "docs", "wiki")
 ICONS = os.path.join(ROOT, "assets", "icons")
 
@@ -46,10 +47,17 @@ def read(path):
 
 
 def rust_sources():
-    for base, _, files in os.walk(SRC):
-        for name in files:
-            if name.endswith(".rs"):
-                yield os.path.join(base, name)
+    """The application's sources: src/ and each workspace crate's src/."""
+    roots = [SRC] + sorted(
+        os.path.join(CRATES, crate, "src")
+        for crate in os.listdir(CRATES)
+        if os.path.isdir(os.path.join(CRATES, crate, "src"))
+    )
+    for root in roots:
+        for base, _, files in os.walk(root):
+            for name in files:
+                if name.endswith(".rs"):
+                    yield os.path.join(base, name)
 
 
 def registry():
@@ -62,9 +70,14 @@ def registry():
             names.update(re.findall(r'"([A-Z0-9_-]+)"', m.group(1)))
         for m in re.finditer(r'id:\s*"([A-Z0-9_-]+)"[^}]{0,400}?assets/icons/([\w/.-]+\.svg)', text, re.S):
             icons.setdefault(m.group(1), m.group(2))
-    reg = read(os.path.join(SRC, "modules", "registry.rs"))
-    start = reg.index("const SYSTEM_VARIABLES")
-    sysvars = set(re.findall(r'"([A-Z0-9_]+)"', reg[start:reg.index("];", start)]))
+    reg = read(os.path.join(CRATES, "ocs_commands", "src", "modules", "registry.rs"))
+    # The variable pages: a test (src/commands_tests/variable_pages.rs) keeps
+    # them in step with the variables the registry knows.
+    sysvars = {
+        name[:-3].upper()
+        for name in os.listdir(os.path.join(WIKI, "sysvars"))
+        if name.endswith(".md")
+    }
     icon_alias = dict(
         re.findall(r'\(\s*"([A-Z0-9_-]+)",\s*"([A-Z0-9_-]+)"\s*\)', reg[: reg.index("pub fn command_icon")])
     )

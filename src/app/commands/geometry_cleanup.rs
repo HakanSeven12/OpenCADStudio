@@ -28,6 +28,9 @@ const WELD: f64 = 1e-6;
 /// The variables of Geometry Cleanup.
 const SYSVARS: &[&str] = &["GEOMETRYCLEANUPSTATE", "GEOMETRYCLEANUPZOOMPAN"];
 
+// For HELP, the `VAR` badge and `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| SYSVARS.to_vec()));
+
 /// The colour index of the picked error's objects in review mode (red).
 const REVIEW_COLOR: i16 = 1;
 

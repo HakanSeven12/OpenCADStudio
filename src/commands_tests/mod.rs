@@ -4,3 +4,4 @@
 mod panel_extras;
 mod registry;
 mod variable_badge;
+mod variable_pages;

@@ -38,7 +38,7 @@ fn setup() -> (OpenCADStudio, Handle, Handle, Handle) {
     )
     .unwrap();
     let _ = app.dispatch_command("BSAVE");
-    app.tabs[i].scene.selected.clear();
+    app.tabs[i].scene.selection_set.selected.clear();
     app.tabs[i].selected_authoring = Some(parameter);
     app.refresh_properties();
     (app, insert, def, parameter)

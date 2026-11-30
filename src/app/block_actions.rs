@@ -1121,7 +1121,7 @@ impl OpenCADStudio {
     fn start_reference_action_grip(&mut self, handle: Handle, id: usize) -> bool {
         let i = self.active_tab;
         let tab = &self.tabs[i];
-        if tab.active_block_edit_session().is_some() || !tab.scene.selected.contains(&handle) {
+        if tab.active_block_edit_session().is_some() || !tab.scene.selection_set.selected.contains(&handle) {
             return false;
         }
         let Some(def) = actions::instance::definition(&tab.scene.document, handle) else {

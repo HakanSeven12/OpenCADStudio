@@ -320,7 +320,7 @@ impl OpenCADStudio {
     /// a tab- and line-separated block fills from the top-left one.
     pub(in crate::app) fn paste_into_table_cells(&mut self, text: &str) {
         let i = self.active_tab;
-        let Some(sel) = self.tabs[i].scene.table_cells else {
+        let Some(sel) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let handle = sel.table;

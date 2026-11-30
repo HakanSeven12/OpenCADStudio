@@ -829,7 +829,7 @@ mod copy_and_viewport_commands {
         let insert_handle = doc
             .add_entity(document::EntityType::Insert(insert))
             .unwrap();
-        app.tabs[i].scene.selected.insert(insert_handle);
+        app.tabs[i].scene.selection_set.selected.insert(insert_handle);
 
         let _ = app.run_command_line("XPLODE COLOR 1 LAYER DEST LINETYPE DASHED LINEWEIGHT 0.50");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));

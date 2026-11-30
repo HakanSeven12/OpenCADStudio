@@ -708,7 +708,7 @@ impl OpenCADStudio {
             && (self.pick_drag_mode == 0 || self.pick_auto & 2 == 0)
             && self.tabs[i].scene.selection.borrow().gesture.box_anchor.is_none()
             && !self.shift_down
-            && !self.tabs[i].scene.selected.is_empty()
+            && !self.tabs[i].scene.selection_set.selected.is_empty()
             // A press inside a table cell drags out a cell range instead.
             && self.table_cell_under(i, p, bounds, &edit_cam, 0.0).is_none()
             && self.selected_object_under(i, p, bounds, &edit_cam))
@@ -2193,7 +2193,7 @@ properties={:.1}ms picked={}",
                         .flatten();
                     if let Some(id) = glyph_hit {
                         self.tabs[i].scene.deselect_all();
-                        self.tabs[i].scene.selected_constraint = Some(id);
+                        self.tabs[i].scene.selection_set.selected_constraint = Some(id);
                         self.refresh_properties();
                         selection_just_completed = true;
                     }
@@ -2231,7 +2231,7 @@ properties={:.1}ms picked={}",
                                 .map(|(_, end)| end);
                             let cells = match self.tabs[i]
                                 .scene
-                                .table_cells
+                                .selection_set.table_cells
                                 .filter(|c| self.shift_down && c.table == table)
                             {
                                 _ if end.is_some() => crate::scene::TableCellSelection {
@@ -2256,7 +2256,7 @@ properties={:.1}ms picked={}",
                         let (view_rot, eye, all_wires) = self.pick_view(i, &edit_cam, bounds);
                         let click_world = self.cursor_model_point(i, &edit_cam, p, bounds);
                         let t_arm = crate::perf::enabled().then(Instant::now);
-                        let prior_selection = self.tabs[i].scene.selected.len();
+                        let prior_selection = self.tabs[i].scene.selection_set.selected.len();
                         let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
                         let query_started = crate::perf::enabled().then(Instant::now);
                         let click_candidates = self.tabs[i].scene.interaction_pick_candidates_near(

@@ -51,9 +51,9 @@ mod selection_and_attribute_sync_tests {
 
         let out = out_text(&app);
         assert!(out.contains("Select Similar: 0 added"), "{out}");
-        assert!(app.tabs[i].scene.selected.contains(&visible));
+        assert!(app.tabs[i].scene.selection_set.selected.contains(&visible));
         assert!(
-            !app.tabs[i].scene.selected.contains(&hidden),
+            !app.tabs[i].scene.selection_set.selected.contains(&hidden),
             "an object on an off layer must not be selected"
         );
     }

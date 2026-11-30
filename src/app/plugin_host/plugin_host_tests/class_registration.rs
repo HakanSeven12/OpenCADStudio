@@ -179,7 +179,7 @@ fn selectable_custom_instances_are_selectable_but_native_edit_disabled() {
 
     let handle = handles[0];
     host.app.tabs[0].scene.select_entity(handle, true);
-    assert!(host.app.tabs[0].scene.selected.contains(&handle));
+    assert!(host.app.tabs[0].scene.selection_set.selected.contains(&handle));
     assert!(host.app.property_target_handles(0).is_empty());
     let original = host.document().get_entity(handle).unwrap().clone();
     assert!(

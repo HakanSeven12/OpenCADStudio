@@ -91,7 +91,7 @@ fn opens_with_source_caret_style_and_highlight_without_document_mutation() {
     assert_eq!(ed.height_value(), cell.picture.text.height);
     assert_eq!(ed.style, cell.picture.text.style);
     assert_eq!(
-        app.tabs[app.active_tab].scene.table_cells.unwrap().anchor,
+        app.tabs[app.active_tab].scene.selection_set.table_cells.unwrap().anchor,
         (0, 0)
     );
     let canvas = app.table_cell_canvas().expect("projected cell");
@@ -204,12 +204,12 @@ fn tab_enter_and_arrows_move_the_editor_and_highlight() {
         extend_selection: false,
     });
     assert_eq!(
-        app.tabs[app.active_tab].scene.table_cells.unwrap().anchor,
+        app.tabs[app.active_tab].scene.selection_set.table_cells.unwrap().anchor,
         (0, 1)
     );
     let _ = app.update(Message::DynTabPrev);
     assert_eq!(
-        app.tabs[app.active_tab].scene.table_cells.unwrap().anchor,
+        app.tabs[app.active_tab].scene.selection_set.table_cells.unwrap().anchor,
         (0, 0)
     );
 }
@@ -398,14 +398,14 @@ fn tab_skips_merged_followers_and_locks_then_extends_the_last_row() {
         .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
     start(&mut app, handle);
     let _ = app.update(Message::DynTabNext);
-    assert_eq!(app.tabs[i].scene.table_cells.unwrap().anchor, (0, 3));
+    assert_eq!(app.tabs[i].scene.selection_set.table_cells.unwrap().anchor, (0, 3));
     assert!(app.open_table_cell_editor(handle, 2, 3));
     let _ = app.update(Message::DynTabNext);
     let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity(handle) else {
         panic!("table")
     };
     assert_eq!(table.row_count(), 4);
-    assert_eq!(app.tabs[i].scene.table_cells.unwrap().anchor, (3, 0));
+    assert_eq!(app.tabs[i].scene.selection_set.table_cells.unwrap().anchor, (3, 0));
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), "");
 }
 
@@ -432,7 +432,7 @@ fn a_value_type_question_returns_to_the_cell_or_commits_and_moves() {
     let _ = app.update(Message::DynTabNext);
     let _ = app.update(Message::TableCellDialog(M::EntryType));
     assert_eq!(source(&app, handle), "word");
-    assert_eq!(app.tabs[i].scene.table_cells.unwrap().anchor, (0, 1));
+    assert_eq!(app.tabs[i].scene.selection_set.table_cells.unwrap().anchor, (0, 1));
 }
 
 #[test]
@@ -1351,8 +1351,8 @@ fn exploded_array_tables_keep_their_own_formulas() {
                     .all(|record| record.is_layout() || !record.entity_handles.contains(h))
             })
             .collect();
-        app.tabs[i].scene.selected.clear();
-        app.tabs[i].scene.selected.extend(selection);
+        app.tabs[i].scene.selection_set.selected.clear();
+        app.tabs[i].scene.selection_set.selected.extend(selection);
         let _ = app.dispatch_command("EXPLODE");
     }
     let mut tables = top_tables(&app);

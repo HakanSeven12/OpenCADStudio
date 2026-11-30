@@ -438,7 +438,7 @@ impl OpenCADStudio {
                 .active_cmd
                 .as_ref()
                 .is_some_and(|cmd| cmd.selection_forces_add());
-        let selected = tab.scene.selected.contains(&handle);
+        let selected = tab.scene.selection_set.selected.contains(&handle);
         let remove = remove || (shift && (add || selected));
         let replace = !add && !shift && !remove;
         if tab
@@ -477,7 +477,7 @@ impl OpenCADStudio {
             let grouped = scene.handles_expanded_for_selectable_groups(handles);
             let (removed, added): (Vec<_>, Vec<_>) = grouped
                 .into_iter()
-                .partition(|handle| scene.selected.contains(handle));
+                .partition(|handle| scene.selection_set.selected.contains(handle));
             scene.deselect_entities(&removed);
             scene.select_entities(&added);
             self.last_pick = None;

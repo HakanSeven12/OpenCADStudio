@@ -2584,6 +2584,8 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// What is selected in the drawing (`SelectionSet`).
+    pub selection_set: SelectionSet,
     /// What the view highlights beyond the selection (`Highlights`).
     pub(crate) highlights: Highlights,
     /// How the drawing is looked at: camera, tiles and panes (`ViewState`).
@@ -2640,21 +2642,6 @@ pub struct Scene {
     pub(crate) block_constraint_status_mode: bool,
     block_constraint_status_colors: [String; 4],
     constraint_status_suppressed: std::cell::Cell<bool>,
-    /// Currently selected entity handles.
-    pub selected: HashSet<Handle>,
-    /// The selection as it stood when the last command started, so
-    /// SELECTPREVIOUS can hand it back. Kept in pick order.
-    previous_selected: Vec<Handle>,
-    /// Polylines only part of which is selected (Ctrl+click): the picked
-    /// segment indices.
-    pub sub_segments: HashMap<Handle, std::collections::BTreeSet<usize>>,
-    selected_order: Vec<Handle>,
-    /// The parametric-constraint glyph currently selected in the viewport.
-    /// Entity selection changes clear it so the two selections stay exclusive.
-    pub selected_constraint: Option<crate::scene::parametric_constraints::ConstraintId>,
-    /// Cells picked inside a table (the table itself is then in `selected`
-    /// but draws neither its highlight nor its grips).
-    pub table_cells: Option<crate::scene::TableCellSelection>,
     /// Session-only ISOLATEOBJECTS / HIDEOBJECTS state. Never written to DWG/DXF.
     pub object_isolation: ObjectIsolationState,
     /// Session-only LAYWALK per-space visible-layer sets. In-memory only;
@@ -2700,9 +2687,6 @@ pub struct Scene {
     pub transparency_display: bool,
     /// User-adjustable model-space lineweight preview multiplier.
     pub model_lineweight_scale: f32,
-    /// Selection filter: entity-type names excluded from interactive picking.
-    /// Empty = every type is selectable.
-    pub selection_filter: HashSet<String>,
     /// Set when an entity creation or update automatically registers a novel
     /// layer into the document layer table, signalling the UI to refresh.
     pub layer_table_dirty: bool,
@@ -2730,11 +2714,6 @@ pub struct Scene {
     /// definitions they touched): a cache built at `from` is brought to `to`
     /// by rebuilding only those definitions, not all of them (#2696).
     block_visibility_edits: Option<(u64, u64, HashSet<String>)>,
-    /// Incremented when the selection / hover-highlight set changes WITHOUT a
-    /// geometry change. The wire tessellation is selection-independent, so a
-    /// pick only refreshes the GPU xray overlay (cheap) instead of bumping
-    /// `geometry_epoch` and re-tessellating the whole model.
-    pub selection_generation: u64,
     /// Bumped whenever a group object is created, edited, or removed, and by
     /// undo / redo (which can restore any of them). Invalidates
     /// [`Scene::groups_snapshot`] so the next rollover sees the new groups.
@@ -2750,7 +2729,6 @@ pub struct Scene {
             std::sync::Arc<Vec<(Handle, std::sync::Arc<Vec<Handle>>)>>,
         )>,
     >,
-    selection_fingerprint_dirty: bool,
     /// Cached per-frame `ViewportData` interaction sets (bit-encoded
     /// `(selection_generation, hover_generation)` keys → selected handles,
     /// hover handles, selected signature). Building them used to clone the
@@ -3065,6 +3043,53 @@ pub struct Scene {
     /// [`UndoRecording`].
     undo_recording: Option<UndoRecording>,
 }
+
+/// What is selected in the drawing: the entities in the order they were picked,
+/// the previous selection, the sub-segments and the constraint picked, the
+/// table cells, the selection filter, and the generation the views key on.
+pub struct SelectionSet {
+    /// Currently selected entity handles.
+    pub selected: HashSet<Handle>,
+    /// The selection as it stood when the last command started, so
+    /// SELECTPREVIOUS can hand it back. Kept in pick order.
+    previous_selected: Vec<Handle>,
+    /// Polylines only part of which is selected (Ctrl+click): the picked
+    /// segment indices.
+    pub sub_segments: HashMap<Handle, std::collections::BTreeSet<usize>>,
+    selected_order: Vec<Handle>,
+    /// The parametric-constraint glyph currently selected in the viewport.
+    /// Entity selection changes clear it so the two selections stay exclusive.
+    pub selected_constraint: Option<crate::scene::parametric_constraints::ConstraintId>,
+    /// Cells picked inside a table (the table itself is then in `selected`
+    /// but draws neither its highlight nor its grips).
+    pub table_cells: Option<crate::scene::TableCellSelection>,
+    /// Selection filter: entity-type names excluded from interactive picking.
+    /// Empty = every type is selectable.
+    pub selection_filter: HashSet<String>,
+    /// Incremented when the selection / hover-highlight set changes WITHOUT a
+    /// geometry change. The wire tessellation is selection-independent, so a
+    /// pick only refreshes the GPU xray overlay (cheap) instead of bumping
+    /// `geometry_epoch` and re-tessellating the whole model.
+    pub selection_generation: u64,
+    selection_fingerprint_dirty: bool,
+}
+
+impl SelectionSet {
+    fn new() -> Self {
+        Self {
+            selected: HashSet::default(),
+            previous_selected: Vec::new(),
+            sub_segments: HashMap::default(),
+            selected_order: Vec::new(),
+            selected_constraint: None,
+            table_cells: None,
+            selection_filter: HashSet::default(),
+            selection_generation: 0,
+            selection_fingerprint_dirty: false,
+        }
+    }
+}
+
 
 /// What the view highlights beyond the selection: the entity under the cursor
 /// and what it expands to, the constraint and box hover highlights, the DUCS
@@ -3767,6 +3792,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            selection_set: SelectionSet::new(),
             highlights: Highlights::new(),
             view_state: ViewState::new(),
             previews: Previews::new(),
@@ -3778,12 +3804,6 @@ impl Scene {
             document: Document::new(),
             last_created_dimension: None,
             visibility_states: HashMap::default(),
-            selected: HashSet::default(),
-            previous_selected: Vec::new(),
-            sub_segments: HashMap::default(),
-            selected_order: Vec::new(),
-            selected_constraint: None,
-            table_cells: None,
             object_isolation: ObjectIsolationState::default(),
             layer_walk: LayerWalkState::default(),
             reference_only: Default::default(),
@@ -3800,7 +3820,6 @@ impl Scene {
             selection_effect: true,
             transparency_display: true,
             model_lineweight_scale: 1.0,
-            selection_filter: HashSet::default(),
             layer_table_dirty: false,
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
@@ -3809,10 +3828,8 @@ impl Scene {
             render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             render_lifetime: Arc::new(()),
             block_visibility_edits: None,
-            selection_generation: 0,
             groups_epoch: 0,
             groups_snapshot: RefCell::new(None),
-            selection_fingerprint_dirty: false,
             viewport_interaction_sets: RefCell::new(None),
             wire_cache: RefCell::new(None),
             interaction_index_pending_key: std::cell::Cell::new(None),
@@ -5026,8 +5043,8 @@ impl Scene {
                 .copied()
                 .collect::<HashSet<_>>()
         };
-        let changed = contribution(&self.highlights.hover_expanded, &self.selected)
-            != contribution(&expanded, &self.selected);
+        let changed = contribution(&self.highlights.hover_expanded, &self.selection_set.selected)
+            != contribution(&expanded, &self.selection_set.selected);
         self.highlights.hover_highlight = handle;
         self.highlights.hover_expanded = expanded;
         if changed {
@@ -5064,7 +5081,7 @@ impl Scene {
         u64,
     ) {
         let sel_key = self
-            .selection_generation
+            .selection_set.selection_generation
             .wrapping_mul(2)
             .wrapping_add(u64::from(!show_interaction));
         let hover_key = self
@@ -5085,7 +5102,7 @@ impl Scene {
         }
         let selected = if show_interaction {
             let cells = self.table_cells_handle();
-            self.selected
+            self.selection_set.selected
                 .iter()
                 .copied()
                 .filter(|handle| self.picked_segments(*handle).is_none())
@@ -5219,10 +5236,10 @@ impl Scene {
     /// top-level object. Block-definition children are intentionally not added
     /// here: an isolated INSERT remains a complete visible block instance.
     pub fn isolate_selected(&mut self) {
-        if self.selected.is_empty() {
+        if self.selection_set.selected.is_empty() {
             return;
         }
-        let keep = self.selected.clone();
+        let keep = self.selection_set.selected.clone();
         let active_block = self.interaction_block_handle();
         let hide: Vec<Handle> = self
             .document
@@ -5257,20 +5274,20 @@ impl Scene {
     /// Temporarily hide the current selection without changing any entity
     /// property in the document.
     pub fn hide_selected(&mut self) {
-        if self.selected.is_empty() {
+        if self.selection_set.selected.is_empty() {
             return;
         }
         let changes: Vec<_> = self
-            .selected
+            .selection_set.selected
             .iter()
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
         self.object_isolation
             .hidden
-            .extend(self.selected.iter().copied());
-        self.selected.clear();
-        self.selected_order.clear();
+            .extend(self.selection_set.selected.iter().copied());
+        self.selection_set.selected.clear();
+        self.selection_set.selected_order.clear();
         self.bump_selection_set();
         // Newly hidden entities change `entity_temporarily_hidden`, which the
         // memoised glyph placements read — invalidate them too.
@@ -5417,7 +5434,7 @@ impl Scene {
     /// True if any currently selected entity is a Viewport.
     /// Used to enable the scale picker when a viewport is selected in paper space.
     pub fn has_selected_viewport(&self) -> bool {
-        self.selected
+        self.selection_set.selected
             .iter()
             .any(|&h| matches!(self.document.get_entity(h), Some(EntityType::Viewport(_))))
     }
@@ -5454,7 +5471,7 @@ impl Scene {
                 )
             })
             .or_else(|| {
-                self.selected.iter().copied().find(|handle| {
+                self.selection_set.selected.iter().copied().find(|handle| {
                     matches!(
                         self.document.get_entity(*handle),
                         Some(EntityType::Viewport(_))
@@ -5476,7 +5493,7 @@ impl Scene {
                 )
             })
             .or_else(|| {
-                self.selected.iter().copied().find(|handle| {
+                self.selection_set.selected.iter().copied().find(|handle| {
                     matches!(
                         self.document.get_entity(*handle),
                         Some(EntityType::Viewport(_))
@@ -6646,7 +6663,7 @@ impl Scene {
                 "[perf] hatch-models rebuild={build_ms:.1}ms models={} source_hatches={} selected={} tint_selected={tint_selected}",
                 arc.len(),
                 self.hatches.len(),
-                self.selected.len(),
+                self.selection_set.selected.len(),
             );
         }
         self.caches.hatch_cache
@@ -6659,8 +6676,8 @@ impl Scene {
     /// normally a handful of entities) and unchanged by hover, so caches that
     /// only depend on what's *selected* don't thrash on rollover.
     fn selected_set_sig(&self) -> u64 {
-        let mut sig: u64 = self.selected.len() as u64;
-        for h in self.selected.iter() {
+        let mut sig: u64 = self.selection_set.selected.len() as u64;
+        for h in self.selection_set.selected.iter() {
             sig ^= h.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
         }
         sig
@@ -6669,7 +6686,7 @@ impl Scene {
     fn selected_hatch_sig(&self) -> u64 {
         let mut sig = 0u64;
         let mut count = 0u64;
-        for &h in &self.selected {
+        for &h in &self.selection_set.selected {
             if !self.hatches.contains_key(&h)
                 && !matches!(self.document.get_entity(h), Some(EntityType::Insert(_)))
             {
@@ -13460,7 +13477,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // Skip culling here so the caller always gets the full geometry.
         let mut wires = tessellate_entity(
             &self.document,
-            &self.selected,
+            &self.selection_set.selected,
             self.active_viewport,
             bg,
             anno,
@@ -13548,7 +13565,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     pub(crate) fn navigation_selection_bounds(&self) -> Option<(glam::DVec3, glam::DVec3)> {
-        if self.selected.is_empty() {
+        if self.selection_set.selected.is_empty() {
             return None;
         }
         let model_view = self.current_layout == "Model" || self.active_viewport.is_some();
@@ -13574,7 +13591,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             scale,
             self.annotation_all_visible(),
             None,
-            Some(&self.selected),
+            Some(&self.selection_set.selected),
         );
         let mut min = glam::DVec3::splat(f64::INFINITY);
         let mut max = glam::DVec3::splat(f64::NEG_INFINITY);
@@ -13590,7 +13607,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             let Some(h) = Self::handle_from_wire_name(&wire.name) else {
                 continue;
             };
-            if !self.selected.contains(&h) {
+            if !self.selection_set.selected.contains(&h) {
                 continue;
             }
             for (index, &[x, y, z]) in wire.points.iter().enumerate() {
@@ -13606,7 +13623,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             let Some(handle) = set.entity_handle() else {
                 continue;
             };
-            if !self.selected.contains(&handle) {
+            if !self.selection_set.selected.contains(&handle) {
                 continue;
             }
             if let Some(aabb) = mesh_interaction_aabb(set) {

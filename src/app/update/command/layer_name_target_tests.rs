@@ -601,8 +601,8 @@ fn layer_row_menu_acts_on_the_row_or_the_selection_it_is_in() {
         LayerMenuAction::SelectObjects,
     )));
     assert_eq!(selected(&app), ["ZULU"]);
-    assert_eq!(app.tabs[i].scene.selected.len(), 1);
-    assert!(app.tabs[i].scene.selected.contains(&on_zulu));
+    assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
+    assert!(app.tabs[i].scene.selection_set.selected.contains(&on_zulu));
     // Select All / Deselect All left the menu (Ctrl+A and Esc do them).
     let _ = app.update(Message::Layer(LayerMsg::Menu(
         "ALPHA".into(),
@@ -1178,7 +1178,7 @@ fn layer_manager_and_drawing_work_together() {
     assert!(lit.contains(&on_zulu) && !lit.contains(&on_alpha));
     assert_eq!(app.tabs[i].layers.highlighted, 1);
     assert!(
-        app.tabs[i].scene.selected.is_empty(),
+        app.tabs[i].scene.selection_set.selected.is_empty(),
         "showing doesn't select"
     );
     // Two eyes light both layers; the eye of ZULU off leaves ALPHA.

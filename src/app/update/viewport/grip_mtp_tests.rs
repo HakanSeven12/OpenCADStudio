@@ -15,7 +15,7 @@ pub(super) fn hot_line_end() -> (OpenCADStudio, Handle) {
         .scene
         .add_entity(document::EntityType::Line(line));
     let _ = app.run_command_line("ZOOM W -50,-150 350,150");
-    app.tabs[i].scene.selected.insert(handle);
+    app.tabs[i].scene.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     let end = app.tabs[i]
         .selected_grips

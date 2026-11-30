@@ -22,7 +22,7 @@ fn app_with_polyline() -> (OpenCADStudio, usize, Handle) {
         .scene
         .add_entity(EntityType::LwPolyline(polyline));
     let _ = app.run_command_line("ZOOM W -40,-30 40,30");
-    app.tabs[i].scene.selected.insert(handle);
+    app.tabs[i].scene.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     (app, i, handle)
 }

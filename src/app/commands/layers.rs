@@ -794,14 +794,14 @@ impl OpenCADStudio {
 
             // ISOLATEOBJECTS — hide every object except the current selection
             "ISOLATEOBJECTS" => {
-                if self.tabs[i].scene.selected.is_empty() {
+                if self.tabs[i].scene.selection_set.selected.is_empty() {
                     self.command_line.push_error(
                         crate::t!("ISOLATEOBJECTS: select the objects to isolate first.").as_ref(),
                     );
                 } else {
-                    let n = self.tabs[i].scene.selected.len();
+                    let n = self.tabs[i].scene.selection_set.selected.len();
                     let before = self.tabs[i].scene.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.selected.iter().copied().collect();
+                    let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.isolate_selected();
                     self.push_object_visibility_history(
                         i,
@@ -817,14 +817,14 @@ impl OpenCADStudio {
 
             // HIDEOBJECTS — hide the current selection
             "HIDEOBJECTS" => {
-                if self.tabs[i].scene.selected.is_empty() {
+                if self.tabs[i].scene.selection_set.selected.is_empty() {
                     self.command_line.push_error(
                         crate::t!("HIDEOBJECTS: select the objects to hide first.").as_ref(),
                     );
                 } else {
-                    let n = self.tabs[i].scene.selected.len();
+                    let n = self.tabs[i].scene.selection_set.selected.len();
                     let before = self.tabs[i].scene.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.selected.iter().copied().collect();
+                    let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.hide_selected();
                     self.push_object_visibility_history(i, "HIDEOBJECTS", before, selected_before);
                     self.refresh_properties();
@@ -841,7 +841,7 @@ impl OpenCADStudio {
                 let session = self.tabs[i].scene.is_isolation_active();
                 if session {
                     let before = self.tabs[i].scene.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.selected.iter().copied().collect();
+                    let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.end_isolation();
                     self.push_object_visibility_history(
                         i,

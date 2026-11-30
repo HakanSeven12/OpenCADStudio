@@ -19,7 +19,7 @@ impl SelectionCache {
         if let Some((stamp, geometry, selection, bounds)) = cache.as_ref() {
             if stamp.same_context(target)
                 && *geometry == scene.geometry_epoch
-                && *selection == scene.selection_generation
+                && *selection == scene.selection_set.selection_generation
             {
                 return *bounds;
             }
@@ -28,7 +28,7 @@ impl SelectionCache {
         *cache = Some((
             target.clone(),
             scene.geometry_epoch,
-            scene.selection_generation,
+            scene.selection_set.selection_generation,
             bounds,
         ));
         bounds

@@ -1225,7 +1225,7 @@ impl OpenCADStudio {
                 || old_sel_effect != sel_effect
                 || old_sel_widen != sel_widen
             {
-                tab.scene.selection_generation = tab.scene.selection_generation.wrapping_add(1);
+                tab.scene.selection_set.selection_generation = tab.scene.selection_set.selection_generation.wrapping_add(1);
             }
 
             if geometry_changed

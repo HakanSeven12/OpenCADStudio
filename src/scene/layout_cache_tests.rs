@@ -105,8 +105,8 @@ fn a_restricted_build_matches_the_full_build_for_its_handles() {
         .iter()
         .all(|(name, _)| *name != unselected.value().to_string()));
 
-    s.selected = only;
-    s.selection_generation += 1;
+    s.selection_set.selected = only;
+    s.selection_set.selection_generation += 1;
     let pivot = s.orbit_pivot().expect("the shown line is selected");
     assert!((pivot - glam::DVec3::new(5.0, 0.0, 0.0)).length() < 1e-9);
 }

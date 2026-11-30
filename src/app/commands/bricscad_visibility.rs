@@ -78,7 +78,7 @@ impl OpenCADStudio {
             "SELECT" => Action::Select,
             _ => return Some(Task::none()),
         };
-        if action != Action::Select && !picked && self.tabs[i].scene.selected.is_empty() {
+        if action != Action::Select && !picked && self.tabs[i].scene.selection_set.selected.is_empty() {
             self.pick_for_bricscad_visibility(i, cmd);
             return Some(Task::none());
         }

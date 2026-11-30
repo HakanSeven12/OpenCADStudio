@@ -137,7 +137,7 @@ fn moving_a_selected_object_to_another_layer_refreshes_the_tree() {
     let handle = app.tabs[i]
         .scene
         .add_entity(document::EntityType::Line(line));
-    app.tabs[i].scene.selected.insert(handle);
+    app.tabs[i].scene.selection_set.selected.insert(handle);
     app.refresh_layer_counts();
     assert!(
         app.tabs[i]
@@ -172,14 +172,14 @@ fn selecting_another_object_on_the_same_layer_skips_the_rebuild() {
     let second = app.tabs[i]
         .scene
         .add_entity(document::EntityType::Line(second));
-    app.tabs[i].scene.selected.insert(first);
+    app.tabs[i].scene.selection_set.selected.insert(first);
     app.refresh_layer_counts();
     assert!(
         expensive_runs() > 0,
         "the first selection must build the tree"
     );
     reset_expensive_runs();
-    app.tabs[i].scene.selected.insert(second);
+    app.tabs[i].scene.selection_set.selected.insert(second);
     app.refresh_layer_counts();
     assert_eq!(
         expensive_runs(),

@@ -118,7 +118,7 @@ impl OpenCADStudio {
         if !cmd.starts_with("_TCELL") {
             return None;
         }
-        let cells = self.tabs[i].scene.table_cells?;
+        let cells = self.tabs[i].scene.selection_set.table_cells?;
         let (r0, c0, r1, c1) = {
             let Some(document::EntityType::Table(table)) =
                 self.tabs[i].scene.document.get_entity(cells.table)
@@ -293,7 +293,7 @@ impl OpenCADStudio {
     /// picked range, else the panel's current cell.
     pub(in crate::app) fn picked_cell_positions(&self, i: usize) -> Vec<(usize, usize)> {
         let scene = &self.tabs[i].scene;
-        if let Some(cells) = scene.table_cells {
+        if let Some(cells) = scene.selection_set.table_cells {
             if let Some(document::EntityType::Table(table)) = scene.document.get_entity(cells.table)
             {
                 let (r0, c0, r1, c1) =
@@ -610,7 +610,7 @@ impl OpenCADStudio {
     /// One edit of the picked cells' table as one undo step; the picked
     /// range stays picked.
     fn edit_picked_table(&mut self, i: usize, label: &str, edit: impl FnOnce(&mut Table) -> bool) {
-        let Some(cells) = self.tabs[i].scene.table_cells else {
+        let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let handle = cells.table;
@@ -650,7 +650,7 @@ impl OpenCADStudio {
         use crate::command::{CadCommand, KeywordCommand};
         let (verb, rest) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let rest = rest.trim();
-        let table_handle = self.tabs[i].scene.table_cells?.table;
+        let table_handle = self.tabs[i].scene.selection_set.table_cells?.table;
         let format_editable = |cell: &TableCell| {
             !cell
                 .state
@@ -978,7 +978,7 @@ impl OpenCADStudio {
                     return;
                 }
             };
-        let Some(cells) = self.tabs[i].scene.table_cells else {
+        let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let (r0, c0, _, _) = cells.range();
@@ -1006,7 +1006,7 @@ impl OpenCADStudio {
 
     fn open_cell_borders(&mut self, i: usize) {
         use crate::ui::window::table_cell_dialog::{BorderSet, CellBordersState};
-        let Some(cells) = self.tabs[i].scene.table_cells else {
+        let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let document = &self.tabs[i].scene.document;
@@ -1057,7 +1057,7 @@ impl OpenCADStudio {
     fn open_cell_contents(&mut self, i: usize, (row, column): (usize, usize)) {
         use crate::ui::window::table_cell_dialog::CellContentsState;
         let document = &self.tabs[i].scene.document;
-        let Some(cells) = self.tabs[i].scene.table_cells else {
+        let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let Some(document::EntityType::Table(table)) = document.get_entity(cells.table) else {
@@ -1327,7 +1327,7 @@ impl OpenCADStudio {
                 M::Ok => {
                     let state = self.table_cell_contents.take().expect("open");
                     self.close_active_modal();
-                    let Some(cells) = self.tabs[i].scene.table_cells else {
+                    let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
                         return Task::none();
                     };
                     let (row, column) = {
@@ -1391,7 +1391,7 @@ impl OpenCADStudio {
         use crate::entities::table::TableCellBordersExt;
         use crate::ui::window::table_cell_dialog::BorderSet;
         use document::entities::table::{BorderPropertyFlags as B, BorderType, CellEdgeFlags as E};
-        let Some(cells) = self.tabs[i].scene.table_cells else {
+        let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let picked = self.picked_cell_positions(i);
@@ -1586,7 +1586,7 @@ pub(crate) fn format_badges(
 impl OpenCADStudio {
     fn open_cell_block(&mut self, i: usize) {
         use crate::ui::window::table_cell_dialog::CellBlockState;
-        let Some(cells) = self.tabs[i].scene.table_cells else {
+        let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let document = &self.tabs[i].scene.document;
@@ -1635,7 +1635,7 @@ impl OpenCADStudio {
 
     fn open_cell_format(&mut self, i: usize) {
         use crate::ui::window::table_cell_dialog::{CellFormatState, FORMAT_KINDS};
-        let Some(cells) = self.tabs[i].scene.table_cells else {
+        let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let document = &self.tabs[i].scene.document;
@@ -1736,7 +1736,7 @@ impl OpenCADStudio {
         }
         let size = (max - min).max(glam::DVec2::ZERO);
         // The table's own vertical margin where a cell does not override it.
-        let table_v_margin = self.tabs[i].scene.table_cells.and_then(|cells| {
+        let table_v_margin = self.tabs[i].scene.selection_set.table_cells.and_then(|cells| {
             match document.get_entity(cells.table) {
                 Some(document::EntityType::Table(table)) => {
                     let style = table.table_style_handle.and_then(|handle| {
@@ -1843,7 +1843,7 @@ impl OpenCADStudio {
             return;
         };
         let picked = self.picked_cell_positions(i);
-        let Some(cells) = self.tabs[i].scene.table_cells else {
+        let Some(cells) = self.tabs[i].scene.selection_set.table_cells else {
             return;
         };
         let document = &self.tabs[i].scene.document;
@@ -1957,7 +1957,7 @@ mod table_cell_ribbon_tests {
         assert!(!shown, "no Table Cell tab before anything happens");
         let _ = app.update(Message::Noop);
         assert_eq!(app.ribbon.tab_state("table_cell"), ("table_cell", true));
-        app.tabs[i].scene.table_cells = None;
+        app.tabs[i].scene.selection_set.table_cells = None;
         let _ = app.update(Message::Noop);
         assert_eq!(
             app.ribbon.tab_state("table_cell"),

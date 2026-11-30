@@ -1208,13 +1208,13 @@ impl Pipeline {
                 })
             };
         let mesh_selected_pipeline = make_mesh_highlight_pipeline(
-            "mesh.highlight.selected.pipeline",
+            "mesh.highlight.selection_set.selected.pipeline",
             "vs_main",
             mesh_gpu::MeshVertex::layout(),
             "fs_highlight_selected",
         );
         let mesh_plain_selected_pipeline = make_mesh_highlight_pipeline(
-            "mesh.plain.highlight.selected.pipeline",
+            "mesh.plain.highlight.selection_set.selected.pipeline",
             "vs_main_plain",
             mesh_gpu::MeshPlainVertex::layout(),
             "fs_highlight_selected",

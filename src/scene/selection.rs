@@ -79,13 +79,13 @@ impl Scene {
         if handles.is_empty() {
             return;
         }
-        self.selected_constraint = None;
-        self.table_cells = None;
+        self.selection_set.selected_constraint = None;
+        self.selection_set.table_cells = None;
         let expanded = self.expanded_with_leaders(handles);
         let mut changed = false;
         for handle in expanded {
-            if self.selected.insert(handle) {
-                self.selected_order.push(handle);
+            if self.selection_set.selected.insert(handle) {
+                self.selection_set.selected_order.push(handle);
                 changed = true;
             }
         }
@@ -101,10 +101,10 @@ impl Scene {
         let doomed: HashSet<Handle> = self.expanded_with_leaders(handles).into_iter().collect();
         let mut changed = false;
         for handle in &doomed {
-            changed |= self.selected.remove(handle);
+            changed |= self.selection_set.selected.remove(handle);
         }
         if changed {
-            self.selected_order
+            self.selection_set.selected_order
                 .retain(|handle| !doomed.contains(handle));
             self.bump_selection_set();
         }
@@ -133,21 +133,21 @@ impl Scene {
         expanded
     }
     pub fn select_entity(&mut self, handle: Handle, exclusive: bool) {
-        self.selected_constraint = None;
-        self.table_cells = None;
+        self.selection_set.selected_constraint = None;
+        self.selection_set.table_cells = None;
         let handles = self.handles_expanded_for_leader_annotations(&[handle]);
         let mut changed = false;
 
         if exclusive {
-            changed = self.selected.len() != handles.len()
-                || handles.iter().any(|handle| !self.selected.contains(handle));
-            self.selected.clear();
-            self.selected_order.clear();
+            changed = self.selection_set.selected.len() != handles.len()
+                || handles.iter().any(|handle| !self.selection_set.selected.contains(handle));
+            self.selection_set.selected.clear();
+            self.selection_set.selected_order.clear();
         }
 
         for handle in handles {
-            if self.selected.insert(handle) {
-                self.selected_order.push(handle);
+            if self.selection_set.selected.insert(handle) {
+                self.selection_set.selected_order.push(handle);
                 changed = true;
             }
         }
@@ -157,14 +157,14 @@ impl Scene {
     }
 
     pub fn deselect_all(&mut self) {
-        self.selected_constraint = None;
-        self.table_cells = None;
-        self.sub_segments.clear();
-        if self.selected.is_empty() {
+        self.selection_set.selected_constraint = None;
+        self.selection_set.table_cells = None;
+        self.selection_set.sub_segments.clear();
+        if self.selection_set.selected.is_empty() {
             return;
         }
-        self.selected.clear();
-        self.selected_order.clear();
+        self.selection_set.selected.clear();
+        self.selection_set.selected_order.clear();
         self.bump_selection_set();
     }
 
@@ -173,21 +173,21 @@ impl Scene {
     /// the set, and skipped by the commands that only read the set.
     pub(crate) fn remember_selection_set(&mut self) {
         let current = self.selected_handles_in_order();
-        if current != self.previous_selected {
-            self.previous_selected = current;
+        if current != self.selection_set.previous_selected {
+            self.selection_set.previous_selected = current;
         }
     }
 
     /// Swap the current selection with the remembered one. Returns the number
     /// of objects restored, or `None` when nothing was remembered.
     pub(crate) fn select_previous(&mut self) -> Option<usize> {
-        if self.previous_selected.is_empty() {
+        if self.selection_set.previous_selected.is_empty() {
             return None;
         }
         let current = self.selected_handles_in_order();
-        let previous = std::mem::take(&mut self.previous_selected);
+        let previous = std::mem::take(&mut self.selection_set.previous_selected);
         self.replace_selection_exact(&previous);
-        self.previous_selected = current;
+        self.selection_set.previous_selected = current;
         Some(previous.len())
     }
 
@@ -198,9 +198,9 @@ impl Scene {
         if self.selected_handles_in_order() == handles {
             return;
         }
-        self.selected_constraint = None;
-        self.selected = handles.iter().copied().collect();
-        self.selected_order = handles.to_vec();
+        self.selection_set.selected_constraint = None;
+        self.selection_set.selected = handles.iter().copied().collect();
+        self.selection_set.selected_order = handles.to_vec();
         self.bump_selection_set();
     }
 
@@ -236,7 +236,7 @@ impl Scene {
             })
             .collect();
         self.replace_selection(selected);
-        self.selected.len()
+        self.selection_set.selected.len()
     }
 
     #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -244,15 +244,15 @@ impl Scene {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
 
-        if self.selection_fingerprint_dirty {
-            let mut fingerprint = self.selected.len() as u64;
-            for handle in &self.selected {
+        if self.selection_set.selection_fingerprint_dirty {
+            let mut fingerprint = self.selection_set.selected.len() as u64;
+            for handle in &self.selection_set.selected {
                 let mut hasher = DefaultHasher::new();
                 handle.hash(&mut hasher);
                 fingerprint ^= hasher.finish();
             }
             self.caches.selection_fingerprint_cache = fingerprint;
-            self.selection_fingerprint_dirty = false;
+            self.selection_set.selection_fingerprint_dirty = false;
         }
         self.caches.selection_fingerprint_cache
     }
@@ -260,13 +260,13 @@ impl Scene {
     pub(crate) fn selected_handles_in_order(&self) -> Vec<Handle> {
         let mut seen = HashSet::default();
         let mut ordered: Vec<_> = self
-            .selected_order
+            .selection_set.selected_order
             .iter()
             .copied()
-            .filter(|handle| self.selected.contains(handle) && seen.insert(*handle))
+            .filter(|handle| self.selection_set.selected.contains(handle) && seen.insert(*handle))
             .collect();
         let mut missing: Vec<_> = self
-            .selected
+            .selection_set.selected
             .iter()
             .copied()
             .filter(|handle| seen.insert(*handle))
@@ -280,17 +280,17 @@ impl Scene {
     /// only when its contents actually changed. History/file/command paths must
     /// use this instead of assigning `selected` directly.
     pub(crate) fn replace_selection(&mut self, selected: HashSet<Handle>) {
-        self.selected_constraint = None;
+        self.selection_set.selected_constraint = None;
         let handles: Vec<Handle> = selected.iter().copied().collect();
         let selected: HashSet<Handle> = self
             .handles_expanded_for_leader_annotations(&handles)
             .into_iter()
             .collect();
 
-        if self.selected != selected {
+        if self.selection_set.selected != selected {
             let mut seen = HashSet::default();
             let mut order: Vec<_> = self
-                .selected_order
+                .selection_set.selected_order
                 .iter()
                 .copied()
                 .filter(|handle| selected.contains(handle) && seen.insert(*handle))
@@ -302,8 +302,8 @@ impl Scene {
                 .collect();
             added.sort_unstable_by_key(|handle| handle.value());
             order.extend(added);
-            self.selected = selected;
-            self.selected_order = order;
+            self.selection_set.selected = selected;
+            self.selection_set.selected_order = order;
             self.bump_selection_set();
         }
     }
@@ -314,8 +314,8 @@ impl Scene {
         let mut changed = false;
 
         for handle in handles {
-            changed |= self.selected.remove(&handle);
-            self.selected_order.retain(|selected| *selected != handle);
+            changed |= self.selection_set.selected.remove(&handle);
+            self.selection_set.selected_order.retain(|selected| *selected != handle);
         }
 
         if changed {
@@ -367,7 +367,7 @@ impl Scene {
     pub fn select_objects_on_layers(&mut self, layers: &[String]) -> usize {
         let handles: HashSet<Handle> = self.objects_on_layers(layers).into_iter().collect();
         self.replace_selection(handles);
-        self.selected.len()
+        self.selection_set.selected.len()
     }
 
     /// The current space's objects on `layers` (names, any case).
@@ -440,7 +440,7 @@ impl Scene {
     /// SELECTSIMILARMODE bits, see [`SIMILAR_FIELDS`]).
     pub fn select_similar(&mut self, mode: u16) -> usize {
         use crate::entities::traits::entity_type_name;
-        if self.selected.is_empty() {
+        if self.selection_set.selected.is_empty() {
             return 0;
         }
         let key = |e: &document::EntityType| -> Vec<Option<String>> {
@@ -457,7 +457,7 @@ impl Scene {
         let mut keys: rustc_hash::FxHashMap<&str, rustc_hash::FxHashSet<Vec<Option<String>>>> =
             Default::default();
         for e in self
-            .selected
+            .selection_set.selected
             .iter()
             .filter_map(|h| self.document.get_entity(*h))
         {
@@ -466,7 +466,7 @@ impl Scene {
         let matches: Vec<Handle> = self
             .current_layout_entity_handles()
             .into_iter()
-            .filter(|h| !self.selected.contains(h) && self.entity_pickable(*h))
+            .filter(|h| !self.selection_set.selected.contains(h) && self.entity_pickable(*h))
             .filter(|h| {
                 self.document.get_entity(*h).is_some_and(|e| {
                     keys.get(entity_type_name(e))
@@ -475,8 +475,8 @@ impl Scene {
             })
             .collect();
         for &h in &matches {
-            self.selected.insert(h);
-            self.selected_order.push(h);
+            self.selection_set.selected.insert(h);
+            self.selection_set.selected_order.push(h);
         }
         if !matches.is_empty() {
             self.bump_selection_set();
@@ -489,24 +489,24 @@ impl Scene {
     /// set is the visible wire set, so objects on off/frozen layers (which
     /// can't be picked anyway) are excluded. Returns the new count.
     pub fn invert_selection(&mut self) -> usize {
-        let prev: rustc_hash::FxHashSet<Handle> = self.selected.iter().copied().collect();
+        let prev: rustc_hash::FxHashSet<Handle> = self.selection_set.selected.iter().copied().collect();
         let all: Vec<Handle> = self
             .entity_wires()
             .iter()
             .filter_map(|w| Self::handle_from_wire_name(&w.name))
             .collect();
-        self.selected.clear();
-        self.selected_order.clear();
+        self.selection_set.selected.clear();
+        self.selection_set.selected_order.clear();
         for h in all {
             if !prev.contains(&h) {
-                self.selected.insert(h);
-                self.selected_order.push(h);
+                self.selection_set.selected.insert(h);
+                self.selection_set.selected_order.push(h);
             }
         }
-        if self.selected != prev {
+        if self.selection_set.selected != prev {
             self.bump_selection_set();
         }
-        self.selected.len()
+        self.selection_set.selected.len()
     }
 
     /// Builds a selection from the chosen scope and filter. Exclude mode
@@ -595,10 +595,10 @@ impl Scene {
         use crate::filter::QSelectResult;
         let selection: HashSet<Handle> = match result {
             QSelectResult::New => handles.into_iter().collect(),
-            QSelectResult::Add => self.selected.iter().copied().chain(handles).collect(),
+            QSelectResult::Add => self.selection_set.selected.iter().copied().chain(handles).collect(),
             QSelectResult::Remove => {
                 let found: HashSet<Handle> = handles.into_iter().collect();
-                self.selected
+                self.selection_set.selected
                     .iter()
                     .copied()
                     .filter(|h| !found.contains(h))
@@ -606,7 +606,7 @@ impl Scene {
             }
         };
         self.replace_selection(selection);
-        self.selected.len()
+        self.selection_set.selected.len()
     }
 
     /// Evaluate all conditions against the same candidate set, then apply the
@@ -727,12 +727,12 @@ impl Scene {
         if !crate::scene::pick_locked() && self.is_layer_locked(handle) {
             return false;
         }
-        if self.selection_filter.is_empty() {
+        if self.selection_set.selection_filter.is_empty() {
             return true;
         }
         match self.document.get_entity(handle) {
             Some(e) => !self
-                .selection_filter
+                .selection_set.selection_filter
                 .contains(crate::entities::traits::entity_type_name(e)),
             None => true,
         }
@@ -740,7 +740,7 @@ impl Scene {
 
     /// True when the selection filter is excluding at least one type.
     pub fn selection_filter_active(&self) -> bool {
-        !self.selection_filter.is_empty()
+        !self.selection_set.selection_filter.is_empty()
     }
 
     /// Returns common and type-specific filter properties with the editor
@@ -1384,7 +1384,7 @@ impl Scene {
             // The set entry dies with its entity (an absent entity is never
             // reference-only). Undo restores it through the recorded channel.
             self.reference_only.remove(h);
-            selection_changed |= self.selected.remove(&h);
+            selection_changed |= self.selection_set.selected.remove(&h);
             if self.highlights.hover_highlight == Some(h) {
                 self.highlights.hover_highlight = None;
                 self.highlights.hover_expanded.clear();
@@ -1410,7 +1410,7 @@ impl Scene {
         self.detach_erased_dimension_associations(&handle_set);
         // Once for the whole batch: per handle this is quadratic in the selection.
         if selection_changed {
-            self.selected_order
+            self.selection_set.selected_order
                 .retain(|selected| !handle_set.contains(selected));
             self.bump_selection_set();
         } else if hover_changed {
@@ -1610,10 +1610,10 @@ mod tests {
         let first = scene.add_entity(line());
         let second = scene.add_entity(line());
         scene.select_entity(second, false);
-        let before = scene.selected.clone();
+        let before = scene.selection_set.selected.clone();
         let conditions = scene.qselect_conditions_from_entity(first);
         assert_eq!(
-            scene.selected, before,
+            scene.selection_set.selected, before,
             "sampling must not change the selection"
         );
         assert!(conditions.iter().any(|condition| condition
@@ -1636,7 +1636,7 @@ mod tests {
             ),
             2
         );
-        assert!(scene.selected.contains(&first) && scene.selected.contains(&second));
+        assert!(scene.selection_set.selected.contains(&first) && scene.selection_set.selected.contains(&second));
     }
 
     /// #2611: samples of two types find objects like either one, and a typed
@@ -1723,7 +1723,7 @@ mod tests {
             ),
             2
         );
-        assert!(scene.selected.contains(&wall_line) && scene.selected.contains(&wall_circle));
+        assert!(scene.selection_set.selected.contains(&wall_line) && scene.selection_set.selected.contains(&wall_circle));
         // Line or Circle, both on FAL*: the door line is left out.
         let typed = [
             condition(Some("Line"), None, ""),
@@ -1748,7 +1748,7 @@ mod tests {
             ),
             1
         );
-        assert!(scene.selected.contains(&door_line));
+        assert!(scene.selection_set.selected.contains(&door_line));
     }
     #[test]
     fn pe_url_of_reads_standard_hyperlink_xdata() {
@@ -2020,16 +2020,16 @@ mod tests {
         scene.select_entity(first, false);
         scene.select_entity(second, false);
         let fingerprint = scene.selection_fingerprint();
-        assert!(!scene.selection_fingerprint_dirty);
+        assert!(!scene.selection_set.selection_fingerprint_dirty);
 
         scene.deselect_all();
         scene.select_entity(second, false);
         scene.select_entity(first, false);
-        assert!(scene.selection_fingerprint_dirty);
+        assert!(scene.selection_set.selection_fingerprint_dirty);
         assert_eq!(scene.selection_fingerprint(), fingerprint);
 
         scene.set_hover_highlight(Some(Handle::new(3)));
-        assert!(!scene.selection_fingerprint_dirty);
+        assert!(!scene.selection_set.selection_fingerprint_dirty);
         assert_eq!(scene.selection_fingerprint(), fingerprint);
     }
 }
@@ -2059,7 +2059,7 @@ impl Scene {
     /// Select cells of a table: the table becomes the only selected object.
     pub fn select_table_cells(&mut self, cells: TableCellSelection) {
         self.select_entity(cells.table, true);
-        self.table_cells = Some(cells);
+        self.selection_set.table_cells = Some(cells);
         self.bump_selection_set();
     }
 
@@ -2108,8 +2108,8 @@ impl Scene {
 
     /// The table whose cells are selected.
     pub fn table_cells_handle(&self) -> Option<Handle> {
-        self.table_cells
-            .filter(|cells| self.selected.contains(&cells.table))
+        self.selection_set.table_cells
+            .filter(|cells| self.selection_set.selected.contains(&cells.table))
             .map(|cells| cells.table)
     }
 }

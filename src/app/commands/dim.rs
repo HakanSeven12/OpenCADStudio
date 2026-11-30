@@ -1242,7 +1242,7 @@ impl OpenCADStudio {
             // TXT2MTXT — TEXT / MTEXT combined into MTEXT. A preselection is
             // used at once; otherwise the selection prompt with SEttings.
             "TXT2MTXT" => {
-                if !self.tabs[i].scene.selected.is_empty() {
+                if !self.tabs[i].scene.selection_set.selected.is_empty() {
                     return Some(self.dispatch_command("_TXT2MTXTSEL"));
                 }
                 use crate::modules::draw::select::SelectObjectsCommand;

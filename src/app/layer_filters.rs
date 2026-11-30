@@ -638,7 +638,7 @@ impl LayerRefreshBenchHarness {
             handles.push(app.tabs[i].scene.add_entity(EntityType::Line(line)));
         }
         for h in handles.iter().take(selected) {
-            app.tabs[i].scene.selected.insert(*h);
+            app.tabs[i].scene.selection_set.selected.insert(*h);
         }
         let mut built = Vec::with_capacity(filters);
         for f in 0..filters {

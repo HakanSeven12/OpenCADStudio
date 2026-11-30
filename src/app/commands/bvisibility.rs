@@ -947,7 +947,7 @@ impl OpenCADStudio {
                 self.visibility_block(i, cmd)?;
                 let hide = cmd == "BVHIDE";
                 let pending = if hide { "_BVHIDE" } else { "_BVSHOW" };
-                if !self.tabs[i].scene.selected.is_empty() {
+                if !self.tabs[i].scene.selection_set.selected.is_empty() {
                     return Some(self.dispatch_command(pending));
                 }
                 let prompt = if hide {

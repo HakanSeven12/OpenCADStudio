@@ -204,7 +204,7 @@ impl OpenCADStudio {
         if cfg!(target_os = "macos")
             && self.command_line.input.is_empty()
             && self.tabs[i].active_cmd.is_none()
-            && !self.tabs[i].scene.selected.is_empty()
+            && !self.tabs[i].scene.selection_set.selected.is_empty()
         {
             return Task::done(Message::DeleteSelected);
         }
@@ -857,7 +857,7 @@ fn layer_tree_key(scene: &Scene, ribbon_follows: bool) -> u64 {
     // the key folds that set: one more object on a layer already listed changes
     // nothing, while the set itself hashes in order like the rebuilt row does.
     let mut selected: Vec<String> = scene
-        .selected
+        .selection_set.selected
         .iter()
         .filter_map(|handle| scene.document.get_entity(*handle))
         .map(|entity| entity.common().layer.to_lowercase())

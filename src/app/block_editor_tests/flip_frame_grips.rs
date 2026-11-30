@@ -77,7 +77,7 @@ fn transported_flip_grip_uses_reference_frame_in_drawing_and_test_block() {
             .block_test
             .as_ref()
             .map_or(reference, |test| test.insert);
-        app.tabs[i].scene.selected.insert(insert);
+        app.tabs[i].scene.selection_set.selected.insert(insert);
         app.tabs[i].selected_handle = Some(insert);
         app.refresh_properties();
         let grip = |app: &OpenCADStudio| {
@@ -201,7 +201,7 @@ fn flipped_linear_grip_and_properties_follow_the_reflected_axis_with_history() {
             .as_ref()
             .map_or(reference, |test| test.insert);
         let select = |app: &mut OpenCADStudio| {
-            app.tabs[i].scene.selected.insert(insert);
+            app.tabs[i].scene.selection_set.selected.insert(insert);
             app.tabs[i].selected_handle = Some(insert);
             app.refresh_properties();
         };
@@ -421,7 +421,7 @@ fn moving_flip_axis_updates_linked_grips_with_undo_and_redo() {
             app.tabs[i].scene.document = changed;
             app.tabs[i].scene.bump_geometry();
             let select = |app: &mut OpenCADStudio| {
-                app.tabs[i].scene.selected.insert(insert);
+                app.tabs[i].scene.selection_set.selected.insert(insert);
                 app.tabs[i].selected_handle = Some(insert);
                 app.refresh_properties();
             };
@@ -595,7 +595,7 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
             let i = app.active_tab;
             app.tabs[i].scene.document = doc.clone();
             let select = |app: &mut OpenCADStudio| {
-                app.tabs[i].scene.selected.insert(insert);
+                app.tabs[i].scene.selection_set.selected.insert(insert);
                 app.tabs[i].selected_handle = Some(insert);
                 app.refresh_properties();
             };
@@ -729,7 +729,7 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
                     if mask & (1 << position) == 0 {
                         continue;
                     }
-                    reopened.tabs[j].scene.selected.insert(insert);
+                    reopened.tabs[j].scene.selection_set.selected.insert(insert);
                     reopened.tabs[j].selected_handle = Some(insert);
                     reopened.refresh_properties();
                     let grip = reopened.tabs[j]

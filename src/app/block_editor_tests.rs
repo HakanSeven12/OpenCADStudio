@@ -314,7 +314,7 @@ fn block_actions_save_close_and_reedit_evaluated_reference() {
         1
     );
     assert_eq!(actions::actions(&app.tabs[i].scene.document, def).len(), 1);
-    app.tabs[i].scene.selected.insert(reference);
+    app.tabs[i].scene.selection_set.selected.insert(reference);
     app.refresh_properties();
     let grip = app.tabs[i]
         .selected_grips
@@ -335,7 +335,7 @@ fn block_actions_save_close_and_reedit_evaluated_reference() {
     app.tabs[i].scene.document = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
         .read()
         .unwrap();
-    app.tabs[i].scene.selected.insert(reference);
+    app.tabs[i].scene.selection_set.selected.insert(reference);
     let _ = app.dispatch_command("BEDIT");
     assert_eq!(
         app.tabs[i].active_block_edit_session().unwrap().br_handle,
@@ -348,7 +348,7 @@ fn block_actions_save_close_and_reedit_evaluated_reference() {
     assert_eq!(actions::actions(&app.tabs[i].scene.document, def).len(), 1);
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
-    app.tabs[i].scene.selected.insert(reference);
+    app.tabs[i].scene.selection_set.selected.insert(reference);
     app.refresh_properties();
     assert!(app.tabs[i]
         .selected_grips
@@ -434,7 +434,7 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
                     .is_selection_gathering(),
                 "every mouse pick/removal stays in object selection"
             );
-            assert_eq!(app.tabs[source].scene.selected.len(), count);
+            assert_eq!(app.tabs[source].scene.selection_set.selected.len(), count);
             assert!(actions::actions(&app.tabs[source].scene.document, definition).is_empty());
         }
         feed(&mut app, "");

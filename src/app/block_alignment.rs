@@ -29,7 +29,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let tab = &self.tabs[i];
         if tab.active_cmd.is_some()
-            || tab.scene.selected.len() != 1
+            || tab.scene.selection_set.selected.len() != 1
             || tab.selected_handle != Some(insert)
         {
             return false;

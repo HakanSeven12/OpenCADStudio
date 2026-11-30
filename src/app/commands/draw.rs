@@ -795,7 +795,7 @@ impl OpenCADStudio {
 
             "REVERSE" => {
                 use crate::modules::draw::modify::reverse::ReverseCommand;
-                if self.tabs[i].scene.selected.is_empty() {
+                if self.tabs[i].scene.selection_set.selected.is_empty() {
                     use crate::modules::draw::select::SelectObjectsCommand;
                     let selection = SelectObjectsCommand::new("REVERSE");
                     self.command_line.push_info(&selection.prompt());
@@ -823,7 +823,7 @@ impl OpenCADStudio {
             // of the selected curves; it changes nothing.
             "GAPCHECK" => {
                 use crate::modules::manage::gapcheck::{curve_ends, GapCheckCommand};
-                if self.tabs[i].scene.selected.is_empty() {
+                if self.tabs[i].scene.selection_set.selected.is_empty() {
                     use crate::modules::draw::select::SelectObjectsCommand;
                     let selection = SelectObjectsCommand::new("GAPCHECK");
                     self.command_line.push_info(&selection.prompt());
@@ -1223,7 +1223,7 @@ impl OpenCADStudio {
             "ERASE" => {
                 // A selected Block Editor parameter/action erases like Delete.
                 if self.tabs[i].selected_authoring.is_some()
-                    && self.tabs[i].scene.selected.is_empty()
+                    && self.tabs[i].scene.selection_set.selected.is_empty()
                 {
                     return Some(self.update(Message::DeleteSelected));
                 }

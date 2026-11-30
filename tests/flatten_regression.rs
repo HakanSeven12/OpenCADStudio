@@ -141,12 +141,12 @@ fn collect_excludes_locked_layer_and_respects_selection() {
     assert!(collect_flatten_handles(&scene).is_empty());
 
     // The selected handles, minus the locked one.
-    scene.selected.insert(c);
+    scene.selection_set.selected.insert(c);
     let candidates = collect_flatten_handles(&scene);
     assert_eq!(candidates, vec![c]);
-    scene.selected.clear();
-    scene.selected.insert(a);
-    scene.selected.insert(b);
+    scene.selection_set.selected.clear();
+    scene.selection_set.selected.insert(a);
+    scene.selection_set.selected.insert(b);
     let candidates = collect_flatten_handles(&scene);
     assert_eq!(candidates, vec![a]);
 }
@@ -170,7 +170,7 @@ fn collect_excludes_entities_outside_active_space() {
         .common_mut()
         .owner_handle = b; // active block
 
-    scene.selected.extend([a, c]);
+    scene.selection_set.selected.extend([a, c]);
     let candidates = collect_flatten_handles(&scene);
     assert!(
         !candidates.contains(&a),
@@ -192,7 +192,7 @@ fn plan_moves_only_movable_candidates() {
             Vector3::new(0.0, 0.0, 1.0),
         )))
         .unwrap();
-    scene.selected.extend([a, b, c, ray]);
+    scene.selection_set.selected.extend([a, b, c, ray]);
     let handles = collect_flatten_handles(&scene);
     assert_eq!(handles.len(), 4);
     let updates = plan_flatten(&scene, &handles);

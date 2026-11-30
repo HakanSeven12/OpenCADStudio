@@ -26,12 +26,12 @@ fn shift_click_takes_a_whole_object_out_of_stretch() {
         vec![window],
         Vec::new(),
     )));
-    app.tabs[i].scene.selected.insert(handle);
+    app.tabs[i].scene.selection_set.selected.insert(handle);
     app.shift_down = true;
 
     let _ = app.on_viewport_left_press();
     assert!(
-        !app.tabs[i].scene.selected.contains(&handle),
+        !app.tabs[i].scene.selection_set.selected.contains(&handle),
         "the highlight is dropped"
     );
     // Enter has nothing left to stretch.

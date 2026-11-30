@@ -1125,7 +1125,7 @@ impl OpenCADStudio {
                 };
                 if rest.is_empty() {
                     // No argument: use selected entities (*) if any, else ask.
-                    let sel: Vec<_> = self.tabs[i].scene.selected.iter().copied().collect();
+                    let sel: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                     if sel.is_empty() {
                         self.command_line.push_error(
                             crate::t!("WBLOCK  Select entities first, or: WBLOCK <block name>  or  WBLOCK *").as_ref(),

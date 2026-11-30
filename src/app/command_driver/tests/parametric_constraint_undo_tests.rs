@@ -692,7 +692,7 @@ mod parametric_constraint_undo_tests {
             .unwrap()
             .constraints[0]
             .id;
-        app.tabs[app.active_tab].scene.selected_constraint = Some(id);
+        app.tabs[app.active_tab].scene.selection_set.selected_constraint = Some(id);
 
         app.delete_parametric_constraint(id);
         assert!(app.tabs[app.active_tab]
@@ -701,7 +701,7 @@ mod parametric_constraint_undo_tests {
             .unwrap()
             .constraints
             .is_empty());
-        assert_eq!(app.tabs[app.active_tab].scene.selected_constraint, None);
+        assert_eq!(app.tabs[app.active_tab].scene.selection_set.selected_constraint, None);
 
         app.undo_steps(1);
         assert_eq!(

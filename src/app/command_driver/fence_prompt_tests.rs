@@ -124,7 +124,7 @@ fn history(app: &OpenCADStudio) -> String {
 }
 
 fn selected(app: &OpenCADStudio, h: Handle) -> bool {
-    app.tabs[app.active_tab].scene.selected.contains(&h)
+    app.tabs[app.active_tab].scene.selection_set.selected.contains(&h)
 }
 
 /// Click a box corner in empty space with no command running, type the

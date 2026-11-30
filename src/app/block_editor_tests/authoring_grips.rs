@@ -92,7 +92,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
             glam::DVec3::new(13., 13., 0.),
             1600. / 900.,
         );
-        app.tabs[i].scene.selected.insert(insert);
+        app.tabs[i].scene.selection_set.selected.insert(insert);
         app.refresh_properties();
         click(&mut app, rotate.end);
         assert!(app.tabs[i].active_cmd.is_some());
@@ -100,7 +100,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         click(&mut app, glam::DVec3::new(0., 10., 0.));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         check(&app, insert, Vector3::UNIT_Y);
-        app.tabs[i].scene.selected.insert(insert);
+        app.tabs[i].scene.selection_set.selected.insert(insert);
         app.refresh_properties();
         let depth = app.tabs[i].history.undo_stack.len();
         let flip_grip = app.tabs[i]
@@ -120,7 +120,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         );
         assert!(app.grip_popup.is_none());
         check(&app, insert, -Vector3::UNIT_Y);
-        app.tabs[i].scene.selected.insert(insert);
+        app.tabs[i].scene.selection_set.selected.insert(insert);
         app.refresh_properties();
         let flip_grip = app.tabs[i]
             .selected_grips
@@ -142,7 +142,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
                 document::DwgReader::from_stream(std::io::Cursor::new(bytes))
                     .read()
                     .unwrap();
-            app.tabs[i].scene.selected.insert(insert);
+            app.tabs[i].scene.selection_set.selected.insert(insert);
             app.refresh_properties();
             click(&mut app, flip_at);
             check(&app, insert, Vector3::UNIT_Y);
@@ -199,7 +199,7 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     ins.set_y_scale(2.);
     ins.set_z_scale(2.);
     let original = app.tabs[i].scene.document.clone();
-    app.tabs[i].scene.selected.insert(reference);
+    app.tabs[i].scene.selection_set.selected.insert(reference);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();
     let grip = app.tabs[i]
@@ -215,7 +215,7 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     assert_eq!(app.tabs[i].scene.document, original);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     // Escape also clears the ordinary drawing selection.
-    app.tabs[i].scene.selected.insert(reference);
+    app.tabs[i].scene.selection_set.selected.insert(reference);
     app.refresh_properties();
     assert!(app.start_test_action_grip(reference, grip.id));
     feed(&mut app, "20,70");

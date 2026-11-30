@@ -742,7 +742,7 @@ impl OpenCADStudio {
             }
             "SETBYLAYER" => {
                 let command = crate::modules::draw::modify::setbylayer::SetByLayerCommand::new(
-                    self.tabs[i].scene.selected.iter().copied().collect(),
+                    self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
                 );
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));

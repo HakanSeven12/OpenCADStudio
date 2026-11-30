@@ -197,7 +197,7 @@ fn window() -> (OpenCADStudio, Handle, Handle, i32) {
 
 fn select(app: &mut OpenCADStudio, insert: Handle) {
     let i = app.active_tab;
-    app.tabs[i].scene.selected.clear();
+    app.tabs[i].scene.selection_set.selected.clear();
     app.tabs[i].scene.select_entity(insert, true);
     app.tabs[i].selected_handle = Some(insert);
     app.refresh_properties();

@@ -86,7 +86,7 @@ fn a_typed_point_moves_a_circle_by_its_centre_grip() {
         .scene
         .add_entity(document::EntityType::Circle(circle));
     let _ = app.run_command_line("ZOOM W -150,-150 250,150");
-    app.tabs[i].scene.selected.insert(handle);
+    app.tabs[i].scene.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     click(&mut app, DVec3::new(50.0, 30.0, 0.0));
     assert!(app.tabs[i].active_grip.is_some(), "the centre grip is hot");
@@ -119,7 +119,7 @@ fn hot_end_in_a_turned_ucs() -> (OpenCADStudio, Handle) {
     let _ = app.run_command_line("ZOOM W -50,-150 350,150");
     let _ = app.run_command_line("UCS ORIGIN 10,20,0");
     let _ = app.run_command_line("UCS Z 90");
-    app.tabs[i].scene.selected.insert(handle);
+    app.tabs[i].scene.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     click(&mut app, DVec3::new(100.0, 0.0, 0.0));
     assert!(app.tabs[i].active_grip.is_some(), "the end grip is hot");
@@ -167,7 +167,7 @@ fn a_typed_point_places_the_corner_of_a_rectangle_being_resized() {
     let handle = app.tabs[i]
         .scene
         .add_entity(document::EntityType::LwPolyline(rectangle));
-    app.tabs[i].scene.selected.insert(handle);
+    app.tabs[i].scene.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     app.dyn_input = false;
     // A session always has a pointer position; the commit reads it.

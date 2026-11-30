@@ -111,7 +111,7 @@ impl Scene {
         // Same visibility and style sync as the resident set, so the tinted
         // copy lands exactly on the fill it covers.
         let mut models: Vec<HatchModel> = self
-            .selected
+            .selection_set.selected
             .iter()
             .filter_map(|&handle| Some((handle, self.hatches.get(&handle)?)))
             .filter(|&(handle, _)| {
@@ -131,7 +131,7 @@ impl Scene {
             })
             .collect();
         let selected_inserts: Vec<Handle> = self
-            .selected
+            .selection_set.selected
             .iter()
             .copied()
             .filter(|&handle| {
@@ -151,7 +151,7 @@ impl Scene {
         if elapsed_ms >= 1.0 {
             crate::perf_record!(
                 "[perf] hatch-selection-overlay build={elapsed_ms:.1}ms selected={} models={}",
-                self.selected.len(),
+                self.selection_set.selected.len(),
                 models.len(),
             );
         }
@@ -372,7 +372,7 @@ impl Scene {
         ) {
             model.color = style.0;
         }
-        if self.selected.contains(&handle) {
+        if self.selection_set.selected.contains(&handle) {
             model.color = [0.15, 0.55, 1.00, model.color[3]];
         }
         model.draw_depth = self
@@ -881,7 +881,7 @@ impl Scene {
         let mut wires = Vec::new();
         let mut hatches = Vec::new();
         let picked = self.table_cells_handle();
-        for &handle in &self.selected_order {
+        for &handle in &self.selection_set.selected_order {
             let Some(EntityType::Table(table)) = self.document.get_entity(handle) else {
                 continue;
             };
@@ -897,7 +897,7 @@ impl Scene {
                 continue;
             }
             let range = (picked == Some(handle))
-                .then(|| self.table_cells.map(|cells| cells.range()))
+                .then(|| self.selection_set.table_cells.map(|cells| cells.range()))
                 .flatten();
             let Some(indicator) =
                 crate::entities::table::table_indicator(table, &self.document, range)

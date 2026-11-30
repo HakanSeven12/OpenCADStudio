@@ -15,7 +15,7 @@ impl OpenCADStudio {
     fn editable_array(&self, handle: Handle) -> Option<assoc_array::AssocArray> {
         let tab = &self.tabs[self.active_tab];
         if tab.active_block_edit_session().is_some()
-            || tab.scene.selected.len() != 1
+            || tab.scene.selection_set.selected.len() != 1
             || tab.selected_handle != Some(handle)
             || tab.scene.is_layer_locked(handle)
         {

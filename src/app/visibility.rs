@@ -344,7 +344,7 @@ impl OpenCADStudio {
             return;
         };
         if self.tabs[i].active_block_edit_session().is_some()
-            || self.tabs[i].scene.selected.len() != 1
+            || self.tabs[i].scene.selection_set.selected.len() != 1
         {
             return;
         }

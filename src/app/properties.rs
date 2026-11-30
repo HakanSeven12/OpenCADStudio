@@ -2393,7 +2393,7 @@ impl OpenCADStudio {
     /// rebuild is deferred to the next frame so the committing click or box
     /// release is not blocked behind it.
     pub(super) fn queue_properties_refresh(&mut self, i: usize) {
-        if self.tabs[i].scene.selected.len() > MAX_PROP_AGGREGATE {
+        if self.tabs[i].scene.selection_set.selected.len() > MAX_PROP_AGGREGATE {
             self.properties_refresh_pending = Some(i);
             return;
         }
@@ -2530,7 +2530,7 @@ impl OpenCADStudio {
         // Picked table cells: the panel shows the first picked cell.
         let mut prop_vertex = prop_vertex;
         let mut picked_range = None;
-        if let (Some(cells), [handle]) = (self.tabs[i].scene.table_cells, cur_handles.as_slice()) {
+        if let (Some(cells), [handle]) = (self.tabs[i].scene.selection_set.table_cells, cur_handles.as_slice()) {
             if let (true, Some(document::EntityType::Table(table))) = (
                 cells.table == *handle,
                 self.tabs[i].scene.document.get_entity(*handle),
@@ -3998,7 +3998,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             let over_limit = limit > 0
                 && self.tabs[i]
                     .scene
-                    .selected
+                    .selection_set.selected
                     .iter()
                     .filter(|handle| self.tabs[i].scene.document.get_entity(**handle).is_some())
                     .take(limit as usize + 1)
@@ -4073,7 +4073,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 if Some(handle) == picked_table {
                     // Picked cells show their own edge and fill grips.
                     if let (document::EntityType::Table(table), Some(cells)) =
-                        (entity, self.tabs[i].scene.table_cells)
+                        (entity, self.tabs[i].scene.selection_set.table_cells)
                     {
                         for grip in crate::entities::table::cell_range_grips(table, cells.range()) {
                             handles.push(handle);
@@ -7125,7 +7125,7 @@ mod arrow_tip_grips_tests {
         let handle = app.tabs[i]
             .scene
             .add_entity(EntityType::Dimension(Box::new(dim)));
-        app.tabs[i].scene.selected.insert(handle);
+        app.tabs[i].scene.selection_set.selected.insert(handle);
         app.refresh_selected_grips();
         let grips = &app.tabs[i].selected_grips;
         assert_eq!(

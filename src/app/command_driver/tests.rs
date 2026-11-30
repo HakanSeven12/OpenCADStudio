@@ -2192,7 +2192,7 @@ mod block_definition_dialog_tests {
             "the reference sits at the picked base point"
         );
         assert!(
-            app.tabs[i].scene.selected.contains(&insert.common.handle),
+            app.tabs[i].scene.selection_set.selected.contains(&insert.common.handle),
             "the new reference is selected"
         );
     }
@@ -4199,7 +4199,7 @@ mod transparent_qselect_tests {
                 .as_ref()
                 .map(|command| (command.name(), command.prompt()))
         );
-        let selected: Vec<_> = app.tabs[i].scene.selected.iter().copied().collect();
+        let selected: Vec<_> = app.tabs[i].scene.selection_set.selected.iter().copied().collect();
         assert!(selected.contains(&circle) && !selected.contains(&line), "only the circle was handed back: {selected:?}");
     }
 }

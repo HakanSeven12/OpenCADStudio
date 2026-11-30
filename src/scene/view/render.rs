@@ -4795,7 +4795,7 @@ impl Scene {
         inst: &ViewportInstance,
         selected_part: bool,
     ) -> Arc<Vec<WireModel>> {
-        if self.selected.is_empty()
+        if self.selection_set.selected.is_empty()
             && self.highlights.hover_highlight.is_none()
             && self.highlights.constraint_hover_highlights.is_empty()
             && self.highlights.box_hover_highlights.is_empty()
@@ -4879,7 +4879,7 @@ impl Scene {
         if !selected_part {
             // The hover part is `hovered − selected`: it changes on a rollover
             // or marquee tick (hover_generation) and on a selection change.
-            mix(self.selection_generation);
+            mix(self.selection_set.selection_generation);
             mix(self.highlights.hover_generation);
         }
         mix(target_block.value());
@@ -4903,7 +4903,7 @@ impl Scene {
             if let Some((selected, segments, wires)) =
                 self.caches.annotation_selected_cache.borrow().get(&key)
             {
-                if selected == &self.selected && segments == &self.sub_segments {
+                if selected == &self.selection_set.selected && segments == &self.selection_set.sub_segments {
                     return Arc::clone(wires);
                 }
             }
@@ -4912,11 +4912,11 @@ impl Scene {
         }
 
         let mut highlighted: Vec<(Handle, bool)> = if selected_part {
-            self.selected.iter().copied().map(|handle| (handle, true)).collect()
+            self.selection_set.selected.iter().copied().map(|handle| (handle, true)).collect()
         } else {
             self.hover_highlight_handles()
                 .into_iter()
-                .filter(|handle| !self.selected.contains(handle))
+                .filter(|handle| !self.selection_set.selected.contains(handle))
                 .map(|handle| (handle, false))
                 .collect()
         };
@@ -5100,8 +5100,8 @@ impl Scene {
             cache.insert(
                 key,
                 (
-                    self.selected.clone(),
-                    self.sub_segments.clone(),
+                    self.selection_set.selected.clone(),
+                    self.selection_set.sub_segments.clone(),
                     Arc::clone(&wires),
                 ),
             );
@@ -6222,7 +6222,7 @@ impl Scene {
             selected_handles: interaction_selected,
             hover_handles: interaction_hover,
             selection_generation: self
-                .selection_generation
+                .selection_set.selection_generation
                 .wrapping_mul(2)
                 .wrapping_add(u64::from(!show_interaction)),
             hover_generation: self

@@ -326,11 +326,11 @@ impl OpenCADStudio {
             && !preserve_selection
             && self.table_cell_editor.is_none()
             && self.tabs[i].active_cmd.is_none()
-            && !self.tabs[i].scene.selected.is_empty()
+            && !self.tabs[i].scene.selection_set.selected.is_empty()
         {
             // Remember the working set for the "Previous" selection keyword
             // (#426) before dropping it.
-            self.tabs[i].prev_selection = self.tabs[i].scene.selected.iter().copied().collect();
+            self.tabs[i].prev_selection = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
             self.tabs[i].scene.deselect_all();
             self.refresh_properties();
         }
@@ -2086,12 +2086,12 @@ impl OpenCADStudio {
         let i = self.active_tab;
         // Polylines gathered by segment (SUbobject) keep their picked
         // segments into the command the selection is handed to.
-        let segments = std::mem::take(&mut self.tabs[i].scene.sub_segments);
+        let segments = std::mem::take(&mut self.tabs[i].scene.selection_set.sub_segments);
         self.tabs[i].scene.deselect_all();
         for h in &handles {
             self.tabs[i].scene.select_entity(*h, false);
         }
-        self.tabs[i].scene.sub_segments = segments
+        self.tabs[i].scene.selection_set.sub_segments = segments
             .into_iter()
             .filter(|(handle, _)| handles.contains(handle))
             .collect();

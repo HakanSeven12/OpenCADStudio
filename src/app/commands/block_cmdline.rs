@@ -35,7 +35,7 @@ impl OpenCADStudio {
                     );
                     return Some(Task::none());
                 }
-                let preselected: Vec<_> = self.tabs[i].scene.selected.iter().copied().collect();
+                let preselected: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                 let table = BlockTable::of(&self.tabs[i].scene.document);
                 let command = DashWblockCommand::new(table, preselected);
                 self.command_line.push_output(&command.settings_line());
@@ -54,7 +54,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 }
                 let path = cmd["_-WBLOCKFILE ".len()..].trim().to_string();
-                let preselected: Vec<_> = self.tabs[i].scene.selected.iter().copied().collect();
+                let preselected: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                 let table = BlockTable::of(&self.tabs[i].scene.document);
                 let mut command = DashWblockCommand::new(table, preselected);
                 let _ = command.on_text_input(&path);
@@ -385,7 +385,7 @@ impl OpenCADStudio {
         // Prefer a selected reference as the template; otherwise the first
         // reference of the block is the one whose attributes are kept.
         let selected: rustc_hash::FxHashSet<_> =
-            self.tabs[i].scene.selected.iter().copied().collect();
+            self.tabs[i].scene.selection_set.selected.iter().copied().collect();
         let references: Vec<document::Handle> = doc
             .entities()
             .filter_map(|entity| match entity {

@@ -789,7 +789,7 @@ mod tests {
             .filter(|e| e.common().layer == "DOOR")
             .map(|e| e.common().handle)
             .collect();
-        app.tabs[i].scene.selected = handles.into_iter().collect();
+        app.tabs[i].scene.selection_set.selected = handles.into_iter().collect();
         // `handle_relaunch` clears the live prompt before dispatching its name.
         app.tabs[i].active_cmd = None;
         let _ = app.run_command_line("LAYWALK_SELECT");
@@ -898,8 +898,8 @@ mod tests {
             &mut app,
             LayerWalkMsg::MenuItem(LayerWalkMenuItem::SelectObjectsOnLayer),
         );
-        assert_eq!(app.tabs[i].scene.selected.len(), 2);
-        let selected = app.tabs[i].scene.selected.clone();
+        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 2);
+        let selected = app.tabs[i].scene.selection_set.selected.clone();
         let all_on_walls = app.tabs[i]
             .scene
             .document

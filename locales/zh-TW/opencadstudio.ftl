@@ -5053,6 +5053,7 @@ insert =
     .field-conversion-factor = 轉換係數
     .field-thousands-separator = 千分位分隔符號
     .field-evaluate = 評估
+    .field-inserting-into-formula = 插入至公式
     .field-text-to-display = 要顯示的文字
     .field-address = 位址
     .field-select-link-file = 選取要連結的檔案

@@ -5018,6 +5018,7 @@ insert =
     .field-conversion-factor = Dönüşüm çarpanı
     .field-thousands-separator = Binlik ayırıcı
     .field-evaluate = Hesapla
+    .field-inserting-into-formula = Formüle ekleniyor
     .field-text-to-display = Görüntülenecek metin
     .field-address = Adres
     .field-select-link-file = Bağlanacak dosyayı seçin

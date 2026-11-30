@@ -752,9 +752,6 @@ pub(super) fn column_letters(mut column: usize) -> String {
     String::from_utf8(letters).unwrap_or_default()
 }
 
-/// The short name a formula operand shows as in the formula box: its
-/// object's type and property ("Polyline Area"), the object a reference
-/// reads (a table), or the field's own name.
 /// Where Insert Field puts its operand: the caret of the formula box, else
 /// the end; never inside an operand or a character.
 fn insertion_point(state: &FieldDialogState) -> usize {
@@ -808,6 +805,9 @@ fn formula_with_marker(state: &FieldDialogState) -> String {
     shown
 }
 
+/// The short name a formula operand shows as in the formula box: its
+/// object's type and property ("Polyline Area"), the object a reference
+/// reads (a table), or the field's own name.
 fn operand_label(operand: &str, document: &document::Document) -> String {
     let inner = operand
         .strip_prefix("%<")

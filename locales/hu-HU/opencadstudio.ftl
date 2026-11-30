@@ -5048,6 +5048,7 @@ insert =
     .field-conversion-factor = Átváltási tényező
     .field-thousands-separator = Ezres elválasztó
     .field-evaluate = Kiértékelés
+    .field-inserting-into-formula = Beszúrás a képletbe
     .field-text-to-display = Megjelenítendő szöveg
     .field-address = Cím
     .field-select-link-file = Csatolandó fájl kiválasztása

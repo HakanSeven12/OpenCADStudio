@@ -5059,6 +5059,7 @@ insert =
     .field-conversion-factor = ຕົວຄູນການແປງ
     .field-thousands-separator = ຕົວຂັ້ນຫຼັກພັນ
     .field-evaluate = ປະເມີນຜົນ
+    .field-inserting-into-formula = ກຳລັງແຊກໃສ່ສູດ
     .field-text-to-display = ຂໍ້ຄວາມທີ່ຈະສະແດງ
     .field-address = ທີ່ຢູ່
     .field-select-link-file = ເລືອກໄຟລ໌ທີ່ຈະເຊື່ອມໂຍງ

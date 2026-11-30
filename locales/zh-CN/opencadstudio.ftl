@@ -5034,6 +5034,7 @@ insert =
     .field-conversion-factor = 转换系数
     .field-thousands-separator = 千位分隔符
     .field-evaluate = 求值
+    .field-inserting-into-formula = 插入到公式
     .field-text-to-display = 要显示的文字
     .field-address = 地址
     .field-select-link-file = 选择要链接的文件

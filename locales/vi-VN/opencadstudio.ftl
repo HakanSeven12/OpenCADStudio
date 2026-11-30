@@ -5065,6 +5065,7 @@ insert =
     .field-conversion-factor = Hệ số chuyển đổi
     .field-thousands-separator = Dấu phân cách hàng nghìn
     .field-evaluate = Đánh giá
+    .field-inserting-into-formula = Đang chèn vào công thức
     .field-text-to-display = Văn bản để hiển thị
     .field-address = Địa chỉ
     .field-select-link-file = Chọn một tập tin để liên kết

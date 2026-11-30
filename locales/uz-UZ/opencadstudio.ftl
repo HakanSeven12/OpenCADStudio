@@ -5059,6 +5059,7 @@ insert =
     .field-conversion-factor = Konvertatsiya koeffitsiyenti
     .field-thousands-separator = Mingliklar ajratkiçi
     .field-evaluate = Hisoblaş
+    .field-inserting-into-formula = Formulaga qoʻshilmoqda
     .field-text-to-display = Körsatiladigan matn
     .field-address = Manzil
     .field-select-link-file = Boğlaş uçun faylni tanlang

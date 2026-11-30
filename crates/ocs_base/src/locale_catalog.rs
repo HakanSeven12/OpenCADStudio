@@ -1865,6 +1865,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Conversion factor" => Some(("insert", "field-conversion-factor")),
         "Thousands separator" => Some(("insert", "field-thousands-separator")),
         "Evaluate" => Some(("insert", "field-evaluate")),
+        "Inserting into formula" => Some(("insert", "field-inserting-into-formula")),
         "Text to display" => Some(("insert", "field-text-to-display")),
         "Address" => Some(("insert", "field-address")),
         "Select a file to link" => Some(("insert", "field-select-link-file")),

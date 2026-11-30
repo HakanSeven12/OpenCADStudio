@@ -5060,6 +5060,7 @@ insert =
     .field-conversion-factor = Převodní faktor
     .field-thousands-separator = Oddělovač tisíců
     .field-evaluate = Vyhodnotit
+    .field-inserting-into-formula = Vkládání do vzorce
     .field-text-to-display = Zobrazovaný text
     .field-address = Adresa
     .field-select-link-file = Vyberte soubor k propojení

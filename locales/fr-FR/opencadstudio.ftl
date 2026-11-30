@@ -5058,6 +5058,7 @@ insert =
     .field-conversion-factor = Facteur de conversion
     .field-thousands-separator = Séparateur de milliers
     .field-evaluate = Évaluer
+    .field-inserting-into-formula = Insertion dans la formule
     .field-text-to-display = Texte à afficher
     .field-address = Adresse
     .field-select-link-file = Sélectionner un fichier à lier

@@ -413,7 +413,7 @@ impl OpenCADStudio {
                 .copied()
                 .collect::<rustc_hash::FxHashSet<_>>(),
         ));
-        self.tabs[i].scene.refedit_lock = lock;
+        self.tabs[i].scene.visibility.refedit_lock = lock;
         self.tabs[i].scene.deselect_all();
         self.tabs[i].dirty = true;
         if from_dialog {
@@ -638,7 +638,7 @@ impl OpenCADStudio {
     fn finish_refedit_close(&mut self, i: usize, session: RefEditSession) {
         self.drop_refedit_names(i, &session.names);
         self.tabs[i].refedit_closed.push(session);
-        self.tabs[i].scene.refedit_lock = false;
+        self.tabs[i].scene.visibility.refedit_lock = false;
         self.tabs[i].scene.set_refedit_keep(None);
         self.tabs[i].scene.deselect_all();
         self.tabs[i].dirty = true;
@@ -771,7 +771,7 @@ impl OpenCADStudio {
                         .map(|e| e.common().handle)
                         .filter(|h| session.in_working_set(*h))
                         .collect();
-                    self.tabs[i].scene.refedit_lock = session.lock;
+                    self.tabs[i].scene.visibility.refedit_lock = session.lock;
                     self.tabs[i].refedit_session = Some(session);
                     self.tabs[i].scene.set_refedit_keep(Some(keep));
                 }
@@ -783,7 +783,7 @@ impl OpenCADStudio {
                     } else {
                         self.tabs[i].refedit_closed.push(session);
                     }
-                    self.tabs[i].scene.refedit_lock = false;
+                    self.tabs[i].scene.visibility.refedit_lock = false;
                     self.tabs[i].scene.set_refedit_keep(None);
                 }
             }

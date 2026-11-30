@@ -534,7 +534,7 @@ impl<'a> HostSession<'a> {
         for &handle in handles {
             if self.app.tabs[self.tab]
                 .scene
-                .reference_only
+                .visibility.reference_only
                 .is_marked(handle)
             {
                 self.app

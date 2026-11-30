@@ -1228,7 +1228,7 @@ impl HistorySnapshot {
                 .saturating_add(d.parametrics.named_parameters.as_ref().map_or(0, |(before, after)| {
                     before.len().saturating_add(after.len()).saturating_mul(128)
                 }))
-                .saturating_add(d.visibility_states.as_ref().map_or(0, |(before, after)| {
+                .saturating_add(d.visibility.visibility_states.as_ref().map_or(0, |(before, after)| {
                     (before.len() + after.len()).saturating_mul(32)
                 }))
                 .saturating_add(d.reference_designations.len().saturating_mul(16))

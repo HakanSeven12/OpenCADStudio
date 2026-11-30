@@ -106,7 +106,7 @@ impl OpenCADStudio {
                     let parameter = parameter.handle;
                     let state = self.tabs[i]
                         .scene
-                        .visibility_states
+                        .visibility.visibility_states
                         .get(&definition)
                         .copied()
                         .unwrap_or(0);

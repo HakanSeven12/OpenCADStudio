@@ -361,7 +361,7 @@ impl Scene {
                 .iter()
                 .any(|(recorded, _)| *recorded == handle)
             {
-                let before = self.reference_only.is_marked(handle);
+                let before = self.visibility.reference_only.is_marked(handle);
                 recording
                     .reference_designations_before
                     .push((handle, before));
@@ -430,8 +430,8 @@ impl Scene {
         // predate (an "added" side rolled back). Sweep so the set never keeps
         // an entry for an absent entity; exact designations come right after
         // this from the delta's own channel.
-        if !self.reference_only.is_empty() {
-            self.reference_only.retain_present(&self.document);
+        if !self.visibility.reference_only.is_empty() {
+            self.visibility.reference_only.retain_present(&self.document);
         }
         if !changes.is_empty() {
             self.invalidate_dependency_index();

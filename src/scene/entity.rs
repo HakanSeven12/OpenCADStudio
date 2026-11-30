@@ -561,7 +561,7 @@ impl Scene {
                 }
             }
             if !handle.is_null() {
-                let current = match self.visibility_states.get(&br) {
+                let current = match self.visibility.visibility_states.get(&br) {
                     Some(&index) => index,
                     None => super::block_visibility::parameter(&self.document, br).map_or(
                         0,
@@ -604,7 +604,7 @@ impl Scene {
 
         if !handle.is_null() {
             Self::adopt_attributes(&mut self.document, handle);
-            if let Some(keep) = self.refedit_keep.as_mut() {
+            if let Some(keep) = self.visibility.refedit_keep.as_mut() {
                 keep.insert(handle);
             }
             self.invalidate_dependency_index();
@@ -2663,7 +2663,7 @@ impl Scene {
                 if context.is_instanced() {
                     return true;
                 }
-                if self.object_isolation.hides(common.handle)
+                if self.visibility.object_isolation.hides(common.handle)
                     || (!include_preview_hidden && self.previews.preview_hidden.contains(&common.handle))
                     || self.parametrics.hidden_dynamic_dimensions.contains(&common.handle)
                     // A dynamic dimension never plots.

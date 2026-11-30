@@ -1273,7 +1273,7 @@ impl Scene {
 
     /// True when ISOLATEOBJECTS or HIDEOBJECTS has an active session filter.
     pub fn is_isolation_active(&self) -> bool {
-        self.object_isolation.is_active()
+        self.visibility.object_isolation.is_active()
     }
 
 }

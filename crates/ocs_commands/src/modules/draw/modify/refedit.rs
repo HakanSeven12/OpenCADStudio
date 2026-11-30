@@ -204,7 +204,6 @@ pub fn hit_paths(
     document: &document::Document,
     depth: usize,
 ) -> Vec<Vec<[f64; 3]>> {
-    use crate::entities::traits::EntityTypeOps;
     use crate::scene::convert::acad_to_render::RenderObject;
     if let EntityType::Insert(insert) = entity {
         if depth > 8 {

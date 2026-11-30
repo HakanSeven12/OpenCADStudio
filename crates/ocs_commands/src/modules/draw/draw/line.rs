@@ -16,7 +16,7 @@ use crate::scene::model::wire_model::WireModel;
 use crate::snap::deferred::{
     point_in_direction, resolve_deferred_line, DeferredCurve, DeferredMode, LineEnd,
 };
-use glam::{DVec2, DVec3};
+use glam::DVec3;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
 

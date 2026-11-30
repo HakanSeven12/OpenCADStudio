@@ -1,5 +1,4 @@
 use crate::command::{CadCommand, CmdOption, CmdResult, EntityTransform};
-use crate::entities::traits::EntityTypeOps;
 use crate::scene::convert::acad_to_render::RenderObject;
 use document::nested_copy::{NestedCopyMode, NestedCopySymbolNames};
 use document::{Document, EntityType, Handle};

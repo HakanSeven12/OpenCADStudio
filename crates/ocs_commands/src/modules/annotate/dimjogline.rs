@@ -8,6 +8,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_jog.svg"));
 
@@ -49,10 +50,10 @@ impl DimJogLineCommand {
     }
 
     fn result(handle: Handle, point: Option<DVec3>) -> CmdResult {
-        CmdResult::EditDimensionJog {
+        CmdResult::Edit(DocumentEdit::EditDimensionJog {
             dimension: handle,
             point,
-        }
+        })
     }
 
     fn default_position(dimension: &Dimension) -> Option<DVec3> {
@@ -266,10 +267,10 @@ mod tests {
     #[test]
     fn jog_result_keeps_the_selected_point() {
         let point = DVec3::new(1.0, 2.0, 3.0);
-        let CmdResult::EditDimensionJog {
+        let CmdResult::Edit(DocumentEdit::EditDimensionJog {
             dimension,
             point: actual,
-        } = DimJogLineCommand::result(Handle::from(7), Some(point))
+        }) = DimJogLineCommand::result(Handle::from(7), Some(point))
         else {
             panic!("expected dimension jog edit");
         };

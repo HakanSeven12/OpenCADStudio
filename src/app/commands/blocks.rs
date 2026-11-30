@@ -3,6 +3,7 @@ use crate::ui::window::wblock::WblockMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::messages::PdfMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::command::result::DocumentEdit;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -224,9 +225,9 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = Some(Box::new(cmd));
             Task::none()
         } else {
-            self.apply_cmd_result(crate::command::CmdResult::CreateBlockWithOptions {
+            self.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::CreateBlockWithOptions {
                 options: Box::new(options),
-            })
+            }))
         }
     }
 

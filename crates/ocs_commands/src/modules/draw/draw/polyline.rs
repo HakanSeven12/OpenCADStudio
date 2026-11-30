@@ -22,6 +22,7 @@ use glam::{DVec2, DVec3, Vec2, Vec3};
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::{TangentGeom, WireModel};
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
 
@@ -393,7 +394,7 @@ impl PlineCommand {
             // One vertex left: the live entity needs two, so it leaves the
             // document until the next point re-creates it.
             1 => match self.live_handle.take() {
-                Some(h) => CmdResult::RemoveLiveEntity(h),
+                Some(h) => CmdResult::Edit(DocumentEdit::RemoveLiveEntity(h)),
                 None => CmdResult::NeedPoint,
             },
             _ => self.sync_live(false, false),
@@ -406,12 +407,12 @@ impl PlineCommand {
     fn sync_live(&self, closed: bool, finish: bool) -> CmdResult {
         let entity = self.build_entity(closed);
         match (entity, self.live_handle) {
-            (Some(e), Some(handle)) => CmdResult::UpdateLiveEntity {
+            (Some(e), Some(handle)) => CmdResult::Edit(DocumentEdit::UpdateLiveEntity {
                 handle,
                 entity: e,
                 finish,
-            },
-            (Some(e), None) => CmdResult::CommitLiveEntity(e),
+            }),
+            (Some(e), None) => CmdResult::Edit(DocumentEdit::CommitLiveEntity(e)),
             // Fewer than 2 vertices: nothing to publish.
             (None, _) => CmdResult::Cancel,
         }
@@ -1222,7 +1223,7 @@ impl CadCommand for PlineCommand {
         // the identical polyline again would advance geometry_epoch and make
         // large drawings do another cache/GPU patch for no visual change.
         match self.live_handle {
-            Some(handle) => CmdResult::FinalizeLiveEntity(handle),
+            Some(handle) => CmdResult::Edit(DocumentEdit::FinalizeLiveEntity(handle)),
             None => CmdResult::Cancel,
         }
     }
@@ -1238,14 +1239,14 @@ impl CadCommand for PlineCommand {
             return self.leave_sub();
         }
         match self.live_handle {
-            Some(handle) => CmdResult::FinalizeLiveEntity(handle),
+            Some(handle) => CmdResult::Edit(DocumentEdit::FinalizeLiveEntity(handle)),
             None => CmdResult::Cancel,
         }
     }
 
     fn on_space_change(&mut self) -> CmdResult {
         match self.live_handle {
-            Some(handle) => CmdResult::FinalizeLiveEntity(handle),
+            Some(handle) => CmdResult::Edit(DocumentEdit::FinalizeLiveEntity(handle)),
             None => CmdResult::Cancel,
         }
     }
@@ -1480,7 +1481,7 @@ mod tests {
         ));
 
         match command.on_point(DVec3::new(10.0, 0.0, 0.0)) {
-            CmdResult::CommitLiveEntity(EntityType::LwPolyline(polyline)) => {
+            CmdResult::Edit(DocumentEdit::CommitLiveEntity(EntityType::LwPolyline(polyline))) => {
                 assert_eq!(polyline.vertices.len(), 2);
             }
             _ => panic!("the first segment should create a live polyline"),
@@ -1489,11 +1490,11 @@ mod tests {
         let handle = Handle::new(42);
         command.set_live_handle(handle);
         match command.on_point(DVec3::new(10.0, 5.0, 0.0)) {
-            CmdResult::UpdateLiveEntity {
+            CmdResult::Edit(DocumentEdit::UpdateLiveEntity {
                 handle: updated,
                 entity: EntityType::LwPolyline(polyline),
                 finish,
-            } => {
+            }) => {
                 assert_eq!(updated, handle);
                 assert_eq!(polyline.vertices.len(), 3);
                 assert!(!finish);
@@ -1510,14 +1511,14 @@ mod tests {
         enter.live_handle = Some(handle);
         assert!(matches!(
             enter.on_enter(),
-            CmdResult::FinalizeLiveEntity(h) if h == handle
+            CmdResult::Edit(DocumentEdit::FinalizeLiveEntity(h)) if h == handle
         ));
 
         let mut escape = PlineCommand::new();
         escape.live_handle = Some(handle);
         assert!(matches!(
             escape.on_escape(),
-            CmdResult::FinalizeLiveEntity(h) if h == handle
+            CmdResult::Edit(DocumentEdit::FinalizeLiveEntity(h)) if h == handle
         ));
     }
 
@@ -1532,11 +1533,11 @@ mod tests {
 
     fn entity_of(res: CmdResult) -> LwPolyline {
         match res {
-            CmdResult::UpdateLiveEntity {
+            CmdResult::Edit(DocumentEdit::UpdateLiveEntity {
                 entity: EntityType::LwPolyline(p),
                 ..
-            }
-            | CmdResult::CommitLiveEntity(EntityType::LwPolyline(p)) => p,
+            })
+            | CmdResult::Edit(DocumentEdit::CommitLiveEntity(EntityType::LwPolyline(p))) => p,
             other => panic!(
                 "expected a polyline result, got {}",
                 std::any::type_name_of_val(&other)
@@ -1640,11 +1641,11 @@ mod tests {
         cmd.on_text_input("A");
         let res = cmd.on_text_input("CL").expect("CLose consumed");
         match res {
-            CmdResult::UpdateLiveEntity {
+            CmdResult::Edit(DocumentEdit::UpdateLiveEntity {
                 entity: EntityType::LwPolyline(p),
                 finish,
                 ..
-            } => {
+            }) => {
                 assert!(finish);
                 assert!(p.is_closed);
                 assert!(
@@ -1776,7 +1777,7 @@ mod tests {
         let mut cmd = PlineCommand::new();
         cmd.on_point(DVec3::new(0.0, 0.0, 0.0));
         let res = cmd.on_point(DVec3::new(10.0, 0.0, 0.0));
-        assert!(matches!(res, CmdResult::CommitLiveEntity(_)));
+        assert!(matches!(res, CmdResult::Edit(DocumentEdit::CommitLiveEntity(_))));
         cmd.set_live_handle(Handle::new(1));
         cmd.on_text_input("A");
         let wire = cmd
@@ -1786,6 +1787,6 @@ mod tests {
         assert!(matches!(wire.tangent_geoms[0], TangentGeom::Arc { .. }));
         assert!(wire.points.len() >= 16);
         let res2 = cmd.on_point(DVec3::new(10.0, 5.0, 0.0));
-        assert!(matches!(res2, CmdResult::UpdateLiveEntity { .. }));
+        assert!(matches!(res2, CmdResult::Edit(DocumentEdit::UpdateLiveEntity { .. })));
     }
 }

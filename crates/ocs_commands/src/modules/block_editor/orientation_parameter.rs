@@ -10,6 +10,7 @@ use crate::scene::{
 use document::{types::Vector3, Handle};
 use glam::DVec3;
 pub use crate::command::requests::OrientationParameterOptions as Options;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asking {
@@ -263,7 +264,7 @@ impl OrientationParameterCommand {
         ) {
             return CmdResult::ReportError(crate::t!(error).into_owned());
         }
-        CmdResult::PlaceBlockOrientationParameter {
+        CmdResult::Edit(DocumentEdit::PlaceBlockOrientationParameter {
             document_id: self.document_id,
             definition: self.definition,
             kind: self.kind,
@@ -274,7 +275,7 @@ impl OrientationParameterCommand {
             label_offset,
             grips: self.grips,
             options: self.options.clone(),
-        }
+        })
     }
     fn rotation_geometry(&self, angle: f64) -> (DVec3, DVec3) {
         let base = self.base.unwrap();

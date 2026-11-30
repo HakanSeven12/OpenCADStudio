@@ -4,6 +4,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::parametric_constraints::{ConstraintKind, ParametricRef};
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub fn smooth_tool() -> crate::modules::ToolDef {
     crate::modules::ToolDef {
@@ -224,12 +225,12 @@ impl CadCommand for SmoothConstraintCommand {
         if target.curve.marker.is_some() {
             refs.push(target.curve);
         }
-        CmdResult::AddParametricConstraint {
+        CmdResult::Edit(DocumentEdit::AddParametricConstraint {
             kind: ConstraintKind::Smooth,
             refs,
             driving_param: None,
             label: "Smooth constraint",
-        }
+        })
     }
 
     fn on_point(&mut self, _point: DVec3) -> CmdResult {

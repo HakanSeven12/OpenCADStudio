@@ -10,6 +10,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::modules::surface::command::{Filter, Opt, OptKind, Step};
 use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
+use crate::command::result::DocumentEdit;
 
 pub struct MeshModule;
 
@@ -400,10 +401,10 @@ impl CadCommand for ChooseCommand {
 /// A solid primitive's result made a mesh of the same size and place.
 pub fn mesh_instead(result: CmdResult) -> CmdResult {
     match result {
-        CmdResult::CommitSolid { history, .. } => match crate::entities::mesh_edit::primitive(&history, &divisions()) {
+        CmdResult::Edit(DocumentEdit::CommitSolid { history, .. }) => match crate::entities::mesh_edit::primitive(&history, &divisions()) {
             Some(mut mesh) => {
                 mesh.subdivision_level = primitive_level();
-                CmdResult::CommitAndExit(EntityType::Mesh(mesh))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Mesh(mesh)))
             }
             None => CmdResult::Cancel,
         },

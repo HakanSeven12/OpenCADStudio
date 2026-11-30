@@ -15,6 +15,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::modules::draw::fence::FencePick;
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::HostRequest;
 
 /// The step a path picked from a box clicked at the empty command prompt
 /// relaunches into: it only records the set as the Previous selection.
@@ -384,7 +385,7 @@ impl CadCommand for SelectObjectsCommand {
                 Some(CmdResult::NeedPoint)
             }
             "S" | "SETTINGS" if self.auto_constrain_settings => {
-                Some(CmdResult::OpenAutoConstrainSettings)
+                Some(CmdResult::Request(HostRequest::OpenAutoConstrainSettings))
             }
             "F" | "FENCE" => {
                 self.pick = Some(FencePick::fence());

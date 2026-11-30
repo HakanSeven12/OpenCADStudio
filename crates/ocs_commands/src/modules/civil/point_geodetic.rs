@@ -9,6 +9,7 @@ use crate::command::{CadCommand, CmdResult, InputKind};
 use crate::io::crs::CrsDefinition;
 use glam::{DVec2, DVec3};
 use proj4rs_geodesic::Geodesic;
+use crate::command::result::DocumentEdit;
 
 /// The drawing's local-to-grid transformation, as the drawing's GEODATA
 /// keeps it: the local reference point (design point) sits at the grid
@@ -312,7 +313,7 @@ impl CadCommand for GeodeticDirectCommand {
                         }
                     },
                 };
-                CmdResult::AddCogoPoint { position: at, description: d, elevation, echo: false, then: None }
+                CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation, echo: false, then: None })
             }
         })
     }

@@ -17,6 +17,7 @@ use document::objects::{
 use document::Handle;
 use iced::Task;
 use std::sync::Mutex;
+use crate::command::result::HostRequest;
 
 /// The default text collected by the multi-line editor for the open Modify.
 static EDITOR_TEXT: Mutex<Option<String>> = Mutex::new(None);
@@ -809,11 +810,11 @@ impl OpenCADStudio {
                 }
                 self.tabs[i].active_cmd = Some(Box::new(MleaderStyleTextCommand));
                 let pos = self.tabs[i].scene.view_state.camera.borrow().target;
-                return self.apply_cmd_result(crate::command::CmdResult::SuspendForMTextInput {
+                return self.apply_cmd_result(crate::command::CmdResult::Request(HostRequest::SuspendForMTextInput {
                     pos,
                     initial,
                     height,
-                });
+                }));
             }
             MlsMsg::TextStyles => return self.mleader_style_open_text_styles(),
             MlsMsg::Ok => return self.mleader_style_ok(),

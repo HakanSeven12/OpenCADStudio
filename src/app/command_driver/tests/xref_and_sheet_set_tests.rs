@@ -1,3 +1,4 @@
+
 #[cfg(test)]
 mod xref_and_sheet_set_tests {
     use crate::app::OpenCADStudio;
@@ -585,12 +586,12 @@ mod xref_and_sheet_set_tests {
         let mut app = new_app();
         let i = app.active_tab;
         let first = add_line(&mut app, 0.0, 0.0, 100.0, 0.0);
-        let _ = app.apply_cmd_result(CmdResult::AddParametricConstraint {
+        let _ = app.apply_cmd_result(CmdResult::Edit(crate::command::result::DocumentEdit::AddParametricConstraint {
             kind: ConstraintKind::Horizontal,
             refs: vec![ParametricRef::whole(first)],
             driving_param: None,
             label: "Horizontal constraint",
-        });
+        }));
         let scope = ParametricScope::ModelSpace;
         let id = app.tabs[i]
             .scene

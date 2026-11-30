@@ -16,6 +16,8 @@ use glam::DVec3;
 pub use crate::entities::dimension::build::angular::{
     angular_three_point_entity, angular_two_line_entity, two_line_frame, v3,
 };
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_angular.svg"));
 
@@ -244,12 +246,12 @@ impl AngularDimensionCommand {
         let entity = self
             .plane
             .place_entity(EntityType::Dimension(Box::new(dimension)));
-        CmdResult::CommitDimension {
+        CmdResult::Edit(DocumentEdit::CommitDimension {
             entity,
             association: DimensionAssociationInput::Explicit(self.source_refs.clone()),
             preserve_base_style: false,
             continue_command: false,
-        }
+        })
     }
 
     fn placement_step(&self) -> bool {
@@ -585,11 +587,11 @@ impl CadCommand for AngularDimensionCommand {
             }
             "M" | "MTEXT" => {
                 self.mtext_override = true;
-                Some(CmdResult::SuspendForMTextInput {
+                Some(CmdResult::Request(HostRequest::SuspendForMTextInput {
                     pos: self.editor_anchor(),
                     initial: self.text_override.clone().unwrap_or_default(),
                     height: 2.5,
-                })
+                }))
             }
             "A" | "ANGLE" => {
                 self.awaiting_angle = true;
@@ -886,7 +888,7 @@ impl crate::command::DimensionInput for AngularDimensionCommand {
             _ => return None,
         };
         match result {
-            CmdResult::CommitDimension { entity, .. } => {
+            CmdResult::Edit(DocumentEdit::CommitDimension { entity, .. }) => {
                 Some(vec![DimensionPreview::current_style(entity)])
             }
             _ => Some(Vec::new()),

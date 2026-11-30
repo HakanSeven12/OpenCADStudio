@@ -4,6 +4,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::parametric_constraints::ParametricRef;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub struct ConcentricConstraintCommand {
     first: Option<ParametricRef>,
@@ -147,11 +148,11 @@ impl CadCommand for ConcentricConstraintCommand {
         if first == reference {
             return Self::invalid_selection();
         }
-        CmdResult::AddConcentricConstraint {
+        CmdResult::Edit(DocumentEdit::AddConcentricConstraint {
             first,
             second: reference,
             label: "Concentric constraint",
-        }
+        })
     }
 
     fn on_point(&mut self, _point: DVec3) -> CmdResult {

@@ -19,6 +19,7 @@ use crate::scene::model::wire_model::WireModel;
 use crate::scene::view::transform::{ocs_axes, ocs_point_to_wcs};
 
 use super::entity_index::ModifyEntityIndex;
+use crate::command::result::DocumentEdit;
 
 const EPS: f64 = 1.0e-10;
 
@@ -203,7 +204,7 @@ impl CadCommand for BlendCommand {
             } => self
                 .blend_for(first_handle, first, handle, click)
                 .map(EntityType::Spline)
-                .map(CmdResult::CommitAndExit)
+                .map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
                 .unwrap_or(CmdResult::NeedPoint),
             BlendStep::Continuity { .. } => CmdResult::NeedPoint,
         }

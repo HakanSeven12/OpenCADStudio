@@ -9,6 +9,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
 use crate::scene::model::wire_model::WireModel;
 pub use crate::entities::mline::sync_mline_element_parameters;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -309,7 +310,7 @@ impl CadCommand for MlineCommand {
                     }
                 }
                 "C" | "CLOSE" if self.points.len() >= 3 => {
-                    return self.commit(true).map(CmdResult::CommitAndExit);
+                    return self.commit(true).map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)));
                 }
                 _ => return None,
             },
@@ -377,7 +378,7 @@ impl CadCommand for MlineCommand {
             Step::Start if self.points.is_empty() => CmdResult::Cancel,
             Step::Next if self.points.len() >= 2 => self
                 .commit(false)
-                .map(CmdResult::CommitAndExit)
+                .map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
                 .unwrap_or(CmdResult::Cancel),
             Step::Justification | Step::Scale | Step::Style => {
                 self.step = Step::Start;

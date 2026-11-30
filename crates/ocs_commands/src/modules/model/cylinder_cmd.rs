@@ -10,6 +10,7 @@ use crate::command::{
 use crate::scene::model::solid_model;
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy)]
 enum Step {
@@ -236,12 +237,12 @@ impl CylinderCommand {
         let mut entity = Solid3D::new();
         entity.set_sat_document(&document);
         entity.wires = solid_model::edge_wires(&solid);
-        self.finish(CmdResult::CommitSolid {
+        self.finish(CmdResult::Edit(DocumentEdit::CommitSolid {
             entity: EntityType::Solid3D(entity),
             solid: Box::new(solid),
             history,
             erase_source: None,
-        })
+        }))
     }
 
     fn commit_height(&self, height: f64) -> CmdResult {
@@ -896,7 +897,7 @@ mod cylinder_tests {
         assert!(!command.point_step_accepts_keywords());
 
         let res = command.on_text_input("25.0");
-        let Some(CmdResult::CommitSolid { history, .. }) = res else {
+        let Some(CmdResult::Edit(DocumentEdit::CommitSolid { history, .. })) = res else {
             panic!("expected CommitSolid");
         };
         let SolidHistoryOperation::Cylinder(cyl) = history else {
@@ -910,7 +911,7 @@ mod cylinder_tests {
         cmd1.on_point(DVec3::ZERO);
         cmd1.on_point(DVec3::new(4.0, 0.0, 0.0));
         let res1 = cmd1.on_point(DVec3::new(0.0, 0.0, 10.0));
-        let CmdResult::CommitSolid { history, .. } = res1 else {
+        let CmdResult::Edit(DocumentEdit::CommitSolid { history, .. }) = res1 else {
             panic!("expected CommitSolid");
         };
         let SolidHistoryOperation::Cylinder(cyl1) = history else {
@@ -924,7 +925,7 @@ mod cylinder_tests {
         cmd2.on_point(DVec3::ZERO);
         cmd2.on_point(DVec3::new(4.0, 0.0, 0.0));
         let res2 = cmd2.on_enter();
-        let CmdResult::CommitSolid { history, .. } = res2 else {
+        let CmdResult::Edit(DocumentEdit::CommitSolid { history, .. }) = res2 else {
             panic!("expected CommitSolid");
         };
         let SolidHistoryOperation::Cylinder(cyl2) = history else {
@@ -938,7 +939,7 @@ mod cylinder_tests {
         cmd3.on_point(DVec3::new(4.0, 0.0, 0.0));
         assert!(cmd3.dynamic_input().is_some_and(|c| c.dyn_commit_as_text()));
         let res3 = cmd3.on_text_input("42.0");
-        let Some(CmdResult::CommitSolid { history, .. }) = res3 else {
+        let Some(CmdResult::Edit(DocumentEdit::CommitSolid { history, .. })) = res3 else {
             panic!("expected CommitSolid");
         };
         let SolidHistoryOperation::Cylinder(cyl3) = history else {

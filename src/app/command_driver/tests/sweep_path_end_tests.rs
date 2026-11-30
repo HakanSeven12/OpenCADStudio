@@ -1,3 +1,4 @@
+
 #[cfg(test)]
 mod sweep_path_end_tests {
     use crate::app::OpenCADStudio;
@@ -38,14 +39,14 @@ mod sweep_path_end_tests {
             path_pick: Some(glam::DVec3::new(80.0, 40.0, 0.0)),
             ..crate::command::SweepOptions::default()
         };
-        let _ = app.apply_cmd_result(CmdResult::SweepEntities {
+        let _ = app.apply_cmd_result(CmdResult::Edit(crate::command::result::DocumentEdit::SweepEntities {
             handles: vec![profile],
             path_handle: path,
             mode: crate::command::ExtrudeMode::Solid,
             options,
             color: [1.0; 4],
             expressions: [None, None],
-        });
+        }));
         let swept = app.tabs[i]
             .scene
             .session.document

@@ -39,6 +39,8 @@ use document::types::{Handle, Matrix4, Transform, Vector3};
 use document::{Document, EntityType};
 use glam::DVec3;
 use crate::ui::window::block_definition::BlockDefMsg;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 const BP_TEST: &str = "BP_TEST";
 const DEG30: f64 = std::f64::consts::PI / 6.0;
@@ -175,15 +177,15 @@ fn insert_via_command(scene: &mut Scene) -> Insert {
     assert!(matches!(cmd.on_text_input("2"), Some(CmdResult::NeedPoint)));
     assert!(matches!(
         cmd.on_text_input("30"),
-        Some(CmdResult::AttreqNeeded { .. })
+        Some(CmdResult::Request(HostRequest::AttreqNeeded { .. }))
     ));
     let attdefs = block_attdefs(&scene.session.document, BP_TEST);
     assert_eq!(attdefs.len(), 1, "one ATTDEF is expected in the block");
     cmd.set_block_base(block_base_point(&scene.session.document, BP_TEST));
     assert!(cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(attdefs)).is_none());
     match cmd.on_text_input("VALUE1") {
-        Some(CmdResult::CommitAndExit(EntityType::Insert(insert)))
-        | Some(CmdResult::CommitEntity(EntityType::Insert(insert))) => {
+        Some(CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Insert(insert))))
+        | Some(CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Insert(insert)))) => {
             scene.add_entity(EntityType::Insert(insert.clone()));
             insert
         }

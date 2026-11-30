@@ -54,13 +54,13 @@ mod block_base_point_tests {
         assert!(matches!(cmd.on_text_input("2"), Some(CmdResult::NeedPoint)));
         assert!(matches!(
             cmd.on_text_input("30"),
-            Some(CmdResult::AttreqNeeded { .. })
+            Some(CmdResult::Request(HostRequest::AttreqNeeded { .. }))
         ));
         app.tabs[i].active_cmd = Some(Box::new(cmd));
 
-        let _ = app.apply_cmd_result(CmdResult::AttreqNeeded {
+        let _ = app.apply_cmd_result(CmdResult::Request(HostRequest::AttreqNeeded {
             block_name: "ATTREQ_BP".to_string(),
-        });
+        }));
         let result = app.tabs[i]
             .active_cmd
             .as_mut()
@@ -132,12 +132,12 @@ mod block_base_point_tests {
         let _ = cmd.on_text_input("2");
         assert!(matches!(
             cmd.on_text_input("0"),
-            Some(CmdResult::AttreqNeeded { .. })
+            Some(CmdResult::Request(HostRequest::AttreqNeeded { .. }))
         ));
         app.tabs[i].active_cmd = Some(Box::new(cmd));
-        let _ = app.apply_cmd_result(CmdResult::AttreqNeeded {
+        let _ = app.apply_cmd_result(CmdResult::Request(HostRequest::AttreqNeeded {
             block_name: "ATTREQ_ID".to_string(),
-        });
+        }));
         let result = app.tabs[i]
             .active_cmd
             .as_mut()
@@ -236,12 +236,12 @@ mod block_base_point_tests {
         let _ = cmd.on_text_input("2");
         assert!(matches!(
             cmd.on_text_input("0"),
-            Some(CmdResult::AttreqNeeded { .. })
+            Some(CmdResult::Request(HostRequest::AttreqNeeded { .. }))
         ));
         app.tabs[i].active_cmd = Some(Box::new(cmd));
-        let _ = app.apply_cmd_result(CmdResult::AttreqNeeded {
+        let _ = app.apply_cmd_result(CmdResult::Request(HostRequest::AttreqNeeded {
             block_name: "ATTREQ_CONST".to_string(),
-        });
+        }));
         assert!(
             app.tabs[i].active_cmd.is_none(),
             "a constant attribute asks nothing, so the placement is finished"

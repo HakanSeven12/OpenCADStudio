@@ -4,6 +4,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::parametric_constraints::ParametricRef;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TangentOperand {
@@ -148,11 +149,11 @@ impl CadCommand for TangentConstraintCommand {
         if first.reference == pick.reference || !Self::pair_supported(first.operand, pick.operand) {
             return Self::invalid_selection();
         }
-        CmdResult::AddTangentConstraint {
+        CmdResult::Edit(DocumentEdit::AddTangentConstraint {
             first: first.reference,
             second: pick.reference,
             label: "Tangent constraint",
-        }
+        })
     }
 
     fn on_point(&mut self, _point: DVec3) -> CmdResult {
@@ -191,11 +192,11 @@ mod tests {
             Vector3::new(2.0, 3.0, 0.0),
             1.0,
         )));
-        let CmdResult::AddTangentConstraint {
+        let CmdResult::Edit(DocumentEdit::AddTangentConstraint {
             first: first_ref,
             second: second_ref,
             ..
-        } = command.on_entity_pick(second, DVec3::ZERO)
+        }) = command.on_entity_pick(second, DVec3::ZERO)
         else {
             panic!("second pick must create the constraint");
         };

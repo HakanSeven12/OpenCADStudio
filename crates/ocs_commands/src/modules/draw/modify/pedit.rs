@@ -16,6 +16,7 @@ const TAU: f64 = std::f64::consts::TAU;
 pub use ocs_geom::space::endpoint_join::JoinType;
 pub use crate::entities::polyline::{defining_vertices, fit_entity};
 pub use crate::command::requests::PeditOp;
+use crate::command::result::DocumentEdit;
 static JOIN_TYPE: std::sync::Mutex<JoinType> = std::sync::Mutex::new(JoinType::Extend);
 static JOIN_FUZZ: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
 
@@ -176,11 +177,11 @@ impl PeditCommand {
 
     fn multiple_result(&self, result: Option<CmdResult>) -> Option<CmdResult> {
         match result {
-            Some(CmdResult::PeditOp { handle, op }) if !self.multiple.is_empty() => {
-                Some(CmdResult::PeditOp {
+            Some(CmdResult::Edit(DocumentEdit::PeditOp { handle, op })) if !self.multiple.is_empty() => {
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
                     handle,
                     op: PeditOp::Multiple(self.multiple.clone(), Box::new(op)),
-                })
+                }))
             }
             other => other,
         }
@@ -661,19 +662,19 @@ impl CadCommand for PeditCommand {
                 *JOIN_FUZZ.lock().unwrap_or_else(|error| error.into_inner()) = fuzz;
                 self.pending_multiple = Some(self.multiple.clone());
                 self.mode = Mode::Options;
-                return Some(CmdResult::PeditOp {
+                return Some(CmdResult::Edit(DocumentEdit::PeditOp {
                     handle: self.target?,
                     op: PeditOp::JoinSelection(self.multiple.clone(), fuzz, self.join_type),
-                });
+                }));
             }
             Mode::MultipleConvert => match up.as_str() {
                 "Y" | "YES" | "" => {
                     self.pending_multiple = Some(self.multiple.clone());
                     self.mode = Mode::Options;
-                    Some(CmdResult::PeditOp {
+                    Some(CmdResult::Edit(DocumentEdit::PeditOp {
                         handle: *self.multiple.first()?,
                         op: PeditOp::ConvertToPolyline,
-                    })
+                    }))
                 }
                 "N" | "NO" => {
                     self.multiple.retain(|handle| {
@@ -694,10 +695,10 @@ impl CadCommand for PeditCommand {
             Mode::ConvertPrompt(handle) => {
                 let handle = *handle;
                 match up.as_str() {
-                    "Y" | "YES" | "" => Some(CmdResult::PeditOp {
+                    "Y" | "YES" | "" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                         handle,
                         op: PeditOp::ConvertToPolyline,
-                    }),
+                    })),
                     "N" | "NO" => {
                         self.mode = Mode::PickTarget;
                         Some(CmdResult::NeedPoint)
@@ -713,10 +714,10 @@ impl CadCommand for PeditCommand {
                     .ok()
                     .filter(|&v: &f64| v.is_finite() && v >= 0.0)?;
                 self.mode = Mode::Options;
-                Some(CmdResult::PeditOp {
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
                     handle,
                     op: PeditOp::SetWidth(w),
-                })
+                }))
             }
             Mode::AwaitLinetype => {
                 let enabled = match up.as_str() {
@@ -725,10 +726,10 @@ impl CadCommand for PeditCommand {
                     _ => return Some(CmdResult::NeedPoint),
                 };
                 self.mode = Mode::Options;
-                Some(CmdResult::PeditOp {
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
                     handle: self.target?,
                     op: PeditOp::SetLinetypeGeneration(enabled),
-                })
+                }))
             }
             Mode::PolyWidthStart(index, _) => {
                 let width = text.trim().parse::<f64>().ok()?;
@@ -745,10 +746,10 @@ impl CadCommand for PeditCommand {
                 }
                 let (index, start) = (*index, *start);
                 self.mode = Mode::PolyVertex(index);
-                Some(CmdResult::PeditOp {
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
                     handle: self.target?,
                     op: PeditOp::SetVertexWidth { index, start, end },
-                })
+                }))
             }
             Mode::JoinGather(_) => None,
             Mode::PolyMove(_) | Mode::PolyInsert(_) => None,
@@ -778,10 +779,10 @@ impl CadCommand for PeditCommand {
                         self.mode = Mode::PolyVertex(first);
                         let op = PeditOp::VertexRange { first, last, split };
                         self.pending_tangents = self.mapped_tangents(&op);
-                        return Some(CmdResult::PeditOp {
+                        return Some(CmdResult::Edit(DocumentEdit::PeditOp {
                             handle: self.target?,
                             op,
-                        });
+                        }));
                     }
                     _ => {}
                 }
@@ -865,15 +866,15 @@ impl CadCommand for PeditCommand {
                             self.mode = Mode::MeshVertex(0);
                             Some(CmdResult::NeedPoint)
                         }
-                        "S" | "SMOOTH" | "SMOOTH SURFACE" => Some(CmdResult::PeditOp {
+                        "S" | "SMOOTH" | "SMOOTH SURFACE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                             handle,
                             op: PeditOp::SetMeshSmooth {
                                 smooth: self.mesh_smooth_type,
                                 m_density: self.mesh_smooth_density.0,
                                 n_density: self.mesh_smooth_density.1,
                             },
-                        }),
-                        "D" | "DESMOOTH" => Some(CmdResult::PeditOp {
+                        })),
+                        "D" | "DESMOOTH" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                             handle,
                             op: PeditOp::SetMeshSmooth {
                                 smooth:
@@ -881,34 +882,34 @@ impl CadCommand for PeditCommand {
                                 m_density: self.mesh_smooth_density.0,
                                 n_density: self.mesh_smooth_density.1,
                             },
-                        }),
+                        })),
                         "MC" | "MCLOSE" | "M CLOSE" => {
                             self.pending_mesh_closed = Some((true, true));
-                            Some(CmdResult::PeditOp {
+                            Some(CmdResult::Edit(DocumentEdit::PeditOp {
                                 handle,
                                 op: PeditOp::SetMeshClosedM(true),
-                            })
+                            }))
                         }
                         "MO" | "MOPEN" | "M OPEN" => {
                             self.pending_mesh_closed = Some((true, false));
-                            Some(CmdResult::PeditOp {
+                            Some(CmdResult::Edit(DocumentEdit::PeditOp {
                                 handle,
                                 op: PeditOp::SetMeshClosedM(false),
-                            })
+                            }))
                         }
                         "NC" | "NCLOSE" | "N CLOSE" => {
                             self.pending_mesh_closed = Some((false, true));
-                            Some(CmdResult::PeditOp {
+                            Some(CmdResult::Edit(DocumentEdit::PeditOp {
                                 handle,
                                 op: PeditOp::SetMeshClosedN(true),
-                            })
+                            }))
                         }
                         "NO" | "NOPEN" | "N OPEN" => {
                             self.pending_mesh_closed = Some((false, false));
-                            Some(CmdResult::PeditOp {
+                            Some(CmdResult::Edit(DocumentEdit::PeditOp {
                                 handle,
                                 op: PeditOp::SetMeshClosedN(false),
-                            })
+                            }))
                         }
                         "U" | "UNDO" if self.undo_count > 0 => {
                             self.undo_count -= 1;
@@ -927,10 +928,10 @@ impl CadCommand for PeditCommand {
                         self.mode = Mode::PolyVertex(0);
                         Some(CmdResult::NeedPoint)
                     }
-                    "R" | "REVERSE" => Some(CmdResult::PeditOp {
+                    "R" | "REVERSE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                         handle,
                         op: PeditOp::Reverse,
-                    }),
+                    })),
                     "L" | "LTYPE" | "LTYPEGEN" => {
                         self.mode = Mode::AwaitLinetype;
                         Some(CmdResult::NeedPoint)
@@ -951,14 +952,14 @@ impl CadCommand for PeditCommand {
                     }
                     "U" | "UNDO" => Some(CmdResult::NeedPoint),
                     "X" | "EXIT" => Some(CmdResult::Cancel),
-                    "C" | "CLOSE" => Some(CmdResult::PeditOp {
+                    "C" | "CLOSE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                         handle,
                         op: PeditOp::SetClosed(true),
-                    }),
-                    "O" | "OPEN" => Some(CmdResult::PeditOp {
+                    })),
+                    "O" | "OPEN" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                         handle,
                         op: PeditOp::SetClosed(false),
-                    }),
+                    })),
                     "W" | "WIDTH" => {
                         self.mode = Mode::AwaitWidth;
                         Some(CmdResult::NeedPoint)
@@ -971,7 +972,7 @@ impl CadCommand for PeditCommand {
                         };
                         Some(CmdResult::NeedPoint)
                     }
-                    "F" | "FIT" => Some(CmdResult::PeditOp {
+                    "F" | "FIT" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                         handle,
                         op: PeditOp::FitWithTangents(
                             self.vertex_tangents
@@ -979,24 +980,24 @@ impl CadCommand for PeditCommand {
                                 .map(|(index, angle)| (*index, *angle))
                                 .collect(),
                         ),
-                    }),
-                    "S" | "SPLINE" => Some(CmdResult::PeditOp {
+                    })),
+                    "S" | "SPLINE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                         handle,
                         op: PeditOp::Spline,
-                    }),
-                    "D" | "DECURVE" => Some(CmdResult::PeditOp {
+                    })),
+                    "D" | "DECURVE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
                         handle,
                         op: PeditOp::Decurve,
-                    }),
+                    })),
                     _ => {
                         // Inline shorthand `W <value>`.
                         if let Some(rest) = up.strip_prefix("W ") {
                             let w: f64 = rest.trim().replace(',', ".").parse().ok()?;
                             if w.is_finite() && w >= 0.0 {
-                                return self.multiple_result(Some(CmdResult::PeditOp {
+                                return self.multiple_result(Some(CmdResult::Edit(DocumentEdit::PeditOp {
                                     handle,
                                     op: PeditOp::SetWidth(w),
-                                }));
+                                })));
                             }
                         }
                         None
@@ -1004,7 +1005,7 @@ impl CadCommand for PeditCommand {
                 }
             }
         };
-        if let Some(CmdResult::PeditOp { op, .. }) = &result {
+        if let Some(CmdResult::Edit(DocumentEdit::PeditOp { op, .. })) = &result {
             self.pending_tangents = self.mapped_tangents(op);
         }
         self.multiple_result(result)
@@ -1063,17 +1064,17 @@ impl CadCommand for PeditCommand {
                 insert,
             };
             self.pending_tangents = self.mapped_tangents(&op);
-            return CmdResult::PeditOp { handle, op };
+            return CmdResult::Edit(DocumentEdit::PeditOp { handle, op });
         }
         if let Mode::MeshVertexMove(index) = self.mode {
             let Some(handle) = self.target else {
                 return CmdResult::Cancel;
             };
             self.mode = Mode::MeshVertex(index);
-            return CmdResult::PeditOp {
+            return CmdResult::Edit(DocumentEdit::PeditOp {
                 handle,
                 op: PeditOp::MoveMeshVertex { index, point },
-            };
+            });
         }
         CmdResult::NeedPoint
     }
@@ -1121,15 +1122,15 @@ impl CadCommand for PeditCommand {
                 self.mode = Mode::Options;
                 CmdResult::NeedPoint
             }
-            Mode::JoinGather(list) if list.len() >= 2 => CmdResult::JoinEntities(list.clone()),
+            Mode::JoinGather(list) if list.len() >= 2 => CmdResult::Edit(DocumentEdit::JoinEntities(list.clone())),
             Mode::JoinGather(_) => {
                 self.mode = Mode::Options;
                 CmdResult::NeedPoint
             }
-            Mode::ConvertPrompt(h) => CmdResult::PeditOp {
+            Mode::ConvertPrompt(h) => CmdResult::Edit(DocumentEdit::PeditOp {
                 handle: *h,
                 op: PeditOp::ConvertToPolyline,
-            },
+            }),
             Mode::MeshVertex(index) => {
                 let Some((m, n)) = mesh_size else {
                     return CmdResult::NeedPoint;
@@ -1760,10 +1761,10 @@ mod editing_tests {
             Some(CmdResult::NeedPoint)
         ));
 
-        let Some(CmdResult::PeditOp {
+        let Some(CmdResult::Edit(DocumentEdit::PeditOp {
             op: PeditOp::FitWithTangents(values),
             ..
-        }) = command.on_text_input("F")
+        })) = command.on_text_input("F")
         else {
             panic!("expected the tangent constraint to be forwarded to Fit");
         };
@@ -1897,10 +1898,10 @@ mod editing_tests {
             joined.on_text_input("J"),
             Some(CmdResult::NeedPoint)
         ));
-        let Some(CmdResult::PeditOp {
+        let Some(CmdResult::Edit(DocumentEdit::PeditOp {
             op: PeditOp::JoinSelection(selected, fuzz, kind),
             ..
-        }) = joined.on_text_input("0.25")
+        })) = joined.on_text_input("0.25")
         else {
             panic!("expected a source-directed multiple join");
         };

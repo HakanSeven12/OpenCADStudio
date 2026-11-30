@@ -11,6 +11,8 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, EntityTransform};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
 
@@ -197,15 +199,15 @@ impl CadCommand for CopyCommand {
                 Step::Placing(base) => pt - base,
                 Step::Displacement => pt,
             };
-            return CmdResult::MoveLayerCopies(self.handles.clone(), delta);
+            return CmdResult::Edit(DocumentEdit::MoveLayerCopies(self.handles.clone(), delta));
         }
         match &self.step {
             Step::Base => {
                 self.step = Step::Placing(pt);
-                CmdResult::CopyToClipboard {
+                CmdResult::Request(HostRequest::CopyToClipboard {
                     handles: self.handles.clone(),
                     base: pt,
-                }
+                })
             }
             Step::Placing(base) => {
                 let delta = pt - *base;
@@ -217,21 +219,21 @@ impl CadCommand for CopyCommand {
                         .into_iter()
                         .map(EntityTransform::Translate)
                         .collect();
-                    CmdResult::BatchCopy(self.handles.clone(), transforms)
+                    CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), transforms))
                 } else if self.single {
                     // Single mode: one copy, then done.
-                    CmdResult::BatchCopy(
+                    CmdResult::Edit(DocumentEdit::BatchCopy(
                         self.handles.clone(),
                         vec![EntityTransform::Translate(delta)],
-                    )
+                    ))
                 } else {
                     self.count += 1;
-                    CmdResult::CopySelected(self.handles.clone(), EntityTransform::Translate(delta))
+                    CmdResult::Edit(DocumentEdit::CopySelected(self.handles.clone(), EntityTransform::Translate(delta)))
                 }
             }
             // The point (typically typed as `dx,dy`) is the displacement itself.
             Step::Displacement => {
-                CmdResult::BatchCopy(self.handles.clone(), vec![EntityTransform::Translate(pt)])
+                CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), vec![EntityTransform::Translate(pt)]))
             }
         }
     }
@@ -247,8 +249,8 @@ impl CadCommand for CopyCommand {
         if self.moving_layer_copies {
             return match self.step {
                 Step::Base => CmdResult::Cancel,
-                Step::Placing(base) => CmdResult::MoveLayerCopies(self.handles.clone(), base),
-                Step::Displacement => CmdResult::MoveLayerCopies(self.handles.clone(), DVec3::ZERO),
+                Step::Placing(base) => CmdResult::Edit(DocumentEdit::MoveLayerCopies(self.handles.clone(), base)),
+                Step::Displacement => CmdResult::Edit(DocumentEdit::MoveLayerCopies(self.handles.clone(), DVec3::ZERO)),
             };
         }
         // Cancel an in-progress Array count / mode entry; otherwise finish.
@@ -427,7 +429,7 @@ mod tests {
             vec![10.0, 20.0, 30.0]
         );
         match cmd.on_point(DVec3::new(30.0, 0.0, 0.0)) {
-            CmdResult::BatchCopy(_, transforms) => {
+            CmdResult::Edit(DocumentEdit::BatchCopy(_, transforms)) => {
                 let xs: Vec<f64> = transforms
                     .iter()
                     .map(|t| match t {
@@ -466,7 +468,7 @@ mod tests {
         assert!(matches!(cmd.on_text_input("S"), Some(CmdResult::NeedPoint)));
         cmd.on_point(DVec3::ZERO);
         match cmd.on_point(DVec3::new(10.0, 0.0, 0.0)) {
-            CmdResult::BatchCopy(_, transforms) => assert_eq!(transforms.len(), 1),
+            CmdResult::Edit(DocumentEdit::BatchCopy(_, transforms)) => assert_eq!(transforms.len(), 1),
             _ => panic!("single mode should copy once and end"),
         }
     }
@@ -478,7 +480,7 @@ mod tests {
         assert_eq!(keywords(&cmd), ["A", ""], "no Undo before a copy is placed");
         assert!(matches!(
             cmd.on_point(DVec3::new(10.0, 0.0, 0.0)),
-            CmdResult::CopySelected(..)
+            CmdResult::Edit(DocumentEdit::CopySelected(..))
         ));
         assert_eq!(keywords(&cmd), ["A", "U", ""]);
         assert!(matches!(
@@ -494,7 +496,7 @@ mod tests {
         let mut cmd = CopyCommand::new(vec![Handle::new(1)], vec![]);
         cmd.on_text_input("D");
         match cmd.on_point(DVec3::new(1.0, 2.0, 0.0)) {
-            CmdResult::BatchCopy(_, transforms) => {
+            CmdResult::Edit(DocumentEdit::BatchCopy(_, transforms)) => {
                 assert!(
                     matches!(transforms[0], EntityTransform::Translate(d) if d == DVec3::new(1.0, 2.0, 0.0))
                 );

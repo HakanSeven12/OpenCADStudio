@@ -7,6 +7,7 @@ use crate::scene::{
 use document::Handle;
 use glam::DVec3;
 use iced::Task;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(super) fn alignment_grip_markers(&self, insert: Handle, offset: [f64; 3]) -> Vec<GripDef> {
@@ -68,13 +69,13 @@ impl OpenCADStudio {
     }
 
     pub(super) fn handle_block_alignment(&mut self, result: CmdResult) -> Task<Message> {
-        let CmdResult::AlignBlockReference {
+        let CmdResult::Edit(DocumentEdit::AlignBlockReference {
             document,
             alignment,
             cursor,
             context,
             flipped,
-        } = result
+        }) = result
         else {
             unreachable!()
         };

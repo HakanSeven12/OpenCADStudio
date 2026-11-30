@@ -12,6 +12,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, DynField};
 use crate::scene::model::wire_model::WireModel;
 use document::EntityType;
+use crate::command::result::DocumentEdit;
 
 // ── Command implementation ─────────────────────────────────────────────────
 
@@ -84,7 +85,7 @@ impl TorientCommand {
         if replacements.is_empty() {
             CmdResult::Cancel
         } else {
-            CmdResult::ReplaceMany(replacements, vec![])
+            CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, vec![]))
         }
     }
 }

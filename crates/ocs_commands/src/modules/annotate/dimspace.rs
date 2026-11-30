@@ -11,6 +11,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, SelectionEntity};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_space.svg"));
 
@@ -183,11 +184,11 @@ impl CadCommand for DimSpaceCommand {
         let base = *base;
         let others = others.clone();
         if self.align {
-            return CmdResult::SpaceDimensions {
+            return CmdResult::Edit(DocumentEdit::SpaceDimensions {
                 base,
                 others,
                 spacing: Some(0.0),
-            };
+            });
         }
         self.step = Step::EnterSpacing { base, others };
         CmdResult::NeedPoint
@@ -211,11 +212,11 @@ impl CadCommand for DimSpaceCommand {
                 }
                 Some(value)
             };
-            return Some(CmdResult::SpaceDimensions {
+            return Some(CmdResult::Edit(DocumentEdit::SpaceDimensions {
                 base: *base,
                 others: others.clone(),
                 spacing,
-            });
+            }));
         }
         None
     }
@@ -226,11 +227,11 @@ impl CadCommand for DimSpaceCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         if let (true, Step::PickOthers { base, others }) = (self.align, &self.step) {
-            return CmdResult::SpaceDimensions {
+            return CmdResult::Edit(DocumentEdit::SpaceDimensions {
                 base: *base,
                 others: others.clone(),
                 spacing: Some(0.0),
-            };
+            });
         }
         if matches!(self.step, Step::EnterSpacing { .. }) {
             return self.on_text_input("AUTO").unwrap_or(CmdResult::Cancel);
@@ -270,11 +271,11 @@ mod tests {
             picked_entity: None,
             align: false,
         };
-        let Some(CmdResult::SpaceDimensions {
+        let Some(CmdResult::Edit(DocumentEdit::SpaceDimensions {
             base,
             others,
             spacing,
-        }) = command.on_text_input("Auto")
+        })) = command.on_text_input("Auto")
         else {
             panic!("expected dimension spacing edit");
         };

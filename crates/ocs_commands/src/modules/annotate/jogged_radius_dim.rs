@@ -12,6 +12,8 @@ use crate::scene::creation_style::DimensionCreationDefaults;
 use crate::scene::dimension_assoc::RadialSourceGeometry;
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_jog.svg"));
 
@@ -137,14 +139,14 @@ impl JoggedRadiusDimensionCommand {
             },
         );
 
-        CmdResult::CommitDimension {
+        CmdResult::Edit(DocumentEdit::CommitDimension {
             entity: plane.place_entity(EntityType::Dimension(Box::new(Dimension::LargeRadial(
                 dimension,
             )))),
             association,
             preserve_base_style: false,
             continue_command: false,
-        }
+        })
     }
 }
 
@@ -277,11 +279,11 @@ impl CadCommand for JoggedRadiusDimensionCommand {
                 self.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
             }
-            "M" | "MTEXT" => Some(CmdResult::SuspendForMTextInput {
+            "M" | "MTEXT" => Some(CmdResult::Request(HostRequest::SuspendForMTextInput {
                 pos: self.editor_anchor(),
                 initial: self.text_override.clone().unwrap_or_default(),
                 height: self.editor_height,
-            }),
+            })),
             "A" | "ANGLE" => {
                 self.awaiting_angle = true;
                 Some(CmdResult::NeedPoint)
@@ -424,7 +426,7 @@ impl crate::command::DimensionInput for JoggedRadiusDimensionCommand {
             _ => return None,
         };
         match result {
-            CmdResult::CommitDimension { entity, .. } => {
+            CmdResult::Edit(DocumentEdit::CommitDimension { entity, .. }) => {
                 Some(vec![DimensionPreview::current_style(entity)])
             }
             _ => Some(Vec::new()),

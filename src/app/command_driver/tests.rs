@@ -90,14 +90,14 @@ mod command_replacement_tests {
             entity.common().clone()
         };
 
-        let _ = app.apply_cmd_result(CmdResult::UpdateLiveEntity {
+        let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::UpdateLiveEntity {
             handle,
             entity: document::EntityType::Line(Line::from_points(
                 Vector3::ZERO,
                 Vector3::new(4.0, 0.0, 0.0),
             )),
             finish: false,
-        });
+        }));
 
         let updated = app.tabs[tab].scene.session.document.get_entity(handle).unwrap();
         assert_eq!(updated.common().handle, expected.handle);
@@ -138,14 +138,14 @@ mod delobj_tests {
                 )));
         app.delete_objects = value;
 
-        let _ = app.apply_cmd_result(CmdResult::SweepEntities {
+        let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::SweepEntities {
             handles: vec![profile],
             path_handle: path,
             mode,
             options: crate::command::SweepOptions::default(),
             color: [1.0; 4],
             expressions: [None, None],
-        });
+        }));
 
         let created = app.tabs[i]
             .scene

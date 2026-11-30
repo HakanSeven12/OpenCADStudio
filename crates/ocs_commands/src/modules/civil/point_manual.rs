@@ -17,6 +17,7 @@
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
@@ -485,7 +486,7 @@ impl CadCommand for CreatePointManualCommand {
                     CmdResult::ReportMessage(m) => Some(m),
                     _ => None,
                 };
-                return Some(CmdResult::AddCogoPoint { position: at, description: d, elevation, echo: true, then });
+                return Some(CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation, echo: true, then }));
             }
         }
         Some(self.unit_line())
@@ -527,7 +528,7 @@ mod tests {
 
     fn added(r: &CmdResult) -> DVec3 {
         match r {
-            CmdResult::AddCogoPoint { position, .. } => *position,
+            CmdResult::Edit(DocumentEdit::AddCogoPoint { position, .. }) => *position,
             _ => panic!("no point"),
         }
     }

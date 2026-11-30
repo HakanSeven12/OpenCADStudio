@@ -9,6 +9,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::scene::compare::Comparison;
 use crate::scene::WireModel;
 use glam::DVec3;
+use crate::command::result::HostRequest;
 
 pub struct CompareCommand {
     comparison: Comparison,
@@ -69,10 +70,10 @@ impl CompareCommand {
         let (min, max) = self.comparison.differences[next].bounds;
         // A margin around the difference so it is seen in its context.
         let margin = ((max - min).length() * 0.5).max(1.0);
-        CmdResult::Show {
+        CmdResult::Request(HostRequest::Show {
             p1: min - DVec3::splat(margin),
             p2: max + DVec3::splat(margin),
-        }
+        })
     }
 }
 

@@ -11,6 +11,7 @@ use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/tolerance.svg"));
 
@@ -60,7 +61,7 @@ impl CadCommand for ToleranceCommand {
         let point = self.plane.to_local(pt);
         let ins = Vector3::new(point.x, point.y, point.z);
         let tol = Tolerance::with_text(ins, self.text.clone());
-        CmdResult::CommitAndExit(self.plane.place_entity(EntityType::Tolerance(tol)))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Tolerance(tol))))
     }
 
     fn on_enter(&mut self) -> CmdResult {

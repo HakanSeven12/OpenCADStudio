@@ -20,6 +20,8 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, DynField, InputKind, WorkingPlane};
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 mod alignment;
 
@@ -361,14 +363,14 @@ impl InsertBlockCommand {
             self.step = Step::Point;
         }
         if self.explode {
-            return CmdResult::CommitExplodedInsert {
+            return CmdResult::Edit(DocumentEdit::CommitExplodedInsert {
                 insert: EntityType::Insert(ins),
                 keep_going: self.repeat,
-            };
+            });
         }
         let block_name = self.name.clone();
         self.pending_insert = Some(ins);
-        CmdResult::AttreqNeeded { block_name }
+        CmdResult::Request(HostRequest::AttreqNeeded { block_name })
     }
 
     /// The scaled, rotated block-space offset of `p`, at the size the
@@ -1190,9 +1192,9 @@ impl InsertBlockCommand {
         match self.advance_automatic_attributes() {
             Some(entity) if self.repeat => {
                 self.step = Step::Point;
-                CmdResult::CommitEntity(entity)
+                CmdResult::Edit(DocumentEdit::CommitEntity(entity))
             }
-            Some(entity) => CmdResult::CommitAndExit(entity),
+            Some(entity) => CmdResult::Edit(DocumentEdit::CommitAndExit(entity)),
             None => CmdResult::NeedPoint,
         }
     }
@@ -1403,7 +1405,7 @@ mod cycling_tests {
         assert!((preview[0].points[0][1] as f64 - point.y).abs() < 1e-6);
         assert!(matches!(
             cmd.on_point(point),
-            CmdResult::AttreqNeeded { .. }
+            CmdResult::Request(HostRequest::AttreqNeeded { .. })
         ));
         let EntityType::Insert(insert) = cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(vec![])).unwrap() else {
             panic!()
@@ -1466,7 +1468,7 @@ mod attreq_verify_tests {
         let _ = cmd.on_text_input("1");
         assert!(matches!(
             cmd.on_text_input("0"),
-            Some(CmdResult::AttreqNeeded { .. })
+            Some(CmdResult::Request(HostRequest::AttreqNeeded { .. }))
         ));
         assert!(cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(attdefs)).is_none());
         cmd
@@ -1474,8 +1476,8 @@ mod attreq_verify_tests {
 
     fn committed(result: Option<CmdResult>) -> Vec<(String, String)> {
         match result {
-            Some(CmdResult::CommitAndExit(EntityType::Insert(insert)))
-            | Some(CmdResult::CommitEntity(EntityType::Insert(insert))) => insert
+            Some(CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Insert(insert))))
+            | Some(CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Insert(insert)))) => insert
                 .attributes
                 .iter()
                 .map(|attribute| (attribute.tag.clone(), attribute.value.clone()))

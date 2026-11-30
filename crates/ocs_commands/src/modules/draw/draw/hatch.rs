@@ -13,6 +13,8 @@ use ocs_geom::geom2d::{
 };
 pub use crate::entities::hatch::{HatchFill, HatchPrefs, HatchSettings};
 pub use crate::entities::hatch::GRADIENT_COLORS;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 
@@ -1054,20 +1056,20 @@ impl HatchCommand {
             set_hpname("SOLID");
         }
         self.step = HatchStep::Main;
-        CmdResult::CommitHatchContinue {
+        CmdResult::Edit(DocumentEdit::CommitHatchContinue {
             hatch,
             entity_style: self
                 .inherited
                 .as_ref()
                 .map(|(_, color, transparency)| (*color, *transparency)),
             message: self.current_mode_text(),
-        }
+        })
     }
 
     /// The rectangle or circle a shape command finished becomes the boundary.
     fn finish_shape(&mut self, result: CmdResult) -> CmdResult {
         match result {
-            CmdResult::CommitAndExit(entity) => {
+            CmdResult::Edit(DocumentEdit::CommitAndExit(entity)) => {
                 self.shape = None;
                 match entity {
                     document::EntityType::Circle(circle) => {
@@ -1586,7 +1588,7 @@ impl CadCommand for HatchCommand {
                         CmdResult::ReportMeasurement(report)
                     }
                     // The search still reports its first steps, without islands.
-                    None => CmdResult::HatchBoundaryMissed(if self.analyzed {
+                    None => CmdResult::Request(HostRequest::HatchBoundaryMissed(if self.analyzed {
                         String::new()
                     } else {
                         [
@@ -1598,7 +1600,7 @@ impl CadCommand for HatchCommand {
                             "
 ",
                         )
-                    }),
+                    })),
                 }
             }
             HatchMode::SelectObjects => CmdResult::NeedPoint,
@@ -1709,12 +1711,12 @@ impl CadCommand for HatchCommand {
                 .cloned()
                 .map(|region| self.make_hatch(region))
                 .collect();
-            CmdResult::CommitHatches {
+            CmdResult::Edit(DocumentEdit::CommitHatches {
                 hatches,
                 entity_style,
-            }
+            })
         } else if self.retain_boundaries {
-            CmdResult::CommitHatchWithBoundaries {
+            CmdResult::Edit(DocumentEdit::CommitHatchWithBoundaries {
                 hatch: self.make_hatch(rings.clone()),
                 boundaries: crate::scene::boundary_entities_from_sources(
                     &rings,
@@ -1723,15 +1725,15 @@ impl CadCommand for HatchCommand {
                     1.0e-6,
                 ),
                 entity_style,
-            }
+            })
         } else if let Some((color, transparency)) = entity_style {
-            CmdResult::CommitStyledHatch {
+            CmdResult::Edit(DocumentEdit::CommitStyledHatch {
                 hatch: self.make_hatch(rings),
                 color,
                 transparency,
-            }
+            })
         } else {
-            CmdResult::CommitHatch(self.make_hatch(rings))
+            CmdResult::Edit(DocumentEdit::CommitHatch(self.make_hatch(rings)))
         }
     }
 
@@ -1757,7 +1759,7 @@ impl CadCommand for HatchCommand {
             return CmdResult::Cancel;
         }
         if self.set_object_selection(handles) {
-            CmdResult::HatchBoundaryMissed(String::new())
+            CmdResult::Request(HostRequest::HatchBoundaryMissed(String::new()))
         } else {
             CmdResult::NeedPoint
         }
@@ -1887,7 +1889,7 @@ impl CadCommand for HatchCommand {
                         self.step = HatchStep::DrawMode;
                         CmdResult::NeedPoint
                     }
-                    "T" | "SETTINGS" => CmdResult::ShowHatchPanel,
+                    "T" | "SETTINGS" => CmdResult::Request(HostRequest::ShowHatchPanel),
                     _ if typed_point => return None,
                     _ => point_or_keyword(),
                 })
@@ -1951,7 +1953,7 @@ impl CadCommand for HatchCommand {
                     "S" | "SELECT" => Some(self.choose(HatchMode::SelectObjects)),
                     "K" | "PICK" => Some(self.choose(HatchMode::PickInside)),
                     "D" | "DRAW" => Some(self.choose(HatchMode::Manual)),
-                    "T" | "SETTINGS" => Some(CmdResult::ShowHatchPanel),
+                    "T" | "SETTINGS" => Some(CmdResult::Request(HostRequest::ShowHatchPanel)),
                     "U" | "UNDO" if picking => {
                         self.point_regions.pop();
                         Some(CmdResult::NeedPoint)
@@ -2373,7 +2375,7 @@ impl CadCommand for BoundaryCommand {
         if entities.is_empty() {
             CmdResult::Cancel
         } else {
-            CmdResult::CommitEntitiesAndExit(entities)
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities))
         }
     }
 

@@ -3,6 +3,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::Scene;
+use crate::command::result::DocumentEdit;
 
 #[derive(PartialEq)]
 enum Step {
@@ -185,10 +186,10 @@ impl CadCommand for LayMrgCommand {
         if self.step == Step::Confirm {
             return Some(
                 if text.eq_ignore_ascii_case("yes") || text.eq_ignore_ascii_case("y") {
-                    CmdResult::MergeLayers {
+                    CmdResult::Edit(DocumentEdit::MergeLayers {
                         sources: self.sources.clone(),
                         target: self.target.clone(),
-                    }
+                    })
                 } else if text.eq_ignore_ascii_case("no") || text.eq_ignore_ascii_case("n") {
                     CmdResult::Cancel
                 } else {

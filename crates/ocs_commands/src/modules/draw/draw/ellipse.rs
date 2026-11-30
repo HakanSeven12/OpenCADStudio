@@ -14,6 +14,7 @@ use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::{TangentGeom, WireModel};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 fn parse_num(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse().ok()
@@ -249,7 +250,7 @@ impl CadCommand for EllipseCommand {
             CtrStep::MinorRatio { center, major } => {
                 let (center, major) = (*center, *major);
                 let ratio = minor_ratio(center, major, pt);
-                CmdResult::CommitAndExit(make_ellipse(center, major, ratio, 0.0, TAU, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(center, major, ratio, 0.0, TAU, self.plane)))
             }
         }
     }
@@ -272,9 +273,9 @@ impl CadCommand for EllipseCommand {
             let r_minor = parse_num(text)?;
             if r_minor > 0.0 {
                 let ratio = (r_minor / major.length()).clamp(1e-6, 1.0);
-                return Some(CmdResult::CommitAndExit(make_ellipse(
+                return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
                     *center, *major, ratio, 0.0, TAU, self.plane,
-                )));
+                ))));
             }
         }
         None
@@ -403,7 +404,7 @@ impl CadCommand for EllipseAxisCommand {
             AxisStep::MinorRatio { center, major } => {
                 let (center, major) = (*center, *major);
                 let ratio = minor_ratio(center, major, pt);
-                CmdResult::CommitAndExit(make_ellipse(center, major, ratio, 0.0, TAU, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(center, major, ratio, 0.0, TAU, self.plane)))
             }
         }
     }
@@ -425,9 +426,9 @@ impl CadCommand for EllipseAxisCommand {
             let r_minor = parse_num(text)?;
             if r_minor > 0.0 {
                 let ratio = (r_minor / major.length()).clamp(1e-6, 1.0);
-                return Some(CmdResult::CommitAndExit(make_ellipse(
+                return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
                     *center, *major, ratio, 0.0, TAU, self.plane,
-                )));
+                ))));
             }
         }
         None
@@ -613,7 +614,7 @@ impl CadCommand for EllipseArcCommand {
                 } else {
                     make_ellipse(center, major, ratio, t_start, t_end, self.plane)
                 };
-                CmdResult::CommitAndExit(entity)
+                CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
             }
         }
     }
@@ -669,9 +670,9 @@ impl CadCommand for EllipseArcCommand {
             } => {
                 // Positive is CCW; negative is CW.
                 let t_end = val;
-                return Some(CmdResult::CommitAndExit(make_ellipse(
+                return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
                     *center, *major, *ratio, *t_start, t_end, self.plane,
-                )));
+                ))));
             }
             _ => {}
         }
@@ -832,7 +833,7 @@ mod tests {
         assert_eq!(command.name(), "ELLIPSE");
         command.on_point(DVec3::new(0.0, 0.0, 0.0));
         command.on_point(DVec3::new(10.0, 0.0, 0.0));
-        let Some(CmdResult::CommitAndExit(EntityType::Ellipse(e))) = command.on_text_input("3")
+        let Some(CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Ellipse(e)))) = command.on_text_input("3")
         else {
             panic!("ELLIPSE 0,0 10,0 3 must commit an ellipse");
         };

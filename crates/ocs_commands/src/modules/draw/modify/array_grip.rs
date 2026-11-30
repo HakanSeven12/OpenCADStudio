@@ -7,6 +7,7 @@ use crate::scene::assoc_array_grips::{Drag, Kind};
 use crate::scene::model::wire_model::WireModel;
 use document::{EntityType, Handle};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 pub struct ArrayGripCommand {
     pub array: AssocArray,
@@ -32,10 +33,10 @@ impl ArrayGripCommand {
         if changes.is_empty() {
             return CmdResult::NeedPoint;
         }
-        CmdResult::EditAssocArray {
+        CmdResult::Edit(DocumentEdit::EditAssocArray {
             insert: self.array.insert,
             changes,
-        }
+        })
     }
 }
 

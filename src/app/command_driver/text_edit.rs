@@ -1,15 +1,16 @@
 use super::*;
+use crate::command::result::HostRequest;
 
 impl OpenCADStudio {
     pub(super) fn handle_open_mtext_editor(&mut self, result: CmdResult) {
         let i = self.active_tab;
-        let CmdResult::OpenMTextEditor {
+        let CmdResult::Request(HostRequest::OpenMTextEditor {
             pos,
             handle,
             initial,
             height,
             template,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -37,12 +38,12 @@ impl OpenCADStudio {
 
     pub(super) fn handle_open_text_editor(&mut self, result: CmdResult) {
         let i = self.active_tab;
-        let CmdResult::OpenTextEditor {
+        let CmdResult::Request(HostRequest::OpenTextEditor {
             pos,
             handle,
             initial,
             height,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };

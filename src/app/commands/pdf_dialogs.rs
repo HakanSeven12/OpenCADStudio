@@ -10,6 +10,8 @@ use crate::ui::window::pdf_dialogs::{
     UnderlayAttachRead, UnderlayLayersState,
 };
 use crate::ui::messages::PdfMsg;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 /// "7.8740 × 3.9369" (inches) for a page.
 fn page_size_text(path: &str, page: &str) -> String {
@@ -765,7 +767,7 @@ impl OpenCADStudio {
         // The password window answers first: the rest of a script line is
         // kept from the drain that follows a command's result, and goes on
         // after the read that the password window starts again.
-        if matches!(result, crate::command::CmdResult::PdfPassword { .. }) {
+        if matches!(result, crate::command::CmdResult::Request(HostRequest::PdfPassword { .. })) {
             let kept = self.tabs[j].pending_pause_tokens.take();
             let applied = self.apply_cmd_result(result);
             self.tabs[j].pending_pause_tokens = kept;
@@ -1560,12 +1562,12 @@ impl OpenCADStudio {
         command.set_auto_place(state.geopdf_auto);
         if let Some(pages) = automatic {
             self.tabs[i].active_cmd = Some(Box::new(command));
-            return self.apply_cmd_result(crate::command::CmdResult::AttachPdfPages {
+            return self.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::AttachPdfPages {
                 kind: state.kind,
                 path: stored,
                 pages,
                 auto_place: false,
-            });
+            }));
         }
         match insertion {
             Some(point) => {

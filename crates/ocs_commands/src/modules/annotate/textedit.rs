@@ -12,6 +12,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::t;
+use crate::command::result::HostRequest;
 
 /// Parse a TEXTEDITMODE value. Accepts `0`/`m`/`multiple`/`false` (Multiple → false)
 /// and `1`/`s`/`single`/`true` (Single → true), case-insensitive. Returns `None`
@@ -103,7 +104,7 @@ impl CadCommand for TexteditCommand {
         if handle.is_null() {
             return CmdResult::NeedPoint;
         }
-        CmdResult::SuspendForTextEdit { handle }
+        CmdResult::Request(HostRequest::SuspendForTextEdit { handle })
     }
 
     fn wants_text_input(&self) -> bool {
@@ -245,7 +246,7 @@ impl CadCommand for TexteditmodeCommand {
         }
 
         match parse_texteditmode(text) {
-            Some(v) => Some(CmdResult::SetTexteditMode(v)),
+            Some(v) => Some(CmdResult::Request(HostRequest::SetTexteditMode(v))),
             // Unrecognized value: stay in the command and re-prompt with the
             // error, rather than aborting via the Measurement arm.
             None => {

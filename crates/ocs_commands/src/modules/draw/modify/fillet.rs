@@ -37,6 +37,7 @@ use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
 
 use super::entity_index::ModifyEntityIndex;
+use crate::command::result::DocumentEdit;
 
 // ── Dropdown constants ─────────────────────────────────────────────────────
 
@@ -2099,7 +2100,7 @@ impl FilletCommand {
         }
         // Single mode replaces and ends, like CHAMFER.
         if !self.multiple {
-            return CmdResult::ReplaceMany(replacements, vec![]);
+            return CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, vec![]));
         }
         self.all_entities.retain(|entity| {
             !replacements
@@ -2122,7 +2123,7 @@ impl FilletCommand {
         self.step = FilletStep::First;
         self.resume_second = None;
         self.made += 1;
-        CmdResult::ReplaceManyContinue(replacements)
+        CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))
     }
 
     /// Keep both source lines and add only the tangent arc. The host commits
@@ -2134,9 +2135,9 @@ impl FilletCommand {
         self.resume_second = None;
         self.made += 1;
         if self.multiple {
-            CmdResult::CommitEntities(vec![addition])
+            CmdResult::Edit(DocumentEdit::CommitEntities(vec![addition]))
         } else {
-            CmdResult::CommitEntitiesAndExit(vec![addition])
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(vec![addition]))
         }
     }
 
@@ -2868,7 +2869,7 @@ impl ChamferCommand {
     /// replaces, refreshes the cached entities and returns to the first pick.
     fn commit(&mut self, replacements: Vec<(Handle, Vec<EntityType>)>) -> CmdResult {
         if !self.multiple {
-            return CmdResult::ReplaceMany(replacements, vec![]);
+            return CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, vec![]));
         }
         self.all_entities.retain(|entity| {
             !replacements
@@ -2891,7 +2892,7 @@ impl ChamferCommand {
         self.step = ChamferStep::First;
         self.resume_pick = None;
         self.made += 1;
-        CmdResult::ReplaceManyContinue(replacements)
+        CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))
     }
 
     /// No-trim mode keeps both source lines and commits only the chamfer line.
@@ -2902,9 +2903,9 @@ impl ChamferCommand {
         self.resume_pick = None;
         self.made += 1;
         if self.multiple {
-            CmdResult::CommitEntities(vec![addition])
+            CmdResult::Edit(DocumentEdit::CommitEntities(vec![addition]))
         } else {
-            CmdResult::CommitEntitiesAndExit(vec![addition])
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(vec![addition]))
         }
     }
 
@@ -3285,10 +3286,10 @@ impl CadCommand for ChamferCommand {
                                 first.extend(chamfer_line);
                                 self.commit(vec![(h1, first), (handle, vec![new_l2])])
                             } else {
-                                CmdResult::ReplaceMany(
+                                CmdResult::Edit(DocumentEdit::ReplaceMany(
                                     vec![(h1, first), (handle, vec![new_l2])],
                                     chamfer_line.into_iter().collect(),
-                                )
+                                ))
                             }
                         }
                         None if !lines_parallel(&l1, &l2) => {
@@ -3563,7 +3564,7 @@ mod tests {
         command.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
         assert!(matches!(
             command.on_entity_pick(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)),
-            CmdResult::ReplaceManyContinue(_)
+            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(_))
         ));
         assert_eq!(keywords(&command), ["U", "P", "R", "T"]);
         assert!(matches!(
@@ -3614,7 +3615,7 @@ mod tests {
             let all = vec![polyline(1, &a), polyline(2, &b)];
             let mut command = FilletCommand::new(1.0, all);
             let _ = command.on_entity_pick(Handle::new(1), DVec3::new(0.0, 6.0, 0.0));
-            let CmdResult::ReplaceMany(replacements, _) =
+            let CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, _)) =
                 command.on_entity_pick(Handle::new(2), DVec3::new(6.0, 0.0, 0.0))
             else {
                 panic!("FILLET should replace the polylines");
@@ -3686,7 +3687,7 @@ mod tests {
             CmdResult::NeedPoint
         ));
         let addition = match command.on_entity_pick(second, DVec3::new(0.0, 5.0, 0.0)) {
-            CmdResult::CommitEntities(mut entities) => {
+            CmdResult::Edit(DocumentEdit::CommitEntities(mut entities)) => {
                 assert_eq!(entities.len(), 1);
                 entities.pop().unwrap()
             }
@@ -3739,7 +3740,7 @@ mod tests {
         single.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
         assert!(matches!(
             single.on_entity_pick(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)),
-            CmdResult::ReplaceMany(..)
+            CmdResult::Edit(DocumentEdit::ReplaceMany(..))
         ));
 
         let mut multi = ChamferCommand::new(1.0, lines());
@@ -3754,7 +3755,7 @@ mod tests {
         );
         multi.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
         match multi.on_entity_pick(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)) {
-            CmdResult::ReplaceManyContinue(replacements) => {
+            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) => {
                 // The chamfer line rides along with the first line's replacement.
                 assert_eq!(replacements[0].1.len(), 2);
                 assert_eq!(replacements[1].1.len(), 1);
@@ -3783,7 +3784,7 @@ mod tests {
             CmdResult::NeedPoint
         ));
         let addition = match single.on_entity_pick(second, DVec3::new(0.0, 5.0, 0.0)) {
-            CmdResult::CommitEntitiesAndExit(mut entities) => {
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(mut entities)) => {
                 assert_eq!(entities.len(), 1);
                 entities.pop().unwrap()
             }
@@ -3815,7 +3816,7 @@ mod tests {
             CmdResult::NeedPoint
         ));
         match multi.on_entity_pick(second, DVec3::new(0.0, 5.0, 0.0)) {
-            CmdResult::CommitEntities(entities) => assert_eq!(entities.len(), 1),
+            CmdResult::Edit(DocumentEdit::CommitEntities(entities)) => assert_eq!(entities.len(), 1),
             _ => panic!("multiple no-trim CHAMFER should keep running"),
         }
         assert!(matches!(multi.step, ChamferStep::First));
@@ -3887,7 +3888,7 @@ mod tests {
         single.dist2 = 0.0;
         single.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
         match single.on_entity_pick(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)) {
-            CmdResult::ReplaceMany(replacements, additions) => {
+            CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) => {
                 assert!(additions.is_empty(), "no chamfer line: {additions:?}");
                 assert_eq!(replacements.len(), 2);
                 for (_, entities) in &replacements {
@@ -3903,7 +3904,7 @@ mod tests {
         multi.on_text_input("M");
         multi.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
         match multi.on_entity_pick(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)) {
-            CmdResult::ReplaceManyContinue(replacements) => {
+            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) => {
                 assert_eq!(replacements.len(), 2);
                 for (_, entities) in &replacements {
                     assert_eq!(entities.len(), 1, "no chamfer line rides along");
@@ -4014,7 +4015,7 @@ mod tests {
             CmdResult::NeedPoint
         ));
         match command.on_entity_pick(h, DVec3::new(10.0, 5.0, 0.0)) {
-            CmdResult::ReplaceMany(replacements, additions) => {
+            CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) => {
                 assert!(additions.is_empty(), "{additions:?}");
                 assert_eq!(replacements.len(), 1);
                 assert_eq!(replacements[0].0, h);
@@ -4065,7 +4066,7 @@ mod tests {
             CmdResult::NeedPoint
         ));
         let replacements = match command.on_entity_pick(second, DVec3::new(0.0, 5.0, 0.0)) {
-            CmdResult::ReplaceManyContinue(replacements) => replacements,
+            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) => replacements,
             _ => panic!("fillet should replace entities and stay active"),
         };
 

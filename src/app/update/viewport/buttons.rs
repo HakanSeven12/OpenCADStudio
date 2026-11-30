@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_viewport_left_press(&mut self) -> Task<Message> {
@@ -1832,7 +1833,7 @@ impl OpenCADStudio {
 
             if !matches!(
                 result,
-                Some(crate::command::CmdResult::CommitDimension { .. })
+                Some(crate::command::CmdResult::Edit(DocumentEdit::CommitDimension { .. }))
             ) {
                 self.sync_dimension_snaps(i);
             }

@@ -7,6 +7,7 @@ use crate::ui::properties::PropMsg;
 use crate::ui::window::named_parameters::NamedParametersMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::BlockActionBarMsg;
+use crate::command::result::DocumentEdit;
 
 mod construction_visibility;
 mod dxf_reference_integrity;
@@ -605,14 +606,14 @@ fn block_actions_command_selection_cancel_undo_and_test_block_isolation() {
         .unwrap();
     let shared_before = app.tabs[test].scene.session.document.clone();
     let id = app.tabs[test].id;
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
         grip: None,
         insert: None,
         document: id,
         definition,
         parameter: p.handle,
         value: crate::scene::block_actions::Value::Point(glam::DVec3::new(30., 0., 0.)),
-    });
+    }));
     assert_eq!(
         app.tabs[test].scene.session.document, shared_before,
         "shared references are refused rather than silently modified together"
@@ -960,14 +961,14 @@ fn block_reset_test_window_restores_its_baseline_and_keeps_the_editor_unchanged(
     let _ = app.dispatch_command("BTESTBLOCK");
     let i = app.active_tab;
     let insert = app.tabs[i].block_test.as_ref().unwrap().insert;
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
         grip: None,
         insert: None,
         document: app.tabs[i].id,
         definition,
         parameter,
         value: actions::Value::Point(glam::DVec3::new(20., 0., 0.)),
-    });
+    }));
     let changed = app.tabs[i].scene.session.document.clone();
     assert_ne!(
         changed.get_entity(targets[0]),
@@ -1028,7 +1029,7 @@ fn block_actions_rejected_outside_editor_preserve_running_command_and_stale_resu
         [0]
     .handle;
     let before = app.tabs[i].scene.session.document.clone();
-    let _ = app.handle_block_action_result(crate::command::CmdResult::PlaceBlockAction {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockAction {
         document: app.tabs[i].id + 1,
         definition: def,
         kind: Kind::Move,
@@ -1041,7 +1042,7 @@ fn block_actions_rejected_outside_editor_preserve_running_command_and_stale_resu
         array_offsets: None,
         displacement_overrides: None,
         rotate_only: vec![],
-    });
+    }));
     assert_eq!(app.tabs[i].scene.session.document, before);
     let _ = app.dispatch_command("LINE");
     let _ = app.dispatch_command("BACTION SCALE");
@@ -1081,14 +1082,14 @@ fn block_actions_test_reference_transform_visibility_and_noop_history() {
         crate::scene::render_graph::insert_transform(&app.tabs[i].scene.session.document, ins)
             .apply(actions::native(p.end)),
     );
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
         grip: None,
         insert: None,
         document: id,
         definition,
         parameter: p.handle,
         value: crate::scene::block_actions::Value::Point(current_world),
-    });
+    }));
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     // Existing visibility UI creates a per-reference anonymous definition.
     app.apply_visibility_state(insert, 0);
@@ -1121,14 +1122,14 @@ fn block_actions_test_reference_transform_visibility_and_noop_history() {
             .apply(Vector3::new(12., 13., 0.)),
     );
     let before = app.tabs[i].scene.session.document.clone();
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
         grip: None,
         insert: None,
         document: id,
         definition,
         parameter: p.handle,
         value: crate::scene::block_actions::Value::Point(world),
-    });
+    }));
     let anon = app.tabs[i]
         .scene
         .session.document
@@ -2408,14 +2409,14 @@ fn block_polar_stretch_end_binding_command_scratch_and_reference_history() {
         let before = app.tabs[i].scene.session.document.clone();
         let depth = app.tabs[i].history.undo_stack.len();
         let document = app.tabs[i].id;
-        let _ = app.handle_block_action_result(CmdResult::EvaluateBlockParameter {
+        let _ = app.handle_block_action_result(CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
             grip: None,
             insert: (!testing).then_some(insert),
             document,
             definition,
             parameter: parameter.handle,
             value: actions::Value::Point(DVec3::new(0., 15., 0.)),
-        });
+        }));
         let geometry = |doc: &document::Document| {
             let EntityType::Insert(reference) = doc.get_entity(insert).unwrap() else {
                 panic!()
@@ -2541,14 +2542,14 @@ fn block_action_self_grip_selection_edits_keep_native_links_and_reference_histor
             .map_or(reference, |test| test.insert);
         let document = app.tabs[i].id;
         let before = app.tabs[i].scene.session.document.clone();
-        let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+        let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
             grip: None,
             insert: (!testing).then_some(insert),
             document,
             definition,
             parameter: parameter.handle,
             value: actions::Value::Point(DVec3::new(0., 15., 0.)),
-        });
+        }));
         let circle_center = |doc: &document::Document| {
             let EntityType::Insert(reference) = doc.get_entity(insert).unwrap() else {
                 panic!()
@@ -3861,7 +3862,7 @@ fn block_parameter_without_actions_hides_runtime_grips_and_rejects_stale_activat
             }
             let document = app.tabs[i].id;
             let _ =
-                app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+                app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
                     grip: None,
                     document,
                     definition: def,
@@ -3872,7 +3873,7 @@ fn block_parameter_without_actions_hides_runtime_grips_and_rejects_stale_activat
                     } else {
                         actions::Value::Point(glam::DVec3::new(20., 20., 0.))
                     },
-                });
+                }));
             assert_eq!(app.tabs[i].scene.session.document, before);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
             if testing {
@@ -3941,7 +3942,7 @@ fn block_parameter_without_actions_hides_runtime_grips_and_rejects_stale_activat
             }
             let before = app.tabs[i].scene.session.document.clone();
             let _ =
-                app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+                app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
                     grip: None,
                     document,
                     definition: def,
@@ -3952,7 +3953,7 @@ fn block_parameter_without_actions_hides_runtime_grips_and_rejects_stale_activat
                     } else {
                         actions::Value::Point(glam::DVec3::new(20., 20., 0.))
                     },
-                });
+                }));
             assert_eq!(app.tabs[i].scene.session.document, before);
         }
     }

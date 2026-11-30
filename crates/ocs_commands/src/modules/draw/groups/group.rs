@@ -19,6 +19,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub struct GroupCommand {
     handles: Vec<Handle>,
@@ -52,18 +53,18 @@ impl CadCommand for GroupCommand {
         } else {
             text.trim().to_string()
         };
-        Some(CmdResult::CreateGroup {
+        Some(CmdResult::Edit(DocumentEdit::CreateGroup {
             handles: std::mem::take(&mut self.handles),
             name,
-        })
+        }))
     }
 
     fn on_enter(&mut self) -> CmdResult {
         // Enter with no typed name uses the auto-generated name.
-        CmdResult::CreateGroup {
+        CmdResult::Edit(DocumentEdit::CreateGroup {
             handles: std::mem::take(&mut self.handles),
             name: std::mem::take(&mut self.auto_name),
-        }
+        })
     }
 
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {

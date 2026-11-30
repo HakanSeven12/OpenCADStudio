@@ -12,6 +12,7 @@ use crate::entities::curve::{curve_points, entity_curve, ocs_plane};
 use crate::entities::revcloud::{self as cloud, OnCloud};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 /// The rectangular cloud: the Revision Cloud face and its Rectangular type.
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../../assets/icons/revcloud.svg"));
@@ -220,9 +221,9 @@ impl RevCloudCommand {
     fn commit(&mut self, entity: EntityType, reports: bool) -> CmdResult {
         self.arc_stored = true;
         if reports {
-            CmdResult::CommitAndReport(entity, crate::tr!("revcloud-cmd", "finished"))
+            CmdResult::Edit(DocumentEdit::CommitAndReport(entity, crate::tr!("revcloud-cmd", "finished")))
         } else {
-            CmdResult::CommitAndExit(entity)
+            CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
         }
     }
 
@@ -238,19 +239,19 @@ impl RevCloudCommand {
             Some(handle) => {
                 entity.common_mut().handle = handle;
                 if pending.reports {
-                    CmdResult::UpdateEntityAndReport {
+                    CmdResult::Edit(DocumentEdit::UpdateEntityAndReport {
                         handle,
                         entity,
                         message: crate::tr!("revcloud-cmd", "finished"),
-                    }
+                    })
                 } else {
-                    CmdResult::UpdateEntityAndFinish { handle, entity }
+                    CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish { handle, entity })
                 }
             }
             None if pending.reports => {
-                CmdResult::CommitAndReport(entity, crate::tr!("revcloud-cmd", "finished"))
+                CmdResult::Edit(DocumentEdit::CommitAndReport(entity, crate::tr!("revcloud-cmd", "finished")))
             }
-            None => CmdResult::CommitAndExit(entity),
+            None => CmdResult::Edit(DocumentEdit::CommitAndExit(entity)),
         }
     }
 

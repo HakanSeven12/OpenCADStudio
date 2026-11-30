@@ -7,6 +7,7 @@ use crate::command::{
     CadCommand, CmdOption, CmdResult, FacePick, InputKind, SelectionEntity, SolidEditAction,
     SolidEditRequest,
 };
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Op {
@@ -113,11 +114,11 @@ impl SolidEditCommand {
         let Some(handle) = self.target else {
             return CmdResult::Cancel;
         };
-        CmdResult::SolidEdit(Box::new(SolidEditRequest {
+        CmdResult::Edit(DocumentEdit::SolidEdit(Box::new(SolidEditRequest {
             handle,
             picks: std::mem::take(&mut self.picks),
             action,
-        }))
+        })))
     }
 
     /// The step after the faces or edges are picked.
@@ -568,7 +569,7 @@ impl ExtractEdgesCommand {
 
     /// The preselection is the whole answer when there is one.
     pub fn ready(&self) -> Option<CmdResult> {
-        (!self.handles.is_empty()).then(|| CmdResult::ExtractEdges(self.handles.clone()))
+        (!self.handles.is_empty()).then(|| CmdResult::Edit(DocumentEdit::ExtractEdges(self.handles.clone())))
     }
 }
 
@@ -589,7 +590,7 @@ impl CadCommand for ExtractEdgesCommand {
         if self.handles.is_empty() {
             CmdResult::Cancel
         } else {
-            CmdResult::ExtractEdges(std::mem::take(&mut self.handles))
+            CmdResult::Edit(DocumentEdit::ExtractEdges(std::mem::take(&mut self.handles)))
         }
     }
 

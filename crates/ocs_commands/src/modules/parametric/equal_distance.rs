@@ -9,6 +9,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
+use crate::command::result::DocumentEdit;
 
 pub mod equal_distance_tool {
     use super::*;
@@ -57,10 +58,10 @@ impl CadCommand for EqualDistanceConstraintCommand {
         let [a, b, c, d] = self.points[..] else {
             unreachable!("just checked len == 4")
         };
-        CmdResult::AddEqualDistanceConstraint {
+        CmdResult::Edit(DocumentEdit::AddEqualDistanceConstraint {
             points: [a, b, c, d],
             label: "Equal distance constraint",
-        }
+        })
     }
 
     fn on_enter(&mut self) -> CmdResult {

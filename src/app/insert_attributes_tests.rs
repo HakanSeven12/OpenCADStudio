@@ -9,6 +9,7 @@ use document::entities::AttributeDefinition;
 use document::types::Vector3;
 use document::EntityType;
 use crate::ui::messages::TabMsg;
+use crate::command::result::HostRequest;
 
 pub(super) fn askable(tag: &str, prompt: &str, default: &str) -> AttributeDefinition {
     AttributeDefinition::new(tag.to_string(), prompt.to_string(), default.to_string())
@@ -49,13 +50,13 @@ pub(super) fn park_insert(app: &mut OpenCADStudio, tab: usize, block: &str) {
     let _ = cmd.on_text_input("2");
     let _ = cmd.on_text_input("2");
     assert!(
-        matches!(cmd.on_text_input("0"), Some(CmdResult::AttreqNeeded { .. })),
+        matches!(cmd.on_text_input("0"), Some(CmdResult::Request(HostRequest::AttreqNeeded { .. }))),
         "the attributes are the last thing a placement asks for"
     );
     app.tabs[tab].active_cmd = Some(Box::new(cmd));
-    let _ = app.apply_cmd_result(CmdResult::AttreqNeeded {
+    let _ = app.apply_cmd_result(CmdResult::Request(HostRequest::AttreqNeeded {
         block_name: block.to_string(),
-    });
+    }));
 }
 
 pub(super) fn placed_attributes(

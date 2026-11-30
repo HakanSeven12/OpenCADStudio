@@ -11,6 +11,8 @@ use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 pub use crate::entities::dimension::build::radial::diameter_constraint_entity;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_diameter.svg"));
 
@@ -126,12 +128,12 @@ impl CadCommand for DiameterDimensionCommand {
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.step {
             Step::SelectObject => CmdResult::NeedPoint,
-            Step::DimLine(source) => CmdResult::CommitDimension {
+            Step::DimLine(source) => CmdResult::Edit(DocumentEdit::CommitDimension {
                 entity: self.build_dimension(source, pt),
                 association: DimensionAssociationInput::Infer(self.source_handle),
                 preserve_base_style: false,
                 continue_command: false,
-            },
+            }),
         }
     }
 
@@ -206,11 +208,11 @@ impl CadCommand for DiameterDimensionCommand {
                 self.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
             }
-            "M" | "MTEXT" => Some(CmdResult::SuspendForMTextInput {
+            "M" | "MTEXT" => Some(CmdResult::Request(HostRequest::SuspendForMTextInput {
                 pos: self.editor_anchor(),
                 initial: self.text_override.clone().unwrap_or_default(),
                 height: 2.5,
-            }),
+            })),
             "A" | "ANGLE" => {
                 self.awaiting_angle = true;
                 Some(CmdResult::NeedPoint)

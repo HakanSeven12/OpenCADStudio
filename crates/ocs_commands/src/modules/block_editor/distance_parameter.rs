@@ -8,6 +8,7 @@ use crate::scene::{
 use document::{types::Vector3, Handle};
 use glam::DVec3;
 pub use crate::command::requests::DistanceParameterOptions as Options;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asking {
@@ -584,7 +585,7 @@ impl DistanceParameterCommand {
         matches!(self.kind, Kind::Linear | Kind::Polar | Kind::XY)
     }
     fn finish(&self, label: DVec3, grips: Option<usize>) -> CmdResult {
-        CmdResult::PlaceBlockDistanceParameter {
+        CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter {
             document_id: self.document_id,
             definition: self.definition,
             kind: self.kind,
@@ -593,7 +594,7 @@ impl DistanceParameterCommand {
             label,
             grips,
             options: self.options.clone(),
-        }
+        })
     }
     fn commit_grips(&self, grips: usize) -> CmdResult {
         let label = match self.kind {
@@ -1234,12 +1235,12 @@ mod tests {
         for point in [DVec3::ZERO, DVec3::new(4., 0., 0.), DVec3::new(1., 1., 0.)] {
             assert!(matches!(
                 command.on_point(point),
-                CmdResult::NeedPoint | CmdResult::PlaceBlockDistanceParameter { .. }
+                CmdResult::NeedPoint | CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter { .. })
             ));
         }
         assert!(matches!(
             command.finish(DVec3::new(1., 1., 0.), None),
-            CmdResult::PlaceBlockDistanceParameter { options, .. }
+            CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter { options, .. })
                 if options.name.as_deref() == Some("P9")
         ));
     }
@@ -1577,12 +1578,12 @@ mod tests {
         for point in [DVec3::ZERO, DVec3::new(4., 0., 0.), DVec3::new(1., 1., 0.)] {
             assert!(matches!(
                 command.on_point(point),
-                CmdResult::NeedPoint | CmdResult::PlaceBlockDistanceParameter { .. }
+                CmdResult::NeedPoint | CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter { .. })
             ));
         }
         assert!(matches!(
             command.finish(DVec3::new(1., 1., 0.), None),
-            CmdResult::PlaceBlockDistanceParameter { options, .. }
+            CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter { options, .. })
                 if options.distance_label.as_deref() == Some("Dist9")
                     && options.angle_label.as_deref() == Some("C")
         ));
@@ -1788,12 +1789,12 @@ mod tests {
         for point in [DVec3::ZERO, DVec3::new(4., 0., 0.), DVec3::new(2., 2., 0.)] {
             assert!(matches!(
                 command.on_point(point),
-                CmdResult::NeedPoint | CmdResult::PlaceBlockDistanceParameter { .. }
+                CmdResult::NeedPoint | CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter { .. })
             ));
         }
         assert!(matches!(
             command.finish(DVec3::new(2., 2., 0.), None),
-            CmdResult::PlaceBlockDistanceParameter { options, .. }
+            CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter { options, .. })
                 if options.chain == Some(true)
                     && options.description.as_deref() == Some("ramp")
                     && options.palette == Some(false)

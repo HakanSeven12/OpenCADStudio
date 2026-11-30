@@ -13,6 +13,8 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/mleader.svg"));
 
@@ -408,19 +410,19 @@ impl MLeaderCommand {
                     .then(|| v3(self.plane.to_local(self.verts[0])));
                 self.pending = Some((ml, centre));
                 if self.attrs_done {
-                    return self.finish_block().map_or(CmdResult::Cancel, CmdResult::CommitAndExit);
+                    return self.finish_block().map_or(CmdResult::Cancel, |v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)));
                 }
                 self.step = Step::Attribute;
-                return CmdResult::AttreqNeeded { block_name };
+                return CmdResult::Request(HostRequest::AttreqNeeded { block_name });
             }
         }
         let entity = self
             .plane
             .place_entity(EntityType::MultiLeader(Box::new(ml)));
         if self.content_type == LeaderContentType::MText && self.text.is_empty() {
-            CmdResult::CommitAndEditText(entity)
+            CmdResult::Edit(DocumentEdit::CommitAndEditText(entity))
         } else {
-            CmdResult::CommitAndExit(entity)
+            CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
         }
     }
 
@@ -702,7 +704,7 @@ impl CadCommand for MLeaderCommand {
             self.verts.push(pt);
             if let Some(block_name) = self.block_name() {
                 self.step = Step::Attribute;
-                return CmdResult::AttreqNeeded { block_name };
+                return CmdResult::Request(HostRequest::AttreqNeeded { block_name });
             }
             return CmdResult::NeedPoint;
         }
@@ -1146,7 +1148,7 @@ impl MLeaderCommand {
         self.attribute_values.push((self.attribute_index, value));
         self.attribute_index += 1;
         match self.advance_attributes() {
-            Some(entity) => CmdResult::CommitAndExit(entity),
+            Some(entity) => CmdResult::Edit(DocumentEdit::CommitAndExit(entity)),
             None => CmdResult::NeedPoint,
         }
     }

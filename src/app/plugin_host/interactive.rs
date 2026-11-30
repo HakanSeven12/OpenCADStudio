@@ -1,6 +1,7 @@
 // Plugin interactive-command adapters and preview conversion.
 
 use super::*;
+use crate::command::result::DocumentEdit;
 
 fn plugin_input_kind_to_host(
     kind: ocs_plugin_api::host::InteractiveInputKind,
@@ -298,8 +299,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             .unwrap_or(crate::command::CmdResult::Cancel);
         if matches!(
             result,
-            crate::command::CmdResult::CommitAndExit(_)
-                | crate::command::CmdResult::CommitEntitiesAndExit(_)
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel
@@ -319,8 +320,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             .unwrap_or(crate::command::CmdResult::Cancel);
         if matches!(
             result,
-            crate::command::CmdResult::CommitAndExit(_)
-                | crate::command::CmdResult::CommitEntitiesAndExit(_)
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel
@@ -341,8 +342,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
         let result = plugin_step_to_result(step);
         if matches!(
             result,
-            crate::command::CmdResult::CommitAndExit(_)
-                | crate::command::CmdResult::CommitEntitiesAndExit(_)
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel
@@ -375,8 +376,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             .unwrap_or(crate::command::CmdResult::Cancel);
         if matches!(
             result,
-            crate::command::CmdResult::CommitAndExit(_)
-                | crate::command::CmdResult::CommitEntitiesAndExit(_)
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel
@@ -412,8 +413,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             .unwrap_or(crate::command::CmdResult::Cancel);
         if matches!(
             result,
-            crate::command::CmdResult::CommitAndExit(_)
-                | crate::command::CmdResult::CommitEntitiesAndExit(_)
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel
@@ -455,8 +456,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             .unwrap_or(crate::command::CmdResult::Cancel);
         if matches!(
             result,
-            crate::command::CmdResult::CommitAndExit(_)
-                | crate::command::CmdResult::CommitEntitiesAndExit(_)
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel
@@ -485,8 +486,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             .unwrap_or(crate::command::CmdResult::Cancel);
         if matches!(
             result,
-            crate::command::CmdResult::CommitAndExit(_)
-                | crate::command::CmdResult::CommitEntitiesAndExit(_)
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel
@@ -635,10 +636,10 @@ fn plugin_step_to_result(step: ocs_plugin_api::host::CommandStep) -> crate::comm
     use ocs_plugin_api::host::CommandStep;
     match step {
         CommandStep::NeedPoint => CmdResult::NeedPoint,
-        CommandStep::Commit(e) => CmdResult::CommitEntity(e),
-        CommandStep::CommitMany(es) => CmdResult::CommitEntities(es),
-        CommandStep::CommitAndEnd(e) => CmdResult::CommitAndExit(e),
-        CommandStep::CommitManyAndEnd(es) => CmdResult::CommitEntitiesAndExit(es),
+        CommandStep::Commit(e) => CmdResult::Edit(DocumentEdit::CommitEntity(e)),
+        CommandStep::CommitMany(es) => CmdResult::Edit(DocumentEdit::CommitEntities(es)),
+        CommandStep::CommitAndEnd(e) => CmdResult::Edit(DocumentEdit::CommitAndExit(e)),
+        CommandStep::CommitManyAndEnd(es) => CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(es)),
         CommandStep::Done => CmdResult::Done,
         CommandStep::Dispatch(script) => CmdResult::Script(script),
         CommandStep::Cancel => CmdResult::Cancel,

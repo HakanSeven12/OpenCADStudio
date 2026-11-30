@@ -13,6 +13,7 @@ use document::{EntityType, Handle};
 use iced::Task;
 use std::sync::{Arc, Mutex};
 use crate::ui::window::attribute_editor::AttrMsg;
+use crate::command::result::HostRequest;
 
 pub(crate) struct AttrEditorSession {
     /// The tab the edited block belongs to.
@@ -642,11 +643,11 @@ impl OpenCADStudio {
                 }
                 self.tabs[i].active_cmd =
                     Some(Box::new(AttrEditorValueCommand::new("_EATTEDIT_VALUE")));
-                return self.apply_cmd_result(crate::command::CmdResult::SuspendForMTextInput {
+                return self.apply_cmd_result(crate::command::CmdResult::Request(HostRequest::SuspendForMTextInput {
                     pos,
                     initial,
                     height,
-                });
+                }));
             }
             Message::Attr(AttrMsg::EditorInsertField) => {
                 self.active_modal = None;

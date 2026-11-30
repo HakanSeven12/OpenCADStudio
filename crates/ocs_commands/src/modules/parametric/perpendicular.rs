@@ -4,6 +4,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::parametric_constraints::{directional_axis_endpoints, ParametricRef};
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy)]
 pub struct PerpendicularPick {
@@ -194,13 +195,13 @@ impl CadCommand for PerpendicularConstraintCommand {
         if first.reference == pick.reference {
             return Self::invalid_selection();
         }
-        CmdResult::AddPerpendicularConstraint {
+        CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint {
             first: first.reference,
             second: pick.reference,
             first_fixed: first.fixed_reference,
             second_start: pick.start_reference,
             label: "Perpendicular constraint",
-        }
+        })
     }
 
     fn on_point(&mut self, _point: DVec3) -> CmdResult {
@@ -239,13 +240,13 @@ mod tests {
             Vector3::ZERO,
             Vector3::new(1.0, 2.0, 0.0),
         )));
-        let CmdResult::AddPerpendicularConstraint {
+        let CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint {
             first: first_ref,
             second: second_ref,
             first_fixed,
             second_start,
             ..
-        } = command.on_entity_pick(second, DVec3::ZERO)
+        }) = command.on_entity_pick(second, DVec3::ZERO)
         else {
             panic!("second pick must create the constraint");
         };

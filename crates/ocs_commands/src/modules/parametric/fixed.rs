@@ -9,6 +9,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, CoincidentPick};
 use crate::scene::parametric_constraints::ParametricRef;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy)]
 enum Step {
@@ -58,11 +59,11 @@ impl FixConstraintCommand {
     }
 
     fn pick(&self, handle: Option<Handle>, point: DVec3) -> CmdResult {
-        CmdResult::AddFixedConstraint(CoincidentPick {
+        CmdResult::Edit(DocumentEdit::AddFixedConstraint(CoincidentPick {
             handle,
             point,
             whole_curve: matches!(self.step, Step::Object),
-        })
+        }))
     }
 }
 

@@ -10,6 +10,7 @@ use crate::t;
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::draw::defaults;
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -175,7 +176,7 @@ impl CadCommand for DonutCommand {
                 let center = self.plane.to_local(pt);
                 let entity = make_donut(center.x, center.y, center.z, self.inner_r, self.outer_r);
                 // Keep command active so user can place more donuts.
-                CmdResult::CommitEntity(self.plane.place_entity(entity))
+                CmdResult::Edit(DocumentEdit::CommitEntity(self.plane.place_entity(entity)))
             }
         }
     }

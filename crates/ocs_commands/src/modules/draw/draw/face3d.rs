@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 fn vector(point: DVec3) -> Vector3 {
     Vector3::new(point.x, point.y, point.z)
@@ -133,7 +134,7 @@ impl CadCommand for Face3dCommand {
         if self.points.len() == 3 {
             let entity = self.build(picked);
             self.continue_from_last_edge(picked);
-            return entity.map_or(CmdResult::Cancel, CmdResult::CommitEntity);
+            return entity.map_or(CmdResult::Cancel, |v0| CmdResult::Edit(DocumentEdit::CommitEntity(v0)));
         }
         self.points.push(picked);
         CmdResult::NeedPoint
@@ -149,7 +150,7 @@ impl CadCommand for Face3dCommand {
         let third = self.points[2];
         let entity = self.build(third);
         self.continue_from_triangle();
-        entity.map_or(CmdResult::Cancel, CmdResult::CommitEntity)
+        entity.map_or(CmdResult::Cancel, |v0| CmdResult::Edit(DocumentEdit::CommitEntity(v0)))
     }
 
     fn wants_text_input(&self) -> bool {
@@ -399,7 +400,7 @@ impl CadCommand for FaceEdgeCommand {
         if replacements.is_empty() {
             CmdResult::NeedPoint
         } else {
-            CmdResult::ReplaceManyContinue(replacements)
+            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))
         }
     }
 

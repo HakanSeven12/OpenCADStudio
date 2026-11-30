@@ -17,6 +17,7 @@ use ocs_geom::geom2d::Curve;
 
 use crate::command::{CadCommand, CmdResult};
 pub use crate::command::requests::LenMode;
+use crate::command::result::DocumentEdit;
 
 pub struct LengthenCommand {
     state: LenState,
@@ -191,7 +192,7 @@ impl CadCommand for LengthenCommand {
             }
             LenState::Apply(mode) => match lengthen_entity_precise(&entity, pt, mode) {
                 Some(replacement) => {
-                    CmdResult::ReplaceManyContinue(vec![(handle, vec![replacement])])
+                    CmdResult::Edit(DocumentEdit::ReplaceManyContinue(vec![(handle, vec![replacement])]))
                 }
                 None => CmdResult::NeedPoint,
             },
@@ -319,7 +320,7 @@ impl CadCommand for LengthenCommand {
             {
                 let handle = *handle;
                 self.state = LenState::DynamicPick;
-                return CmdResult::ReplaceManyContinue(vec![(handle, vec![replacement])]);
+                return CmdResult::Edit(DocumentEdit::ReplaceManyContinue(vec![(handle, vec![replacement])]));
             }
         }
         CmdResult::NeedPoint
@@ -604,7 +605,7 @@ mod tests {
 
         for _ in 0..2 {
             command.inject_picked_entity(spatial_line());
-            let CmdResult::ReplaceManyContinue(replacements) =
+            let CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) =
                 command.on_entity_pick(handle, DVec3::new(0.0, 0.0, 4.0))
             else {
                 panic!("delta edit must replace the picked line");
@@ -644,7 +645,7 @@ mod tests {
             CmdResult::NeedPoint
         ));
 
-        let CmdResult::ReplaceManyContinue(replacements) =
+        let CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) =
             command.on_point(DVec3::new(2.0, -3.0, 7.0))
         else {
             panic!("dynamic point must replace the line");

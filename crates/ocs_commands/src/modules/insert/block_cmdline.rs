@@ -7,6 +7,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::BlockObjectMode;
+use crate::command::result::DocumentEdit;
 
 // ── Remembered dialog choices ─────────────────────────────────────────────
 
@@ -282,7 +283,7 @@ impl DashBlockCommand {
     }
 
     fn create(&self, handles: Vec<Handle>) -> CmdResult {
-        CmdResult::CreateBlockWithOptions {
+        CmdResult::Edit(DocumentEdit::CreateBlockWithOptions {
             options: Box::new(crate::scene::CreateBlockOptions {
                 name: self.name.clone(),
                 handles,
@@ -300,7 +301,7 @@ impl DashBlockCommand {
                 hyperlink_desc: String::new(),
                 redefine: self.redefine,
             }),
-        }
+        })
     }
 
     fn after_base(&mut self) -> CmdResult {
@@ -1215,7 +1216,7 @@ mod tests {
             CmdResult::NeedPoint
         ));
         assert_eq!(command.prompt(), "Select objects:");
-        let CmdResult::CreateBlockWithOptions { options } = command.on_enter() else {
+        let CmdResult::Edit(DocumentEdit::CreateBlockWithOptions { options }) = command.on_enter() else {
             panic!("Enter finishes the definition");
         };
         assert_eq!(options.name, "PART");

@@ -36,6 +36,7 @@ use glam::{DVec3, Vec3};
 
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub struct PasteCommand {
     /// Wire models of the clipboard entities (used for the ghost preview).
@@ -131,7 +132,7 @@ impl CadCommand for PasteCommand {
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        CmdResult::PasteClipboard { base_pt: pt }
+        CmdResult::Edit(DocumentEdit::PasteClipboard { base_pt: pt })
     }
 
     fn on_enter(&mut self) -> CmdResult {

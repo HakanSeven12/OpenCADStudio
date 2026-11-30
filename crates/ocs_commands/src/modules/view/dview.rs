@@ -4,6 +4,7 @@ use crate::t;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
+use crate::command::result::HostRequest;
 
 pub struct DviewCommand {
     /// The view's twist when the command started or last changed, radians.
@@ -56,7 +57,7 @@ impl CadCommand for DviewCommand {
             self.twist_prompt = false;
             self.history.push(self.current);
             self.current = twist;
-            return Some(CmdResult::TwistView(twist));
+            return Some(CmdResult::Request(HostRequest::TwistView(twist)));
         }
         match text.trim_start_matches('_').to_ascii_uppercase().as_str() {
             "TW" | "TWIST" => {
@@ -66,7 +67,7 @@ impl CadCommand for DviewCommand {
             "U" | "UNDO" => {
                 let previous = self.history.pop()?;
                 self.current = previous;
-                Some(CmdResult::TwistView(previous))
+                Some(CmdResult::Request(HostRequest::TwistView(previous)))
             }
             _ => None,
         }

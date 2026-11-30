@@ -14,6 +14,7 @@ pub fn tool() -> ToolDef {
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
+use crate::command::result::DocumentEdit;
 
 /// LAYOFF without a preselection: the layer of each picked object is turned
 /// off at once, and the command stays for the next pick until Enter or Esc.
@@ -60,7 +61,7 @@ impl CadCommand for LayerOffCommand {
             return CmdResult::NeedPoint;
         };
         self.turned_off.push(layer.clone());
-        CmdResult::SetLayerOn { layer, on: false }
+        CmdResult::Edit(DocumentEdit::SetLayerOn { layer, on: false })
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -68,7 +69,7 @@ impl CadCommand for LayerOffCommand {
             return None;
         }
         Some(match self.turned_off.pop() {
-            Some(layer) => CmdResult::SetLayerOn { layer, on: true },
+            Some(layer) => CmdResult::Edit(DocumentEdit::SetLayerOn { layer, on: true }),
             None => CmdResult::NeedPoint,
         })
     }

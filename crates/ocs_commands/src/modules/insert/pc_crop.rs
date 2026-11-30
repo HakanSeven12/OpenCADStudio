@@ -24,6 +24,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -120,10 +121,10 @@ impl PointCloudCropCommand {
         if let ExtendedEntityData::PointCloudEx(data) = &mut cloud.data {
             change(data);
         }
-        CmdResult::UpdateEntityAndFinish {
+        CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
             handle: self.handle,
             entity: EntityType::Extended(Box::new(cloud)),
-        }
+        })
     }
 
     fn axes(data: &PointCloudExData) -> glam::DMat3 {

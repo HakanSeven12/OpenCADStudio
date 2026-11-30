@@ -5,6 +5,7 @@ use crate::command::{CadCommand, CmdResult};
 use crate::t;
 use document::Handle;
 use glam::DVec3;
+use crate::command::result::HostRequest;
 
 pub struct QuickPrintCommand {
     /// Latest selection set, refreshed on every selection action.
@@ -59,7 +60,7 @@ impl CadCommand for QuickPrintCommand {
         if self.handles.is_empty() {
             CmdResult::Cancel
         } else {
-            CmdResult::QuickPrint(std::mem::take(&mut self.handles))
+            CmdResult::Request(HostRequest::QuickPrint(std::mem::take(&mut self.handles)))
         }
     }
 

@@ -2,6 +2,7 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, SelectionEntity};
+use crate::command::result::DocumentEdit;
 
 /// Which boolean operation to apply to selected solids.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,11 +56,11 @@ impl SubtractCommand {
     }
 
     fn finish(&mut self, convert_meshes: bool) -> CmdResult {
-        CmdResult::SolidSubtract {
+        CmdResult::Edit(DocumentEdit::SolidSubtract {
             bases: std::mem::take(&mut self.bases),
             cutters: std::mem::take(&mut self.cutters),
             convert_meshes,
-        }
+        })
     }
 }
 

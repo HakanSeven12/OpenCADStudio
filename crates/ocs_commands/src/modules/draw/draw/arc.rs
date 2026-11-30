@@ -10,6 +10,7 @@ use crate::command::{CadCommand, CmdResult, TangentObject, WorkingPlane};
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::{TangentGeom, WireModel};
 use glam::{DVec2, DVec3};
+use crate::command::result::DocumentEdit;
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -126,7 +127,7 @@ fn arc_result(
     plane: WorkingPlane,
 ) -> CmdResult {
     make_arc(center, radius, start_angle, end_angle, plane)
-        .map(CmdResult::CommitAndExit)
+        .map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
         .unwrap_or(CmdResult::NeedPoint)
 }
 
@@ -3817,7 +3818,7 @@ mod acad_flow_tests {
 
     fn committed_arc(res: CmdResult) -> CadArc {
         match res {
-            CmdResult::CommitAndExit(EntityType::Arc(a)) => a,
+            CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Arc(a))) => a,
             _ => panic!("expected a committed arc"),
         }
     }

@@ -2,6 +2,7 @@ use super::*;
 use crate::command::CmdResult;
 use crate::modules::block_editor::construction::Operation;
 use crate::scene::{block_construction as construction, block_visibility as visibility};
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn reverting_construction_uses_current_visibility_state_and_history() {
@@ -19,12 +20,12 @@ fn reverting_construction_uses_current_visibility_state_and_history() {
         visibility::apply_state(document, parameter, 0);
         app.tabs[i].scene.session.visibility.visibility_states.insert(definition, 0);
         let edit = |app: &mut OpenCADStudio, operation| {
-            let _ = app.set_block_construction(CmdResult::SetBlockConstruction {
+            let _ = app.set_block_construction(CmdResult::Edit(DocumentEdit::SetBlockConstruction {
                 document: app.tabs[i].id,
                 definition,
                 handles: vec![member],
                 operation,
-            });
+            }));
         };
         edit(&mut app, Operation::Convert);
         let common = app.tabs[i]

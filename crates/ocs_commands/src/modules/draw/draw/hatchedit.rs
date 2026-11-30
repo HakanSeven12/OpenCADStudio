@@ -13,6 +13,7 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, HatchEditOperation};
+use crate::command::result::DocumentEdit;
 
 enum HatcheditStep {
     PickHatch,
@@ -147,13 +148,13 @@ impl HatcheditCommand {
         else {
             return None;
         };
-        Some(CmdResult::HatcheditApply {
+        Some(CmdResult::Edit(DocumentEdit::HatcheditApply {
             handle: *handle,
             name: name.clone(),
             scale: *scale,
             angle: *angle,
             operation,
-        })
+        }))
     }
 
     pub fn for_association(
@@ -1025,13 +1026,13 @@ mod tests {
             command.on_text_input("2.5"),
             Some(CmdResult::NeedPoint)
         ));
-        let Some(CmdResult::HatcheditApply {
+        let Some(CmdResult::Edit(DocumentEdit::HatcheditApply {
             name,
             scale,
             angle,
             operation: HatchEditOperation::Update { .. },
             ..
-        }) = command.on_text_input("30")
+        })) = command.on_text_input("30")
         else {
             panic!("expected a validated hatch update");
         };
@@ -1049,13 +1050,13 @@ mod tests {
         ));
         assert!(matches!(
             color.on_text_input("red"),
-            Some(CmdResult::HatcheditApply {
+            Some(CmdResult::Edit(DocumentEdit::HatcheditApply {
                 operation: HatchEditOperation::Appearance {
                     color: Some(Color::Index(1)),
                     ..
                 },
                 ..
-            })
+            }))
         ));
 
         let mut layer = hatch_command();
@@ -1065,13 +1066,13 @@ mod tests {
         ));
         assert!(matches!(
             layer.on_text_input("CaseSensitiveLayer"),
-            Some(CmdResult::HatcheditApply {
+            Some(CmdResult::Edit(DocumentEdit::HatcheditApply {
                 operation: HatchEditOperation::Appearance {
                     layer: Some(value),
                     ..
                 },
                 ..
-            }) if value == "CaseSensitiveLayer"
+            })) if value == "CaseSensitiveLayer"
         ));
 
         let mut transparency = hatch_command();
@@ -1085,13 +1086,13 @@ mod tests {
         ));
         assert!(matches!(
             transparency.on_text_input("25"),
-            Some(CmdResult::HatcheditApply {
+            Some(CmdResult::Edit(DocumentEdit::HatcheditApply {
                 operation: HatchEditOperation::Appearance {
                     transparency: Some(Transparency::Explicit(64)),
                     ..
                 },
                 ..
-            })
+            }))
         ));
     }
 
@@ -1104,14 +1105,14 @@ mod tests {
         ));
         assert!(matches!(
             drawing_default.on_text_input("U"),
-            Some(CmdResult::HatcheditApply {
+            Some(CmdResult::Edit(DocumentEdit::HatcheditApply {
                 operation: HatchEditOperation::Update {
                     origin: Some((9.0, 8.0)),
                     store_origin: false,
                     ..
                 },
                 ..
-            })
+            }))
         ));
 
         let mut extents = hatch_command();
@@ -1126,14 +1127,14 @@ mod tests {
         assert!(matches!(extents.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             extents.on_text_input("Y"),
-            Some(CmdResult::HatcheditApply {
+            Some(CmdResult::Edit(DocumentEdit::HatcheditApply {
                 operation: HatchEditOperation::Update {
                     origin: Some((1.0, 2.0)),
                     store_origin: true,
                     ..
                 },
                 ..
-            })
+            }))
         ));
     }
 
@@ -1146,13 +1147,13 @@ mod tests {
         ));
         assert!(matches!(
             command.on_enter(),
-            CmdResult::HatcheditApply {
+            CmdResult::Edit(DocumentEdit::HatcheditApply {
                 operation: HatchEditOperation::Update {
                     style: Some(HatchStyleType::Outer),
                     ..
                 },
                 ..
-            }
+            })
         ));
     }
 
@@ -1185,13 +1186,13 @@ mod tests {
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             command.on_enter(),
-            CmdResult::HatcheditApply {
+            CmdResult::Edit(DocumentEdit::HatcheditApply {
                 operation: HatchEditOperation::Update {
                     origin: Some((7.0, 16.0)),
                     ..
                 },
                 ..
-            }
+            })
         ));
     }
 }

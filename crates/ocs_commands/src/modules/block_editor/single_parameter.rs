@@ -2,6 +2,7 @@ use crate::command::{CadCommand, CmdResult, InputKind};
 use document::Handle;
 use glam::DVec3;
 pub use crate::command::requests::{SingleParameterKind as Kind, SingleParameterOptions as Options};
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asking {
@@ -64,14 +65,14 @@ impl SingleParameterCommand {
         self.kind == Kind::Lookup && self.location.is_some() && self.grips.is_none()
     }
     fn place(&self) -> CmdResult {
-        CmdResult::PlaceBlockSingleParameter {
+        CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
             document_id: self.document,
             definition: self.definition,
             kind: self.kind,
             location: self.location.unwrap(),
             grips: self.grips,
             options: self.options.clone(),
-        }
+        })
     }
     fn take_grips(&mut self, count: usize) -> CmdResult {
         self.grips = Some(count);
@@ -220,14 +221,14 @@ impl CadCommand for SingleParameterCommand {
             self.location = Some(location);
             return CmdResult::NeedPoint;
         }
-        CmdResult::PlaceBlockSingleParameter {
+        CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
             document_id: self.document,
             definition: self.definition,
             kind: self.kind,
             location,
             grips: None,
             options: self.options.clone(),
-        }
+        })
     }
     fn on_enter(&mut self) -> CmdResult {
         if self.asking.is_some() {
@@ -252,7 +253,7 @@ mod tests {
 
     fn placed(result: CmdResult) -> CmdResult {
         match result {
-            CmdResult::PlaceBlockSingleParameter { .. } => result,
+            CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter { .. }) => result,
             _ => panic!("expected a placement"),
         }
     }
@@ -299,10 +300,10 @@ mod tests {
         );
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockSingleParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
                 options: Options { label: Some(ref label), .. },
                 ..
-            } if label == "Size"
+            }) if label == "Size"
         ));
     }
 
@@ -324,10 +325,10 @@ mod tests {
         );
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockSingleParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
                 options: Options { name: Some(ref name), .. },
                 ..
-            } if name == "Grip9"
+            }) if name == "Grip9"
         ));
     }
 
@@ -344,10 +345,10 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockSingleParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
                 options: Options { name: None, .. },
                 ..
-            }
+            })
         ));
     }
 
@@ -365,10 +366,10 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockSingleParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
                 options: Options { description: Some(ref text), .. },
                 ..
-            } if text == "audit note"
+            }) if text == "audit note"
         ));
     }
 
@@ -393,13 +394,13 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockSingleParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
                 options: Options {
                     palette: Some(false),
                     ..
                 },
                 ..
-            }
+            })
         ));
     }
 
@@ -416,10 +417,10 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockSingleParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
                 options: Options { palette: None, .. },
                 ..
-            }
+            })
         ));
     }
 
@@ -463,10 +464,10 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockSingleParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
                 options: Options { name: None, .. },
                 ..
-            }
+            })
         ));
     }
 

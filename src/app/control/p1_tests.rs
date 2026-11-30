@@ -8,6 +8,7 @@ use crate::app::OpenCADStudio;
 use serde_json::{json, Value};
 use crate::ui::window::wblock::WblockMsg;
 use crate::ui::properties::PropMsg;
+use crate::command::result::DocumentEdit;
 
 /// Envelope mutation against the active document: fills `{doc}` with the
 /// document_id read from state, like every external client must.
@@ -2501,7 +2502,7 @@ fn a_fixed_entity_resists_a_stretch() {
     assert_eq!(fixed["ok"], json!(true), "{fixed}");
 
     let before = app.command_line.history.len();
-    let task = app.apply_cmd_result(CmdResult::StretchEntities {
+    let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::StretchEntities {
         handles: vec![document::Handle::new(
             u64::from_str_radix(&handle, 16).unwrap(),
         )],
@@ -2511,7 +2512,7 @@ fn a_fixed_entity_resists_a_stretch() {
         )],
         excluded_points: Vec::new(),
         delta: glam::DVec3::new(0.0, 5.0, 0.0),
-    });
+    }));
     app.drive_headless_task(task).unwrap();
     let said: Vec<_> = app.command_line.history[before..]
         .iter()
@@ -2570,12 +2571,12 @@ fn a_constraint_command_names_geometry_the_network_moves() {
         );
 
     let before = app.command_line.history.len();
-    let _ = app.apply_cmd_result(CmdResult::AddParametricConstraint {
+    let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
         kind: ConstraintKind::Horizontal,
         refs: vec![ParametricRef::whole(short)],
         driving_param: None,
         label: "Horizontal constraint",
-    });
+    }));
     let said: Vec<String> = app.command_line.history[before..]
         .iter()
         .map(|entry| entry.text.clone())
@@ -2632,12 +2633,12 @@ fn a_horizontal_command_names_geometry_the_network_moves() {
         );
 
     let before = app.command_line.history.len();
-    let _ = app.apply_cmd_result(CmdResult::AddHorizontalConstraint {
+    let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
         kind: ConstraintKind::Horizontal,
         selection: HorizontalConstraintSelection::Reference(ParametricRef::whole(slanted)),
         direction: document::types::Vector3::new(1.0, 0.0, 0.0),
         label: "Horizontal",
-    });
+    }));
     let said: Vec<String> = app.command_line.history[before..]
         .iter()
         .map(|entry| entry.text.clone())
@@ -2856,7 +2857,7 @@ fn a_created_dimension_is_a_complete_record_across_a_save() {
         .expect("the drawn line has a handle")
         .to_owned();
     let line = document::Handle::new(u64::from_str_radix(&handle, 16).unwrap());
-    let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+    let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
         kind: ConstraintKind::DistanceY,
         first: ParametricRef::point(line, 0),
         second: ParametricRef::point(line, 1),
@@ -2869,7 +2870,7 @@ fn a_created_dimension_is_a_complete_record_across_a_save() {
         expression: "40".to_string(),
         renamed: false,
         label: "Vertical distance constraint",
-    });
+    }));
     app.drive_headless_task(task).unwrap();
 
     let set = app.tabs[i]
@@ -2980,7 +2981,7 @@ fn a_created_constraint_clamps_the_grip_that_moves_it() {
         .expect("the drawn line has a handle")
         .to_owned();
     let line = document::Handle::new(u64::from_str_radix(&handle, 16).unwrap());
-    let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+    let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
         kind: ConstraintKind::DistanceX,
         first: ParametricRef::point(line, 0),
         second: ParametricRef::point(line, 1),
@@ -2993,7 +2994,7 @@ fn a_created_constraint_clamps_the_grip_that_moves_it() {
         expression: "100".to_string(),
         renamed: false,
         label: "Linear constraint",
-    });
+    }));
     app.drive_headless_task(task).unwrap();
     let constraint = app.tabs[i]
         .scene
@@ -3071,7 +3072,7 @@ fn a_deleted_constraint_stops_clamping_the_grip_that_moved_it() {
         .expect("the drawn line has a handle")
         .to_owned();
     let line = document::Handle::new(u64::from_str_radix(&handle, 16).unwrap());
-    let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+    let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
         kind: ConstraintKind::DistanceX,
         first: ParametricRef::point(line, 0),
         second: ParametricRef::point(line, 1),
@@ -3084,7 +3085,7 @@ fn a_deleted_constraint_stops_clamping_the_grip_that_moved_it() {
         expression: "100".to_string(),
         renamed: false,
         label: "Linear constraint",
-    });
+    }));
     app.drive_headless_task(task).unwrap();
     let id = app.tabs[i]
         .scene
@@ -3154,7 +3155,7 @@ fn the_delete_command_frees_the_grip_it_clamped() {
         .expect("the drawn line has a handle")
         .to_owned();
     let line = document::Handle::new(u64::from_str_radix(&handle, 16).unwrap());
-    let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+    let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
         kind: ConstraintKind::DistanceX,
         first: ParametricRef::point(line, 0),
         second: ParametricRef::point(line, 1),
@@ -3167,7 +3168,7 @@ fn the_delete_command_frees_the_grip_it_clamped() {
         expression: "100".to_string(),
         renamed: false,
         label: "Linear constraint",
-    });
+    }));
     app.drive_headless_task(task).unwrap();
     // A second line the selection will not touch, sized by its own constraint: the
     // command's reach is the selection, so this one has to survive.
@@ -3184,7 +3185,7 @@ fn the_delete_command_frees_the_grip_it_clamped() {
             )
         })
         .expect("the second line");
-    let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+    let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
         kind: ConstraintKind::DistanceX,
         first: ParametricRef::point(other, 0),
         second: ParametricRef::point(other, 1),
@@ -3197,7 +3198,7 @@ fn the_delete_command_frees_the_grip_it_clamped() {
         expression: "60".to_string(),
         renamed: false,
         label: "Linear constraint",
-    });
+    }));
     app.drive_headless_task(task).unwrap();
     let span = |app: &OpenCADStudio, target: document::Handle| {
         let document = &app.tabs[app.active_tab].scene.session.document;
@@ -3334,7 +3335,7 @@ fn erasing_a_constrained_line_takes_its_constraint_and_its_dimension() {
         .expect("the drawn line has a handle")
         .to_owned();
     let line = document::Handle::new(u64::from_str_radix(&handle, 16).unwrap());
-    let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+    let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
         kind: ConstraintKind::DistanceX,
         first: ParametricRef::point(line, 0),
         second: ParametricRef::point(line, 1),
@@ -3347,7 +3348,7 @@ fn erasing_a_constrained_line_takes_its_constraint_and_its_dimension() {
         expression: "100".to_string(),
         renamed: false,
         label: "Linear constraint",
-    });
+    }));
     app.drive_headless_task(task).unwrap();
     let dimension = {
         let set = app.tabs[i]
@@ -3439,7 +3440,7 @@ fn erasing_one_of_two_lines_that_share_a_parameter_keeps_the_parameter() {
         name: &str,
         size: f64,
     ) -> document::Handle {
-        let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+        let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
             kind: ConstraintKind::DistanceX,
             first: ParametricRef::point(line, 0),
             second: ParametricRef::point(line, 1),
@@ -3452,7 +3453,7 @@ fn erasing_one_of_two_lines_that_share_a_parameter_keeps_the_parameter() {
             expression: size.to_string(),
             renamed: false,
             label: "Linear constraint",
-        });
+        }));
         app.drive_headless_task(task).unwrap();
         let set = app.tabs[app.active_tab]
             .scene
@@ -3600,7 +3601,7 @@ fn a_locked_layer_does_not_strand_the_dimension_of_an_erased_line() {
         .expect("the drawn line has a handle")
         .to_owned();
     let line = document::Handle::new(u64::from_str_radix(&handle, 16).unwrap());
-    let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+    let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
         kind: ConstraintKind::DistanceX,
         first: ParametricRef::point(line, 0),
         second: ParametricRef::point(line, 1),
@@ -3613,7 +3614,7 @@ fn a_locked_layer_does_not_strand_the_dimension_of_an_erased_line() {
         expression: "100".to_string(),
         renamed: false,
         label: "Linear constraint",
-    });
+    }));
     app.drive_headless_task(task).unwrap();
     let dimension = {
         let set = app.tabs[i]
@@ -3682,7 +3683,7 @@ fn the_delete_command_keeps_a_parameter_a_surviving_constraint_still_drives() {
         name: &str,
         size: f64,
     ) -> document::Handle {
-        let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+        let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
             kind: ConstraintKind::DistanceX,
             first: ParametricRef::point(line, 0),
             second: ParametricRef::point(line, 1),
@@ -3695,7 +3696,7 @@ fn the_delete_command_keeps_a_parameter_a_surviving_constraint_still_drives() {
             expression: size.to_string(),
             renamed: false,
             label: "Linear constraint",
-        });
+        }));
         app.drive_headless_task(task).unwrap();
         let set = app.tabs[app.active_tab]
             .scene
@@ -3838,7 +3839,7 @@ fn erasing_the_dimension_on_its_own_leaves_the_constraint_set_clean() {
         name: &str,
         expression: &str,
     ) -> document::Handle {
-        let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+        let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
             kind: ConstraintKind::DistanceX,
             first: ParametricRef::point(line, 0),
             second: ParametricRef::point(line, 1),
@@ -3851,7 +3852,7 @@ fn erasing_the_dimension_on_its_own_leaves_the_constraint_set_clean() {
             expression: expression.to_string(),
             renamed: false,
             label: "Linear constraint",
-        });
+        }));
         app.drive_headless_task(task).unwrap();
         let set = app.tabs[app.active_tab]
             .scene
@@ -4001,9 +4002,9 @@ fn auto_coincident_names_geometry_the_network_moves() {
     );
 
     let before = app.command_line.history.len();
-    let _ = app.apply_cmd_result(CmdResult::AddAutoCoincidentConstraints {
+    let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddAutoCoincidentConstraints {
         handles: vec![long, upright],
-    });
+    }));
     let said: Vec<String> = app.command_line.history[before..]
         .iter()
         .map(|entry| entry.text.clone())

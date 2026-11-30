@@ -5,7 +5,7 @@
 //! These commands don't solve anything themselves. A `CadCommand`'s `on_text_input` only
 //! gets `&mut self` — no document access — so it can't add a
 //! `ParametricConstraint` to the scene directly; instead these commands hand the
-//! typed value back as `CmdResult::AddParametricConstraint`, and the host (which
+//! typed value back as `CmdResult::Edit(DocumentEdit::AddParametricConstraint)`, and the host (which
 //! does have `&mut Scene`) adds the record and solves it via the same
 //! `Scene::bump_entities` path any later edit to these entities will use too.
 //! `default_value` (what the prompt shows in `<...>`, and what a bare Enter
@@ -21,6 +21,7 @@ use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::named_parameters::DrivingValue;
 use crate::scene::parametric_constraints::{ConstraintKind, ParametricRef};
 use crate::scene::Scene;
+use crate::command::result::DocumentEdit;
 
 /// Recognizes a typed prompt token as either a numeric literal or a
 /// reference to an existing named parameter. `known_names` is a one-time snapshot taken at
@@ -274,12 +275,12 @@ impl DistanceConstraintCommand {
             ),
             _ => return None,
         };
-        Some(CmdResult::AddParametricConstraint {
+        Some(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
             kind,
             refs,
             driving_param: Some(target),
             label,
-        })
+        }))
     }
 }
 
@@ -471,11 +472,11 @@ mod tests {
         );
 
         match cmd.on_text_input("10") {
-            Some(CmdResult::AddParametricConstraint {
+            Some(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                 kind,
                 driving_param: Some(DrivingValue::Literal(v)),
                 ..
-            }) => {
+            })) => {
                 assert_eq!(kind, ConstraintKind::DistanceX);
                 assert_eq!(v, 10.0);
             }
@@ -492,11 +493,11 @@ mod tests {
         assert!(matches!(cmd.on_text_input("X"), Some(CmdResult::NeedPoint)));
         assert!(matches!(
             cmd.on_text_input("-3"),
-            Some(CmdResult::AddParametricConstraint {
+            Some(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                 kind: ConstraintKind::DistanceX,
                 driving_param: Some(DrivingValue::Literal(-3.0)),
                 ..
-            })
+            }))
         ));
     }
 
@@ -510,11 +511,11 @@ mod tests {
         assert!(cmd.prompt().contains("<8.0000>"));
         assert!(matches!(
             cmd.on_enter(),
-            CmdResult::AddParametricConstraint {
+            CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                 kind: ConstraintKind::DistanceY,
                 driving_param: Some(DrivingValue::Literal(8.0)),
                 ..
-            }
+            })
         ));
     }
 
@@ -528,11 +529,11 @@ mod tests {
 
         assert!(matches!(
             cmd.on_text_input("R"),
-            Some(CmdResult::AddParametricConstraint {
+            Some(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                 kind: ConstraintKind::Radius,
                 driving_param: Some(DrivingValue::Named(name)),
                 ..
-            }) if name == "r"
+            })) if name == "r"
         ));
     }
 
@@ -561,11 +562,11 @@ mod tests {
         );
 
         match cmd.on_text_input("16") {
-            Some(CmdResult::AddParametricConstraint {
+            Some(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                 kind,
                 driving_param: Some(DrivingValue::Literal(v)),
                 ..
-            }) => {
+            })) => {
                 assert_eq!(kind, ConstraintKind::Diameter);
                 assert_eq!(v, 16.0);
             }
@@ -581,7 +582,7 @@ mod tests {
             DistanceConstraintCommand::new(&scene, circle).expect("Circle supports DCONSTRAINT");
 
         match cmd.on_text_input("5") {
-            Some(CmdResult::AddParametricConstraint { kind, .. }) => {
+            Some(CmdResult::Edit(DocumentEdit::AddParametricConstraint { kind, .. })) => {
                 assert_eq!(kind, ConstraintKind::Radius)
             }
             _ => panic!("expected an AddParametricConstraint{{Radius}}"),

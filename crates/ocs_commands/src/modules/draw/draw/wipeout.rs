@@ -11,6 +11,7 @@ use ocs_geom::space::Plane;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../../assets/icons/wipeout.svg"));
 
@@ -95,7 +96,7 @@ impl WipeoutCommand {
             self.plane.y.to_array(),
         );
         match make_poly_wipeout(&local, plane) {
-            Some(entity) => CmdResult::CommitAndExit(entity),
+            Some(entity) => CmdResult::Edit(DocumentEdit::CommitAndExit(entity)),
             None => CmdResult::NeedPoint,
         }
     }
@@ -206,7 +207,7 @@ impl CadCommand for WipeoutCommand {
                         self.plane.y.to_array(),
                     );
                     make_rect_wipeout(first, point, plane)
-                        .map_or(CmdResult::NeedPoint, CmdResult::CommitAndExit)
+                        .map_or(CmdResult::NeedPoint, |v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
                 } else {
                     self.first = Some(point);
                     CmdResult::NeedPoint
@@ -428,10 +429,10 @@ impl crate::command::DragSelection for WipeoutCommand {
 impl WipeoutCommand {
     fn finish_polyline(&self, erase_source: bool) -> CmdResult {
         self.selected_polyline
-            .map_or(CmdResult::Cancel, |handle| CmdResult::WipeoutFromPolyline {
+            .map_or(CmdResult::Cancel, |handle| CmdResult::Edit(DocumentEdit::WipeoutFromPolyline {
                 handle,
                 erase_source,
-            })
+            }))
     }
 }
 

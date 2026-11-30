@@ -456,6 +456,7 @@ enum Step {
 }
 
 use std::sync::atomic::{AtomicU8, Ordering};
+use crate::command::result::DocumentEdit;
 
 thread_local! {
     // The Erase and Layer answers and the Through choice carry over to the
@@ -666,12 +667,12 @@ impl OffsetCommand {
             self.step = Step::SelectObject { locked };
         }
         if erase {
-            return CmdResult::ReplaceManyContinue(per_target);
+            return CmdResult::Edit(DocumentEdit::ReplaceManyContinue(per_target));
         }
         if news.len() == 1 {
-            CmdResult::CommitEntity(news.pop().unwrap())
+            CmdResult::Edit(DocumentEdit::CommitEntity(news.pop().unwrap()))
         } else {
-            CmdResult::CommitEntities(news)
+            CmdResult::Edit(DocumentEdit::CommitEntities(news))
         }
     }
 }
@@ -1232,7 +1233,7 @@ mod option_tests {
             CmdResult::NeedPoint
         ));
         match cmd.on_point(DVec3::new(5.0, 5.0, 0.0)) {
-            CmdResult::ReplaceManyContinue(replacements) => {
+            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) => {
                 assert_eq!(replacements.len(), 1);
                 assert_eq!(replacements[0].0, Handle::new(1));
                 assert_eq!(replacements[0].1.len(), 1);
@@ -1261,7 +1262,7 @@ mod option_tests {
         cmd.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
         assert!(matches!(
             cmd.on_point(DVec3::new(5.0, 5.0, 0.0)),
-            CmdResult::CommitEntity(_)
+            CmdResult::Edit(DocumentEdit::CommitEntity(_))
         ));
     }
 }
@@ -1286,7 +1287,7 @@ mod drag_tests {
 
     fn committed_line_y(result: Option<CmdResult>) -> f64 {
         match result {
-            Some(CmdResult::CommitEntity(EntityType::Line(l))) => l.start.y,
+            Some(CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Line(l)))) => l.start.y,
             _ => panic!("expected one committed line"),
         }
     }
@@ -1308,7 +1309,7 @@ mod drag_tests {
         // A click still offsets through the cursor.
         assert!(matches!(
             cmd.on_point(DVec3::new(5.0, 3.0, 0.0)),
-            CmdResult::CommitEntity(_)
+            CmdResult::Edit(DocumentEdit::CommitEntity(_))
         ));
     }
 
@@ -1336,14 +1337,14 @@ mod drag_tests {
         });
         let mut cmd = dragging(circle.clone(), [3.0, 0.0]);
         match cmd.on_text_input("-1") {
-            Some(CmdResult::CommitEntity(EntityType::Circle(c))) => {
+            Some(CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Circle(c)))) => {
                 assert!((c.radius - 11.0).abs() < 1e-9)
             }
             _ => panic!("expected one committed circle"),
         }
         let mut cmd = dragging(circle, [3.0, 0.0]);
         match cmd.on_text_input("1") {
-            Some(CmdResult::CommitEntity(EntityType::Circle(c))) => {
+            Some(CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Circle(c)))) => {
                 assert!((c.radius - 9.0).abs() < 1e-9)
             }
             _ => panic!("expected one committed circle"),
@@ -1374,7 +1375,7 @@ mod drag_tests {
         });
         let mut cmd = dragging(u, [2.1, 6.0]);
         match cmd.on_text_input("-0.25") {
-            Some(CmdResult::CommitEntity(EntityType::LwPolyline(p))) => {
+            Some(CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::LwPolyline(p)))) => {
                 let min_x = p
                     .vertices
                     .iter()
@@ -1394,7 +1395,7 @@ mod drag_tests {
         defaults::set_offset_dist(4.0);
         let mut cmd = dragging(line_y0(), [5.0, -1.0]);
         match cmd.on_enter() {
-            CmdResult::CommitEntity(EntityType::Line(l)) => assert!((l.start.y + 4.0).abs() < 1e-9),
+            CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Line(l))) => assert!((l.start.y + 4.0).abs() < 1e-9),
             _ => panic!("expected one committed line"),
         }
         // After that, Enter finishes as before.
@@ -1408,7 +1409,7 @@ mod drag_tests {
         cmd.on_text_input("Y");
         assert!(matches!(
             cmd.on_text_input("2"),
-            Some(CmdResult::ReplaceManyContinue(_))
+            Some(CmdResult::Edit(DocumentEdit::ReplaceManyContinue(_)))
         ));
     }
 

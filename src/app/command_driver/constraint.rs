@@ -1,5 +1,6 @@
 use super::*;
 use document::EntityType;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(super) fn handle_open_auto_constrain_settings(&mut self) {
@@ -17,12 +18,12 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddParametricConstraint {
+        let CmdResult::Edit(DocumentEdit::AddParametricConstraint {
             kind,
             refs,
             driving_param,
             label,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -237,12 +238,12 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddEqualConstraint {
+        let CmdResult::Edit(DocumentEdit::AddEqualConstraint {
             first,
             others,
             multiple,
             label,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -450,7 +451,7 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddDimensionalConstraint {
+        let CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
             kind,
             first,
             second,
@@ -463,7 +464,7 @@ impl OpenCADStudio {
             expression,
             renamed,
             label,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -657,7 +658,7 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddRadialConstraint {
+        let CmdResult::Edit(DocumentEdit::AddRadialConstraint {
             circle,
             center,
             radius,
@@ -666,7 +667,7 @@ impl OpenCADStudio {
             name,
             expression,
             renamed,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -836,7 +837,7 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddAngularConstraint {
+        let CmdResult::Edit(DocumentEdit::AddAngularConstraint {
             refs,
             points,
             location,
@@ -844,7 +845,7 @@ impl OpenCADStudio {
             name,
             expression,
             renamed,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -1056,13 +1057,13 @@ impl OpenCADStudio {
 
     pub(super) fn handle_make_parallel(&mut self, result: CmdResult) -> Task<Message> {
         let i = self.active_tab;
-        let CmdResult::MakeParallel {
+        let CmdResult::Edit(DocumentEdit::MakeParallel {
             first_line,
             first_ends,
             first_pick,
             second_line,
             second_ends,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -1202,12 +1203,12 @@ impl OpenCADStudio {
                 .ok_or(FixConstraintCommand::INVALID_OBJECT)
         });
         match resolved {
-            Ok(reference) => self.apply_cmd_result(CmdResult::AddParametricConstraint {
+            Ok(reference) => self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                 kind: ConstraintKind::Fixed,
                 refs: vec![reference],
                 driving_param: None,
                 label: "Fixed constraint",
-            }),
+            })),
             // A miss re-prompts: `ReportError` keeps the command.
             Err(message) => self.apply_cmd_result(CmdResult::ReportError(message.to_string())),
         }
@@ -1249,12 +1250,12 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddHorizontalConstraint {
+        let CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
             kind,
             selection,
             direction,
             label,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -1637,13 +1638,13 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddPerpendicularConstraint {
+        let CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint {
             first,
             second,
             first_fixed,
             second_start,
             label,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -1937,12 +1938,12 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddCoincidentConstraint {
+        let CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
             first,
             second,
             multiple,
             label,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -2129,12 +2130,12 @@ impl OpenCADStudio {
         result: CmdResult,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::AddPointOnEntityConstraint {
+        let CmdResult::Edit(DocumentEdit::AddPointOnEntityConstraint {
             point,
             target,
             kind,
             label,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -2159,12 +2160,12 @@ impl OpenCADStudio {
                 } else {
                     ParametricRef::whole(target)
                 };
-                return Some(self.apply_cmd_result(CmdResult::AddParametricConstraint {
+                return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                     kind,
                     refs: vec![point_ref, target_ref],
                     driving_param: None,
                     label,
-                }));
+                })));
             }
             None => {
                 self.command_line.push_error(
@@ -2199,12 +2200,12 @@ impl OpenCADStudio {
             refs.push(r);
         }
         if refs.len() == 4 {
-            return Some(self.apply_cmd_result(CmdResult::AddParametricConstraint {
+            return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                 kind: crate::scene::parametric_constraints::ConstraintKind::EqualDistance,
                 refs,
                 driving_param: None,
                 label,
-            }));
+            })));
         }
         self.command_line.push_error(
             "Equal Distance: a pick didn't land on a point (endpoint, center, or vertex) — enable an Endpoint/Center object snap and try again.",

@@ -3926,7 +3926,7 @@ mod tests {
             .map(|entity| entity["handle"].as_str().unwrap().to_string())
             .collect();
         let line = document::Handle::new(u64::from_str_radix(&lines[0], 16).unwrap());
-        let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+        let task = app.apply_cmd_result(CmdResult::Edit(crate::command::result::DocumentEdit::AddDimensionalConstraint {
             kind: ConstraintKind::DistanceX,
             first: ParametricRef::point(line, 0),
             second: ParametricRef::point(line, 1),
@@ -3939,7 +3939,7 @@ mod tests {
             expression: "40".to_string(),
             renamed: false,
             label: "Linear constraint",
-        });
+        }));
         app.drive_headless_task(task).unwrap();
         let dimension = *app.tabs[app.active_tab]
             .scene
@@ -4083,7 +4083,7 @@ mod tests {
         let line = document::Handle::new(
             u64::from_str_radix(lines[0]["handle"].as_str().unwrap(), 16).unwrap(),
         );
-        let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+        let task = app.apply_cmd_result(CmdResult::Edit(crate::command::result::DocumentEdit::AddDimensionalConstraint {
             kind: ConstraintKind::DistanceX,
             first: ParametricRef::point(line, 0),
             second: ParametricRef::point(line, 1),
@@ -4096,7 +4096,7 @@ mod tests {
             expression: "100".to_string(),
             renamed: false,
             label: "Linear constraint",
-        });
+        }));
         app.drive_headless_task(task).unwrap();
 
         let document = &app.tabs[app.active_tab].scene.session.document;
@@ -4160,7 +4160,7 @@ mod tests {
         let line = document::Handle::new(
             u64::from_str_radix(drawn[0]["handle"].as_str().unwrap(), 16).unwrap(),
         );
-        let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+        let task = app.apply_cmd_result(CmdResult::Edit(crate::command::result::DocumentEdit::AddDimensionalConstraint {
             kind: ConstraintKind::DistanceY,
             first: ParametricRef::point(line, 0),
             second: ParametricRef::point(line, 1),
@@ -4173,7 +4173,7 @@ mod tests {
             expression: "40".to_string(),
             renamed: false,
             label: "Vertical distance constraint",
-        });
+        }));
         app.drive_headless_task(task).unwrap();
 
         let dimension = app.tabs[app.active_tab]
@@ -4238,7 +4238,7 @@ mod tests {
         let line = document::Handle::new(
             u64::from_str_radix(drawn[0]["handle"].as_str().unwrap(), 16).unwrap(),
         );
-        let task = app.apply_cmd_result(CmdResult::AddDimensionalConstraint {
+        let task = app.apply_cmd_result(CmdResult::Edit(crate::command::result::DocumentEdit::AddDimensionalConstraint {
             kind: ConstraintKind::DistanceX,
             first: ParametricRef::point(line, 0),
             second: ParametricRef::point(line, 1),
@@ -4251,7 +4251,7 @@ mod tests {
             expression: "40".to_string(),
             renamed: false,
             label: "Linear constraint",
-        });
+        }));
         app.drive_headless_task(task).unwrap();
         let end_x = |app: &OpenCADStudio| {
             let document = &app.tabs[app.active_tab].scene.session.document;

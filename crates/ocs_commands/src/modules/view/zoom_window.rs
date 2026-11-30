@@ -6,6 +6,7 @@ use glam::{DVec3, Vec3};
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::HostRequest;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/zoom_window.svg"));
 
@@ -146,10 +147,10 @@ impl CadCommand for ZoomWindowCommand {
         }
         let pt = pt.as_vec3();
         if let Some(p1) = self.first {
-            CmdResult::ZoomToWindow {
+            CmdResult::Request(HostRequest::ZoomToWindow {
                 p1: p1.as_dvec3(),
                 p2: pt.as_dvec3(),
-            }
+            })
         } else {
             self.first = Some(pt);
             CmdResult::NeedPoint

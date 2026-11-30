@@ -12,6 +12,7 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 use ocs_geom::geom2d::{closest_point, intersect, offset_curve, offset_polyline, Circle, Curve, Tolerance, XLine};
 use std::collections::VecDeque;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -812,7 +813,7 @@ impl CadCommand for IntersectionPointCommand {
                 };
                 let at = self.queue.pop_front()?;
                 self.next();
-                return Some(CmdResult::AddCogoPoint { position: at, description: d, elevation, echo: false, then: None });
+                return Some(CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation, echo: false, then: None }));
             }
         }
         Some(CmdResult::NeedPoint)

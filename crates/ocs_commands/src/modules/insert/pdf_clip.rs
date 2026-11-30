@@ -24,6 +24,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -93,10 +94,10 @@ impl PdfClipCommand {
     }
 
     fn finish_image(&self, image: RasterImage) -> CmdResult {
-        CmdResult::UpdateEntityAndFinish {
+        CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
             handle: self.handle,
             entity: EntityType::RasterImage(image),
-        }
+        })
     }
 
     /// Image options: ON / OFF switch only the display flag (the boundary
@@ -180,10 +181,10 @@ impl PdfClipCommand {
     }
 
     fn finish(&self, underlay: Underlay) -> CmdResult {
-        CmdResult::UpdateEntityAndFinish {
+        CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
             handle: self.handle,
             entity: EntityType::Underlay(underlay),
-        }
+        })
     }
 
     fn enter_mode(&mut self) -> CmdResult {

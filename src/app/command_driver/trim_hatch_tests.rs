@@ -9,6 +9,7 @@ use document::tables::layer::Layer;
 use document::types::{Color, Transparency, Vector2, Vector3};
 use document::{EntityType, Handle};
 use serde_json::{json, Value};
+use crate::command::result::DocumentEdit;
 
 const FILL_LAYER: &str = "TRIM_HATCH_FILL";
 const BOUNDARY_LAYER: &str = "TRIM_HATCH_BOUNDARY";
@@ -239,7 +240,7 @@ fn apply_trim_pick(app: &mut OpenCADStudio, fixture: &Fixture, x: f64) {
         .as_mut()
         .unwrap()
         .on_entity_pick(fixture.hatch, glam::DVec3::new(x, 5.0, 0.0));
-    let CmdResult::ReplaceEntity(handle, entities) = &result else {
+    let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, entities)) = &result else {
         panic!("an interior HATCH trim must use the ReplaceEntity contract");
     };
     assert_eq!(*handle, fixture.hatch);

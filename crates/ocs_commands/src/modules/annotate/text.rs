@@ -8,6 +8,7 @@ use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::creation_style::TextCreationDefaults;
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::HostRequest;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/text.svg"));
 
@@ -344,7 +345,7 @@ impl TextCommand {
         let pos = self.first_point.unwrap_or(DVec3::ZERO);
         self.last_display_height = None;
         self.last_entity = Some(entity.clone());
-        CmdResult::SuspendForTextInput { pos, entity }
+        CmdResult::Request(HostRequest::SuspendForTextInput { pos, entity })
     }
 
     fn open_next_line(&mut self) -> CmdResult {
@@ -383,7 +384,7 @@ impl TextCommand {
         );
         let pos = self.plane.to_world(local);
         self.last_entity = Some(entity.clone());
-        CmdResult::SuspendForTextInput { pos, entity }
+        CmdResult::Request(HostRequest::SuspendForTextInput { pos, entity })
     }
 }
 

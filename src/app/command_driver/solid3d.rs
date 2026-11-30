@@ -1,15 +1,17 @@
 use super::*;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(super) fn handle_extrude_entities(&mut self, result: CmdResult) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::ExtrudeEntities {
+        let CmdResult::Edit(DocumentEdit::ExtrudeEntities {
             handles,
             extent,
             mode,
             taper_angle,
             color: _,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -307,12 +309,12 @@ impl OpenCADStudio {
     }
 
     pub(super) fn handle_presspull_pick(&mut self, result: CmdResult) {
-        let CmdResult::PresspullPick {
+        let CmdResult::Request(HostRequest::PresspullPick {
             handle,
             point,
             offset,
             multiple: _,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -329,7 +331,7 @@ impl OpenCADStudio {
 
     pub(super) fn handle_revolve_entities(&mut self, result: CmdResult) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::RevolveEntities {
+        let CmdResult::Edit(DocumentEdit::RevolveEntities {
             handles,
             axis_start,
             axis_end,
@@ -338,7 +340,7 @@ impl OpenCADStudio {
             start_angle,
             mode,
             color: _,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -481,14 +483,14 @@ impl OpenCADStudio {
 
     pub(super) fn handle_sweep_entities(&mut self, result: CmdResult) {
         let i = self.active_tab;
-        let CmdResult::SweepEntities {
+        let CmdResult::Edit(DocumentEdit::SweepEntities {
             handles,
             path_handle,
             mode,
             options,
             color: _,
             expressions,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -660,14 +662,14 @@ impl OpenCADStudio {
 
     pub(super) fn handle_loft_entities(&mut self, result: CmdResult) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::LoftEntities {
+        let CmdResult::Edit(DocumentEdit::LoftEntities {
             sections,
             guides,
             path,
             mode,
             options,
             color: _,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -827,14 +829,14 @@ impl OpenCADStudio {
 
     pub(super) fn handle_solid_edge_blend(&mut self, result: CmdResult) -> Task<Message> {
         let i = self.active_tab;
-        let CmdResult::SolidEdgeBlend {
+        let CmdResult::Edit(DocumentEdit::SolidEdgeBlend {
             handle,
             edges,
             base_face,
             value,
             other_value,
             fillet,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };

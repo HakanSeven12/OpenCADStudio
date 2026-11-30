@@ -8,6 +8,7 @@ use document::EntityType;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, InputKind, WorkingPlane};
+use crate::command::result::DocumentEdit;
 
 /// A field to attach to the entity a command commits: the field code and the
 /// objects it refers to.
@@ -158,7 +159,7 @@ impl CadCommand for FieldPlaceCommand {
         mtext.attachment_point = self.attachment;
         // No defined width: the field text never wraps.
         mtext.rectangle_width = 0.0;
-        CmdResult::CommitAndExit(self.plane.place_entity(EntityType::MText(Box::new(mtext))))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::MText(Box::new(mtext)))))
     }
 
     fn on_enter(&mut self) -> CmdResult {

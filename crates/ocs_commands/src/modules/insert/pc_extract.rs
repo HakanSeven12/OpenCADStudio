@@ -33,6 +33,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, PointPickContext, WorkingPlane};
 use crate::scene::model::point_cloud::PlacedCloud;
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 const INVALID_POINT: &str = "Invalid point.";
 const SAME_AS_FIRST: &str = "The plane selected is the same as the first one.";
@@ -445,7 +446,7 @@ impl PlanesCommand {
             vector(origin + direction * low),
             vector(origin + direction * high),
         );
-        CmdResult::CommitAndExit(EntityType::Line(line))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Line(line)))
     }
 
     fn corner(&self) -> CmdResult {
@@ -460,10 +461,10 @@ impl PlanesCommand {
                 b.normal.dot(b.center),
                 c.normal.dot(c.center),
             );
-        CmdResult::CommitAndExit(EntityType::Point(CadPoint {
+        CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Point(CadPoint {
             location: vector(at),
             ..Default::default()
-        }))
+        })))
     }
 }
 
@@ -581,10 +582,10 @@ impl CadCommand for CenterlineCommand {
         match surface_hit(&self.clouds, &context, pt)
             .and_then(|(hit, pixel)| detect_cylinder(&self.clouds, hit, pixel))
         {
-            Some((start, end)) => CmdResult::CommitAndExit(EntityType::Line(Line::from_points(
+            Some((start, end)) => CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Line(Line::from_points(
                 vector(start),
                 vector(end),
-            ))),
+            )))),
             None => CmdResult::NeedPoint,
         }
     }
@@ -980,7 +981,7 @@ impl SectionCommand {
                 if entities.is_empty() {
                     CmdResult::Cancel
                 } else {
-                    CmdResult::CommitEntitiesAndExit(entities)
+                    CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities))
                 }
             }
             Ok(entities) => {
@@ -1284,7 +1285,7 @@ impl CadCommand for SectionCommand {
                     if entities.is_empty() {
                         CmdResult::Cancel
                     } else {
-                        CmdResult::CommitEntitiesAndExit(entities)
+                        CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities))
                     }
                 }
                 // Back to the settings dialog with the same cloud and section.

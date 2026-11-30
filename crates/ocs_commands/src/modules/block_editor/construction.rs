@@ -2,6 +2,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult};
 use document::Handle;
 use glam::DVec3;
 pub use crate::command::requests::ConstructionOperation as Operation;
+use crate::command::result::DocumentEdit;
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BCONSTRUCTION"]
@@ -28,12 +29,12 @@ pub struct ConstructionCommand {
 
 impl ConstructionCommand {
     fn result(&self, operation: Operation) -> CmdResult {
-        CmdResult::SetBlockConstruction {
+        CmdResult::Edit(DocumentEdit::SetBlockConstruction {
             document: self.document,
             definition: self.definition,
             handles: self.handles.clone(),
             operation,
-        }
+        })
     }
 }
 

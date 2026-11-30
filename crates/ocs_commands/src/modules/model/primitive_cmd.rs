@@ -14,6 +14,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, TangentObject, WorkingPla
 use crate::scene::model::solid_model;
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 static LAST_WEDGE_HEIGHT: AtomicU64 = AtomicU64::new(0);
 
@@ -759,12 +760,12 @@ impl PrimitiveCommand {
         let mut entity = Solid3D::new();
         entity.set_sat_document(&document);
         entity.wires = solid_model::edge_wires(&solid);
-        self.finish(CmdResult::CommitSolid {
+        self.finish(CmdResult::Edit(DocumentEdit::CommitSolid {
             entity: EntityType::Solid3D(entity),
             solid: Box::new(solid),
             history,
             erase_source: None,
-        })
+        }))
     }
 
     fn commit_cone_height(&self, height: f64) -> CmdResult {
@@ -1426,12 +1427,12 @@ impl PrimitiveCommand {
         let mut entity = Solid3D::new();
         entity.set_sat_document(&document);
         entity.wires = solid_model::edge_wires(&solid);
-        self.finish(CmdResult::CommitSolid {
+        self.finish(CmdResult::Edit(DocumentEdit::CommitSolid {
             entity: EntityType::Solid3D(entity),
             solid: Box::new(solid),
             history,
             erase_source: None,
-        })
+        }))
     }
 
     fn commit_pyramid_height(&self, height: f64) -> CmdResult {
@@ -2131,12 +2132,12 @@ impl PrimitiveCommand {
                         let mut entity = Solid3D::new();
                         entity.set_sat_document(&document);
                         entity.wires = solid_model::edge_wires(&placed);
-                        self.finish(CmdResult::CommitSolid {
+                        self.finish(CmdResult::Edit(DocumentEdit::CommitSolid {
                             entity: EntityType::Solid3D(entity),
                             solid: Box::new(placed),
                             history,
                             erase_source: None,
-                        })
+                        }))
                     }
                     None => CmdResult::Cancel,
                 }

@@ -24,6 +24,7 @@ use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::Scene;
 pub use crate::command::requests::XrefAttachRequest;
+use crate::command::result::DocumentEdit;
 
 pub fn tool() -> ToolDef {
     ToolDef {
@@ -254,7 +255,7 @@ impl XAttachCommand {
                 self.step = step;
                 CmdResult::NeedPoint
             }
-            None => CmdResult::CommitAndExit(self.commit_insert()),
+            None => CmdResult::Edit(DocumentEdit::CommitAndExit(self.commit_insert())),
         }
     }
 
@@ -366,7 +367,7 @@ impl CadCommand for XAttachCommand {
             Step::Rotation => {
                 let base = self.plane.to_world(self.point.unwrap_or(DVec3::ZERO));
                 self.rotation = self.plane.angle(base, pt).unwrap_or(0.0).to_degrees();
-                CmdResult::CommitAndExit(self.commit_insert())
+                CmdResult::Edit(DocumentEdit::CommitAndExit(self.commit_insert()))
             }
             _ => CmdResult::NeedPoint,
         }
@@ -468,7 +469,7 @@ impl CadCommand for XAttachCommand {
             Step::Rotation => {
                 let rotation = crate::entities::common::parse_typed_angle(text)?;
                 self.rotation = rotation.to_degrees();
-                Some(CmdResult::CommitAndExit(self.commit_insert()))
+                Some(CmdResult::Edit(DocumentEdit::CommitAndExit(self.commit_insert())))
             }
             Step::Corner => None,
         }
@@ -506,7 +507,7 @@ impl CadCommand for XAttachCommand {
             Step::Corner => CmdResult::NeedPoint,
             Step::Rotation => {
                 self.rotation = 0.0;
-                CmdResult::CommitAndExit(self.commit_insert())
+                CmdResult::Edit(DocumentEdit::CommitAndExit(self.commit_insert()))
             }
         }
     }
@@ -847,7 +848,7 @@ mod tests {
 
     fn committed(result: Option<CmdResult>) -> document::entities::Insert {
         match result {
-            Some(CmdResult::CommitAndExit(EntityType::Insert(ins))) => ins,
+            Some(CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndExit(EntityType::Insert(ins)))) => ins,
             _ => panic!("expected CommitAndExit(Insert)"),
         }
     }

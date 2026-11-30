@@ -6,6 +6,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, DimensionEditOperation, InputKind};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_edit.svg"));
 
@@ -107,10 +108,10 @@ impl CadCommand for DimEditCommand {
         if handles.is_empty() {
             CmdResult::Cancel
         } else {
-            CmdResult::EditDimensions {
+            CmdResult::Edit(DocumentEdit::EditDimensions {
                 handles,
                 operation: operation.clone(),
-            }
+            })
         }
     }
 
@@ -122,10 +123,10 @@ impl CadCommand for DimEditCommand {
                 .parse::<f64>()
                 .ok()
                 .filter(|degrees| (-85.0..=85.0).contains(degrees))
-                .map(|degrees| CmdResult::EditDimensions {
+                .map(|degrees| CmdResult::Edit(DocumentEdit::EditDimensions {
                     handles: std::mem::take(handles),
                     operation: DimensionEditOperation::Oblique(degrees),
-                });
+                }));
         }
         match self.step {
             Step::Choose => match keyword.as_str() {
@@ -167,10 +168,10 @@ impl CadCommand for DimEditCommand {
         match self.step {
             Step::Choose => self.select(DimensionEditOperation::Home),
             Step::NewText => self.select(DimensionEditOperation::NewText(String::new())),
-            Step::Oblique(ref mut handles) => CmdResult::EditDimensions {
+            Step::Oblique(ref mut handles) => CmdResult::Edit(DocumentEdit::EditDimensions {
                 handles: std::mem::take(handles),
                 operation: DimensionEditOperation::Oblique(0.0),
-            },
+            }),
             Step::Rotate | Step::Select(_) | Step::SelectOblique => CmdResult::Cancel,
         }
     }

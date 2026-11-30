@@ -3623,8 +3623,8 @@ impl OpenCADStudio {
             let res = cmd.on_dialog_response(response);
             let next = if matches!(
                 res,
-                crate::command::CmdResult::CommitAndExit(_)
-                    | crate::command::CmdResult::CommitEntitiesAndExit(_)
+                crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                    | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                     | crate::command::CmdResult::Cancel
             ) {
                 None
@@ -3666,8 +3666,8 @@ impl OpenCADStudio {
             let res = cmd.on_dialog_response(ocs_plugin_api::dialog::DialogResponse::Cancelled);
             let next = if matches!(
                 res,
-                crate::command::CmdResult::CommitAndExit(_)
-                    | crate::command::CmdResult::CommitEntitiesAndExit(_)
+                crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                    | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
                     | crate::command::CmdResult::Cancel
             ) {
                 None
@@ -4072,3 +4072,4 @@ use crate::ui::messages::UpdateMsg;
 use crate::ui::messages::TabMsg;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::FileOpenMsg;
+use crate::command::result::DocumentEdit;

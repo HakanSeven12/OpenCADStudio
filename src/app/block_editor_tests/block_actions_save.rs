@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn block_actions_topology_save_updates_values_members_properties_and_history() {
@@ -31,14 +32,14 @@ fn block_actions_topology_save_updates_values_members_properties_and_history() {
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
     for (insert, x) in [(reference, 12.), (second, 54.)] {
-        let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+        let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
             grip: None,
             insert: Some(insert),
             document: app.tabs[i].id,
             definition: def,
             parameter: p,
             value: actions::Value::Point(glam::DVec3::new(x, 0., 0.)),
-        });
+        }));
     }
     let check = |app: &OpenCADStudio, end: f64, center: f64| {
         let doc = &app.tabs[app.active_tab].scene.session.document;
@@ -159,14 +160,14 @@ fn block_actions_topology_save_coalesces_bounded_layer_history_in_both_direction
     .unwrap();
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
         grip: None,
         insert: Some(reference),
         document: app.tabs[i].id,
         definition: def,
         parameter: p,
         value: actions::Value::Point(glam::DVec3::new(12., 0., 0.)),
-    });
+    }));
     begin(&mut app, reference);
     circle(&mut app, 3.);
     let original = app.tabs[i].scene.session.document.layers.get("0").unwrap().color;
@@ -229,14 +230,14 @@ fn block_actions_topology_local_undo_after_save_resave_has_no_orphan_members() {
     .unwrap();
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
         grip: None,
         insert: Some(reference),
         document: app.tabs[i].id,
         definition: def,
         parameter: p,
         value: actions::Value::Point(glam::DVec3::new(12., 0., 0.)),
-    });
+    }));
     begin(&mut app, reference);
     circle(&mut app, 3.);
     let _ = app.dispatch_command("BSAVE");
@@ -291,14 +292,14 @@ fn block_actions_topology_erase_last_target_empty_definition_discard_and_save() 
     .unwrap();
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
         grip: None,
         insert: Some(reference),
         document: app.tabs[i].id,
         definition: def,
         parameter: p,
         value: actions::Value::Point(glam::DVec3::new(12., 0., 0.)),
-    });
+    }));
     let original = app.tabs[i].scene.session.document.clone();
     begin(&mut app, reference);
     circle(&mut app, 5.);
@@ -506,7 +507,7 @@ fn block_actions_set_frame_cancel_stale_and_context_guards() {
         original.objects[&action]
     );
     let expected = Box::new(original.objects[&action].clone());
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EditBlockActionSet {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EditBlockActionSet {
         document: app.tabs[i].id + 1,
         definition: def,
         action,
@@ -515,7 +516,7 @@ fn block_actions_set_frame_cancel_stale_and_context_guards() {
         targets: targets.clone(),
         frame: None,
         rotate_only: None,
-    });
+    }));
     assert_eq!(app.tabs[i].scene.session.document, original);
     crate::scene::block_authoring::edit::move_part(
         &mut app.tabs[i].scene.session.document,
@@ -526,7 +527,7 @@ fn block_actions_set_frame_cancel_stale_and_context_guards() {
     )
     .unwrap();
     let stale = app.tabs[i].scene.session.document.clone();
-    let _ = app.handle_block_action_result(crate::command::CmdResult::EditBlockActionSet {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EditBlockActionSet {
         document: app.tabs[i].id,
         definition: def,
         action,
@@ -535,7 +536,7 @@ fn block_actions_set_frame_cancel_stale_and_context_guards() {
         targets,
         frame: None,
         rotate_only: None,
-    });
+    }));
     assert_eq!(app.tabs[i].scene.session.document, stale);
 }
 

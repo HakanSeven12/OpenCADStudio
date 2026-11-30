@@ -5,6 +5,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SectionKind {
@@ -236,7 +237,7 @@ impl SectionPlaneCommand {
             self.working.y
         };
         let vertical = (vertical_hint - tangent * vertical_hint.dot(tangent)).normalize();
-        CmdResult::CommitAndExit(self.entity(vec![first, through], vertical, true))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.entity(vec![first, through], vertical, true)))
     }
 
     fn finish_draw(&mut self, direction: DVec3) -> CmdResult {
@@ -258,7 +259,7 @@ impl SectionPlaneCommand {
         let centre = (first + last) * 0.5;
         let positive = (direction - centre).dot(base_view) >= 0.0;
         let vertices = std::mem::take(&mut self.draw_points);
-        CmdResult::CommitAndExit(self.entity(vertices, vertical, positive))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.entity(vertices, vertical, positive)))
     }
 
     fn choose_kind(&mut self, kind: SectionKind) -> CmdResult {
@@ -364,7 +365,7 @@ impl CadCommand for SectionPlaneCommand {
                 self.step = Step::DrawDirection;
                 CmdResult::NeedPoint
             }
-            Step::Orthographic => CmdResult::CommitAndExit(self.orthographic(Orthographic::Top)),
+            Step::Orthographic => CmdResult::Edit(DocumentEdit::CommitAndExit(self.orthographic(Orthographic::Top))),
             Step::Type => self.choose_kind(SectionKind::Plane),
             _ => CmdResult::NeedPoint,
         }
@@ -404,7 +405,7 @@ impl CadCommand for SectionPlaneCommand {
                     _ => None,
                 };
                 match kind {
-                    Some(kind) => CmdResult::CommitAndExit(self.orthographic(kind)),
+                    Some(kind) => CmdResult::Edit(DocumentEdit::CommitAndExit(self.orthographic(kind))),
                     None => {
                         self.notice = Some("SECTIONPLANE  Unknown alignment. Choose Front, Back, Top, Bottom, Left, or Right:");
                         CmdResult::NeedPoint
@@ -472,7 +473,7 @@ impl CadCommand for SectionPlaneCommand {
             self.working.y
         };
         let (vertices, vertical) = self.line_at(point, viewing, vertical);
-        CmdResult::CommitAndExit(self.entity(vertices, vertical, true))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.entity(vertices, vertical, true)))
     }
 
     fn on_undo_step(&mut self) -> Option<CmdResult> {

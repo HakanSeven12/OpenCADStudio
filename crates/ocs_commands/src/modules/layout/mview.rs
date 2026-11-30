@@ -27,6 +27,8 @@ use crate::modules::draw::draw::polyline::{
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use glam::{DVec2, DVec3, Vec2};
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
 
@@ -142,7 +144,7 @@ impl MviewCommand {
             })
             .map(|viewport| EntityType::Viewport(Box::new(viewport)))
             .collect();
-        (!viewports.is_empty()).then_some(CmdResult::CommitEntitiesAndExit(viewports))
+        (!viewports.is_empty()).then_some(CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(viewports)))
     }
 
     fn fit_tiles(&self) -> Option<CmdResult> {
@@ -267,11 +269,11 @@ impl MviewCommand {
                     Some(CmdResult::NeedPoint)
                 }
                 "D" | "DELETE" if self.clip.is_some_and(|(_, clipped)| clipped) => {
-                    Some(CmdResult::MviewCreateClipped {
+                    Some(CmdResult::Edit(DocumentEdit::MviewCreateClipped {
                         boundary: None,
                         boundary_handle: Handle::NULL,
                         target: self.clip_target(),
-                    })
+                    }))
                 }
                 _ => None,
             },
@@ -382,11 +384,11 @@ impl MviewCommand {
 
     fn finish_polygon(&self) -> CmdResult {
         match self.polygon_boundary() {
-            Some(boundary) => CmdResult::MviewCreateClipped {
+            Some(boundary) => CmdResult::Edit(DocumentEdit::MviewCreateClipped {
                 boundary: Some(boundary),
                 boundary_handle: Handle::NULL,
                 target: self.clip_target(),
-            },
+            }),
             None => CmdResult::Cancel,
         }
     }
@@ -654,10 +656,10 @@ impl CadCommand for MviewCommand {
                 .first
                 .and_then(|first| Self::viewport_from_corners(first, pt))
             {
-                Some(viewport) => CmdResult::MviewCreate {
+                Some(viewport) => CmdResult::Edit(DocumentEdit::MviewCreate {
                     viewport,
                     preserve_view: false,
-                },
+                }),
                 None => CmdResult::NeedPoint,
             },
             Step::Polygon if self.arc_sub != Sub::None => self.arc_point(pt),
@@ -724,13 +726,13 @@ impl CadCommand for MviewCommand {
                 );
                 self.view = Some(view);
                 self.step = Step::PlaceView;
-                CmdResult::MviewSwitchLayout(self.original_layout.clone())
+                CmdResult::Request(HostRequest::MviewSwitchLayout(self.original_layout.clone()))
             }
             Step::PlaceView => match self.placed_viewport(pt) {
-                Some(viewport) => CmdResult::MviewCreate {
+                Some(viewport) => CmdResult::Edit(DocumentEdit::MviewCreate {
                     viewport,
                     preserve_view: true,
-                },
+                }),
                 None => CmdResult::Cancel,
             },
             Step::TileFirst => {
@@ -764,7 +766,7 @@ impl CadCommand for MviewCommand {
             }
             Step::Polygon if self.polygon.len() >= 3 => self.finish_polygon(),
             Step::DefineNewFirst | Step::DefineNewSecond => {
-                CmdResult::MviewCancelToLayout(self.original_layout.clone())
+                CmdResult::Request(HostRequest::MviewCancelToLayout(self.original_layout.clone()))
             }
             Step::TileArrangement(count) => {
                 self.tiles = if count == 2 { "2V" } else { "3R" };
@@ -779,7 +781,7 @@ impl CadCommand for MviewCommand {
     fn on_escape(&mut self) -> CmdResult {
         match self.step {
             Step::DefineNewFirst | Step::DefineNewSecond => {
-                CmdResult::MviewCancelToLayout(self.original_layout.clone())
+                CmdResult::Request(HostRequest::MviewCancelToLayout(self.original_layout.clone()))
             }
             _ => CmdResult::Cancel,
         }
@@ -816,11 +818,11 @@ impl CadCommand for MviewCommand {
                 }
             };
         }
-        CmdResult::MviewCreateClipped {
+        CmdResult::Edit(DocumentEdit::MviewCreateClipped {
             boundary: None,
             boundary_handle: handle,
             target: self.clip_target(),
-        }
+        })
     }
 
     fn input_kind(&self) -> InputKind {
@@ -866,10 +868,10 @@ impl CadCommand for MviewCommand {
                     self.step = Step::Object;
                     Some(CmdResult::NeedPoint)
                 }
-                "F" | "FIT" => self.fit_viewport().map(|viewport| CmdResult::MviewCreate {
+                "F" | "FIT" => self.fit_viewport().map(|viewport| CmdResult::Edit(DocumentEdit::MviewCreate {
                     viewport,
                     preserve_view: false,
-                }),
+                })),
                 "I" | "INSERT" | "INSERTVIEW" | "INSERT VIEW" => {
                     self.step = Step::ChooseView;
                     Some(CmdResult::NeedPoint)
@@ -920,7 +922,7 @@ impl CadCommand for MviewCommand {
                 if matches!(upper.as_str(), "N" | "NEW") {
                     self.first = None;
                     self.step = Step::DefineNewFirst;
-                    Some(CmdResult::MviewSwitchLayout("Model".to_string()))
+                    Some(CmdResult::Request(HostRequest::MviewSwitchLayout("Model".to_string())))
                 } else {
                     self.select_view(keyword)
                 }

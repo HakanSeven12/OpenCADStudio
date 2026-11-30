@@ -13,6 +13,7 @@ use document::{EntityType, Handle};
 use iced::Task;
 use rustc_hash::{FxHashMap, FxHashSet};
 use crate::ui::properties::PropMsg;
+use crate::command::result::DocumentEdit;
 
 /// Which objects of the selection a palette control edits.
 #[derive(Clone, Copy)]
@@ -901,7 +902,7 @@ impl OpenCADStudio {
                 )
                 .with_origin(origin)
                 .with_pattern(name.clone(), pattern.clone());
-                if let crate::command::CmdResult::CommitHatch(hatch) = command.finish_selected() {
+                if let crate::command::CmdResult::Edit(DocumentEdit::CommitHatch(hatch)) = command.finish_selected() {
                     let layer = if self.graphic_attributes.fill_on_current_layer {
                         self.tabs[i].active_layer.clone()
                     } else {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::messages::ImageMsg;
+use crate::command::result::DocumentEdit;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -818,7 +819,7 @@ impl OpenCADStudio {
                         .collect::<Vec<_>>();
                     if !replacements.is_empty() {
                         return Some(self.apply_cmd_result(
-                            crate::command::CmdResult::ReplaceMany(replacements, Vec::new()),
+                            crate::command::CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, Vec::new())),
                         ));
                     }
                 }
@@ -1615,12 +1616,12 @@ impl OpenCADStudio {
                     };
                     use crate::command::CmdResult;
                     use crate::scene::parametric_constraints::ConstraintKind;
-                    return Some(self.apply_cmd_result(CmdResult::AddParametricConstraint {
+                    return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                         kind: ConstraintKind::Smooth,
                         refs,
                         driving_param: None,
                         label: "Smooth constraint",
-                    }));
+                    })));
                 }
             }
 
@@ -1879,7 +1880,7 @@ impl OpenCADStudio {
                     if let Some(reference) = reference {
                         let plane = self.tabs[i].ucs_xform().working_plane();
                         let direction = if vertical { plane.y } else { plane.x };
-                        return Some(self.apply_cmd_result(CmdResult::AddHorizontalConstraint {
+                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
                             kind,
                             selection: HorizontalConstraintSelection::Reference(reference),
                             direction: document::types::Vector3::new(
@@ -1888,7 +1889,7 @@ impl OpenCADStudio {
                                 direction.z,
                             ),
                             label,
-                        }));
+                        })));
                     }
                     self.tabs[i].scene.deselect_all();
                     self.command_line.push_error(&format!(
@@ -1921,12 +1922,12 @@ impl OpenCADStudio {
                                 FixConstraintCommand::preselected_reference(entity, *handle)
                             });
                     if let Some(reference) = reference {
-                        return Some(self.apply_cmd_result(CmdResult::AddParametricConstraint {
+                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                             kind: ConstraintKind::Fixed,
                             refs: vec![reference],
                             driving_param: None,
                             label: "Fixed constraint",
-                        }));
+                        })));
                     }
                 }
                 if !handles.is_empty() {
@@ -2171,13 +2172,13 @@ impl OpenCADStudio {
                         .collect::<Vec<_>>();
                     if picks.len() == 2 && picks[0].reference != picks[1].reference {
                         return Some(self.apply_cmd_result(
-                            CmdResult::AddPerpendicularConstraint {
+                            CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint {
                                 first: picks[0].reference,
                                 second: picks[1].reference,
                                 first_fixed: picks[0].fixed_reference,
                                 second_start: picks[1].start_reference,
                                 label: "Perpendicular constraint",
-                            },
+                            }),
                         ));
                     }
                     self.tabs[i].scene.deselect_all();
@@ -2210,11 +2211,11 @@ impl OpenCADStudio {
                         })
                         .collect::<Vec<_>>();
                     if refs.len() == 2 && refs[0] != refs[1] {
-                        return Some(self.apply_cmd_result(CmdResult::AddTangentConstraint {
+                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddTangentConstraint {
                             first: refs[0],
                             second: refs[1],
                             label: "Tangent constraint",
-                        }));
+                        })));
                     }
                     self.tabs[i].scene.deselect_all();
                     self.command_line.push_error(
@@ -2244,12 +2245,12 @@ impl OpenCADStudio {
                         .collect::<Vec<_>>();
                     if refs.len() == handles.len() {
                         let (first, others) = refs.split_first().expect("checked len >= 2");
-                        return Some(self.apply_cmd_result(CmdResult::AddEqualConstraint {
+                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddEqualConstraint {
                             first: *first,
                             others: others.to_vec(),
                             multiple: false,
                             label: "Equal constraint",
-                        }));
+                        })));
                     }
                     self.command_line
                         .push_error(EqualConstraintCommand::INVALID_OBJECT);
@@ -2289,7 +2290,7 @@ impl OpenCADStudio {
                         }
                         _ => (ConstraintKind::Normal, "Normal constraint"),
                     };
-                    return Some(self.apply_cmd_result(CmdResult::AddParametricConstraint {
+                    return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
                         kind,
                         refs: vec![
                             ParametricRef::whole(handles[0]),
@@ -2297,7 +2298,7 @@ impl OpenCADStudio {
                         ],
                         driving_param: None,
                         label,
-                    }));
+                    })));
                 }
             }
 
@@ -2320,11 +2321,11 @@ impl OpenCADStudio {
                         })
                         .collect::<Vec<_>>();
                     if handles.len() == 2 && refs.len() == 2 && refs[0] != refs[1] {
-                        return Some(self.apply_cmd_result(CmdResult::AddConcentricConstraint {
+                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddConcentricConstraint {
                             first: refs[0],
                             second: refs[1],
                             label: "Concentric constraint",
-                        }));
+                        })));
                     }
                     self.tabs[i].scene.deselect_all();
                     self.command_line.push_error(
@@ -2368,11 +2369,11 @@ impl OpenCADStudio {
                         })
                         .flatten();
                     if let Some([first, second, axis]) = refs {
-                        return Some(self.apply_cmd_result(CmdResult::AddSymmetricConstraint {
+                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddSymmetricConstraint {
                             selection: SymmetricConstraintSelection::Objects(first, second),
                             axis,
                             label: "Symmetric constraint",
-                        }));
+                        })));
                     }
                     self.tabs[i].scene.deselect_all();
                     self.command_line.push_error(

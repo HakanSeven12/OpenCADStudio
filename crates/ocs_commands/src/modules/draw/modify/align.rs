@@ -16,6 +16,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, EntityTransform};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub struct AlignCommand {
     state: AlignState,
@@ -176,10 +177,10 @@ impl CadCommand for AlignCommand {
                     (Some(s), Some(d)) => {
                         let delta = d - s;
 
-                        CmdResult::TransformSelected(
+                        CmdResult::Edit(DocumentEdit::TransformSelected(
                             self.handles.clone(),
                             EntityTransform::Translate(delta),
-                        )
+                        ))
                     }
                     _ => CmdResult::Cancel,
                 }
@@ -297,12 +298,12 @@ impl AlignCommand {
         let Some(matrix) = ocs_geom::space::align_point_pairs(&source, &target, with_scale) else {
             return CmdResult::NeedPoint;
         };
-        CmdResult::TransformSelected(
+        CmdResult::Edit(DocumentEdit::TransformSelected(
             self.handles.clone(),
             EntityTransform::Affine(document::types::Transform::from_matrix(
                 document::types::Matrix4 { m: matrix },
             )),
-        )
+        ))
     }
 }
 
@@ -347,7 +348,7 @@ mod tests {
         assert!(matches!(command.state, AlignState::Src3));
         assert!(matches!(command.on_point(source[2]), CmdResult::NeedPoint));
 
-        let CmdResult::TransformSelected(handles, EntityTransform::Affine(transform)) =
+        let CmdResult::Edit(DocumentEdit::TransformSelected(handles, EntityTransform::Affine(transform))) =
             command.on_point(target[2])
         else {
             panic!("third destination must complete alignment");
@@ -374,7 +375,7 @@ mod tests {
         ));
         assert!(matches!(
             command.on_enter(),
-            CmdResult::TransformSelected(handles, EntityTransform::Translate(delta))
+            CmdResult::Edit(DocumentEdit::TransformSelected(handles, EntityTransform::Translate(delta)))
                 if handles == vec![handle] && delta == DVec3::new(3.0, 4.0, 5.0)
         ));
     }

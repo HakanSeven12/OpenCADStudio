@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::update::qselect::QSelectMsg;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     /// Align every selected object or complete group by one edge or center.
@@ -415,7 +416,7 @@ impl OpenCADStudio {
                     self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
                 if selected.len() >= 2 {
                     let task =
-                        self.apply_cmd_result(crate::command::CmdResult::JoinEntities(selected));
+                        self.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::JoinEntities(selected)));
                     return Some(task);
                 }
                 let mut cmd = JoinCommand::new();

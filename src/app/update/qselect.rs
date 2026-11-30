@@ -18,11 +18,11 @@ struct QSelectSampleCommand {
 impl QSelectSampleCommand {
     fn finish(&mut self, handle: Option<Handle>) -> CmdResult {
         match self.state.take() {
-            Some(state) => CmdResult::QSelectSample {
+            Some(state) => CmdResult::Request(HostRequest::QSelectSample {
                 state,
                 tab_id: self.tab_id,
                 handle,
-            },
+            }),
             None => CmdResult::Cancel,
         }
     }
@@ -237,6 +237,7 @@ impl OpenCADStudio {
 /// Properties of a picked object ticked by default: what it is and how it
 /// looks, not its geometry.
 use crate::app::SAMPLE_TICKED_FIELDS;
+use crate::command::result::HostRequest;
 
 /// How many distinct values the value list offers.
 const QSELECT_VALUE_LIMIT: usize = 50;
@@ -275,11 +276,11 @@ mod tests {
             state: Some(Box::new(state())),
             tab_id: 17,
         };
-        let CmdResult::QSelectSample {
+        let CmdResult::Request(HostRequest::QSelectSample {
             state,
             tab_id,
             handle,
-        } = command.on_escape()
+        }) = command.on_escape()
         else {
             panic!("Escape must restore the filter");
         };
@@ -302,7 +303,7 @@ mod tests {
         ));
         assert!(matches!(
             command.on_enter(),
-            CmdResult::QSelectSample { handle: None, .. }
+            CmdResult::Request(HostRequest::QSelectSample { handle: None, .. })
         ));
     }
 

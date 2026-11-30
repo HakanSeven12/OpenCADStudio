@@ -1,3 +1,4 @@
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod thicken_tests {
     use super::super::*;
@@ -31,15 +32,15 @@ mod thicken_tests {
         let original =
             serde_json::to_value(app.tabs[i].scene.session.document.get_entity(source).unwrap()).unwrap();
         let before = app.tabs[i].history.undo_stack.len();
-        let _ = app.apply_cmd_result(CmdResult::ThickenEntities {
+        let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::ThickenEntities {
             handles: vec![source],
             distance: 0.0,
-        });
+        }));
         assert_eq!(app.tabs[i].history.undo_stack.len(), before);
-        let _ = app.apply_cmd_result(CmdResult::ThickenEntities {
+        let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::ThickenEntities {
             handles: vec![invalid, source],
             distance: 2.0,
-        });
+        }));
         assert_eq!(app.tabs[i].history.undo_stack.len(), before + 1);
         let result = app.tabs[i]
             .scene
@@ -116,10 +117,10 @@ mod thicken_tests {
         );
         let i = app.active_tab;
 
-        let _ = app.apply_cmd_result(CmdResult::ThickenEntities {
+        let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::ThickenEntities {
             handles: vec![source],
             distance: 0.15,
-        });
+        }));
 
         let solids = app.tabs[i]
             .scene

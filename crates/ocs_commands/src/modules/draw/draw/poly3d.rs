@@ -9,6 +9,7 @@ use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
 
@@ -78,7 +79,7 @@ impl CadCommand for Poly3dCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         match self.build(false) {
-            Some(e) => CmdResult::CommitAndExit(e),
+            Some(e) => CmdResult::Edit(DocumentEdit::CommitAndExit(e)),
             None => CmdResult::Cancel,
         }
     }
@@ -110,7 +111,7 @@ impl CadCommand for Poly3dCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         match text.trim().to_uppercase().as_str() {
             "C" | "CLOSE" if self.points.len() >= 3 => {
-                self.build(true).map(CmdResult::CommitAndExit)
+                self.build(true).map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
             }
             "C" | "CLOSE" => Some(CmdResult::NeedPoint),
             "U" | "UNDO" => {

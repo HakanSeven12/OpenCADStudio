@@ -8,6 +8,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_tedit.svg"));
 
@@ -83,7 +84,7 @@ impl DimTeditCommand {
             return CmdResult::Cancel;
         };
         apply_placement(dimension, placement);
-        CmdResult::UpdateEntityAndFinish { handle, entity }
+        CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish { handle, entity })
     }
 }
 
@@ -180,10 +181,10 @@ impl CadCommand for DimTeditCommand {
                     return Some(CmdResult::Cancel);
                 };
                 dimension.base_mut().text_rotation = degrees.to_radians();
-                Some(CmdResult::UpdateEntityAndFinish {
+                Some(CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
                     handle: *handle,
                     entity,
-                })
+                }))
             }
             Step::PickDim => None,
         }
@@ -204,10 +205,10 @@ impl CadCommand for DimTeditCommand {
         base.text_middle_point = point;
         base.insertion_point = point;
         base.text_user_positioned = true;
-        CmdResult::UpdateEntityAndFinish {
+        CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
             handle: *handle,
             entity,
-        }
+        })
     }
 
     fn on_enter(&mut self) -> CmdResult {

@@ -6,6 +6,7 @@ use crate::scene::{
 };
 use document::objects::{DynamicBlockData, ObjectType};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_block() {
@@ -117,7 +118,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
                 assert!(!app.start_test_action_grip(insert, *id));
             }
             let _ =
-                app.handle_block_action_result(crate::command::CmdResult::EvaluateBlockParameter {
+                app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
                     grip: Some(ids[0]),
                     document: app.tabs[i].id,
                     definition: def,
@@ -128,7 +129,7 @@ fn block_scalar_grips_reject_malformed_secondary_bindings_in_drawing_and_test_bl
                     } else {
                         actions::Value::Point(DVec3::new(20., 20., 0.))
                     },
-                });
+                }));
             assert_eq!(app.tabs[i].scene.session.document, invalid);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
             app.tabs[i].selected_grips.clear();

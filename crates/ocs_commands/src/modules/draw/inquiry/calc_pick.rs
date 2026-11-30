@@ -8,6 +8,7 @@ use crate::calc::{AngleMode, Value};
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::entities::common::format_length;
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::HostRequest;
 
 /// What the pallet asked the drawing for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +81,7 @@ impl CadCommand for CalcPickCommand {
                     .radians_to_mode(measure(self.plane, p1, pt).angle_xy),
             ),
         };
-        CmdResult::QuickCalcPick(value)
+        CmdResult::Request(HostRequest::QuickCalcPick(value))
     }
 
     fn on_enter(&mut self) -> CmdResult {
@@ -120,7 +121,7 @@ mod tests {
             assert_eq!(cmd.quick_calc_step(), Some(2));
         }
         match cmd.on_point(*last) {
-            CmdResult::QuickCalcPick(v) => v,
+            CmdResult::Request(HostRequest::QuickCalcPick(v)) => v,
             _ => panic!("expected a QuickCalc pick"),
         }
     }

@@ -16,6 +16,8 @@ use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 pub use crate::entities::table::{table_cell_at, TableCellHit};
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/table.svg"));
 
@@ -780,7 +782,7 @@ impl TableCommand {
         }
         // The table is placed and the command ends; a double click or
         // TABLEDIT edits a cell when the user wants to.
-        CmdResult::CommitAndExit(self.build_table(first, second))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.build_table(first, second)))
     }
 
     fn preview_grid(&self, first: DVec3, second: Option<DVec3>) -> WireModel {
@@ -1259,7 +1261,7 @@ impl CadCommand for TableCommand {
             }
             Step::SecondCorner(first) => self.place(first, Some(point)),
             Step::FromStyle => match self.template_table(point) {
-                Some(table) => CmdResult::CommitAndExit(table),
+                Some(table) => CmdResult::Edit(DocumentEdit::CommitAndExit(table)),
                 None => CmdResult::NeedPoint,
             },
             _ => CmdResult::NeedPoint,
@@ -1311,7 +1313,7 @@ impl CadCommand for TableTemplatePickCommand {
         if handle.is_null() {
             return CmdResult::NeedPoint;
         }
-        CmdResult::TableTemplatePick(Some(handle))
+        CmdResult::Request(HostRequest::TableTemplatePick(Some(handle)))
     }
 
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
@@ -1319,11 +1321,11 @@ impl CadCommand for TableTemplatePickCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        CmdResult::TableTemplatePick(None)
+        CmdResult::Request(HostRequest::TableTemplatePick(None))
     }
 
     fn on_escape(&mut self) -> CmdResult {
-        CmdResult::TableTemplatePick(None)
+        CmdResult::Request(HostRequest::TableTemplatePick(None))
     }
 }
 
@@ -1374,10 +1376,10 @@ impl CadCommand for TableditCommand {
     }
 
     fn on_point(&mut self, point: DVec3) -> CmdResult {
-        CmdResult::EditTableCell {
+        CmdResult::Request(HostRequest::EditTableCell {
             handle: document::Handle::NULL,
             point,
-        }
+        })
     }
 
     // A bare Enter at the pick prompt ends the command (AutoCAD leaves the
@@ -1520,13 +1522,13 @@ impl CadCommand for TableCellEditCommand {
             .replace('\n', "\\P");
         cell.set_text(&formatted);
         self.table.block_record_handle = None;
-        Some(CmdResult::ReplaceMany(
+        Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
             vec![(
                 self.handle,
                 vec![EntityType::Table(Box::new(self.table.clone()))],
             )],
             Vec::new(),
-        ))
+        )))
     }
 
     // Bare Enter (empty buffer) ends the edit *without* writing — the
@@ -1690,7 +1692,7 @@ mod tabledit_tests {
         let mut cmd = TableCommand::configured(None, Some(5), Some(1), 2.5, 1, false, true, names);
         let wire = cmd.preview_grid(DVec3::ZERO, None);
         let (w, h, columns) = ghost_extents(&wire);
-        let CmdResult::CommitAndExit(EntityType::Table(t)) = cmd.on_point(DVec3::ZERO) else {
+        let CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndExit(EntityType::Table(t))) = cmd.on_point(DVec3::ZERO) else {
             panic!("expected a table");
         };
         let tw: f64 = t.columns.iter().map(|c| c.width).sum();
@@ -1712,10 +1714,10 @@ mod tabledit_tests {
         let names = ["Title", "Header", "Data"];
         let mut cmd = TableCommand::configured(None, Some(3), Some(2), 2.5, 1, false, true, names);
         match cmd.on_point(DVec3::new(10.0, 20.0, 0.0)) {
-            CmdResult::CommitAndExit(document::EntityType::Table(t)) => {
+            CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndExit(document::EntityType::Table(t))) => {
                 assert_eq!(t.column_count(), 3)
             }
-            CmdResult::CommitAndEditText(_) => panic!("the new table must not open a cell editor"),
+            CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndEditText(_)) => panic!("the new table must not open a cell editor"),
             _ => panic!("expected the table to be committed"),
         }
         // the window (two corners) form too
@@ -1723,7 +1725,7 @@ mod tabledit_tests {
         let _ = cmd.on_point(DVec3::ZERO);
         assert!(matches!(
             cmd.on_point(DVec3::new(9.0, -6.0, 0.0)),
-            CmdResult::CommitAndExit(_)
+            CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndExit(_))
         ));
     }
 
@@ -1732,7 +1734,7 @@ mod tabledit_tests {
         let mut cmd = TableditCommand::new();
         assert!(!cmd.needs_entity_pick());
         match cmd.on_point(DVec3::new(1.0, 2.0, 0.0)) {
-            CmdResult::EditTableCell { handle, point } => {
+            CmdResult::Request(crate::command::result::HostRequest::EditTableCell { handle, point }) => {
                 assert_eq!(handle, document::Handle::NULL);
                 assert_eq!(point, DVec3::new(1.0, 2.0, 0.0));
             }
@@ -1751,7 +1753,7 @@ mod tabledit_tests {
             .on_text_input("Line1/nLine2\\nLine3\nLine4")
             .expect("cell edit commits");
         match result {
-            CmdResult::ReplaceMany(repl, _) => {
+            CmdResult::Edit(crate::command::result::DocumentEdit::ReplaceMany(repl, _)) => {
                 assert_eq!(repl.len(), 1);
                 if let document::EntityType::Table(t) = &repl[0].1[0] {
                     assert_eq!(t.cell_text(0, 0).unwrap(), "Line1\\PLine2\\PLine3\\PLine4");

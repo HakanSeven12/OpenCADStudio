@@ -17,6 +17,7 @@ use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 pub use crate::command::requests::{MLeaderAlignMode, MLeaderCollectLayout};
+use crate::command::result::DocumentEdit;
 
 // ── MLEADEREDIT ───────────────────────────────────────────────────────────────
 
@@ -244,12 +245,12 @@ impl CadCommand for MLeaderEditCommand {
             .then(|| crate::tr!("mleader-edit", "none-left"));
         let entity = EntityType::MultiLeader(Box::new(ml));
         match message {
-            Some(message) => CmdResult::UpdateEntityAndReport {
+            Some(message) => CmdResult::Edit(DocumentEdit::UpdateEntityAndReport {
                 handle,
                 entity,
                 message,
-            },
-            None => CmdResult::UpdateEntityAndFinish { handle, entity },
+            }),
+            None => CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish { handle, entity }),
         }
     }
 
@@ -395,14 +396,14 @@ impl MLeaderAlignCommand {
     }
 
     fn result(&self, from: DVec3, to: DVec3) -> CmdResult {
-        CmdResult::AlignMLeaders {
+        CmdResult::Edit(DocumentEdit::AlignMLeaders {
             handles: self.handles.clone(),
             reference: self.reference,
             mode: self.mode,
             spacing: self.spacing,
             from,
             to,
-        }
+        })
     }
 }
 
@@ -805,11 +806,11 @@ impl CadCommand for MLeaderCollectCommand {
         if self.step != CollectStep::Location {
             return CmdResult::NeedPoint;
         }
-        CmdResult::CollectMLeaders {
+        CmdResult::Edit(DocumentEdit::CollectMLeaders {
             handles: self.handles.clone(),
             point: pt,
             layout: self.layout,
-        }
+        })
     }
 
     fn on_enter(&mut self) -> CmdResult {

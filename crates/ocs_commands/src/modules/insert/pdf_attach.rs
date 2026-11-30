@@ -25,6 +25,8 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::IconKind;
 use crate::scene::model::pdf_password;
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind =
     IconKind::Svg(include_bytes!("../../../../../assets/icons/underlay_layers.svg"));
@@ -454,7 +456,7 @@ impl PdfAttachCommand {
         .into_iter()
         .map(|(page, underlay)| (page, self.plane.place_entity(underlay)))
         .collect();
-        CmdResult::AttachPdfPages {
+        CmdResult::Edit(DocumentEdit::AttachPdfPages {
             kind: self.kind,
             path: self
                 .stored_path
@@ -462,7 +464,7 @@ impl PdfAttachCommand {
                 .unwrap_or_else(|| self.path.clone()),
             pages: placed,
             auto_place: self.auto_place,
-        }
+        })
     }
 
     fn frame_at(&self, pt: DVec3) -> Vec<[f64; 3]> {
@@ -489,13 +491,13 @@ fn prompt_gate(
     match pdf_password::gate(path, !attach) {
         pdf_password::Gate::Open => Ok(None),
         pdf_password::Gate::Remembered => Ok(Some(pdf_password::remembered_notice(path))),
-        pdf_password::Gate::Ask { stage, remembered } => Err(CmdResult::PdfPassword {
+        pdf_password::Gate::Ask { stage, remembered } => Err(CmdResult::Request(HostRequest::PdfPassword {
             path: path.to_string(),
             input: input.to_string(),
             stage,
             remembered,
             attach,
-        }),
+        })),
     }
 }
 

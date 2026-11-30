@@ -26,6 +26,7 @@ use crate::modules::layout::mview::MviewCommand;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 pub use crate::command::requests::XclipAction;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/xclip.svg"));
 pub fn tool() -> ToolDef {
@@ -108,10 +109,10 @@ impl XclipCommand {
     }
 
     fn act(&self, action: XclipAction) -> CmdResult {
-        CmdResult::XClip {
+        CmdResult::Edit(DocumentEdit::XClip {
             inserts: self.inserts.clone(),
             action,
-        }
+        })
     }
 
     fn enter_mode(&mut self) -> CmdResult {

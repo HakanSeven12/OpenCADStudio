@@ -2,6 +2,7 @@ use super::*;
 use super::super::util::*;
 use crate::ui::messages::MTextMsg;
 use crate::ui::messages::ImageMsg;
+use crate::command::result::DocumentEdit;
 
 /// Which text input, if any, holds focus when Ctrl+V arrives: a focused
 /// text input pastes natively, so the shortcut must not paste again.
@@ -337,9 +338,9 @@ impl OpenCADStudio {
             )
             .as_ref(),
         );
-        self.apply_cmd_result(crate::command::CmdResult::CommitAndExit(
+        self.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(
             document::EntityType::RasterImage(image),
-        ))
+        )))
     }
 
 }

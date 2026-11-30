@@ -15,6 +15,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
 use crate::io::ole_embed::EmbeddedImage;
 use crate::scene::model::wire_model::WireModel;
 use crate::sys::clipboard_link::SourceLink;
+use crate::command::result::DocumentEdit;
 
 /// What the command is asking for.
 #[derive(Clone, Copy, PartialEq)]
@@ -265,22 +266,22 @@ impl CadCommand for PasteSpecCommand {
                 Some(CmdResult::NeedPoint)
             }
             // The linked table goes on as DATALINK places one.
-            "L" | "LINK" => self.link.take().map(CmdResult::PlaceLinkedTable),
+            "L" | "LINK" => self.link.take().map(|v0| CmdResult::Edit(DocumentEdit::PlaceLinkedTable(v0))),
             // The picture goes on as IMAGE or IMAGEEMBED places one.
             "I" | "IMAGE" => self
                 .picture
                 .take()
-                .map(|image| CmdResult::PlacePastedImage {
+                .map(|image| CmdResult::Edit(DocumentEdit::PlacePastedImage {
                     image,
                     embedded: false,
-                }),
+                })),
             "E" | "EMBEDDED" => self
                 .picture
                 .take()
-                .map(|image| CmdResult::PlacePastedImage {
+                .map(|image| CmdResult::Edit(DocumentEdit::PlacePastedImage {
                     image,
                     embedded: true,
-                }),
+                })),
             _ => None,
         }
     }
@@ -306,7 +307,7 @@ impl CadCommand for PasteSpecCommand {
             }),
         };
         match entity {
-            Some(entity) => CmdResult::CommitAndExit(self.plane.place_entity(entity)),
+            Some(entity) => CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(entity))),
             None => CmdResult::NeedPoint,
         }
     }

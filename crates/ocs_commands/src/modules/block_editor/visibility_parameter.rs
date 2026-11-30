@@ -3,6 +3,7 @@
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use document::Handle;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 pub struct VisibilityParameterCommand {
     document_id: u64,
@@ -97,11 +98,11 @@ impl CadCommand for VisibilityParameterCommand {
                 crate::t!("Specify a finite parameter location.").into_owned(),
             );
         }
-        CmdResult::PlaceBlockVisibilityParameter {
+        CmdResult::Edit(DocumentEdit::PlaceBlockVisibilityParameter {
             document_id: self.document_id,
             definition: self.definition,
             location,
-        }
+        })
     }
 
     fn on_enter(&mut self) -> CmdResult {

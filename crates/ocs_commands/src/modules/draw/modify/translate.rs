@@ -12,6 +12,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, EntityTransform};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
 
@@ -84,14 +85,14 @@ impl CadCommand for MoveCommand {
             }
             Step::Target(base) => {
                 let delta = pt - *base;
-                CmdResult::TransformSelected(
+                CmdResult::Edit(DocumentEdit::TransformSelected(
                     self.handles.clone(),
                     EntityTransform::Translate(delta),
-                )
+                ))
             }
             // The point (typically typed as `dx,dy`) is the displacement itself.
             Step::Displacement => {
-                CmdResult::TransformSelected(self.handles.clone(), EntityTransform::Translate(pt))
+                CmdResult::Edit(DocumentEdit::TransformSelected(self.handles.clone(), EntityTransform::Translate(pt)))
             }
         }
     }
@@ -119,7 +120,7 @@ impl CadCommand for MoveCommand {
             // Commercial solutions: Enter at the second point uses the base point as the
             // displacement from the origin.
             Step::Target(base) => {
-                CmdResult::TransformSelected(self.handles.clone(), EntityTransform::Translate(base))
+                CmdResult::Edit(DocumentEdit::TransformSelected(self.handles.clone(), EntityTransform::Translate(base)))
             }
             _ => CmdResult::Cancel,
         }
@@ -167,7 +168,7 @@ mod tests {
         assert!(matches!(cmd.on_text_input("D"), Some(CmdResult::NeedPoint)));
         assert!(keywords(&cmd).is_empty());
         match cmd.on_point(DVec3::new(3.0, 4.0, 0.0)) {
-            CmdResult::TransformSelected(handles, EntityTransform::Translate(d)) => {
+            CmdResult::Edit(DocumentEdit::TransformSelected(handles, EntityTransform::Translate(d))) => {
                 assert_eq!(handles, vec![Handle::new(1)]);
                 assert_eq!(d, DVec3::new(3.0, 4.0, 0.0));
             }
@@ -185,7 +186,7 @@ mod tests {
             "Enter is the only option at the second point"
         );
         match cmd.on_enter() {
-            CmdResult::TransformSelected(_, EntityTransform::Translate(d)) => {
+            CmdResult::Edit(DocumentEdit::TransformSelected(_, EntityTransform::Translate(d))) => {
                 assert_eq!(d, DVec3::new(5.0, -2.0, 0.0));
             }
             _ => panic!("expected a translation by the base point"),

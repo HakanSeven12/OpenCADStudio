@@ -2,6 +2,7 @@ use super::*;
 
 use super::*;
 use crate::app::{HoverDwell, OpenCADStudio, HOVER_DWELL_MS};
+use crate::command::result::DocumentEdit;
 
 fn mtext_size_fixture(rotation: f64) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -406,12 +407,12 @@ fn grip_moves_keep_perpendicular_constraints_live_and_undoable() {
             Vector3::new(15.0, -10.0, 0.0),
             Vector3::new(15.0, 10.0, 0.0),
         )));
-    let _ = app.apply_cmd_result(crate::command::CmdResult::AddParametricConstraint {
+    let _ = app.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::AddParametricConstraint {
         kind: ConstraintKind::Perpendicular,
         refs: vec![ParametricRef::whole(a), ParametricRef::whole(b)],
         driving_param: None,
         label: "Perpendicular constraint",
-    });
+    }));
     let geometry = |app: &OpenCADStudio| {
         [a, b].map(
             |handle| match app.tabs[i].scene.session.document.get_entity(handle).unwrap() {
@@ -807,12 +808,12 @@ fn constraint_glyph_tooltip_appears_after_hover_dwell() {
             Vector3::new(1.0, 0.0, 0.0),
         )));
     app.constraint_bar_display = 3;
-    let _ = app.apply_cmd_result(crate::command::CmdResult::AddParametricConstraint {
+    let _ = app.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::AddParametricConstraint {
         kind: ConstraintKind::Horizontal,
         refs: vec![ParametricRef::whole(handle)],
         driving_param: None,
         label: "Horizontal constraint",
-    });
+    }));
     let anchor = app.tabs[i].scene.constraint_glyph_placements_screen(
         ParametricScope::ModelSpace,
         (800.0, 600.0),

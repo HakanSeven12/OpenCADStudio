@@ -4,6 +4,7 @@ use crate::scene::block_actions::{self as actions, Kind, Parameter};
 use document::objects::ObjectType;
 use document::{Document, Handle};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BACTIONSET"]
@@ -228,7 +229,7 @@ impl ActionSetCommand {
                 .collect(),
             Mode::Frame | Mode::RotateOnly => c.targets.clone(),
         };
-        CmdResult::EditBlockActionSet {
+        CmdResult::Edit(DocumentEdit::EditBlockActionSet {
             document: self.document,
             definition: self.definition,
             action: c.handle,
@@ -247,7 +248,7 @@ impl ActionSetCommand {
             targets,
             frame: matches!(self.mode, Some(Mode::Frame)).then(|| self.frame.clone()),
             rotate_only: matches!(self.mode, Some(Mode::RotateOnly)).then(|| self.picked.clone()),
-        }
+        })
     }
 }
 impl CadCommand for ActionSetCommand {

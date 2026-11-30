@@ -3,6 +3,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, PointPickConte
 use crate::scene::{block_authoring::edit, block_grips::config};
 use document::{objects::ObjectType, Document, Handle};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BGRIPSET"]
@@ -55,13 +56,13 @@ impl GripSetCommand {
         })
     }
     fn finish(&self, count: Option<usize>) -> CmdResult {
-        CmdResult::SetBlockParameterGrips {
+        CmdResult::Edit(DocumentEdit::SetBlockParameterGrips {
             document: self.document,
             definition: self.definition,
             parameter: self.candidates[self.selected.unwrap()].0.handle,
             expected: self.expected.clone(),
             count,
-        }
+        })
     }
 }
 impl CadCommand for GripSetCommand {

@@ -19,6 +19,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/leader.svg"));
 
@@ -135,7 +136,7 @@ impl LeaderCommand {
 
         if annotation.is_none() {
             leader.creation_type = LeaderCreationType::NoAnnotation;
-            return CmdResult::CommitAndExit(self.plane.place_entity(EntityType::Leader(leader)));
+            return CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Leader(leader))));
         }
 
         let mtext = build_mtext(
@@ -148,14 +149,14 @@ impl LeaderCommand {
             self.annotative,
         );
 
-        CmdResult::CommitManyAndEditText {
+        CmdResult::Edit(DocumentEdit::CommitManyAndEditText {
             entities: vec![
                 self.plane.place_entity(EntityType::Leader(leader)),
                 self.plane.place_entity(EntityType::MText(Box::new(mtext))),
             ],
             edit_index: 1,
             open_editor,
-        }
+        })
     }
 }
 

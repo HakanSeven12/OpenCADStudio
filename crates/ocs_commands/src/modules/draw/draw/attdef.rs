@@ -18,6 +18,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, InputKind, WorkingPlane};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub const AFLAG_INVISIBLE: u8 = 1;
 pub const AFLAG_CONSTANT: u8 = 2;
@@ -547,7 +548,7 @@ impl AttdefCommand {
         let first = self.first.unwrap_or(DVec3::ZERO);
         let entity = build(&self.spec, self.plane, first, self.second);
         remember(self.document, &self.spec, &entity);
-        CmdResult::CommitAndExit(entity)
+        CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
     }
 
     fn after_point(&mut self) -> CmdResult {
@@ -971,7 +972,7 @@ impl CadCommand for AttdefCommand {
                 Some(previous) => {
                     let entity = build_below(&self.spec, &previous);
                     remember(self.document, &self.spec, &entity);
-                    CmdResult::CommitAndExit(entity)
+                    CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
                 }
                 None => CmdResult::ReportError("Point or option keyword required.".into()),
             },
@@ -1065,7 +1066,7 @@ impl CadCommand for AttdefPlaceCommand {
         }
         let entity = build(&self.spec, self.plane, first, second);
         remember(self.document, &self.spec, &entity);
-        CmdResult::CommitAndExit(entity)
+        CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
     }
 
     fn on_enter(&mut self) -> CmdResult {

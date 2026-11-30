@@ -13,6 +13,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
+use crate::command::result::HostRequest;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/ddedit.svg"));
 
@@ -58,7 +59,7 @@ impl CadCommand for DdeditCommand {
         }
         // Hand the picked entity to the in-place editor (plain box or rich
         // MText editor, chosen by the entity's type).
-        CmdResult::EditTextEntity { handle }
+        CmdResult::Request(HostRequest::EditTextEntity { handle })
     }
 
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {

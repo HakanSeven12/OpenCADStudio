@@ -14,6 +14,7 @@ use crate::t;
 pub use crate::entities::dimension::build::aligned::{
     aligned_dimension_entity, dim_line_endpoints,
 };
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_aligned.svg"));
 
@@ -138,12 +139,12 @@ impl CadCommand for AlignedDimensionCommand {
                 self.step = Step::DimLine { p1, p2: pt };
                 CmdResult::NeedPoint
             }
-            Step::DimLine { p1, p2 } => CmdResult::CommitDimension {
+            Step::DimLine { p1, p2 } => CmdResult::Edit(DocumentEdit::CommitDimension {
                 entity: self.build_dimension(p1, p2, pt),
                 association: DimensionAssociationInput::Infer(self.source_handle),
                 preserve_base_style: false,
                 continue_command: false,
-            },
+            }),
         }
     }
 

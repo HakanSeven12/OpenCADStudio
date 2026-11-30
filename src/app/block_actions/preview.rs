@@ -2,6 +2,7 @@ use super::*;
 use crate::command::CmdResult;
 use crate::scene::{model::hatch_model::HatchModel, WireModel};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 #[derive(Default)]
 pub(in crate::app) struct ParameterPreview {
@@ -22,14 +23,14 @@ impl OpenCADStudio {
             .first()
             .filter(|field| field.component == crate::app::tab_document::DynComponent::Scalar)
             .and_then(|field| field.buffer.as_deref());
-        let CmdResult::EvaluateBlockParameter {
+        let CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
             grip,
             insert,
             document,
             definition,
             parameter,
             value,
-        } = tab.active_cmd.as_ref()?.block_parameter_test().and_then(|c| c.block_parameter_preview(cursor, typed))?
+        }) = tab.active_cmd.as_ref()?.block_parameter_test().and_then(|c| c.block_parameter_preview(cursor, typed))?
         else {
             return None;
         };

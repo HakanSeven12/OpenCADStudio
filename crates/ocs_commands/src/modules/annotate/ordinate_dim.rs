@@ -10,6 +10,8 @@ use crate::command::{
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub fn tool() -> ToolDef {
     ToolDef {
@@ -121,12 +123,12 @@ impl CadCommand for OrdinateDimCommand {
                 self.step = Step::LeaderEndpoint { feature: pt };
                 CmdResult::NeedPoint
             }
-            Step::LeaderEndpoint { feature } => CmdResult::CommitDimension {
+            Step::LeaderEndpoint { feature } => CmdResult::Edit(DocumentEdit::CommitDimension {
                 entity: self.build_dimension(feature, pt),
                 association: DimensionAssociationInput::Infer(None),
                 preserve_base_style: false,
                 continue_command: false,
-            },
+            }),
         }
     }
 
@@ -214,11 +216,11 @@ impl CadCommand for OrdinateDimCommand {
                 self.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
             }
-            "M" | "MTEXT" => Some(CmdResult::SuspendForMTextInput {
+            "M" | "MTEXT" => Some(CmdResult::Request(HostRequest::SuspendForMTextInput {
                 pos: self.editor_anchor(),
                 initial: self.text_override.clone().unwrap_or_default(),
                 height: 2.5,
-            }),
+            })),
             "A" | "ANGLE" => {
                 self.awaiting_angle = true;
                 Some(CmdResult::NeedPoint)

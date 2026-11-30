@@ -8,6 +8,7 @@ use document::entities::Table;
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 fn table(scene: &Scene, handle: Handle) -> &Table {
     match scene.session.document.get_entity(handle) {
@@ -48,7 +49,7 @@ fn picture(scene: &Scene, handle: Handle) -> (Handle, String, Vec<String>) {
 fn edit_copy(scene: &mut Scene, handle: Handle) {
     let mut command = TableCellEditCommand::new(handle, table(scene, handle), 2, 0);
     let result = command.on_text_input("B").expect("cell edit commits");
-    let CmdResult::ReplaceMany(mut replacements, _) = result else {
+    let CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _)) = result else {
         panic!("expected TABLEDIT replacement");
     };
     let (target, mut entities) = replacements.remove(0);

@@ -19,6 +19,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub struct UngroupCommand;
 
@@ -51,7 +52,7 @@ impl CadCommand for UngroupCommand {
         if handles.is_empty() {
             return CmdResult::NeedPoint;
         }
-        CmdResult::DeleteGroups { handles }
+        CmdResult::Edit(DocumentEdit::DeleteGroups { handles })
     }
 
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {

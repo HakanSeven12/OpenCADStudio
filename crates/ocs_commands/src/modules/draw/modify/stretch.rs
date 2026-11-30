@@ -25,6 +25,8 @@ use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 pub use crate::entities::curve::{held_bulge, stretch_arc_endpoints};
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 // ── Stretching one entity ──────────────────────────────────────────────────
 
@@ -599,13 +601,13 @@ impl CadCommand for StretchCommand {
                     None
                 };
 
-                CmdResult::StretchWindow {
+                CmdResult::Request(HostRequest::StretchWindow {
                     handles: self.handles.clone(),
                     windows,
                     excluded_points: self.excluded_points.clone(),
                     subtract_window,
                     removed_handles: self.removed.clone(),
-                }
+                })
             }
 
             Step::Base => {
@@ -616,12 +618,12 @@ impl CadCommand for StretchCommand {
             Step::Target { base } => {
                 let delta = pt - *base;
 
-                CmdResult::StretchEntities {
+                CmdResult::Edit(DocumentEdit::StretchEntities {
                     handles: self.handles.clone(),
                     windows: self.windows.clone(),
                     excluded_points: self.excluded_points.clone(),
                     delta,
-                }
+                })
             }
         }
     }
@@ -837,11 +839,11 @@ mod shift_stretch_tests {
         ));
         cmd.set_shift(false);
         match cmd.on_point(DVec3::new(12.0, 15.0, 0.0)) {
-            CmdResult::StretchWindow {
+            CmdResult::Request(HostRequest::StretchWindow {
                 windows,
                 subtract_window: Some((min, max)),
                 ..
-            } => {
+            }) => {
                 assert_eq!(windows, original);
                 assert_eq!(min, DVec3::new(5.0, 7.0, 0.0));
                 assert_eq!(max, DVec3::new(12.0, 15.0, 0.0));
@@ -859,11 +861,11 @@ mod shift_stretch_tests {
             CmdResult::NeedPoint
         ));
         match cmd.on_point(DVec3::new(30.0, 10.0, 0.0)) {
-            CmdResult::StretchWindow {
+            CmdResult::Request(HostRequest::StretchWindow {
                 windows,
                 subtract_window: None,
                 ..
-            } => {
+            }) => {
                 assert_eq!(windows.len(), 2);
                 assert_eq!(windows[0], original[0]);
             }
@@ -912,11 +914,11 @@ mod shift_stretch_tests {
         ));
         // Only the first corner stage removes objects.
         assert!(!cmd.stretch_edit_mut().is_some_and(|c| c.remove_stretch_entity(kept)));
-        let CmdResult::StretchWindow {
+        let CmdResult::Request(HostRequest::StretchWindow {
             handles,
             removed_handles,
             ..
-        } = cmd.on_point(DVec3::new(30.0, 5.0, 0.0))
+        }) = cmd.on_point(DVec3::new(30.0, 5.0, 0.0))
         else {
             panic!("expected a crossing window")
         };
@@ -977,9 +979,9 @@ mod shift_stretch_tests {
         assert!(!cmd.stretch_edit_mut().is_some_and(|c| c.consume_stretch_remove_release()));
         assert!(matches!(cmd.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(cmd.on_point(DVec3::ZERO), CmdResult::NeedPoint));
-        let CmdResult::StretchEntities {
+        let CmdResult::Edit(DocumentEdit::StretchEntities {
             excluded_points, ..
-        } = cmd.on_point(DVec3::new(5.0, 0.0, 0.0))
+        }) = cmd.on_point(DVec3::new(5.0, 0.0, 0.0))
         else {
             panic!("expected STRETCH result")
         };
@@ -1018,12 +1020,12 @@ mod shift_stretch_tests {
         ));
         assert!(cmd.prompt().starts_with("STRETCH  Specify new point"));
         let result = cmd.on_point(DVec3::new(15.0, 0.0, 0.0));
-        let CmdResult::StretchEntities {
+        let CmdResult::Edit(DocumentEdit::StretchEntities {
             handles,
             windows,
             delta,
             ..
-        } = result
+        }) = result
         else {
             panic!("expected StretchEntities");
         };
@@ -1048,12 +1050,12 @@ mod shift_stretch_tests {
             CmdResult::NeedPoint
         ));
         let result = cmd.on_point(DVec3::new(5.0, 5.0, 0.0));
-        let CmdResult::StretchEntities {
+        let CmdResult::Edit(DocumentEdit::StretchEntities {
             handles,
             windows,
             delta,
             ..
-        } = result
+        }) = result
         else {
             panic!("expected StretchEntities");
         };

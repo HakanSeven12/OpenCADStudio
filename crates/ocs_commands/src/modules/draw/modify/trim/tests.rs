@@ -1,6 +1,7 @@
 use crate::command::DragSelection;
 use super::*;
 use std::f64::consts::PI;
+use crate::command::result::DocumentEdit;
 
 fn rect_hatch(handle: u64, associative: bool) -> document::entities::Hatch {
     use document::entities::{BoundaryEdge, BoundaryPath, PolylineEdge};
@@ -264,7 +265,7 @@ fn trim_hatch_removes_clicked_side_and_detaches_association() {
     assert!(!cmd
         .on_hover_entity(Handle::new(1), DVec3::new(2.0, 5.0, 0.0))
         .is_empty());
-    let CmdResult::ReplaceEntity(handle, edited) =
+    let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, edited)) =
         cmd.on_entity_pick(Handle::new(1), DVec3::new(2.0, 5.0, 0.0))
     else {
         panic!("TRIM should clip a picked hatch");
@@ -375,7 +376,7 @@ fn trim_command_click_and_hover_accepts_circle_as_cutting_boundary() {
         !preview.is_empty(),
         "circle cutter must produce hatch hover preview"
     );
-    let CmdResult::ReplaceEntity(handle, results) =
+    let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, results)) =
         cmd.on_entity_pick(Handle::new(1), DVec3::new(5.0, 5.0, 0.0))
     else {
         panic!("circle cutting edge must trim the picked hatch");
@@ -472,7 +473,7 @@ fn trim_click_erases_standalone_circular_hatch_not_plain_rectangle() {
         .is_empty());
     assert!(matches!(
         cmd.on_entity_pick(Handle::new(90), DVec3::new(5.0, 5.0, 0.0)),
-        CmdResult::ReplaceEntity(handle, pieces)
+        CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, pieces))
             if handle == Handle::new(90) && pieces.is_empty()
     ));
     assert!(
@@ -580,7 +581,7 @@ fn extend_live_box_preview_shows_all_targets_without_modifying_them() {
     // Mouse-up still computes actual edits even if a cached preview exists.
     assert!(matches!(
         cmd.drag_selection_mut().and_then(|c| c.on_drag_selection(&fence, window, true)),
-        Some(CmdResult::ReplaceManyContinue(replacements)) if replacements.len() == 2
+        Some(CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))) if replacements.len() == 2
     ));
 }
 
@@ -606,7 +607,7 @@ fn extend_crossing_box_reaches_one_common_horizontal_boundary() {
         [-0.5, 6.0],
         [-0.5, 1.5],
     ];
-    let CmdResult::ReplaceManyContinue(replacements) = cmd
+    let CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) = cmd
         .drag_selection_mut().and_then(|c| c.on_drag_selection(&fence, Some(([-0.5, 1.5], [4.5, 6.0])), true))
         .expect("EXTEND accepts crossing-box selection")
     else {
@@ -799,7 +800,7 @@ fn trim_can_select_a_polyline2d_as_cutting_edge() {
     assert_eq!(command.persistent_preview_wires().len(), 3);
     assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
     let result = command.on_entity_pick(Handle::new(1), DVec3::new(3.0, 0.0, 0.0));
-    let CmdResult::ReplaceEntity(handle, entities) = result else {
+    let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, entities)) = result else {
         panic!("expected target line to trim against selected POLYLINE2D");
     };
     assert_eq!(handle, Handle::new(1));
@@ -851,7 +852,7 @@ fn quick_trim_without_intersection_previews_and_erases_line() {
     let cursor = glam::DVec3::new(5.0, 0.0, 0.0);
     assert!(!command.on_hover_entity(Handle::new(1), cursor).is_empty());
     match command.on_entity_pick(Handle::new(1), cursor) {
-        CmdResult::ReplaceEntity(handle, entities) => {
+        CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, entities)) => {
             assert_eq!(handle, Handle::new(1));
             assert!(entities.is_empty());
         }
@@ -966,7 +967,7 @@ fn trim_against_block_contents_keeps_only_the_clicked_block_interval() {
         command.quick = quick;
         command.mode = TrimMode::Pick;
 
-        let CmdResult::ReplaceEntity(handle, survivors) =
+        let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, survivors)) =
             command.on_entity_pick(Handle::new(1), DVec3::new(5.0, 5.0, 0.0))
         else {
             panic!("TRIM should cut against the block contents");
@@ -999,7 +1000,7 @@ fn extend_shift_uses_quick_trim_full_erase_for_line_without_boundaries() {
     assert!(!command.on_hover_entity(Handle::new(1), cursor).is_empty());
     assert!(matches!(
         command.on_entity_pick(Handle::new(1), cursor),
-        CmdResult::ReplaceEntity(handle, entities)
+        CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, entities))
             if handle == Handle::new(1) && entities.is_empty()
     ));
 }
@@ -1091,11 +1092,11 @@ fn fence_edits_commit_as_one_undoable_gesture_and_leave_commands_active() {
     let mut trim = TrimCommand::new(trim_all);
     trim.mode = TrimMode::Pick;
     let trim_result = trim.fence_run(&[[8.0, -1.0], [8.0, 1.0]], None);
-    assert!(matches!(trim_result, CmdResult::ReplaceManyContinue(_)));
+    assert!(matches!(trim_result, CmdResult::Edit(DocumentEdit::ReplaceManyContinue(_))));
     assert!(matches!(trim.mode, TrimMode::Pick));
     // A rejected edit (locked layer) never calls back: snapshot untouched.
     let trim_result = trim.fence_run(&[[8.0, -1.0], [8.0, 1.0]], None);
-    assert!(matches!(trim_result, CmdResult::ReplaceManyContinue(_)));
+    assert!(matches!(trim_result, CmdResult::Edit(DocumentEdit::ReplaceManyContinue(_))));
     assert!(trim
         .all_entities
         .iter()
@@ -1116,7 +1117,7 @@ fn fence_edits_commit_as_one_undoable_gesture_and_leave_commands_active() {
     let mut extend = ExtendCommand::new(extend_all);
     extend.mode = TrimMode::Pick;
     let extend_result = extend.fence_run(&[[3.5, -1.0], [3.5, 1.0]], None);
-    assert!(matches!(extend_result, CmdResult::ReplaceManyContinue(_)));
+    assert!(matches!(extend_result, CmdResult::Edit(DocumentEdit::ReplaceManyContinue(_))));
     assert!(matches!(extend.mode, TrimMode::Pick));
     extend.on_entities_replaced(&[(Handle::new(1), vec![Handle::new(10)])]);
     let handles: Vec<_> = extend
@@ -1258,7 +1259,7 @@ fn trim_can_select_a_lightweight_polyline_as_cutting_edge() {
     assert_eq!(command.edge_set, vec![Handle::new(2)]);
     assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
     let result = command.on_entity_pick(Handle::new(1), DVec3::new(3.0, 0.0, 0.0));
-    let CmdResult::ReplaceEntity(handle, entities) = result else {
+    let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, entities)) = result else {
         panic!("expected target line to trim against selected polyline");
     };
     assert_eq!(handle, Handle::new(1));
@@ -1296,7 +1297,7 @@ fn trim_uses_projected_fallback_for_imported_lwpolyline_with_tilted_ocs() {
     assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
 
     let result = command.on_entity_pick(Handle::new(1), DVec3::ZERO);
-    let CmdResult::ReplaceEntity(handle, pieces) = result else {
+    let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, pieces)) = result else {
         panic!("expected the imported polyline boundary to trim the target");
     };
     assert_eq!(handle, Handle::new(1));
@@ -1446,7 +1447,7 @@ fn drag_lasso_applies_to_multiple_entities_in_any_entity_order() {
         command.mode = TrimMode::Pick;
         let fence = [[4.0, -1.0], [4.0, 5.0], [7.0, 5.0]];
         let result = command.on_drag_selection(&fence, None, false);
-        let Some(CmdResult::ReplaceManyContinue(replacements)) = result else {
+        let Some(CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))) = result else {
             panic!("expected a multi-entity lasso trim");
         };
         assert!(replacements
@@ -3071,7 +3072,7 @@ fn trimmed_cutting_edge_keeps_cutting_for_the_other_line() {
         xline_at(0.0, 10.0, 10.0, 0.0, 2),
     ];
     let mut cmd = TrimCommand::with_cutting_edges(all, vec![Handle::new(1), Handle::new(2)]);
-    let CmdResult::ReplaceEntity(handle, pieces) =
+    let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, pieces)) =
         cmd.on_entity_pick(Handle::new(1), DVec3::new(9.0, 9.0, 0.0))
     else {
         panic!("the first line must trim at the second");
@@ -3079,7 +3080,7 @@ fn trimmed_cutting_edge_keeps_cutting_for_the_other_line() {
     assert_eq!((handle, pieces.len()), (Handle::new(1), 1));
     cmd.on_entity_replaced(Handle::new(1), &[Handle::new(3)]);
 
-    let CmdResult::ReplaceEntity(handle, pieces) =
+    let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, pieces)) =
         cmd.on_entity_pick(Handle::new(2), DVec3::new(9.0, 1.0, 0.0))
     else {
         panic!("the trimmed first line must still cut the second");

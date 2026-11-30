@@ -11,6 +11,7 @@ use crate::command::{CadCommand, CmdResult, InputKind};
 use crate::modules::draw::select::SelectObjectsCommand;
 use document::{EntityType, Handle};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 /// The private command the selection hands its points to.
 pub const GATHERED: &str = "_CONVERTCADPOINTS_GATHERED";
@@ -65,7 +66,7 @@ impl CadCommand for DescribePointsCommand {
         let (handle, at) = self.queue.pop_front()?;
         let typed = text.trim();
         let description = (!typed.is_empty() && typed != ".").then(|| typed.to_string());
-        Some(CmdResult::ConvertCadPoint { handle, at, description, more: !self.queue.is_empty() })
+        Some(CmdResult::Edit(DocumentEdit::ConvertCadPoint { handle, at, description, more: !self.queue.is_empty() }))
     }
 }
 

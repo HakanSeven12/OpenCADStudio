@@ -1008,7 +1008,7 @@ mod geo_attach_tests {
         assert_eq!(underlays_in(&app, i), 2);
     }
 
-    /// The command's end (`CmdResult::AttachPdfPages` with automatic
+    /// The command's end (`CmdResult::Edit(DocumentEdit::AttachPdfPages)` with automatic
     /// placement) returns the placement read, and the pages are placed
     /// when it ends.
     #[test]
@@ -1018,12 +1018,12 @@ mod geo_attach_tests {
         set_crs(&mut app);
         let path = "placed-by-the-command.pdf";
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_page_pdf()));
-        let placed = app.apply_cmd_result(crate::command::CmdResult::AttachPdfPages {
+        let placed = app.apply_cmd_result(crate::command::CmdResult::Edit(crate::command::result::DocumentEdit::AttachPdfPages {
             kind: UnderlayType::Pdf,
             path: path.to_string(),
             pages: pages(DVec3::ZERO),
             auto_place: true,
-        });
+        }));
         assert_eq!(
             underlays_in(&app, i),
             0,

@@ -5,6 +5,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::scene::block_visibility as visibility;
 use document::{Document, EntityType, Handle};
 use iced::Task;
+use crate::command::result::DocumentEdit;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -15,7 +16,7 @@ impl OpenCADStudio {
         &mut self,
         result: crate::command::CmdResult,
     ) -> Task<Message> {
-        let crate::command::CmdResult::PlaceBlockOrientationParameter {
+        let crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockOrientationParameter {
             document_id,
             definition,
             kind,
@@ -26,7 +27,7 @@ impl OpenCADStudio {
             label_offset,
             grips,
             options,
-        } = result
+        }) = result
         else {
             unreachable!()
         };
@@ -158,7 +159,7 @@ impl OpenCADStudio {
         &mut self,
         result: crate::command::CmdResult,
     ) -> Task<Message> {
-        let crate::command::CmdResult::PlaceBlockDistanceParameter {
+        let crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter {
             document_id,
             definition,
             kind,
@@ -167,7 +168,7 @@ impl OpenCADStudio {
             label,
             grips,
             options,
-        } = result
+        }) = result
         else {
             unreachable!()
         };
@@ -398,13 +399,13 @@ impl OpenCADStudio {
         &mut self,
         result: crate::command::CmdResult,
     ) -> Task<Message> {
-        let crate::command::CmdResult::PlaceBlockPointParameter {
+        let crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
             document_id,
             definition,
             location,
             label,
             options,
-        } = result
+        }) = result
         else {
             unreachable!()
         };

@@ -14,6 +14,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
+use crate::command::result::DocumentEdit;
 
 #[allow(dead_code)]
 pub fn tool() -> ToolDef {
@@ -97,7 +98,7 @@ impl MinsertCommand {
         ins.column_count = self.columns.max(1);
         ins.row_spacing = self.row_spacing;
         ins.column_spacing = self.column_spacing;
-        CmdResult::CommitAndExit(self.plane.place_entity(EntityType::Insert(ins)))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Insert(ins))))
     }
 
     /// Advance from the parameter currently at `idx` to the next, or build the

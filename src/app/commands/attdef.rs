@@ -10,6 +10,8 @@ use crate::ui::window::attdef_dialog::{
     tag_error, AttdefDialogMsg, AttdefDialogState, AttdefEditState,
 };
 use iced::Task;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -264,11 +266,11 @@ impl OpenCADStudio {
                 attdef::session().editor_value = None;
                 self.tabs[i].active_cmd = Some(Box::new(attdef::AttdefValueCommand));
                 let pos = self.tabs[i].scene.view_state.camera.borrow().target;
-                return self.apply_cmd_result(crate::command::CmdResult::SuspendForMTextInput {
+                return self.apply_cmd_result(crate::command::CmdResult::Request(HostRequest::SuspendForMTextInput {
                     pos,
                     initial,
                     height,
-                });
+                }));
             }
             _ => {}
         }
@@ -338,7 +340,7 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd =
                     Some(Box::new(AttdefPlaceCommand::new(spec.clone(), drawing)));
                 attdef::remember(drawing, &spec, &entity);
-                return self.apply_cmd_result(crate::command::CmdResult::CommitAndExit(entity));
+                return self.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(entity)));
             }
         }
         let plane = if self.tabs[i].editing_model_space() {

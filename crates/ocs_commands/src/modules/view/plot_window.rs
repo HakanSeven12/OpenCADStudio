@@ -7,6 +7,7 @@ use crate::command::{CadCommand, CmdResult};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 pub struct PlotWindowCommand {
     p1: Option<DVec3>,
@@ -45,7 +46,7 @@ impl CadCommand for PlotWindowCommand {
                 self.p1 = Some(pt);
                 CmdResult::NeedPoint
             }
-            Some(p1) => CmdResult::SetPlotWindow { p1, p2: pt },
+            Some(p1) => CmdResult::Edit(DocumentEdit::SetPlotWindow { p1, p2: pt }),
         }
     }
 

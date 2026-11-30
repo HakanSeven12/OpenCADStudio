@@ -12,6 +12,7 @@ use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::centerline::{
     center_measure_is_relative, resolve_center_measure, CenterLineSettings,
 };
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
 
@@ -117,7 +118,7 @@ impl CadCommand for DimCenterCommand {
         match self.picked.as_ref().and_then(Self::center_radius) {
             Some((center, radius, x, y)) => {
                 let lines = Self::build_cross(center, radius, x, y);
-                CmdResult::ReplaceMany(vec![], lines)
+                CmdResult::Edit(DocumentEdit::ReplaceMany(vec![], lines))
             }
             // Picked something that is not a circle or arc — keep prompting.
             None => CmdResult::NeedPoint,
@@ -263,7 +264,7 @@ impl CadCommand for CenterMarkCommand {
         else {
             return CmdResult::ReportError(crate::tr!("center-cmd", "mark-invalid"));
         };
-        CmdResult::CommitEntity(self.build_mark(source, center, radius, x, y))
+        CmdResult::Edit(DocumentEdit::CommitEntity(self.build_mark(source, center, radius, x, y)))
     }
 
     fn on_point(&mut self, _point: DVec3) -> CmdResult {
@@ -363,11 +364,11 @@ impl CadCommand for CenterReassociateCommand {
             if !valid {
                 return CmdResult::ReportError(crate::tr!("center-cmd", "mark-invalid"));
             }
-            return CmdResult::ReassociateCenterMark {
+            return CmdResult::Edit(DocumentEdit::ReassociateCenterMark {
                 target,
                 source: handle,
                 point,
-            };
+            });
         }
         let valid = picked
             .as_ref()
@@ -383,11 +384,11 @@ impl CadCommand for CenterReassociateCommand {
         if first.0 == handle {
             return CmdResult::ReportError(crate::tr!("center-cmd", "line-same"));
         }
-        CmdResult::ReassociateCenterLine {
+        CmdResult::Edit(DocumentEdit::ReassociateCenterLine {
             target,
             first,
             second: (handle, point),
-        }
+        })
     }
     fn on_point(&mut self, _point: DVec3) -> CmdResult {
         CmdResult::NeedPoint

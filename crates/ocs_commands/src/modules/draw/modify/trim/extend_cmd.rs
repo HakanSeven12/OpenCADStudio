@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 // ExtendCommand
 // ══════════════════════════════════════════════════════════════════════════
@@ -112,7 +113,7 @@ impl ExtendCommand {
             return CmdResult::NeedPoint;
         }
         self.pending = replacements.clone();
-        CmdResult::ReplaceManyContinue(replacements)
+        CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))
     }
 }
 
@@ -267,7 +268,7 @@ impl CadCommand for ExtendCommand {
                 if let Some(new_entities) = new_entities {
                     // Same snapshot bookkeeping as TRIM.
                     self.pending = vec![(handle, new_entities.clone())];
-                    CmdResult::ReplaceEntity(handle, new_entities)
+                    CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities))
                 } else {
                     CmdResult::NeedPoint
                 }
@@ -692,7 +693,7 @@ impl crate::command::DragSelection for ExtendCommand {
                     return Some(CmdResult::NeedPoint);
                 }
                 self.pending = replacements.clone();
-                Some(CmdResult::ReplaceManyContinue(replacements))
+                Some(CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)))
             }
             _ => None,
         }

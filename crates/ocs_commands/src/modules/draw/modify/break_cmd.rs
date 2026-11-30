@@ -19,6 +19,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
 
@@ -263,7 +264,7 @@ fn break_spline(spl: &SplineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
     result
 }
 
-// ── CadCommand (simplified — break logic via CmdResult::BreakEntity) ───────
+// ── CadCommand (simplified — break logic via CmdResult::Edit(DocumentEdit::BreakEntity)) ───────
 
 /// Thin wrapper for commands.rs to register the break command using the
 /// BreakEntity CmdResult variant added below.
@@ -325,11 +326,11 @@ impl CadCommand for BreakInteractiveCommand {
                 self.p1 = None;
                 Some(CmdResult::NeedPoint)
             }
-            "@" => self.p1.map(|point| CmdResult::BreakEntity {
+            "@" => self.p1.map(|point| CmdResult::Edit(DocumentEdit::BreakEntity {
                 handle,
                 p1: point,
                 p2: point,
-            }),
+            })),
             _ => None,
         }
     }
@@ -355,7 +356,7 @@ impl CadCommand for BreakInteractiveCommand {
                 return CmdResult::NeedPoint;
             }
         };
-        CmdResult::BreakEntity { handle, p1, p2: pt }
+        CmdResult::Edit(DocumentEdit::BreakEntity { handle, p1, p2: pt })
     }
 
     fn on_enter(&mut self) -> CmdResult {
@@ -416,11 +417,11 @@ impl CadCommand for BreakAtPointCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.target {
-            Some(handle) => CmdResult::BreakEntity {
+            Some(handle) => CmdResult::Edit(DocumentEdit::BreakEntity {
                 handle,
                 p1: pt,
                 p2: pt,
-            },
+            }),
             None => CmdResult::Cancel,
         }
     }
@@ -463,7 +464,7 @@ mod tests {
         ));
         assert!(matches!(
             command.on_text_input("@"),
-            Some(CmdResult::BreakEntity { handle: result, p1, p2 })
+            Some(CmdResult::Edit(DocumentEdit::BreakEntity { handle: result, p1, p2 }))
                 if result == handle && p1 == replacement && p2 == replacement
         ));
     }

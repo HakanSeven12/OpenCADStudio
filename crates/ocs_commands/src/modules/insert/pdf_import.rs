@@ -31,6 +31,8 @@ use crate::scene::model::wire_model::WireModel;
 pub use crate::command::requests::{
     ImportArea, PdfFileImport, PdfImportRequest, PdfPromptRead, UnderlayMode,
 };
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 /// Which layers imported objects go to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,7 +208,7 @@ impl CadCommand for PdfImportPointCommand {
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         self.import.insertion = pt;
-        CmdResult::PdfImportFile(self.import.clone())
+        CmdResult::Edit(DocumentEdit::PdfImportFile(self.import.clone()))
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
@@ -366,7 +368,7 @@ impl PdfImportCommand {
         let path = prompt_file_path(typed);
         self.step = Step::Reading;
         self.reading = Some((path.clone(), text.to_string()));
-        CmdResult::ReadPdfForImport(path)
+        CmdResult::Request(HostRequest::ReadPdfForImport(path))
     }
 
     /// The command goes on with what the read of the file named at the
@@ -374,13 +376,13 @@ impl PdfImportCommand {
     fn take_read(&mut self, path: &str, input: &str, read: PdfPromptRead) -> CmdResult {
         match read {
             PdfPromptRead::Error(error) => CmdResult::ReportError(error),
-            PdfPromptRead::Password { stage, remembered } => CmdResult::PdfPassword {
+            PdfPromptRead::Password { stage, remembered } => CmdResult::Request(HostRequest::PdfPassword {
                 path: path.to_string(),
                 input: input.to_string(),
                 stage,
                 remembered,
                 attach: false,
-            },
+            }),
             PdfPromptRead::Pages { pages, notice } => {
                 self.pages = pages;
                 self.file.path = path.to_string();
@@ -450,7 +452,7 @@ impl PdfImportCommand {
 
     fn rotation(&mut self, radians: f64) -> CmdResult {
         self.file.rotation = radians;
-        CmdResult::PdfImportFile(self.file.clone())
+        CmdResult::Edit(DocumentEdit::PdfImportFile(self.file.clone()))
     }
 
     fn area_choice(&mut self, text: &str) -> CmdResult {
@@ -465,7 +467,7 @@ impl PdfImportCommand {
                 self.step = Step::Polygon;
                 CmdResult::NeedPoint
             }
-            "S" | "SETTINGS" => CmdResult::OpenPdfImportSettings,
+            "S" | "SETTINGS" => CmdResult::Request(HostRequest::OpenPdfImportSettings),
             _ => CmdResult::ReportError("Invalid option keyword.".to_string()),
         }
     }
@@ -477,11 +479,11 @@ impl PdfImportCommand {
             "D" | "DETACH" => UnderlayMode::Detach,
             _ => return CmdResult::ReportError("Invalid option keyword.".to_string()),
         };
-        CmdResult::PdfImport(PdfImportRequest {
+        CmdResult::Edit(DocumentEdit::PdfImport(PdfImportRequest {
             underlay: self.handle,
             area: self.area.clone(),
             mode,
-        })
+        }))
     }
 }
 

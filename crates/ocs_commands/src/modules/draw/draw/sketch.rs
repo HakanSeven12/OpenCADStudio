@@ -10,6 +10,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 const MIN_INCREMENT: f64 = 1.0e-9;
 
@@ -442,7 +443,7 @@ impl CadCommand for SketchCommand {
         if entities.is_empty() {
             CmdResult::Cancel
         } else {
-            CmdResult::CommitEntitiesAndExit(entities)
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities))
         }
     }
 
@@ -520,7 +521,7 @@ impl CadCommand for SketchCommand {
                         if entities.is_empty() {
                             CmdResult::NeedPoint
                         } else {
-                            CmdResult::CommitEntities(entities)
+                            CmdResult::Edit(DocumentEdit::CommitEntities(entities))
                         }
                     }
                     "E" | "ERASE" => {
@@ -538,7 +539,7 @@ impl CadCommand for SketchCommand {
                         if entities.is_empty() {
                             CmdResult::Cancel
                         } else {
-                            CmdResult::CommitEntitiesAndExit(entities)
+                            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities))
                         }
                     }
                     "Q" | "QUIT" => {

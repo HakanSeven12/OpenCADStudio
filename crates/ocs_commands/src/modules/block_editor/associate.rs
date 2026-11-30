@@ -2,6 +2,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, PointPickConte
 use crate::scene::block_actions::{self as actions, Kind, Parameter, XyKeyPoint};
 use document::{Document, Handle};
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BASSOCIATE"]
@@ -59,14 +60,14 @@ impl AssociateCommand {
     }
     fn finish(&self, key_point: Option<XyKeyPoint>) -> CmdResult {
         let action = &self.candidates[self.action.unwrap()];
-        CmdResult::AssociateBlockAction {
+        CmdResult::Edit(DocumentEdit::AssociateBlockAction {
             document: self.document,
             definition: self.definition,
             action: action.handle,
             expected: Box::new(action.expected.clone()),
             parameter: self.parameters[self.parameter.unwrap()].handle,
             key_point,
-        }
+        })
     }
     fn choose_parameter(&mut self, index: usize, clicked_key: Option<XyKeyPoint>) -> CmdResult {
         self.parameter = Some(index);

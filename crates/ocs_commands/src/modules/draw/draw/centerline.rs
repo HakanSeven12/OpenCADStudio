@@ -8,6 +8,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::centerline::{construct_line, picked_source, CenterLineSettings};
+use crate::command::result::DocumentEdit;
 
 #[allow(dead_code)]
 pub fn tool() -> ToolDef {
@@ -255,7 +256,7 @@ impl CadCommand for CenterLineCommand {
             return CmdResult::ReportError(crate::tr!("center-cmd", "line-same"));
         };
         association.write(&mut line.common.extended_data);
-        CmdResult::CommitAndExit(EntityType::Line(line))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Line(line)))
     }
 
     fn on_point(&mut self, _point: DVec3) -> CmdResult {

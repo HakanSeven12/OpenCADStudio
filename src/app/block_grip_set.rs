@@ -1,6 +1,7 @@
 use super::{Message, OpenCADStudio};
 use crate::command::{CadCommand, CmdResult};
 use iced::Task;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(in crate::app) fn start_block_grip_set(&mut self) -> Task<Message> {
@@ -125,22 +126,22 @@ impl OpenCADStudio {
         else {
             return Task::none();
         };
-        self.set_block_parameter_grips(CmdResult::SetBlockParameterGrips {
+        self.set_block_parameter_grips(CmdResult::Edit(DocumentEdit::SetBlockParameterGrips {
             document: tab.id,
             definition,
             parameter,
             expected,
             count: Some(count),
-        })
+        }))
     }
     pub(super) fn set_block_parameter_grips(&mut self, result: CmdResult) -> Task<Message> {
-        let CmdResult::SetBlockParameterGrips {
+        let CmdResult::Edit(DocumentEdit::SetBlockParameterGrips {
             document,
             definition,
             parameter,
             expected,
             count,
-        } = result
+        }) = result
         else {
             unreachable!()
         };

@@ -7,6 +7,7 @@ use document::entities::ExtendedEntityData;
 use document::{EntityType, Handle};
 use glam::{DVec2, DVec3};
 use std::collections::VecDeque;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -685,7 +686,7 @@ impl CadCommand for SurfacePointCommand {
                     CmdResult::ReportMessage(line) => Some(line),
                     _ => None,
                 };
-                Some(CmdResult::AddCogoPoint { position: at, description: d, elevation: Some(z), echo: false, then })
+                Some(CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation: Some(z), echo: false, then }))
             }
         }
     }

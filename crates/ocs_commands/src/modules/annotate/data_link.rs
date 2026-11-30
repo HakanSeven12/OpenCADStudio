@@ -7,6 +7,7 @@ use crate::t;
 use document::entities::Table;
 use document::EntityType;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/data_link.svg"));
 
@@ -235,10 +236,10 @@ impl CadCommand for DataLinkPlaceCommand {
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         let point = self.plane.to_local(point);
         self.table.insertion_point = document::types::Vector3::new(point.x, point.y, point.z);
-        CmdResult::CommitAndExit(
+        CmdResult::Edit(DocumentEdit::CommitAndExit(
             self.plane
                 .place_entity(EntityType::Table(Box::new(self.table.clone()))),
-        )
+        ))
     }
 
     fn on_enter(&mut self) -> CmdResult {

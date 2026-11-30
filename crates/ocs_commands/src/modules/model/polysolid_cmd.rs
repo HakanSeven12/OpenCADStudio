@@ -11,6 +11,7 @@ use crate::scene::model::solid_model;
 use crate::scene::model::sweep_model::{self, PolysolidJustification};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy)]
 struct Defaults {
@@ -148,12 +149,12 @@ impl PolysolidCommand {
         let mut entity = Solid3D::new();
         entity.set_sat_document(&document);
         entity.wires = solid_model::edge_wires(&solid);
-        CmdResult::CommitSolid {
+        CmdResult::Edit(DocumentEdit::CommitSolid {
             entity: EntityType::Solid3D(entity),
             solid: Box::new(solid),
             history,
             erase_source,
-        }
+        })
     }
 
     fn finish(&self, closed: bool) -> CmdResult {

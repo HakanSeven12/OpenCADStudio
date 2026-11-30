@@ -4,6 +4,7 @@ use ocs_geom::space::Plane;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, SelectionEntity, WorkingPlane};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy)]
 enum PlaneKind {
@@ -82,11 +83,11 @@ impl SliceCommand {
         let Step::Side(plane) = self.step else {
             return CmdResult::NeedPoint;
         };
-        CmdResult::SliceEntities {
+        CmdResult::Edit(DocumentEdit::SliceEntities {
             targets: std::mem::take(&mut self.targets),
             plane,
             keep_point,
-        }
+        })
     }
 
     fn picked_plane(&self) -> Option<Plane> {
@@ -109,11 +110,11 @@ impl SliceCommand {
         let Some(cutter) = self.surface_tool.take() else {
             return CmdResult::NeedPoint;
         };
-        CmdResult::SliceSurfaceEntities {
+        CmdResult::Edit(DocumentEdit::SliceSurfaceEntities {
             targets: std::mem::take(&mut self.targets),
             cutter: Box::new(cutter),
             keep_point,
-        }
+        })
     }
 
     fn plane_at(&self, point: DVec3, kind: PlaneKind) -> Option<Plane> {

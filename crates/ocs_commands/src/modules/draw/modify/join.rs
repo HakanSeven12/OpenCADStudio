@@ -15,6 +15,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 // ── Command ────────────────────────────────────────────────────────────────
 
@@ -107,10 +108,10 @@ impl CadCommand for JoinCommand {
                 circle.normal = arc.normal;
                 circle.radius = arc.radius;
                 circle.thickness = arc.thickness;
-                return Some(CmdResult::ReplaceMany(
+                return Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
                     vec![(*handle, vec![EntityType::Circle(circle)])],
                     Vec::new(),
-                ));
+                )));
             }
         }
         None
@@ -186,16 +187,16 @@ impl CadCommand for JoinCommand {
                     self.handles.clear();
                     CmdResult::NeedPoint
                 }
-                _ => CmdResult::JoinEntities(std::mem::take(&mut self.handles)),
+                _ => CmdResult::Edit(DocumentEdit::JoinEntities(std::mem::take(&mut self.handles))),
             };
         };
         if self.handles.is_empty() {
             return CmdResult::Cancel;
         }
-        CmdResult::JoinToSource {
+        CmdResult::Edit(DocumentEdit::JoinToSource {
             source: *source,
             handles: self.handles.clone(),
-        }
+        })
     }
 }
 
@@ -1021,7 +1022,7 @@ mod join_tests {
         let mut command = JoinCommand::new().with_source(handle, EntityType::Arc(arc));
         assert!(command.input_kind().wants_text());
         assert!(command.point_step_accepts_keywords());
-        let Some(CmdResult::ReplaceMany(mut replacements, _)) = command.on_text_input("Close")
+        let Some(CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _))) = command.on_text_input("Close")
         else {
             panic!("expected the arc to close");
         };

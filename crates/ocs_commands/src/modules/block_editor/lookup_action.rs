@@ -2,6 +2,7 @@
 use crate::command::{CadCommand, CmdResult, InputKind, PointPickContext};
 use document::Handle;
 use glam::DVec3;
+use crate::command::result::HostRequest;
 
 #[derive(Clone, Debug)]
 pub struct Candidate {
@@ -25,11 +26,11 @@ impl LookupActionCommand {
         }
     }
     fn choose(&self, candidate: &Candidate) -> CmdResult {
-        CmdResult::OpenBlockLookupTable {
+        CmdResult::Request(HostRequest::OpenBlockLookupTable {
             document: self.document,
             definition: self.definition,
             name: candidate.name.clone(),
-        }
+        })
     }
 }
 impl CadCommand for LookupActionCommand {
@@ -184,7 +185,7 @@ mod tests {
         assert!(
             matches!(
                 pick,
-                CmdResult::OpenBlockLookupTable { ref name, .. } if name == "Front"
+                CmdResult::Request(HostRequest::OpenBlockLookupTable { ref name, .. }) if name == "Front"
             ),
             "the grip behind the eye does not shadow the one in front"
         );
@@ -198,7 +199,7 @@ mod tests {
         let near_second = command.on_point(DVec3::new(0.8, 0.8, 0.));
         assert!(matches!(
             near_second,
-            CmdResult::OpenBlockLookupTable { ref name, .. } if name == "Lookup2"
+            CmdResult::Request(HostRequest::OpenBlockLookupTable { ref name, .. }) if name == "Lookup2"
         ));
     }
 
@@ -219,7 +220,7 @@ mod tests {
         assert!(
             matches!(
                 after_refusal,
-                CmdResult::OpenBlockLookupTable { ref name, .. } if name == "Lookup2"
+                CmdResult::Request(HostRequest::OpenBlockLookupTable { ref name, .. }) if name == "Lookup2"
             ),
             "a refused pick does not discard the candidates"
         );

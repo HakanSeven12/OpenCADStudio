@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::HostRequest;
 
 /// XDATA application name marking a wipeout as a text mask and naming the text
 /// object it belongs to.
@@ -1321,7 +1322,7 @@ impl OpenCADStudio {
                     "TXT2MTXT",
                     "_TXT2MTXTSEL",
                     "Select objects or [SEttings]:",
-                    || crate::command::CmdResult::OpenTxt2MtxtSettings,
+                    || crate::command::CmdResult::Request(HostRequest::OpenTxt2MtxtSettings),
                 );
                 self.command_line.push_info(&command.prompt());
                 self.command_line.set_step_options(command.options());

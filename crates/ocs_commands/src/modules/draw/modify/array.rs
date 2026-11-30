@@ -330,7 +330,7 @@ impl CadCommand for ArrayRectCommand {
                     crate::entities::common::parse_typed_length(t).unwrap_or(self.default_col_sp)
                 };
                 if self.associative && world_plane(self.plane) {
-                    return Some(CmdResult::AssocArray {
+                    return Some(CmdResult::Edit(DocumentEdit::AssocArray {
                         handles: self.handles.clone(),
                         base_point: self.base_point,
                         spec: crate::scene::assoc_array::AssocArraySpec::Rectangular {
@@ -339,12 +339,12 @@ impl CadCommand for ArrayRectCommand {
                             column_spacing: col_sp,
                             row_spacing: row_sp,
                         },
-                    });
+                    }));
                 }
-                Some(CmdResult::BatchCopy(
+                Some(CmdResult::Edit(DocumentEdit::BatchCopy(
                     self.handles.clone(),
                     Self::build_transforms(rows, cols, row_sp, col_sp, self.plane),
-                ))
+                )))
             }
         }
     }
@@ -521,7 +521,7 @@ impl CadCommand for ArrayPolarCommand {
                     v
                 };
                 if self.associative && world_plane(self.plane) {
-                    return Some(CmdResult::AssocArray {
+                    return Some(CmdResult::Edit(DocumentEdit::AssocArray {
                         handles: self.handles.clone(),
                         base_point: None,
                         spec: crate::scene::assoc_array::AssocArraySpec::Polar {
@@ -529,7 +529,7 @@ impl CadCommand for ArrayPolarCommand {
                             items: count,
                             fill_angle: total_deg.to_radians(),
                         },
-                    });
+                    }));
                 }
                 let step_rad = total_deg.to_radians() / count as f64;
                 let transforms = (1..count)
@@ -539,7 +539,7 @@ impl CadCommand for ArrayPolarCommand {
                         angle_rad: step_rad * n as f64,
                     })
                     .collect();
-                Some(CmdResult::BatchCopy(self.handles.clone(), transforms))
+                Some(CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), transforms)))
             }
             _ => None,
         }
@@ -619,6 +619,7 @@ use document::EntityType;
 use std::f64::consts::PI as FPI;
 use std::f64::consts::TAU as FTAU;
 pub use crate::scene::assoc_array::{array_items_within_limit, MAX_ARRAY_ITEMS};
+use crate::command::result::DocumentEdit;
 
 // ── Path geometry helpers ──────────────────────────────────────────────────
 
@@ -712,7 +713,7 @@ impl ArrayPathCommand {
         items: u32,
         spacing: f64,
     ) -> Option<CmdResult> {
-        (self.associative && world_plane(self.plane)).then(|| CmdResult::AssocArray {
+        (self.associative && world_plane(self.plane)).then(|| CmdResult::Edit(DocumentEdit::AssocArray {
             handles: self.handles.clone(),
             base_point: None,
             spec: crate::scene::assoc_array::AssocArraySpec::Path {
@@ -722,7 +723,7 @@ impl ArrayPathCommand {
                 divide: !self.measure,
                 reversed: self.picked_end(path_entity),
             },
-        })
+        }))
     }
 
     /// The step after the path is known, by the current method.
@@ -803,7 +804,7 @@ impl ArrayPathCommand {
         if transforms.is_empty() {
             return CmdResult::Cancel;
         }
-        CmdResult::BatchCopy(self.handles.clone(), transforms)
+        CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), transforms))
     }
 
     /// The preview points of the current step.
@@ -1429,7 +1430,7 @@ impl CadCommand for Array3DCommand {
                     t.parse().unwrap_or(1.0)
                 };
                 let transforms = Self::build_transforms(rows, cols, levels, row_sp, col_sp, v);
-                Some(CmdResult::BatchCopy(self.handles.clone(), transforms))
+                Some(CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), transforms)))
             }
         }
     }
@@ -1534,7 +1535,7 @@ mod default_grid_tests {
             assert!(cmd.on_text_input("").is_none());
         }
         match cmd.on_enter() {
-            CmdResult::AssocArray {
+            CmdResult::Edit(DocumentEdit::AssocArray {
                 spec:
                     AssocArraySpec::Rectangular {
                         columns,
@@ -1543,7 +1544,7 @@ mod default_grid_tests {
                         row_spacing,
                     },
                 ..
-            } => (columns, rows, column_spacing, row_spacing),
+            }) => (columns, rows, column_spacing, row_spacing),
             _ => panic!("accepting every default builds the array"),
         }
     }

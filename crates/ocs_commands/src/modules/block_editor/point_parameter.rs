@@ -4,6 +4,7 @@ use crate::scene::WireModel;
 use document::Handle;
 use glam::DVec3;
 pub use crate::command::requests::PointParameterOptions as Options;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asking {
@@ -188,13 +189,13 @@ impl CadCommand for PointParameterCommand {
             );
         }
         if let Some(location) = self.location {
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 document_id: self.document_id,
                 definition: self.definition,
                 location,
                 label: point,
                 options: self.options.clone(),
-            }
+            })
         } else {
             self.location = Some(point);
             CmdResult::NeedPoint
@@ -233,7 +234,7 @@ mod tests {
 
     fn placed(result: CmdResult) -> CmdResult {
         match result {
-            CmdResult::PlaceBlockPointParameter { .. } => result,
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter { .. }) => result,
             _ => panic!("expected a placement"),
         }
     }
@@ -274,13 +275,13 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options {
                     chain: Some(true),
                     ..
                 },
                 ..
-            }
+            })
         ));
     }
 
@@ -294,10 +295,10 @@ mod tests {
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options { chain: None, .. },
                 ..
-            }
+            })
         ));
     }
 
@@ -315,10 +316,10 @@ mod tests {
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options { palette: None, .. },
                 ..
-            }
+            })
         ));
     }
 
@@ -335,13 +336,13 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options {
                     palette: Some(false),
                     ..
                 },
                 ..
-            }
+            })
         ));
     }
 
@@ -402,10 +403,10 @@ mod tests {
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options { chain: None, .. },
                 ..
-            }
+            })
         ));
     }
 
@@ -430,14 +431,14 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options {
                     chain: Some(true),
                     palette: Some(false),
                     ..
                 },
                 ..
-            }
+            })
         ));
     }
 
@@ -459,10 +460,10 @@ mod tests {
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options { palette: None, .. },
                 ..
-            }
+            })
         ));
     }
 
@@ -497,13 +498,13 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options {
                     name: Some(ref name),
                     ..
                 },
                 ..
-            } if name == "Pt9"
+            }) if name == "Pt9"
         ));
     }
 
@@ -517,10 +518,10 @@ mod tests {
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options { name: None, .. },
                 ..
-            }
+            })
         ));
     }
 
@@ -537,10 +538,10 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options { label: None, .. },
                 ..
-            }
+            })
         ));
     }
 
@@ -561,13 +562,13 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options {
                     label: Some(ref label),
                     ..
                 },
                 ..
-            } if label == "Pin9"
+            }) if label == "Pin9"
         ));
     }
 
@@ -585,13 +586,13 @@ mod tests {
         ));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options {
                     description: Some(ref description),
                     ..
                 },
                 ..
-            } if description == "audit note"
+            }) if description == "audit note"
         ));
     }
 
@@ -605,13 +606,13 @@ mod tests {
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options {
                     description: None,
                     ..
                 },
                 ..
-            }
+            })
         ));
     }
 
@@ -649,10 +650,10 @@ mod tests {
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(
             place(&mut command),
-            CmdResult::PlaceBlockPointParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 options: Options { name: None, .. },
                 ..
-            }
+            })
         ));
     }
 }

@@ -16,6 +16,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 #[allow(dead_code)]
 pub fn tool() -> ToolDef {
@@ -159,10 +160,10 @@ impl SplineditCommand {
             );
         };
         if self.delete_source {
-            CmdResult::ReplaceMany(vec![(self.handle, vec![entity])], Vec::new())
+            CmdResult::Edit(DocumentEdit::ReplaceMany(vec![(self.handle, vec![entity])], Vec::new()))
         } else {
             entity.common_mut().handle = document::Handle::NULL;
-            CmdResult::ReplaceMany(Vec::new(), vec![entity])
+            CmdResult::Edit(DocumentEdit::ReplaceMany(Vec::new(), vec![entity]))
         }
     }
 
@@ -319,7 +320,7 @@ impl SplineditCommand {
 
     fn replace(&mut self, spline: document::entities::Spline) -> CmdResult {
         self.pending = Some(spline.clone());
-        CmdResult::ReplaceManyContinue(vec![(self.handle, vec![EntityType::Spline(spline)])])
+        CmdResult::Edit(DocumentEdit::ReplaceManyContinue(vec![(self.handle, vec![EntityType::Spline(spline)])]))
     }
 
     fn finish_join(&mut self) -> CmdResult {
@@ -345,7 +346,7 @@ impl SplineditCommand {
         replacements.extend(consumed.into_iter().map(|handle| (handle, Vec::new())));
         // The host stores one document snapshot, including every consumed curve.
         // The existing command-local Undo restores that snapshot and the source cache.
-        CmdResult::ReplaceManyContinue(replacements)
+        CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))
     }
 
     fn refined(
@@ -855,7 +856,7 @@ impl CadCommand for SplineditCommand {
                 }
                 points.insert(index, Vector3::new(point.x, point.y, point.z));
                 let result = self.replace_fit_points(points);
-                if matches!(&result, CmdResult::ReplaceManyContinue(_)) {
+                if matches!(&result, CmdResult::Edit(DocumentEdit::ReplaceManyContinue(_))) {
                     self.step = Step::FitAddNew {
                         index: index + 1,
                         first: false,
@@ -1175,7 +1176,7 @@ mod tests {
     }
 
     fn replacement(result: CmdResult) -> Spline {
-        let CmdResult::ReplaceManyContinue(mut replacements) = result else {
+        let CmdResult::Edit(DocumentEdit::ReplaceManyContinue(mut replacements)) = result else {
             panic!("expected a continuing replacement");
         };
         let Some(EntityType::Spline(spline)) = replacements[0].1.pop() else {
@@ -1343,7 +1344,7 @@ mod tests {
         let mut command = SplineditCommand::new().with_delete_source(false);
         command.inject_picked_entity(EntityType::Spline(spline));
         command.on_entity_pick(handle, DVec3::ZERO);
-        let CmdResult::ReplaceMany(replacements, additions) = command.convert_polyline(10) else {
+        let CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) = command.convert_polyline(10) else {
             panic!("expected a polyline conversion");
         };
         assert!(replacements.is_empty());
@@ -1367,7 +1368,7 @@ mod tests {
             3,
         );
         let mut command = selected_command(spline);
-        let CmdResult::ReplaceMany(replacements, additions) = command.convert_polyline(10) else {
+        let CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) = command.convert_polyline(10) else {
             panic!("expected a polyline conversion");
         };
         assert!(additions.is_empty());
@@ -1405,7 +1406,7 @@ mod tests {
             Some(CmdResult::ReportError(_))
         ));
         assert!(matches!(command.step, Step::PolylinePrecision));
-        let CmdResult::ReplaceMany(replacements, _) = command.on_enter() else {
+        let CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, _)) = command.on_enter() else {
             panic!("expected the default conversion");
         };
         let [(_, entities)] = replacements.as_slice() else {

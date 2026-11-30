@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn table_scaling_interactive_preview_matches_commit_at_distant_bases() {
@@ -20,7 +21,7 @@ fn table_scaling_interactive_preview_matches_commit_at_distant_bases() {
         let cursor = base + DVec3::new(0.25, 0.0, 0.0);
         let preview = command.on_preview_wires(cursor);
         let result = command.on_point(cursor);
-        let CmdResult::TransformSelected(_, EntityTransform::Scale { center, factor }) = result
+        let CmdResult::Edit(DocumentEdit::TransformSelected(_, EntityTransform::Scale { center, factor })) = result
         else {
             panic!("scale transform");
         };
@@ -71,7 +72,7 @@ fn picked_factor(source: WireModel, base: DVec3, offset: DVec3) -> f64 {
     let cursor = base + offset;
     let live = command.dynamic_input().and_then(|c| c.dyn_live_value(cursor)).expect("live factor");
     let preview = command.on_preview_wires(cursor);
-    let CmdResult::TransformSelected(_, EntityTransform::Scale { center, factor }) =
+    let CmdResult::Edit(DocumentEdit::TransformSelected(_, EntityTransform::Scale { center, factor })) =
         command.on_point(cursor)
     else {
         panic!("scale transform");
@@ -125,7 +126,7 @@ fn a_selection_without_extent_keeps_the_plain_distance() {
     let dot = WireModel::solid("dot".into(), vec![[5.0, 5.0, 0.0]], WireModel::CYAN, false);
     let mut command = ScaleCommand::new(vec![], vec![dot]);
     command.on_point(base);
-    let CmdResult::TransformSelected(_, EntityTransform::Scale { factor, .. }) =
+    let CmdResult::Edit(DocumentEdit::TransformSelected(_, EntityTransform::Scale { factor, .. })) =
         command.on_point(base + DVec3::new(3.0, 0.0, 0.0))
     else {
         panic!("scale transform");
@@ -153,7 +154,7 @@ fn typed_factors_and_reference_do_not_depend_on_scale_pick_mode() {
         pick_mode(mode);
         let mut command = ScaleCommand::new(vec![], vec![rectangle(base, 8.0, 5.0)]);
         command.on_point(base);
-        let Some(CmdResult::TransformSelected(_, EntityTransform::Scale { factor, .. })) =
+        let Some(CmdResult::Edit(DocumentEdit::TransformSelected(_, EntityTransform::Scale { factor, .. }))) =
             command.on_text_input("3")
         else {
             panic!("typed factor, mode {mode}");
@@ -164,7 +165,7 @@ fn typed_factors_and_reference_do_not_depend_on_scale_pick_mode() {
         command.on_point(base);
         command.on_text_input("R");
         command.on_text_input("2");
-        let CmdResult::TransformSelected(_, EntityTransform::Scale { factor, .. }) =
+        let CmdResult::Edit(DocumentEdit::TransformSelected(_, EntityTransform::Scale { factor, .. })) =
             command.on_point(base + DVec3::new(5.0, 0.0, 0.0))
         else {
             panic!("reference, mode {mode}");

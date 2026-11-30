@@ -13,6 +13,7 @@ use glam::DVec3;
 pub use crate::entities::dimension::build::linear::{
     dim_line_endpoints, linear_dimension_entity, linear_text_pos,
 };
+use crate::command::result::DocumentEdit;
 
 /// Select the measured axis from where the dimension line clears the points.
 pub fn measure_axis(first: DVec3, second: DVec3, def: DVec3) -> DVec3 {
@@ -213,12 +214,12 @@ impl CadCommand for LinearDimensionCommand {
             }
             Step::DimensionLine { first, second } => {
                 let entity = self.build_dimension(first, second, pt);
-                CmdResult::CommitDimension {
+                CmdResult::Edit(DocumentEdit::CommitDimension {
                     entity,
                     association: DimensionAssociationInput::Infer(self.source_handle),
                     preserve_base_style: false,
                     continue_command: false,
-                }
+                })
             }
         }
     }

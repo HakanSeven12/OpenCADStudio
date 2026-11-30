@@ -11,6 +11,7 @@ use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 #[allow(dead_code)]
 pub fn tool() -> ToolDef {
@@ -69,9 +70,9 @@ impl CadCommand for PointCommand {
             ..Default::default()
         };
         if self.multiple {
-            CmdResult::CommitEntity(EntityType::Point(p))
+            CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Point(p)))
         } else {
-            CmdResult::CommitAndExit(EntityType::Point(p))
+            CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Point(p)))
         }
     }
 

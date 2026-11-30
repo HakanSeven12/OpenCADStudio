@@ -12,6 +12,7 @@ use iced::Task;
 use std::borrow::Cow;
 use crate::app::update::qselect::QSelectMsg;
 pub use crate::ui::messages::{FilterMsg, FilterRowEdit};
+use crate::command::result::HostRequest;
 
 /// An Import reader: the saved filters of a file (name, filter).
 #[cfg(not(target_arch = "wasm32"))]
@@ -163,21 +164,21 @@ impl ScopeWindowCommand {
             if picked {
                 state.scope = QSelectScope::CurrentSelection;
             }
-            return CmdResult::QSelectSample {
+            return CmdResult::Request(HostRequest::QSelectSample {
                 state,
                 tab_id: self.tab_id,
                 handle: None,
-            };
+            });
         }
         if let Some(mut state) = self.filter.take() {
             if picked {
                 state.scope = QSelectScope::CurrentSelection;
             }
-            return CmdResult::FilterSample {
+            return CmdResult::Request(HostRequest::FilterSample {
                 state,
                 tab_id: self.tab_id,
                 handle: None,
-            };
+            });
         }
         CmdResult::Cancel
     }
@@ -245,11 +246,11 @@ struct FilterSampleCommand {
 impl FilterSampleCommand {
     fn finish(&mut self, handle: Option<Handle>) -> crate::command::CmdResult {
         match self.state.take() {
-            Some(state) => crate::command::CmdResult::FilterSample {
+            Some(state) => crate::command::CmdResult::Request(HostRequest::FilterSample {
                 state,
                 tab_id: self.tab_id,
                 handle,
-            },
+            }),
             None => crate::command::CmdResult::Cancel,
         }
     }

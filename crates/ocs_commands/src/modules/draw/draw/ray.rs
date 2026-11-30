@@ -12,6 +12,7 @@ use document::EntityType;
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 const DISPLAY_EXTENT: f32 = 1_000_000.0;
 
@@ -71,7 +72,7 @@ impl CadCommand for RayCommand {
                 Vector3::new(dir_n.x, dir_n.y, dir_n.z),
             );
             // Repeated through points share the original start point.
-            CmdResult::CommitEntity(EntityType::Ray(ray))
+            CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Ray(ray)))
         } else {
             self.base = Some(pt);
             CmdResult::NeedPoint
@@ -290,7 +291,7 @@ impl CadCommand for XLineCommand {
                 self.mode = XLineMode::OffsetPick;
                 self.reference = None;
             }
-            return CmdResult::CommitEntity(EntityType::XLine(entity));
+            return CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::XLine(entity)));
         }
         match self.mode {
             XLineMode::Points | XLineMode::Bisect if self.base.is_none() => self.base = Some(pt),
@@ -532,12 +533,12 @@ mod tests {
         assert!(matches!(xline.on_point(base), CmdResult::NeedPoint));
 
         for through in [DVec3::new(3.0, 3.0, 4.0), DVec3::new(2.0, 5.0, 4.0)] {
-            let CmdResult::CommitEntity(EntityType::Ray(entity)) = ray.on_point(through) else {
+            let CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Ray(entity))) = ray.on_point(through) else {
                 panic!("ray was not committed");
             };
             assert_eq!(entity.base_point, Vector3::new(base.x, base.y, base.z));
 
-            let CmdResult::CommitEntity(EntityType::XLine(entity)) = xline.on_point(through) else {
+            let CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::XLine(entity))) = xline.on_point(through) else {
                 panic!("construction line was not committed");
             };
             assert_eq!(entity.base_point, Vector3::new(base.x, base.y, base.z));
@@ -558,7 +559,7 @@ mod tests {
             CmdResult::NeedPoint
         ));
 
-        let CmdResult::CommitEntity(EntityType::Ray(entity)) = ray.on_point(base + DVec3::X) else {
+        let CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Ray(entity))) = ray.on_point(base + DVec3::X) else {
             panic!("valid direction must commit a ray");
         };
         assert_eq!(entity.base_point, Vector3::new(base.x, base.y, base.z));
@@ -574,7 +575,7 @@ mod tests {
             horizontal.on_text_input("H"),
             Some(CmdResult::NeedPoint)
         ));
-        let CmdResult::CommitEntity(entity) = horizontal.on_point(DVec3::new(3.0, 4.0, 5.0)) else {
+        let CmdResult::Edit(DocumentEdit::CommitEntity(entity)) = horizontal.on_point(DVec3::new(3.0, 4.0, 5.0)) else {
             panic!("horizontal mode must commit immediately");
         };
         assert!(direction(entity).abs_diff_eq(plane.x, 1.0e-12));
@@ -590,7 +591,7 @@ mod tests {
             angle.on_point(plane.y * 2.0),
             CmdResult::NeedPoint
         ));
-        let CmdResult::CommitEntity(entity) = angle.on_point(DVec3::new(7.0, 8.0, 9.0)) else {
+        let CmdResult::Edit(DocumentEdit::CommitEntity(entity)) = angle.on_point(DVec3::new(7.0, 8.0, 9.0)) else {
             panic!("acquired angle must accept a through point");
         };
         assert!(direction(entity).abs_diff_eq(plane.y, 1.0e-12));
@@ -610,7 +611,7 @@ mod tests {
         assert!(matches!(command.on_point(DVec3::X), CmdResult::NeedPoint));
 
         for end in [DVec3::Y, -DVec3::Y] {
-            let CmdResult::CommitEntity(entity) = command.on_point(end) else {
+            let CmdResult::Edit(DocumentEdit::CommitEntity(entity)) = command.on_point(end) else {
                 panic!("valid bisector must commit");
             };
             let expected = (DVec3::X + end).normalize();
@@ -632,7 +633,7 @@ mod tests {
             command.on_text_input("BISECT");
             command.on_point(DVec3::ZERO);
             command.on_point(DVec3::X);
-            let CmdResult::CommitEntity(entity) = command.on_point(-DVec3::X) else {
+            let CmdResult::Edit(DocumentEdit::CommitEntity(entity)) = command.on_point(-DVec3::X) else {
                 panic!("opposite rays must have an oriented bisector");
             };
             assert!(direction(entity).abs_diff_eq(expected, 1.0e-12));
@@ -665,7 +666,7 @@ mod tests {
             command.on_entity_pick(document::Handle::new(1), DVec3::ZERO),
             CmdResult::NeedPoint
         ));
-        let CmdResult::CommitEntity(EntityType::XLine(entity)) = command.on_point(DVec3::Y) else {
+        let CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::XLine(entity))) = command.on_point(DVec3::Y) else {
             panic!("offset side must commit a construction line");
         };
         assert_eq!(entity.base_point, Vector3::new(0.0, 2.0, 0.0));

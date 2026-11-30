@@ -18,6 +18,8 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, InputKind, WorkingPlane};
 use crate::modules::IconKind;
 pub use crate::command::requests::{AttachOptions, PointCloudPlacement};
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/pc_attach.svg"));
 
@@ -100,7 +102,7 @@ impl PointCloudAttachCommand {
         // it says so and the command ends.
         self.path = path.clone();
         self.step = Step::Insertion;
-        CmdResult::ReadPointCloud(path)
+        CmdResult::Request(HostRequest::ReadPointCloud(path))
     }
 
     fn accept_insertion(&mut self, point: DVec3) -> CmdResult {
@@ -158,7 +160,7 @@ impl PointCloudAttachCommand {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let x = (self.plane.x * cos + self.plane.y * sin) * self.scale;
         let y = (self.plane.y * cos - self.plane.x * sin) * self.scale;
-        CmdResult::AttachPointCloud {
+        CmdResult::Edit(DocumentEdit::AttachPointCloud {
             placement: PointCloudPlacement {
                 path: self.path.clone(),
                 insertion: self.insertion,
@@ -166,7 +168,7 @@ impl PointCloudAttachCommand {
                 options: self.options.clone(),
             },
             message,
-        }
+        })
     }
 }
 

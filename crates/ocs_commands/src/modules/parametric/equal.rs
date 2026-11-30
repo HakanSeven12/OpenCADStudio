@@ -5,6 +5,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::scene::parametric_constraints::ParametricRef;
 
 use super::HorizontalConstraintCommand;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy)]
 enum Step {
@@ -110,12 +111,12 @@ impl EqualConstraintCommand {
     }
 
     fn finish(first: ParametricRef, others: Vec<ParametricRef>, multiple: bool) -> CmdResult {
-        CmdResult::AddEqualConstraint {
+        CmdResult::Edit(DocumentEdit::AddEqualConstraint {
             first,
             others,
             multiple,
             label: "Equal constraint",
-        }
+        })
     }
 }
 
@@ -255,12 +256,12 @@ mod tests {
             CmdResult::NeedPoint
         ));
         command.inject_picked_entity(line());
-        let CmdResult::AddEqualConstraint {
+        let CmdResult::Edit(DocumentEdit::AddEqualConstraint {
             first,
             others,
             multiple,
             ..
-        } = command.on_entity_pick(Handle::new(8), DVec3::ZERO)
+        }) = command.on_entity_pick(Handle::new(8), DVec3::ZERO)
         else {
             panic!("the second pick must create the constraint");
         };
@@ -279,15 +280,15 @@ mod tests {
         command.inject_picked_entity(line());
         command.on_entity_pick(Handle::new(7), DVec3::ZERO);
         command.inject_picked_entity(line());
-        let CmdResult::AddEqualConstraint {
+        let CmdResult::Edit(DocumentEdit::AddEqualConstraint {
             others, multiple, ..
-        } = command.on_entity_pick(Handle::new(8), DVec3::ZERO)
+        }) = command.on_entity_pick(Handle::new(8), DVec3::ZERO)
         else {
             panic!("a Multiple pick must apply at once");
         };
         assert_eq!(others, vec![ParametricRef::whole(Handle::new(8))]);
         assert!(multiple);
-        let CmdResult::AddEqualConstraint { others, .. } = command.on_enter() else {
+        let CmdResult::Edit(DocumentEdit::AddEqualConstraint { others, .. }) = command.on_enter() else {
             panic!("Enter must end the Multiple flow through the host");
         };
         assert!(others.is_empty());

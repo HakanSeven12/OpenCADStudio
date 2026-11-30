@@ -27,6 +27,8 @@ use document::{EntityType, Handle};
 use glam::{DVec2, DVec3};
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
@@ -147,7 +149,7 @@ impl MvsetupCommand {
                 viewports.push(EntityType::Viewport(Box::new(viewport)));
             }
         }
-        CmdResult::CommitEntitiesAndExit(viewports)
+        CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(viewports))
     }
 
     fn sheet_border(&self, height: f64) -> CmdResult {
@@ -158,11 +160,11 @@ impl MvsetupCommand {
             .into_iter()
             .map(|(x, y)| LwVertex::new(Vector2::new(x, y)))
             .collect();
-        CmdResult::CommitAndZoom {
+        CmdResult::Edit(DocumentEdit::CommitAndZoom {
             entity: EntityType::LwPolyline(border),
             p1: DVec3::ZERO,
             p2: DVec3::new(width, height, 0.0),
-        }
+        })
     }
 }
 
@@ -249,7 +251,7 @@ impl CadCommand for MvsetupCommand {
                 "N" | "NO" => self.step = Step::Scale,
                 "" | "Y" | "YES" => {
                     self.step = Step::Option;
-                    return Some(CmdResult::MviewSwitchLayout(self.layout.clone()));
+                    return Some(CmdResult::Request(HostRequest::MviewSwitchLayout(self.layout.clone())));
                 }
                 _ => return None,
             },
@@ -322,10 +324,10 @@ impl CadCommand for MvsetupCommand {
             }
             Step::ModelUnits => {
                 let model_units = positive(text, 1.0)?;
-                return Some(CmdResult::ScaleViewports {
+                return Some(CmdResult::Edit(DocumentEdit::ScaleViewports {
                     handles: std::mem::take(&mut self.picked),
                     factor: self.paper_units / model_units,
-                });
+                }));
             }
             Step::FirstCorner | Step::SecondCorner | Step::Delete | Step::Viewports => return None,
         }
@@ -356,12 +358,12 @@ impl CadCommand for MvsetupCommand {
                 if erased.is_empty() {
                     return CmdResult::NeedPoint;
                 }
-                CmdResult::ReplaceManyContinue(
+                CmdResult::Edit(DocumentEdit::ReplaceManyContinue(
                     erased
                         .into_iter()
                         .map(|handle| (handle, Vec::new()))
                         .collect(),
-                )
+                ))
             }
             Step::Viewports if self.picked.is_empty() => CmdResult::Cancel,
             Step::Viewports => {

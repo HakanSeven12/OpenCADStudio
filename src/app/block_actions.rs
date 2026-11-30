@@ -5,6 +5,7 @@ use document::{EntityType, Handle};
 use iced::Task;
 use crate::ui::messages::BlockCycleMsg;
 use crate::ui::messages::TabMsg;
+use crate::command::result::DocumentEdit;
 
 mod preview;
 
@@ -450,14 +451,14 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         let i = self.active_tab;
         match result {
-            crate::command::CmdResult::AssociateBlockAction {
+            crate::command::CmdResult::Edit(DocumentEdit::AssociateBlockAction {
                 document,
                 definition,
                 action,
                 expected,
                 parameter,
                 key_point,
-            } => {
+            }) => {
                 let tab = &self.tabs[i];
                 if tab.id != document
                     || tab
@@ -515,7 +516,7 @@ impl OpenCADStudio {
                     Err(error) => self.command_line.push_error(crate::t!(error).as_ref()),
                 }
             }
-            crate::command::CmdResult::EditBlockActionSet {
+            crate::command::CmdResult::Edit(DocumentEdit::EditBlockActionSet {
                 document,
                 definition,
                 action,
@@ -524,7 +525,7 @@ impl OpenCADStudio {
                 targets,
                 frame,
                 rotate_only,
-            } => {
+            }) => {
                 let tab = &self.tabs[i];
                 if tab.id != document
                     || tab.active_block_edit_session().map(|s| s.br_handle) != Some(definition)
@@ -596,7 +597,7 @@ impl OpenCADStudio {
                     Err(e) => self.command_line.push_error(crate::t!(e).as_ref()),
                 }
             }
-            crate::command::CmdResult::PlaceBlockAction {
+            crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockAction {
                 document,
                 definition,
                 kind,
@@ -609,7 +610,7 @@ impl OpenCADStudio {
                 array_offsets,
                 displacement_overrides,
                 rotate_only,
-            } => {
+            }) => {
                 if self.tabs[i].id != document
                     || self.tabs[i]
                         .active_block_edit_session()
@@ -739,14 +740,14 @@ impl OpenCADStudio {
                     Err(e) => self.command_line.push_error(crate::t!(e).as_ref()),
                 }
             }
-            crate::command::CmdResult::EvaluateBlockParameter {
+            crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
                 grip,
                 insert,
                 document,
                 definition,
                 parameter,
                 value,
-            } => {
+            }) => {
                 if self.tabs[i].id != document {
                     return Task::none();
                 }
@@ -1285,14 +1286,14 @@ impl OpenCADStudio {
         match state {
             Ok(actions::Value::Flip(state)) => {
                 let _ = self.handle_block_action_result(
-                    crate::command::CmdResult::EvaluateBlockParameter {
+                    crate::command::CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
                         grip: None,
                         document,
                         definition,
                         parameter,
                         insert,
                         value: actions::Value::Flip(!state),
-                    },
+                    }),
                 );
             }
             Err(e) => self.command_line.push_error(crate::t!(e).as_ref()),

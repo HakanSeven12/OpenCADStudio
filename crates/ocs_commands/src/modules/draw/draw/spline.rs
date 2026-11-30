@@ -12,6 +12,7 @@ use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 #[allow(dead_code)]
 pub fn tool() -> ToolDef {
@@ -280,7 +281,7 @@ impl CadCommand for SplineCommand {
             if self.pts.len() > 1 {
                 return self
                     .build(false)
-                    .map_or(CmdResult::NeedPoint, CmdResult::CommitAndExit);
+                    .map_or(CmdResult::NeedPoint, |v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)));
             }
             return CmdResult::NeedPoint;
         }
@@ -309,7 +310,7 @@ impl CadCommand for SplineCommand {
             return if replacements.is_empty() {
                 CmdResult::Cancel
             } else {
-                CmdResult::ReplaceMany(replacements, Vec::new())
+                CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, Vec::new()))
             };
         }
 
@@ -323,7 +324,7 @@ impl CadCommand for SplineCommand {
             return CmdResult::NeedPoint;
         }
         match self.build(false) {
-            Some(e) => CmdResult::CommitAndExit(e),
+            Some(e) => CmdResult::Edit(DocumentEdit::CommitAndExit(e)),
             None => CmdResult::Cancel,
         }
     }
@@ -428,7 +429,7 @@ impl CadCommand for SplineCommand {
                 Some(CmdResult::NeedPoint)
             }
             "C" | "CLOSE" if self.pts.len() >= 3 => match self.build(true) {
-                Some(e) => Some(CmdResult::CommitAndExit(e)),
+                Some(e) => Some(CmdResult::Edit(DocumentEdit::CommitAndExit(e))),
                 None => Some(CmdResult::NeedPoint),
             },
             "U" | "UNDO" => self.on_undo_step().or(Some(CmdResult::NeedPoint)),
@@ -523,7 +524,7 @@ mod tests {
             Some(CmdResult::NeedPoint)
         ));
 
-        let CmdResult::CommitAndExit(EntityType::Spline(spline)) =
+        let CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Spline(spline))) =
             command.on_point(DVec3::new(2.0, 1.0, 0.0))
         else {
             panic!("end tangency must complete the fit spline");
@@ -548,7 +549,7 @@ mod tests {
         for point in [DVec3::ZERO, DVec3::X, DVec3::Y] {
             assert!(matches!(command.on_point(point), CmdResult::NeedPoint));
         }
-        let CmdResult::CommitAndExit(EntityType::Spline(spline)) = command.on_enter() else {
+        let CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Spline(spline))) = command.on_enter() else {
             panic!("valid control polygon must commit");
         };
         assert_eq!(spline.degree, 2);
@@ -578,7 +579,7 @@ mod tests {
         ));
         assert!(matches!(
             command.on_enter(),
-            CmdResult::ReplaceMany(replacements, erased)
+            CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, erased))
                 if erased.is_empty()
                     && replacements == vec![(handle, vec![EntityType::Spline(converted)])]
         ));

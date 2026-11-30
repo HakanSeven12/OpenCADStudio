@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 // ══════════════════════════════════════════════════════════════════════════
 // ExtrimCommand — EXTRIM (Express-Tools cookie-cutter trim). #253
@@ -565,7 +566,7 @@ impl CadCommand for ExtrimCommand {
         if repl.is_empty() {
             return CmdResult::Cancel;
         }
-        CmdResult::ReplaceMany(repl, Vec::new())
+        CmdResult::Edit(DocumentEdit::ReplaceMany(repl, Vec::new()))
     }
 
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {

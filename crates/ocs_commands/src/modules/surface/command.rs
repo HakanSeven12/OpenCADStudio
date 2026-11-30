@@ -11,6 +11,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, SelectionEntity};
 pub use crate::command::requests::SurfaceRequest;
 pub use crate::entities::civil::civil_class;
+use crate::command::result::DocumentEdit;
 
 /// What a gathering step keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,7 +248,7 @@ impl SurfaceCommand {
     fn advance(&mut self) -> CmdResult {
         self.at += 1;
         if self.at >= self.steps.len() {
-            return CmdResult::Surfacing(Box::new(std::mem::take(&mut self.request)));
+            return CmdResult::Edit(DocumentEdit::Surfacing(Box::new(std::mem::take(&mut self.request))));
         }
         CmdResult::NeedPoint
     }

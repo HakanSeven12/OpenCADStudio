@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 /// Whether a command's first point may align the UCS to a solid face. Commands
 /// that only pick points to measure a displacement or locate an edit have no
@@ -1154,7 +1155,7 @@ impl OpenCADStudio {
         }
         // A committed dimension still needs the snaps its command just let
         // go of (DIM resets its inner command); the commit resyncs (#3203).
-        if !matches!(result, Some(CmdResult::CommitDimension { .. })) {
+        if !matches!(result, Some(CmdResult::Edit(DocumentEdit::CommitDimension { .. }))) {
             self.sync_dimension_snaps(i);
         }
         if is_escape {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn block_editor_display_changes_keep_rotated_labels_and_large_grips_pickable() {
@@ -156,14 +157,14 @@ fn block_action_association_repairs_multiple_orphans_with_local_undo_and_stale_g
     native.action.display_location.x += 1.0;
     let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.handle_block_action_result(crate::command::CmdResult::AssociateBlockAction {
+    let _ = app.handle_block_action_result(crate::command::CmdResult::Edit(DocumentEdit::AssociateBlockAction {
         document: app.tabs[i].id,
         definition,
         action: handles[1],
         expected: Box::new(expected),
         parameter: original.handle,
         key_point: Some(actions::XyKeyPoint::End),
-    });
+    }));
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert!(app

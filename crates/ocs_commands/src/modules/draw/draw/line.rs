@@ -19,6 +19,7 @@ use crate::snap::deferred::{
 use glam::DVec3;
 #[cfg(any(test, feature = "test-hooks"))]
 use glam::DVec2;
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
 
@@ -111,7 +112,7 @@ impl LineCommand {
         }
         self.deferred = None;
         self.points = vec![a, b];
-        CmdResult::CommitEntity(Self::line_between(a, b))
+        CmdResult::Edit(DocumentEdit::CommitEntity(Self::line_between(a, b)))
     }
 
     /// Resolve the stored deferred end against `other`.
@@ -166,7 +167,7 @@ impl CadCommand for LineCommand {
             }
             let line = Self::line_between(last, pt);
             self.points.push(pt);
-            CmdResult::CommitEntity(line)
+            CmdResult::Edit(DocumentEdit::CommitEntity(line))
         } else {
             self.points.push(pt);
             CmdResult::NeedPoint
@@ -253,7 +254,7 @@ impl CadCommand for LineCommand {
         // Keep the typed endpoint authoritative for the next segment while
         // leaving the chosen contact point as the committed start.
         let _ = pt;
-        Some(CmdResult::CommitEntity(Self::line_between(start, end)))
+        Some(CmdResult::Edit(DocumentEdit::CommitEntity(Self::line_between(start, end))))
     }
 
     fn resolved_anchor(&self) -> Option<DVec3> {
@@ -291,7 +292,7 @@ impl CadCommand for LineCommand {
                 // the start; then finish the command.
                 if self.points.len() >= 2 {
                     let close = Self::line_between(*self.points.last().unwrap(), self.points[0]);
-                    Some(CmdResult::CommitAndExit(close))
+                    Some(CmdResult::Edit(DocumentEdit::CommitAndExit(close)))
                 } else {
                     Some(CmdResult::NeedPoint)
                 }
@@ -768,7 +769,7 @@ mod tangent_tests {
 
     fn committed_line(result: CmdResult) -> (DVec3, DVec3) {
         match result {
-            CmdResult::CommitEntity(EntityType::Line(line)) => (
+            CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Line(line))) => (
                 DVec3::new(line.start.x, line.start.y, line.start.z),
                 DVec3::new(line.end.x, line.end.y, line.end.z),
             ),
@@ -883,13 +884,13 @@ mod tangent_tests {
 
         // Pick 2: Tangent on Circle 2
         let r2 = cmd.on_point_with_tangent(DVec3::new(30.0, 10.0, 0.0), Some(c2));
-        assert!(matches!(r2, Some(CmdResult::CommitEntity(_))));
+        assert!(matches!(r2, Some(CmdResult::Edit(DocumentEdit::CommitEntity(_)))));
 
         // Start a new line: Pick 1 as normal point, Pick 2 as tangent to ellipse
         let mut cmd2 = LineCommand::new();
         cmd2.on_point(DVec3::new(0.0, 30.0, 0.0));
         let r_second = cmd2.on_point_with_tangent(DVec3::new(-30.0, 10.0, 0.0), Some(e1));
-        assert!(matches!(r_second, Some(CmdResult::CommitEntity(_))));
+        assert!(matches!(r_second, Some(CmdResult::Edit(DocumentEdit::CommitEntity(_)))));
     }
 }
 

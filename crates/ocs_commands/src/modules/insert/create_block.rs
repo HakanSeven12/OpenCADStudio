@@ -3,6 +3,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
+use crate::command::result::DocumentEdit;
 
 pub fn tool() -> ToolDef {
     ToolDef {
@@ -85,9 +86,9 @@ impl CadCommand for BlockOnScreenCommand {
             if self.need_objects {
                 CmdResult::NeedPoint
             } else {
-                CmdResult::CreateBlockWithOptions {
+                CmdResult::Edit(DocumentEdit::CreateBlockWithOptions {
                     options: Box::new(self.options.clone()),
-                }
+                })
             }
         } else {
             CmdResult::NeedPoint
@@ -110,9 +111,9 @@ impl CadCommand for BlockOnScreenCommand {
         if self.options.handles.is_empty() {
             return CmdResult::Cancel;
         }
-        CmdResult::CreateBlockWithOptions {
+        CmdResult::Edit(DocumentEdit::CreateBlockWithOptions {
             options: Box::new(self.options.clone()),
-        }
+        })
     }
 
     fn on_escape(&mut self) -> CmdResult {
@@ -518,7 +519,7 @@ mod tests {
         // 5. User presses enter to finish selection
         let finish = cmd.on_enter();
         match finish {
-            CmdResult::CreateBlockWithOptions { options } => {
+            CmdResult::Edit(DocumentEdit::CreateBlockWithOptions { options }) => {
                 assert_eq!(options.name, "ON_SCREEN_TEST");
                 assert_eq!(options.base_point, picked_pt);
                 assert_eq!(options.handles, vec![fake_handle]);
@@ -559,7 +560,7 @@ mod tests {
         let res = cmd.on_point(pick_pt);
 
         let created_options = match res {
-            CmdResult::CreateBlockWithOptions { options } => *options,
+            CmdResult::Edit(DocumentEdit::CreateBlockWithOptions { options }) => *options,
             _ => {
                 panic!("Expected CreateBlockWithOptions immediately when objects already selected")
             }

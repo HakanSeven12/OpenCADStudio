@@ -5,6 +5,7 @@
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use glam::{DVec2, DVec3};
 use std::collections::VecDeque;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -180,11 +181,11 @@ impl SlopePointCommand {
         let x = (self.second.z - self.start.z + g2 * length) / (g1 + g2);
         if g1 + g2 == 0.0 || !x.is_finite() || x < 0.0 || x > length || length == 0.0 {
             // Measured: the message ends the command as a plain line.
-            return CmdResult::AddCogoPoints {
+            return CmdResult::Edit(DocumentEdit::AddCogoPoints {
                 points: Vec::new(),
                 lines: vec![t("The calculated point was not between the selected points.")],
                 done: true,
-            };
+            });
         }
         let at = self.start.truncate() + d / length * x;
         let z = self.start.z + g1 * x;
@@ -220,9 +221,9 @@ impl SlopePointCommand {
         self.grade = grade;
         match self.after_grade() {
             CmdResult::ReportMessage(more) => CmdResult::ReportMessage(format!("{line}\n{more}")),
-            CmdResult::AddCogoPoints { points, mut lines, done } => {
+            CmdResult::Edit(DocumentEdit::AddCogoPoints { points, mut lines, done }) => {
                 lines.insert(0, line);
-                CmdResult::AddCogoPoints { points, lines, done }
+                CmdResult::Edit(DocumentEdit::AddCogoPoints { points, lines, done })
             }
             _ => CmdResult::ReportMessage(line),
         }
@@ -449,7 +450,7 @@ impl CadCommand for SlopePointCommand {
                 self.description = d.clone();
                 let at = self.queue.pop_front()?;
                 let then = self.next();
-                CmdResult::AddCogoPoint { position: at, description: d, elevation: Some(at.z), echo: false, then }
+                CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation: Some(at.z), echo: false, then })
             }
         })
     }

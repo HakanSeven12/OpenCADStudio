@@ -13,6 +13,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::scene::model::object::{GripApply, GripMenuAction};
 use crate::entities::traits::EntityTypeOps;
 use crate::scene::view::dispatch;
+use crate::command::result::DocumentEdit;
 
 /// Vertex count and closed flag of a polyline the commands edit.
 fn polyline_shape(entity: &EntityType) -> Option<(usize, bool)> {
@@ -213,7 +214,7 @@ impl AddVertexCommand {
         };
         let at = at.or_else(|| point_on_segment(&placing.entity, placing.seg, placing.pick));
         match at.and_then(|at| with_vertex_at(&placing.entity, placing.seg, at)) {
-            Some(edited) => CmdResult::ReplaceManyContinue(vec![(placing.handle, vec![edited])]),
+            Some(edited) => CmdResult::Edit(DocumentEdit::ReplaceManyContinue(vec![(placing.handle, vec![edited])])),
             None => CmdResult::NeedPoint,
         }
     }
@@ -374,7 +375,7 @@ impl CadCommand for DelVertexCommand {
         let mut edited = entity;
         edited.apply_grip_menu(vertex, GripMenuAction::RemoveVertex);
         if polyline_shape(&edited).is_some_and(|(len, _)| len + 1 == n) {
-            CmdResult::ReplaceManyContinue(vec![(handle, vec![edited])])
+            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(vec![(handle, vec![edited])]))
         } else {
             CmdResult::NeedPoint
         }

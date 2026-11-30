@@ -19,6 +19,8 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, SelectionHoverPreview};
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::Scene;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub struct MatchPropCommand {
     /// Source handle; NULL until phase 1 is complete.
@@ -112,10 +114,10 @@ impl CadCommand for MatchPropCommand {
         if handles.is_empty() {
             return CmdResult::NeedPoint;
         }
-        CmdResult::MatchProperties {
+        CmdResult::Edit(DocumentEdit::MatchProperties {
             dest: handles,
             src: self.src,
-        }
+        })
     }
 
     fn options(&self) -> Vec<CmdOption> {
@@ -134,7 +136,7 @@ impl CadCommand for MatchPropCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let word = text.trim().trim_start_matches('_').to_ascii_uppercase();
         (self.phase1_done() && !word.is_empty() && "SETTINGS".starts_with(word.as_str()))
-            .then_some(CmdResult::OpenMatchPropSettings(self.src))
+            .then_some(CmdResult::Request(HostRequest::OpenMatchPropSettings(self.src)))
     }
 
     fn on_enter(&mut self) -> CmdResult {

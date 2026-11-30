@@ -21,6 +21,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::io::ole_embed::{build_embedded_ole, corners_from_placement, EmbeddedImage};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 /// Where the picture's pixels come from.
 #[derive(Clone)]
@@ -180,13 +181,13 @@ impl CadCommand for ImageCommand {
         if self.origin.is_some() || !georeferenced {
             return None;
         }
-        self.georeferenced_entity().map(CmdResult::CommitAndExit)
+        self.georeferenced_entity().map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         if let Some(origin) = self.origin {
             let entity = self.make_entity(origin, pt);
-            CmdResult::CommitAndExit(entity)
+            CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
         } else {
             self.origin = Some(pt);
             CmdResult::NeedPoint
@@ -199,10 +200,10 @@ impl CadCommand for ImageCommand {
             let default_w = (self.pixel_width as f64 / 100.0).max(1.0);
             let width_pt = origin + self.plane.x * default_w;
             let entity = self.make_entity(origin, width_pt);
-            CmdResult::CommitAndExit(entity)
+            CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
         } else {
             self.georeferenced_entity()
-                .map_or(CmdResult::Cancel, CmdResult::CommitAndExit)
+                .map_or(CmdResult::Cancel, |v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
         }
     }
 

@@ -2,6 +2,7 @@ use crate::command::InsertPlacement;
 use super::*;
 use crate::scene::{block_grips, block_orientation_parameter as orientation, Scene};
 use document::entities::Line;
+use crate::command::result::HostRequest;
 
 fn fixture(
     perpendicular: bool,
@@ -94,7 +95,7 @@ fn block_alignment_insertion_preview_matches_placement_for_native_modes_scales_a
                     let preview = cmd.on_preview_wires(point);
                     assert!(matches!(
                         cmd.on_point(point),
-                        CmdResult::AttreqNeeded { .. }
+                        CmdResult::Request(HostRequest::AttreqNeeded { .. })
                     ));
                     let EntityType::Insert(insert) = cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(vec![])).unwrap() else {
                         panic!()

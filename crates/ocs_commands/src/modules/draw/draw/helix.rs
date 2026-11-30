@@ -9,6 +9,7 @@ use crate::modules::draw::defaults;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 const EPSILON: f64 = 1.0e-9;
 
@@ -166,7 +167,7 @@ impl HelixCommand {
         defaults::set_helix_height(height);
         defaults::set_helix_turns(self.turns);
         defaults::set_helix_counter_clockwise(self.counter_clockwise);
-        CmdResult::CommitAndExit(entity)
+        CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
     }
 
     fn preview(&self, height: f64, axis: DVec3) -> Option<WireModel> {
@@ -568,7 +569,7 @@ mod tests {
         command.top_radius = 2.0;
         command.turns = 2.0;
 
-        let CmdResult::CommitAndExit(EntityType::Helix(helix)) =
+        let CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Helix(helix))) =
             command.on_point(DVec3::new(3.0, 4.0, 0.0))
         else {
             panic!("expected helix");

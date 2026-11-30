@@ -6,6 +6,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, CoincidentPick};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
+use crate::command::result::DocumentEdit;
 
 pub mod coincident_tool {
     use super::*;
@@ -121,18 +122,18 @@ impl CadCommand for CoincidentConstraintCommand {
                 CmdResult::NeedPoint
             }
             Step::FirstObject => CmdResult::NeedPoint,
-            Step::Second(first) => CmdResult::AddCoincidentConstraint {
+            Step::Second(first) => CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
                 first: *first,
                 second: Self::point_pick(None, pt),
                 multiple: false,
                 label: "Coincident constraint",
-            },
-            Step::PointsOnCurve { curve, multiple } => CmdResult::AddCoincidentConstraint {
+            }),
+            Step::PointsOnCurve { curve, multiple } => CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
                 first: *curve,
                 second: Self::point_pick(None, pt),
                 multiple: *multiple,
                 label: "Coincident constraint",
-            },
+            }),
             Step::AutoConstrain { .. } => CmdResult::NeedPoint,
         }
     }
@@ -234,25 +235,25 @@ impl CadCommand for CoincidentConstraintCommand {
                 };
                 CmdResult::NeedPoint
             }
-            Step::Second(first) if is_point => CmdResult::AddCoincidentConstraint {
+            Step::Second(first) if is_point => CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
                 first,
                 second: Self::point_pick(Some(handle), point),
                 multiple: false,
                 label: "Coincident constraint",
-            },
-            Step::Second(first) if is_curve => CmdResult::AddCoincidentConstraint {
+            }),
+            Step::Second(first) if is_curve => CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
                 first,
                 second: Self::curve_pick(handle, point),
                 multiple: false,
                 label: "Coincident constraint",
-            },
+            }),
             Step::PointsOnCurve { curve, multiple } if is_point => {
-                CmdResult::AddCoincidentConstraint {
+                CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
                     first: curve,
                     second: Self::point_pick(Some(handle), point),
                     multiple,
                     label: "Coincident constraint",
-                }
+                })
             }
             _ => CmdResult::NeedPoint,
         }
@@ -276,9 +277,9 @@ impl CadCommand for CoincidentConstraintCommand {
         }
         if let Step::AutoConstrain { handles } = &self.step {
             if !handles.is_empty() {
-                return CmdResult::AddAutoCoincidentConstraints {
+                return CmdResult::Edit(DocumentEdit::AddAutoCoincidentConstraints {
                     handles: handles.clone(),
-                };
+                });
             }
         }
         CmdResult::Cancel
@@ -336,7 +337,7 @@ mod tests {
 
         assert!(matches!(
             command.on_point(DVec3::X),
-            CmdResult::AddCoincidentConstraint {
+            CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
                 first: CoincidentPick {
                     handle: Some(found),
                     whole_curve: true,
@@ -344,7 +345,7 @@ mod tests {
                 },
                 multiple: true,
                 ..
-            } if found == handle
+            }) if found == handle
         ));
     }
 
@@ -362,7 +363,7 @@ mod tests {
         ));
         assert!(matches!(
             command.on_enter(),
-            CmdResult::AddAutoCoincidentConstraints { handles: found } if found == handles
+            CmdResult::Edit(DocumentEdit::AddAutoCoincidentConstraints { handles: found }) if found == handles
         ));
     }
 }

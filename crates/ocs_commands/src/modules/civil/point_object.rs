@@ -9,6 +9,7 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 use ocs_geom::space::PlanarCurve;
 use std::collections::VecDeque;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -608,7 +609,7 @@ impl CadCommand for ObjectPointCommand {
                 if let Some(&(at, Some(z))) = self.queue.front() {
                     self.queue.pop_front();
                     self.next();
-                    return Some(CmdResult::AddCogoPoint { position: at, description: d, elevation: Some(z), echo: false, then: None });
+                    return Some(CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation: Some(z), echo: false, then: None }));
                 }
                 self.step = Step::Elevation(d);
             }
@@ -622,7 +623,7 @@ impl CadCommand for ObjectPointCommand {
                 };
                 let (at, _) = self.queue.pop_front()?;
                 self.next();
-                return Some(CmdResult::AddCogoPoint { position: at, description: d, elevation, echo: false, then: None });
+                return Some(CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation, echo: false, then: None }));
             }
         }
         Some(CmdResult::NeedPoint)
@@ -705,7 +706,7 @@ mod tests {
         inputs
             .iter()
             .filter_map(|i| match c.on_text_input(i) {
-                Some(CmdResult::AddCogoPoint { position, .. }) => Some(position),
+                Some(CmdResult::Edit(DocumentEdit::AddCogoPoint { position, .. })) => Some(position),
                 _ => None,
             })
             .collect()

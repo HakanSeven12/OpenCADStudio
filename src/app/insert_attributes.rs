@@ -6,6 +6,7 @@ use crate::ui::window::insert_attr_dialog::{
 };
 use document::entities::AttributeDefinition;
 use iced::Task;
+use crate::command::result::HostRequest;
 
 impl OpenCADStudio {
     /// Ask for every attribute the operator has to answer, prefilled with the
@@ -201,11 +202,11 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(
                     crate::app::attr_editor::AttrEditorValueCommand::new("_ATTEDIT_FORM_VALUE"),
                 ));
-                self.apply_cmd_result(crate::command::CmdResult::SuspendForMTextInput {
+                self.apply_cmd_result(crate::command::CmdResult::Request(HostRequest::SuspendForMTextInput {
                     pos,
                     initial,
                     height: 2.5,
-                })
+                }))
             }
             InsertAttrMsg::Previous | InsertAttrMsg::Next => {
                 if let Some(dialog) = self.insert_attr_dialog.as_mut() {

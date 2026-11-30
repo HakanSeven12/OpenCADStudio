@@ -5,6 +5,7 @@ use crate::command::{
     CadCommand, CmdOption, CmdResult, CoincidentPick, SymmetricConstraintSelection,
 };
 use crate::scene::parametric_constraints::{is_parametric_point_near, ParametricRef};
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ObjectFamily {
@@ -303,14 +304,14 @@ impl CadCommand for SymmetricConstraintCommand {
                 if axis.entity == first.reference.entity || axis.entity == second.reference.entity {
                     return Self::invalid_axis();
                 }
-                CmdResult::AddSymmetricConstraint {
+                CmdResult::Edit(DocumentEdit::AddSymmetricConstraint {
                     selection: SymmetricConstraintSelection::Objects(
                         first.reference,
                         second.reference,
                     ),
                     axis,
                     label: "Symmetric constraint",
-                }
+                })
             }
             Step::PointAxis(first, second) => {
                 let Some(axis) = Self::picked_axis(&entity, handle, point) else {
@@ -319,11 +320,11 @@ impl CadCommand for SymmetricConstraintCommand {
                 if first.handle == Some(axis.entity) || second.handle == Some(axis.entity) {
                     return Self::invalid_axis();
                 }
-                CmdResult::AddSymmetricConstraint {
+                CmdResult::Edit(DocumentEdit::AddSymmetricConstraint {
                     selection: SymmetricConstraintSelection::Points(first, second),
                     axis,
                     label: "Symmetric constraint",
-                }
+                })
             }
         }
     }

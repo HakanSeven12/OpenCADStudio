@@ -3,6 +3,7 @@ use crate::scene::block_action_bars::Group;
 use document::Handle;
 use glam::DVec3;
 pub use crate::command::requests::ActionBarMode as Mode;
+use crate::command::result::HostRequest;
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BACTIONBAR"]
@@ -33,12 +34,12 @@ impl ActionBarCommand {
         }
     }
     fn finish(&self, parameters: Vec<Handle>) -> CmdResult {
-        CmdResult::SetBlockActionBars {
+        CmdResult::Request(HostRequest::SetBlockActionBars {
             document: self.document,
             definition: self.definition,
             mode: self.mode.unwrap(),
             parameters,
-        }
+        })
     }
     fn all(&self) -> Vec<Handle> {
         self.groups.iter().map(|group| group.parameter).collect()

@@ -2,7 +2,7 @@
 // picked curve.
 //
 // The user picks one open or closed curve; the command builds a reversed copy
-// and swaps it in via `CmdResult::ReplaceEntity`. Supported curve types:
+// and swaps it in via `|v0, v1| CmdResult::Edit(DocumentEdit::ReplaceEntity(v0, v1))`. Supported curve types:
 //
 //   * Line        — swap start / end.
 //   * LwPolyline / Polyline2D — reverse the vertex list. The bulge stored at a
@@ -27,6 +27,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 pub use crate::entities::reverse::reverse_spline;
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ───────────────────────────────────────────────────────
 
@@ -91,7 +92,7 @@ impl CadCommand for ReverseCommand {
             return CmdResult::NeedPoint;
         }
         match self.picked.as_ref().and_then(Self::reversed) {
-            Some(reversed) => CmdResult::ReplaceEntity(handle, vec![reversed]),
+            Some(reversed) => CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, vec![reversed])),
             // Unsupported entity type — keep prompting, do not corrupt it.
             None => CmdResult::NeedPoint,
         }

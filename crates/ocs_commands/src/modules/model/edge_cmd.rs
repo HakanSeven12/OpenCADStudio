@@ -8,6 +8,7 @@ use crate::command::{
     CadCommand, CmdOption, CmdResult, DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec,
 };
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 static FILLET_RADIUS_BITS: AtomicU64 = AtomicU64::new(1.0f64.to_bits());
 
@@ -330,14 +331,14 @@ impl SolidEdgeCommand {
         if self.selected_edges.is_empty() {
             return CmdResult::Cancel;
         }
-        CmdResult::SolidEdgeBlend {
+        CmdResult::Edit(DocumentEdit::SolidEdgeBlend {
             handle,
             edges: self.selected_edges.clone(),
             base_face: self.base_face,
             value: self.default_value,
             other_value: self.other_value,
             fillet: self.operation == EdgeOperation::Fillet,
-        }
+        })
     }
 }
 

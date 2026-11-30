@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(super) fn handle_lengthen_entity(
@@ -77,12 +78,12 @@ impl OpenCADStudio {
 
     pub(super) fn handle_measure_entity(&mut self, result: CmdResult) {
         let i = self.active_tab;
-        let CmdResult::MeasureEntity {
+        let CmdResult::Edit(DocumentEdit::MeasureEntity {
             handle,
             segment_length,
             pick_point,
             marker,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -367,13 +368,13 @@ impl OpenCADStudio {
 
     pub(super) fn handle_hatchedit_apply(&mut self, result: CmdResult) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::HatcheditApply {
+        let CmdResult::Edit(DocumentEdit::HatcheditApply {
             handle,
             name,
             scale,
             angle,
             operation,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -1071,7 +1072,7 @@ impl OpenCADStudio {
                 match converted {
                     Some(polyline) => {
                         return self
-                            .apply_cmd_result(CmdResult::ReplaceEntity(handle, vec![polyline]));
+                            .apply_cmd_result(CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, vec![polyline])));
                     }
                     None => self
                         .command_line

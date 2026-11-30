@@ -7,6 +7,8 @@ use crate::command::{
 use crate::scene::parametric_constraints::{
     directional_axis_endpoints, is_parametric_point_near, ConstraintKind, ParametricRef,
 };
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy)]
 enum Step {
@@ -210,12 +212,12 @@ impl HorizontalConstraintCommand {
                     .to_string(),
             );
         }
-        CmdResult::AddHorizontalConstraint {
+        CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
             kind: self.kind,
             selection: HorizontalConstraintSelection::Points(first, second),
             direction: self.direction(),
             label: self.label(),
-        }
+        })
     }
 }
 
@@ -303,12 +305,12 @@ impl CadCommand for HorizontalConstraintCommand {
                 let Some(reference) = Self::picked_reference(&entity, handle, point) else {
                     return self.invalid_object();
                 };
-                CmdResult::AddHorizontalConstraint {
+                CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
                     kind: self.kind,
                     selection: HorizontalConstraintSelection::Reference(reference),
                     direction: self.direction(),
                     label: self.label(),
-                }
+                })
             }
             Step::FirstPoint | Step::SecondPoint(_) => {
                 let world = document::types::Vector3::new(point.x, point.y, point.z);
@@ -333,10 +335,10 @@ impl CadCommand for HorizontalConstraintCommand {
         match self.step {
             // The host resolves the pick against the document: a hit resumes
             // at the second point, a miss re-asks for the first one at once.
-            Step::ObjectOrTwoPoints | Step::FirstPoint => CmdResult::CheckHorizontalPoint {
+            Step::ObjectOrTwoPoints | Step::FirstPoint => CmdResult::Request(HostRequest::CheckHorizontalPoint {
                 kind: self.kind,
                 pick,
-            },
+            }),
             Step::SecondPoint(first) => self.finish_points(first, pick),
         }
     }
@@ -371,11 +373,11 @@ mod tests {
             Vector3::new(2.0, 3.0, 0.0),
         )));
 
-        let CmdResult::AddHorizontalConstraint {
+        let CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
             selection: HorizontalConstraintSelection::Reference(reference),
             direction,
             ..
-        } = command.on_entity_pick(handle, DVec3::ZERO)
+        }) = command.on_entity_pick(handle, DVec3::ZERO)
         else {
             panic!("object pick must create the constraint");
         };
@@ -387,17 +389,17 @@ mod tests {
     fn enter_starts_the_two_point_flow() {
         let mut command = HorizontalConstraintCommand::new();
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
-        let CmdResult::CheckHorizontalPoint { kind, pick } =
+        let CmdResult::Request(HostRequest::CheckHorizontalPoint { kind, pick }) =
             command.on_point(DVec3::new(1.0, 2.0, 0.0))
         else {
             panic!("the host must check the first point");
         };
         let mut command = HorizontalConstraintCommand::resume(kind, Some(pick));
-        let CmdResult::AddHorizontalConstraint {
+        let CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
             selection: HorizontalConstraintSelection::Points(first, second),
             direction,
             ..
-        } = command.on_point(DVec3::new(4.0, 5.0, 0.0))
+        }) = command.on_point(DVec3::new(4.0, 5.0, 0.0))
         else {
             panic!("second point must create the constraint");
         };

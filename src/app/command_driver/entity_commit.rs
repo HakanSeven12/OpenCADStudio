@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(super) fn handle_commit_entity(
@@ -314,12 +315,12 @@ impl OpenCADStudio {
 
     pub(super) fn handle_commit_dimension(&mut self, result: CmdResult) -> Option<Task<Message>> {
         let i = self.active_tab;
-        let CmdResult::CommitDimension {
+        let CmdResult::Edit(DocumentEdit::CommitDimension {
             mut entity,
             association,
             preserve_base_style,
             continue_command,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -635,12 +636,12 @@ impl OpenCADStudio {
 
     pub(super) fn handle_commit_solid(&mut self, result: CmdResult) {
         let i = self.active_tab;
-        let CmdResult::CommitSolid {
+        let CmdResult::Edit(DocumentEdit::CommitSolid {
             entity,
             solid,
             history,
             erase_source,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };
@@ -1347,7 +1348,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .filter(|entity| !matches!(entity, document::EntityType::Insert(_)))
             {
-                return Some(self.apply_cmd_result(CmdResult::CommitAndExit(entity.clone())));
+                return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::CommitAndExit(entity.clone()))));
             }
             if entity.is_none() {
                 // The command goes on (a leader's arrowhead is still to come).
@@ -1429,9 +1430,9 @@ impl OpenCADStudio {
                     .as_ref()
                     .is_some_and(|c| c.attribute_request().is_some_and(|c| c.attreq_continue()));
                 return Some(self.apply_cmd_result(if keep {
-                    CmdResult::CommitEntity(entity)
+                    CmdResult::Edit(DocumentEdit::CommitEntity(entity))
                 } else {
-                    CmdResult::CommitAndExit(entity)
+                    CmdResult::Edit(DocumentEdit::CommitAndExit(entity))
                 }));
             }
             if asks {

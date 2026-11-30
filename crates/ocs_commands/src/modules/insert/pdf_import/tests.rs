@@ -1,6 +1,8 @@
 use super::*;
 use crate::scene::model::pdf_vector::{PdfImage, PdfText};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 /// A quarter circle as one Bézier: its control points this share of
 /// the radius along the tangents (4/3 (√2 − 1)).
@@ -1064,7 +1066,7 @@ fn typed(command: &mut PdfImportCommand, text: &str) -> CmdResult {
         .on_text_input(text)
         .unwrap_or_else(|| panic!("{text:?} not taken at {:?}", command.prompt()));
     match result {
-        CmdResult::ReadPdfForImport(path) => command
+        CmdResult::Request(HostRequest::ReadPdfForImport(path)) => command
             .import_read_mut().and_then(|c| c.on_pdf_import_read(&path, read_for_prompt(&path)))
             .expect("the command waits for its read"),
         other => other,
@@ -1125,7 +1127,7 @@ fn the_file_option_asks_for_the_page_insertion_scale_and_rotation() {
     assert_eq!(command.prompt(), "Specify scale factor <1.0>:");
     assert!(needs_point(typed(&mut command, "2")));
     assert_eq!(command.prompt(), "Specify rotation <0>:");
-    let CmdResult::PdfImportFile(import) = typed(&mut command, "90") else {
+    let CmdResult::Edit(DocumentEdit::PdfImportFile(import)) = typed(&mut command, "90") else {
         panic!("no import");
     };
     assert_eq!(import.path, fixture("pdf/inkscape.pdf"));
@@ -1146,7 +1148,7 @@ fn the_file_option_asks_for_the_page_insertion_scale_and_rotation() {
     assert!(needs_point(
         command.on_point(at + DVec3::new(3.0, 4.0, 0.0))
     ));
-    let CmdResult::PdfImportFile(import) = command.on_point(at + DVec3::new(0.0, 2.0, 0.0)) else {
+    let CmdResult::Edit(DocumentEdit::PdfImportFile(import)) = command.on_point(at + DVec3::new(0.0, 2.0, 0.0)) else {
         panic!("no import");
     };
     assert_eq!(import.path, format!("{stem}.pdf"));
@@ -1156,7 +1158,7 @@ fn the_file_option_asks_for_the_page_insertion_scale_and_rotation() {
     // Enter at each step takes the defaults: page 1, the origin, 1 and 0.
     let mut command = at_page();
     for _ in 0..4 {
-        if let CmdResult::PdfImportFile(import) = command.on_enter() {
+        if let CmdResult::Edit(DocumentEdit::PdfImportFile(import)) = command.on_enter() {
             assert_eq!(
                 (import.insertion, import.scale, import.rotation),
                 (DVec3::ZERO, 1.0, 0.0)
@@ -1273,7 +1275,7 @@ fn an_underlay_is_imported_by_its_area_and_what_becomes_of_it() {
         "Keep, Detach or Unload PDF underlay? [Keep/Detach/Unload] <Unload>:"
     );
     assert_eq!(error(typed(&mut command, "X")), "Invalid option keyword.");
-    let CmdResult::PdfImport(request) = typed(&mut command, "K") else {
+    let CmdResult::Edit(DocumentEdit::PdfImport(request)) = typed(&mut command, "K") else {
         panic!("no import");
     };
     assert_eq!(request.underlay, handle);
@@ -1293,7 +1295,7 @@ fn an_underlay_is_imported_by_its_area_and_what_becomes_of_it() {
     assert_eq!(error(typed(&mut command, "Z")), "Invalid option keyword.");
     assert!(matches!(
         typed(&mut command, "S"),
-        CmdResult::OpenPdfImportSettings
+        CmdResult::Request(HostRequest::OpenPdfImportSettings)
     ));
     assert!(needs_point(typed(&mut command, "P")));
     assert_eq!(command.prompt(), "Specify first point:");
@@ -1310,7 +1312,7 @@ fn an_underlay_is_imported_by_its_area_and_what_becomes_of_it() {
     let _ = typed(&mut command, "U");
     let _ = command.on_point(corners[3]);
     let _ = command.on_enter();
-    let CmdResult::PdfImport(request) = typed(&mut command, "D") else {
+    let CmdResult::Edit(DocumentEdit::PdfImport(request)) = typed(&mut command, "D") else {
         panic!("no import");
     };
     assert_eq!(
@@ -1328,7 +1330,7 @@ fn an_underlay_is_imported_by_its_area_and_what_becomes_of_it() {
 
     let mut command = PdfImportCommand::for_underlay(handle);
     let _ = command.on_enter();
-    let CmdResult::PdfImport(request) = command.on_enter() else {
+    let CmdResult::Edit(DocumentEdit::PdfImport(request)) = command.on_enter() else {
         panic!("no import");
     };
     assert_eq!(

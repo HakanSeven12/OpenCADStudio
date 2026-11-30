@@ -28,6 +28,8 @@ use crate::scene::model::underlay_vector::{
     By, DgnDimLook, DgnDimStyle, DgnElement, DgnGeom, DgnImport, P3,
 };
 pub use crate::command::requests::{DgnImportRequest, ExistingReference, ReferenceMode};
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 /// Named equivalents of the -DGNIMPORT prompt answers. `None` and blank model,
 /// units and mapping answers select the command's defaults. A numeric
@@ -2309,7 +2311,7 @@ impl DgnImportCommand {
         }
         self.step = Step::Reading;
         self.reading = Some(path.clone());
-        CmdResult::ReadDgnForImport(path)
+        CmdResult::Request(HostRequest::ReadDgnForImport(path))
     }
 
     /// The command goes on with what the read of the file named at the
@@ -2379,7 +2381,7 @@ impl DgnImportCommand {
         ) {
             Ok(request) => {
                 self.code_page = request.code_page;
-                CmdResult::DgnImport(request)
+                CmdResult::Edit(DocumentEdit::DgnImport(request))
             }
             Err(error) => CmdResult::ReportError(error.to_string()),
         }

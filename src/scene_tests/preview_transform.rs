@@ -12,6 +12,7 @@ use crate::modules::draw::modify::{
 use document::entities::{Insert, Line};
 use document::types::Vector3;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 fn repeated_blocks(nested: bool) -> (Scene, Vec<Handle>) {
     let mut scene = Scene::new();
@@ -215,7 +216,7 @@ fn clipboard_block_previews_follow_cursor_after_cache_warmup() {
                 }
                 assert!(matches!(
                     command.on_point(DVec3::new(30.0, 20.0, 0.0)),
-                    crate::command::CmdResult::PasteClipboard { base_pt }
+                    crate::command::CmdResult::Edit(DocumentEdit::PasteClipboard { base_pt })
                         if base_pt == DVec3::new(30.0, 20.0, 0.0)
                 ));
             }

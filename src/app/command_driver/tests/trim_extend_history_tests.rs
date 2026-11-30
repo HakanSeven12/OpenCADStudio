@@ -1,3 +1,4 @@
+
 #[cfg(test)]
 mod trim_extend_history_tests {
     use super::super::*;
@@ -71,7 +72,7 @@ mod trim_extend_history_tests {
             .expect("TRIM command active");
         assert_eq!(cmd.name(), "TRIM");
         let result = cmd.on_entity_pick(hatch_handle, glam::DVec3::new(2.0, 5.0, 0.0));
-        assert!(matches!(result, CmdResult::ReplaceEntity(h, edited)
+        assert!(matches!(result, CmdResult::Edit(DocumentEdit::ReplaceEntity(h, edited))
             if h == hatch_handle && matches!(edited.first(), Some(document::EntityType::Hatch(_)))));
     }
 

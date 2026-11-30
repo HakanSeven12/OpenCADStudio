@@ -15,6 +15,8 @@ use crate::command::{
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/qdim.svg"));
 
@@ -518,12 +520,12 @@ impl CadCommand for QdimCommand {
                 "E" | "ENDPOINT" | "ENDPOINTS" => {
                     self.snap_priority = SnapPriority::Endpoints;
                     self.step = Step::Place;
-                    return Some(CmdResult::SetQuickDimensionSnapPriority(0));
+                    return Some(CmdResult::Request(HostRequest::SetQuickDimensionSnapPriority(0)));
                 }
                 "I" | "INTERSECTION" | "INTERSECTIONS" => {
                     self.snap_priority = SnapPriority::Intersections;
                     self.step = Step::Place;
-                    return Some(CmdResult::SetQuickDimensionSnapPriority(1));
+                    return Some(CmdResult::Request(HostRequest::SetQuickDimensionSnapPriority(1)));
                 }
                 _ => return Some(CmdResult::NeedPoint),
             }
@@ -573,7 +575,7 @@ impl CadCommand for QdimCommand {
                 if dimensions.is_empty() {
                     CmdResult::NeedPoint
                 } else {
-                    CmdResult::CommitDimensionsAndExit(dimensions)
+                    CmdResult::Edit(DocumentEdit::CommitDimensionsAndExit(dimensions))
                 }
             }
         }

@@ -14,6 +14,8 @@ use crate::scene::dimension_assoc::{
     POLYLINE_ARC_CENTER_MARKER,
 };
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_arc.svg"));
 
@@ -264,12 +266,12 @@ impl ArcLengthDimensionCommand {
             || DimensionAssociationInput::Explicit(Vec::new()),
             |handle| DimensionAssociationInput::Explicit(selection.association_sources(handle)),
         );
-        CmdResult::CommitDimension {
+        CmdResult::Edit(DocumentEdit::CommitDimension {
             entity: plane.place_entity(EntityType::Dimension(Box::new(Dimension::Arc(dimension)))),
             association,
             preserve_base_style: false,
             continue_command: false,
-        }
+        })
     }
 }
 
@@ -419,11 +421,11 @@ impl CadCommand for ArcLengthDimensionCommand {
             return None;
         };
         match text.trim().to_ascii_uppercase().as_str() {
-            "M" | "MTEXT" => Some(CmdResult::SuspendForMTextInput {
+            "M" | "MTEXT" => Some(CmdResult::Request(HostRequest::SuspendForMTextInput {
                 pos: self.editor_anchor(),
                 initial: self.text_override.clone().unwrap_or_default(),
                 height: 2.5,
-            }),
+            })),
             "T" | "TEXT" => {
                 self.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
@@ -548,7 +550,7 @@ impl crate::command::DimensionInput for ArcLengthDimensionCommand {
             return None;
         };
         match self.commit_dimension(selection, cursor) {
-            CmdResult::CommitDimension { entity, .. } => {
+            CmdResult::Edit(DocumentEdit::CommitDimension { entity, .. }) => {
                 Some(vec![DimensionPreview::current_style(entity)])
             }
             _ => Some(Vec::new()),

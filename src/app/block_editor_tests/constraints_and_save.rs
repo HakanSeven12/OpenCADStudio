@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn block_editor_save_redraws_only_the_saved_blocks_palette_preview() {
@@ -262,12 +263,12 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     }
     let _ = app.dispatch_command("BCONSTRUCTION CONVERT");
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
-    let _ = app.set_block_construction(crate::command::CmdResult::SetBlockConstruction {
+    let _ = app.set_block_construction(crate::command::CmdResult::Edit(DocumentEdit::SetBlockConstruction {
         document: app.tabs[i].id + 1,
         definition,
         handles: handles.clone(),
         operation: Operation::Revert,
-    });
+    }));
     assert_eq!(app.tabs[i].scene.session.document, changed);
     let _ = app.dispatch_command("BCONSTRUCTION REVERT");
     assert!(!construction::is_construction(
@@ -309,12 +310,12 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     ));
     let _ = app.dispatch_command("BEDIT_DISCARD");
     let closed = app.tabs[i].scene.session.document.clone();
-    let _ = app.set_block_construction(crate::command::CmdResult::SetBlockConstruction {
+    let _ = app.set_block_construction(crate::command::CmdResult::Edit(DocumentEdit::SetBlockConstruction {
         document: app.tabs[i].id,
         definition,
         handles,
         operation: Operation::Convert,
-    });
+    }));
     assert_eq!(app.tabs[i].scene.session.document, closed);
 }
 

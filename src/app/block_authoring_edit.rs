@@ -4,6 +4,7 @@ use crate::scene::block_authoring::edit::{self, Part};
 use document::Handle;
 use glam::DVec3;
 use iced::{Point, Rectangle, Task};
+use crate::command::result::DocumentEdit;
 
 const EDIT_GRIP_START: usize = usize::MAX / 4;
 pub(super) fn is_editor_grip(id: usize) -> bool {
@@ -28,13 +29,13 @@ impl CadCommand for EditCommand {
             .into_owned()
     }
     fn on_point(&mut self, position: DVec3) -> CmdResult {
-        CmdResult::EditBlockAuthoring {
+        CmdResult::Edit(DocumentEdit::EditBlockAuthoring {
             document: self.document,
             definition: self.definition,
             handle: self.handle,
             part: self.part,
             position,
-        }
+        })
     }
     fn on_preview_wires(&mut self, position: DVec3) -> Vec<crate::scene::WireModel> {
         let mut staged = self.document_snapshot.clone();
@@ -1170,13 +1171,13 @@ impl OpenCADStudio {
         true
     }
     pub(super) fn handle_authoring_edit(&mut self, result: CmdResult) -> Task<Message> {
-        let CmdResult::EditBlockAuthoring {
+        let CmdResult::Edit(DocumentEdit::EditBlockAuthoring {
             document,
             definition,
             handle,
             part,
             position,
-        } = result
+        }) = result
         else {
             unreachable!()
         };

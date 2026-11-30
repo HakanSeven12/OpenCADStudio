@@ -2,6 +2,7 @@
 
 use super::validation::validated_symbol_name;
 use super::*;
+use crate::command::result::DocumentEdit;
 
 impl<'a> HostSession<'a> {
     /// Enumerate an entity's built-in grips with viewport parity (API v11):
@@ -87,12 +88,12 @@ impl<'a> HostSession<'a> {
             };
         let result = match constraint {
             ocs_plugin_api::host::PluginConstraint::Coincident { first, second } => {
-                crate::command::CmdResult::AddCoincidentConstraint {
+                crate::command::CmdResult::Edit(DocumentEdit::AddCoincidentConstraint {
                     first: to_pick(&first),
                     second: to_pick(&second),
                     multiple: false,
                     label: "Coincident constraint",
-                }
+                })
             }
             ocs_plugin_api::host::PluginConstraint::Tangent { first, second } => {
                 // Resolve the picks the way the interactive TANGENT command
@@ -128,11 +129,11 @@ impl<'a> HostSession<'a> {
                             .to_owned(),
                     );
                 };
-                crate::command::CmdResult::AddTangentConstraint {
+                crate::command::CmdResult::Edit(DocumentEdit::AddTangentConstraint {
                     first,
                     second,
                     label: "Tangent constraint",
-                }
+                })
             }
         };
         // The driver's success feedback ("Coincident constraint applied") is

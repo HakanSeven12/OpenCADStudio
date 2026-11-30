@@ -3,6 +3,7 @@ use crate::scene::block_alignment::{Alignment, Targets};
 use crate::scene::WireModel;
 use document::{Document, EntityType, Handle};
 use glam::{DQuat, DVec3};
+use crate::command::result::DocumentEdit;
 
 pub struct AlignmentCommand {
     document: u64,
@@ -65,13 +66,13 @@ impl CadCommand for AlignmentCommand {
         {
             return CmdResult::ReportError(crate::t!(error).into_owned());
         }
-        CmdResult::AlignBlockReference {
+        CmdResult::Edit(DocumentEdit::AlignBlockReference {
             document: self.document,
             alignment: Box::new(self.alignment.clone()),
             cursor,
             context: self.context,
             flipped: self.flipped,
-        }
+        })
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if matches!(text.trim().to_ascii_uppercase().as_str(), "F" | "FLIP") {

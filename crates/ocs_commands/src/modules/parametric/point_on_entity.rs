@@ -17,6 +17,7 @@ use crate::command::{CadCommand, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::parametric_constraints::ConstraintKind;
 use document::types::Handle;
+use crate::command::result::DocumentEdit;
 
 pub mod center_point_tool {
     use super::*;
@@ -94,12 +95,12 @@ impl CadCommand for PointOnEntityConstraintCommand {
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        CmdResult::AddPointOnEntityConstraint {
+        CmdResult::Edit(DocumentEdit::AddPointOnEntityConstraint {
             point: pt,
             target: self.target,
             kind: self.kind,
             label: self.label,
-        }
+        })
     }
 
     fn on_enter(&mut self) -> CmdResult {

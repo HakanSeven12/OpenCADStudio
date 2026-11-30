@@ -25,6 +25,7 @@ use crate::modules::draw::defaults;
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 /// Four corners of a box centred at `c` with half-extents taken from `corner`,
 /// axis-aligned in the active UCS (`ucs` = UCS→wire affine, identity = world).
@@ -592,7 +593,7 @@ impl RectCommand {
             return CmdResult::NeedPoint;
         };
         make_rect_pline(corners, self.plane, self.style())
-            .map(CmdResult::CommitAndExit)
+            .map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
             .unwrap_or(CmdResult::NeedPoint)
     }
 }
@@ -1116,7 +1117,7 @@ impl CadCommand for RectRotCommand {
                 let c = b + perp * h;
                 let d = a + perp * h;
                 let corners = [a, b, c, d].map(|point| self.plane.to_world(point));
-                CmdResult::CommitAndExit(make_pline(&corners, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_pline(&corners, self.plane)))
             }
         }
     }
@@ -1231,7 +1232,7 @@ impl CadCommand for RectCenCommand {
                     return CmdResult::NeedPoint;
                 }
                 let q = ucs_box_around_center(c, pt, self.plane);
-                CmdResult::CommitAndExit(make_pline(&q, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_pline(&q, self.plane)))
             }
         }
     }
@@ -1411,7 +1412,7 @@ impl CadCommand for PolyCommand {
                     .filter(|r| r.is_finite() && *r > 0.0)?;
                 let (vertex_r, start) = self.typed(r);
                 let vertices = poly_verts(self.center, vertex_r, self.sides, start, self.plane);
-                Some(CmdResult::CommitAndExit(make_pline(&vertices, self.plane)))
+                Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_pline(&vertices, self.plane))))
             }
         }
     }
@@ -1448,7 +1449,7 @@ impl CadCommand for PolyCommand {
             _ => {
                 let (vertex_r, start) = self.picked(pt);
                 let vertices = poly_verts(self.center, vertex_r, self.sides, start, self.plane);
-                CmdResult::CommitAndExit(make_pline(&vertices, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_pline(&vertices, self.plane)))
             }
         }
     }
@@ -1596,7 +1597,7 @@ impl CadCommand for PolyCCommand {
                 let edge_angle = angle_xy(self.center, pt, self.plane);
                 let sa = edge_angle + PI / self.sides as f64;
                 let vertices = poly_verts(self.center, vr, self.sides, sa, self.plane);
-                CmdResult::CommitAndExit(make_pline(&vertices, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_pline(&vertices, self.plane)))
             }
         }
     }
@@ -1752,7 +1753,7 @@ impl CadCommand for PolyECommand {
                 if let Some((center, vr, sa)) = edge_poly_params(self.a, pt, self.sides, self.plane)
                 {
                     let vertices = poly_verts(center, vr, self.sides, sa, self.plane);
-                    CmdResult::CommitAndExit(make_pline(&vertices, self.plane))
+                    CmdResult::Edit(DocumentEdit::CommitAndExit(make_pline(&vertices, self.plane)))
                 } else {
                     CmdResult::Cancel
                 }

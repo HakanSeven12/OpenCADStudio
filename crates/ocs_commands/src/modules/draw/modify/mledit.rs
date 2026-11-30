@@ -7,6 +7,7 @@ use ocs_geom::space::{PlanarCurve, Plane, Vec3 as KernelVec3};
 use rustc_hash::FxHashMap as HashMap;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone)]
 pub struct MlineEditTarget {
@@ -63,7 +64,7 @@ impl MlineEditCommand {
     }
 
     fn replace(handle: Handle, mline: MLine) -> CmdResult {
-        CmdResult::ReplaceMany(vec![(handle, vec![EntityType::MLine(mline)])], Vec::new())
+        CmdResult::Edit(DocumentEdit::ReplaceMany(vec![(handle, vec![EntityType::MLine(mline)])], Vec::new()))
     }
 
     fn edit_vertex(&self, tool: Tool, handle: Handle, point: DVec3) -> Option<CmdResult> {
@@ -422,13 +423,13 @@ impl MlineEditCommand {
             _ => return None,
         }
 
-        Some(CmdResult::ReplaceMany(
+        Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
             vec![
                 (first_handle, vec![EntityType::MLine(first)]),
                 (second_handle, vec![EntityType::MLine(second)]),
             ],
             Vec::new(),
-        ))
+        )))
     }
 }
 

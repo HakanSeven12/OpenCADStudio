@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(super) fn handle_mview_create(
@@ -304,12 +305,12 @@ impl OpenCADStudio {
         };
         if let Some(wipeout) = wipeout {
             if erase_source {
-                return Some(self.apply_cmd_result(CmdResult::ReplaceMany(
+                return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::ReplaceMany(
                     vec![(handle, Vec::new())],
                     vec![wipeout],
-                )));
+                ))));
             }
-            return Some(self.apply_cmd_result(CmdResult::CommitAndExit(wipeout)));
+            return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::CommitAndExit(wipeout))));
         }
         self.command_line.push_error(
             crate::t!("WIPEOUT Polyline: select a straight, closed, planar 2D polyline with at least 3 non-intersecting vertices.").as_ref(),

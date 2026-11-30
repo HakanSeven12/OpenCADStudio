@@ -6,6 +6,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, DynField};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 const MIN_SIZE: usize = 2;
 const MAX_SIZE: usize = 256;
@@ -163,7 +164,7 @@ impl CadCommand for Mesh3dCommand {
         self.points.push(point);
         if self.points.len() == self.total_vertices() {
             self.build()
-                .map(CmdResult::CommitAndExit)
+                .map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
                 .unwrap_or(CmdResult::Cancel)
         } else {
             CmdResult::NeedPoint

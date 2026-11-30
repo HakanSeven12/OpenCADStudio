@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 pub struct TrimCommand {
     pub all_entities: Vec<EntityType>,
@@ -306,7 +307,7 @@ impl TrimCommand {
             return CmdResult::NeedPoint;
         }
         self.pending = replacements.clone();
-        CmdResult::ReplaceManyContinue(replacements)
+        CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))
     }
 }
 
@@ -468,7 +469,7 @@ impl CadCommand for TrimCommand {
             TrimMode::Erase => {
                 // Erase option: delete without needing an intersection.
                 self.pending = vec![(handle, Vec::new())];
-                CmdResult::ReplaceEntity(handle, vec![])
+                CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, vec![]))
             }
             _ => {
                 // A detached, complete circular HATCH is a standalone fill
@@ -486,7 +487,7 @@ impl CadCommand for TrimCommand {
                         })
                 {
                     self.pending = vec![(handle, Vec::new())];
-                    return CmdResult::ReplaceEntity(handle, Vec::new());
+                    return CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, Vec::new()));
                 }
                 let (px, py) = (pt.x, pt.y);
                 let entity = self.entity_index.get(&self.all_entities, handle);
@@ -542,7 +543,7 @@ impl CadCommand for TrimCommand {
                     // The snapshot updates in on_entity_replaced once the
                     // document has accepted the edit and assigned handles.
                     self.pending = vec![(handle, new_entities.clone())];
-                    CmdResult::ReplaceEntity(handle, new_entities)
+                    CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities))
                 } else {
                     CmdResult::NeedPoint
                 }

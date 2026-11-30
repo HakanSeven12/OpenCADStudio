@@ -2,6 +2,7 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, ShellFaceAction};
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShellStep {
@@ -36,11 +37,11 @@ impl ShellCommand {
         let Some(handle) = self.target else {
             return CmdResult::Cancel;
         };
-        CmdResult::SolidShell {
+        CmdResult::Edit(DocumentEdit::SolidShell {
             handle,
             actions: std::mem::take(&mut self.actions),
             distance,
-        }
+        })
     }
 
     fn undo_face_action(&mut self) -> CmdResult {
@@ -234,11 +235,11 @@ mod tests {
 
         assert!(matches!(
             command.on_text_input("-0.5"),
-            Some(CmdResult::SolidShell {
+            Some(CmdResult::Edit(DocumentEdit::SolidShell {
                 handle: result_handle,
                 actions,
                 distance: -0.5,
-            }) if result_handle == handle
+            })) if result_handle == handle
                 && actions == vec![ShellFaceAction::Remove(first), ShellFaceAction::AddAll]
         ));
     }
@@ -254,7 +255,7 @@ mod tests {
         ));
         assert!(matches!(
             command.on_text_input("0.25"),
-            Some(CmdResult::SolidShell { distance: 0.25, .. })
+            Some(CmdResult::Edit(DocumentEdit::SolidShell { distance: 0.25, .. }))
         ));
     }
 }

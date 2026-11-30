@@ -4,6 +4,7 @@ use document::nested_copy::{NestedCopyMode, NestedCopySymbolNames};
 use document::{Document, EntityType, Handle};
 use glam::DVec3;
 use std::collections::{HashMap, HashSet};
+use crate::command::result::DocumentEdit;
 
 enum Step {
     Select,
@@ -115,9 +116,9 @@ impl NcopyCommand {
             })
             .collect();
         if self.multiple {
-            CmdResult::CommitEntities(copies)
+            CmdResult::Edit(DocumentEdit::CommitEntities(copies))
         } else {
-            CmdResult::CommitEntitiesAndExit(copies)
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(copies))
         }
     }
 }
@@ -238,14 +239,14 @@ impl CadCommand for NcopyCommand {
                 }
                 let mut copies = Vec::new();
                 for index in 0..count {
-                    if let CmdResult::CommitEntities(mut entities)
-                    | CmdResult::CommitEntitiesAndExit(mut entities) =
+                    if let CmdResult::Edit(DocumentEdit::CommitEntities(mut entities))
+                    | CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(mut entities)) =
                         self.place(delta * index as f64)
                     {
                         copies.append(&mut entities);
                     }
                 }
-                CmdResult::CommitEntitiesAndExit(copies)
+                CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(copies))
             }
         }
     }
@@ -373,7 +374,7 @@ mod tests {
             bind_names: NestedCopySymbolNames::default(),
         };
 
-        let CmdResult::CommitEntitiesAndExit(entities) = command.place(DVec3::new(3.0, 4.0, 5.0))
+        let CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities)) = command.place(DVec3::new(3.0, 4.0, 5.0))
         else {
             panic!("expected copied entity")
         };

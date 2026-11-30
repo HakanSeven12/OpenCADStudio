@@ -13,6 +13,7 @@ use crate::modules::draw::defaults;
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::{TangentGeom, WireModel};
 use glam::{DVec2, DVec3};
+use crate::command::result::DocumentEdit;
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -236,7 +237,7 @@ impl CadCommand for CircleCommand {
                     return CmdResult::NeedPoint;
                 }
                 defaults::set_circle_radius(r);
-                CmdResult::CommitAndExit(make_circle(*c, r, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(*c, r, self.plane)))
             }
             StepCR::Diameter(c) => {
                 let radius = plane_distance(*c, pt, self.plane);
@@ -244,17 +245,17 @@ impl CadCommand for CircleCommand {
                     return CmdResult::NeedPoint;
                 }
                 defaults::set_circle_radius(radius);
-                CmdResult::CommitAndExit(make_circle(*c, radius, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(*c, radius, self.plane)))
             }
         }
     }
     fn on_enter(&mut self) -> CmdResult {
         match self.step {
             StepCR::Radius(center) => {
-                CmdResult::CommitAndExit(make_circle(center, self.default_r, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(center, self.default_r, self.plane)))
             }
             StepCR::Diameter(center) => {
-                CmdResult::CommitAndExit(make_circle(center, self.default_r, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(center, self.default_r, self.plane)))
             }
             StepCR::Center => CmdResult::Cancel,
         }
@@ -299,18 +300,18 @@ impl CadCommand for CircleCommand {
             let r: f64 = text.trim().replace(',', ".").parse().ok()?;
             if r > 0.0 {
                 defaults::set_circle_radius(r);
-                return Some(CmdResult::CommitAndExit(make_circle(*c, r, self.plane)));
+                return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(*c, r, self.plane))));
             }
         }
         if let StepCR::Diameter(c) = &self.step {
             let diameter: f64 = text.trim().replace(',', ".").parse().ok()?;
             if diameter > 0.0 {
                 defaults::set_circle_diam(diameter);
-                return Some(CmdResult::CommitAndExit(make_circle(
+                return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(
                     *c,
                     diameter * 0.5,
                     self.plane,
-                )));
+                ))));
             }
         }
         None
@@ -405,7 +406,7 @@ impl CadCommand for CircleCDCommand {
                     return CmdResult::NeedPoint;
                 }
                 defaults::set_circle_radius(radius);
-                CmdResult::CommitAndExit(make_circle(*c, radius, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(*c, radius, self.plane)))
             }
             StepCR::Radius(_) => unreachable!(),
         }
@@ -414,7 +415,7 @@ impl CadCommand for CircleCDCommand {
         if let StepCR::Diameter(c) = &self.step {
             let c = *c;
             let d = self.default_d;
-            return CmdResult::CommitAndExit(make_circle(c, d / 2.0, self.plane));
+            return CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(c, d / 2.0, self.plane)));
         }
         CmdResult::Cancel
     }
@@ -437,11 +438,11 @@ impl CadCommand for CircleCDCommand {
             let d: f64 = text.trim().replace(',', ".").parse().ok()?;
             if d > 0.0 {
                 defaults::set_circle_diam(d);
-                return Some(CmdResult::CommitAndExit(make_circle(
+                return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(
                     *c,
                     d / 2.0,
                     self.plane,
-                )));
+                ))));
             }
         }
         None
@@ -560,7 +561,7 @@ impl CadCommand for Circle2PCommand {
                     return CmdResult::NeedPoint;
                 }
                 defaults::set_circle_radius(radius);
-                CmdResult::CommitAndExit(make_circle(center, radius, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(center, radius, self.plane)))
             }
         }
     }
@@ -597,11 +598,11 @@ impl CadCommand for Circle2PCommand {
             return Some(CmdResult::NeedPoint);
         };
         defaults::set_circle_radius(radius);
-        Some(CmdResult::CommitAndExit(make_circle(
+        Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(
             center,
             radius,
             self.plane,
-        )))
+        ))))
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         let p1 = self.p1?;
@@ -708,7 +709,7 @@ impl CadCommand for Circle3PCommand {
         match circumcircle(a, b, c, self.plane) {
             Some((center, radius)) => {
                 defaults::set_circle_radius(radius);
-                CmdResult::CommitAndExit(make_circle(center, radius, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(center, radius, self.plane)))
             }
             None => {
                 self.pts.pop();
@@ -741,11 +742,11 @@ impl CadCommand for Circle3PCommand {
         match self.mixed_circle(picks) {
             Some((center, radius)) => {
                 defaults::set_circle_radius(radius);
-                Some(CmdResult::CommitAndExit(make_circle(
+                Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(
                     center,
                     radius,
                     self.plane,
-                )))
+                ))))
             }
             None => {
                 self.pts.pop();
@@ -1544,7 +1545,7 @@ impl CircleTTRCommand {
             return CmdResult::NeedPoint;
         };
         defaults::set_circle_radius(radius);
-        CmdResult::CommitAndExit(make_circle(self.plane.to_world(center), radius, self.plane))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(self.plane.to_world(center), radius, self.plane)))
     }
 
     /// The prompt of the current step as HATCH's Circle asks it.
@@ -1761,7 +1762,7 @@ impl CadCommand for CircleTTTCommand {
         match best_circle_of(&candidates, hint) {
             Some((center, r)) => {
                 defaults::set_circle_radius(r);
-                CmdResult::CommitAndExit(make_circle(self.plane.to_world(center), r, self.plane))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(self.plane.to_world(center), r, self.plane)))
             }
             None => {
                 self.objs.pop();

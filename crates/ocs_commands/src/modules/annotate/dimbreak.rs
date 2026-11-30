@@ -6,6 +6,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_break.svg"));
 
@@ -56,17 +57,17 @@ impl DimBreakCommand {
     }
 
     fn automatic(handles: &[Handle]) -> CmdResult {
-        CmdResult::EditDimensionBreak {
+        CmdResult::Edit(DocumentEdit::EditDimensionBreak {
             dimensions: handles.to_vec(),
             operation: crate::command::DimensionBreakOperation::Auto,
-        }
+        })
     }
 
     fn remove(handles: &[Handle]) -> CmdResult {
-        CmdResult::EditDimensionBreak {
+        CmdResult::Edit(DocumentEdit::EditDimensionBreak {
             dimensions: handles.to_vec(),
             operation: crate::command::DimensionBreakOperation::Remove,
-        }
+        })
     }
 }
 
@@ -225,10 +226,10 @@ impl CadCommand for DimBreakCommand {
                 self.step = Step::ManualSecond(handles.clone(), point);
                 CmdResult::NeedPoint
             }
-            Step::ManualSecond(handles, first) => CmdResult::EditDimensionBreak {
+            Step::ManualSecond(handles, first) => CmdResult::Edit(DocumentEdit::EditDimensionBreak {
                 dimensions: handles.clone(),
                 operation: crate::command::DimensionBreakOperation::Manual(*first, point),
-            },
+            }),
             _ => CmdResult::NeedPoint,
         }
     }
@@ -254,10 +255,10 @@ impl CadCommand for DimBreakCommand {
                 dimensions,
                 objects,
                 ..
-            } => CmdResult::EditDimensionBreak {
+            } => CmdResult::Edit(DocumentEdit::EditDimensionBreak {
                 dimensions: dimensions.clone(),
                 operation: crate::command::DimensionBreakOperation::Objects(objects.clone()),
-            },
+            }),
             _ => CmdResult::Cancel,
         }
     }
@@ -291,10 +292,10 @@ mod tests {
     #[test]
     fn automatic_break_returns_a_typed_edit() {
         let dimensions = vec![Handle::from(7), Handle::from(9)];
-        let CmdResult::EditDimensionBreak {
+        let CmdResult::Edit(DocumentEdit::EditDimensionBreak {
             dimensions: actual,
             operation: crate::command::DimensionBreakOperation::Auto,
-        } = DimBreakCommand::automatic(&dimensions)
+        }) = DimBreakCommand::automatic(&dimensions)
         else {
             panic!("expected dimension break edit");
         };

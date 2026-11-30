@@ -19,6 +19,7 @@ use crate::modules::annotate::ordinate_dim::OrdinateDimCommand;
 use crate::modules::annotate::radius_dim::RadiusDimensionCommand;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_linear.svg"));
 
@@ -183,21 +184,21 @@ impl DimCommand {
     /// The inner command's result: a finished dimension keeps DIM running.
     fn wrap(&mut self, result: CmdResult) -> CmdResult {
         match result {
-            CmdResult::CommitDimension {
+            CmdResult::Edit(DocumentEdit::CommitDimension {
                 entity,
                 association,
                 preserve_base_style,
                 continue_command,
-            } => {
+            }) => {
                 if !continue_command {
                     self.reset();
                 }
-                CmdResult::CommitDimension {
+                CmdResult::Edit(DocumentEdit::CommitDimension {
                     entity,
                     association,
                     preserve_base_style,
                     continue_command: true,
-                }
+                })
             }
             other => other,
         }

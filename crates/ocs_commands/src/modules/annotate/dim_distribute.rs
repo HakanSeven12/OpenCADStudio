@@ -8,6 +8,7 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, SelectionEntity};
+use crate::command::result::DocumentEdit;
 
 /// Offset was the method chosen last (session-wide, like the other DIM
 /// defaults).
@@ -57,11 +58,11 @@ impl DimDistributeCommand {
     }
 
     fn finish(&mut self) -> CmdResult {
-        CmdResult::DistributeDimensions {
+        CmdResult::Edit(DocumentEdit::DistributeDimensions {
             base: self.base,
             dimensions: std::mem::take(&mut self.dimensions),
             offset: self.offset_method.then_some(self.offset),
-        }
+        })
     }
 }
 

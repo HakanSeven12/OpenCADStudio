@@ -15,6 +15,7 @@ use glam::{DVec2, DVec3};
 use ocs_geom::geom2d::Curve;
 use ocs_geom::space::PlanarCurve;
 use std::collections::VecDeque;
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -678,7 +679,7 @@ impl AlignmentPointCommand {
                         .map(|p| p.geometry_stations().into_iter().filter(|s| (from - 1e-9..=to + 1e-9).contains(s)).map(|s| (a.at(s, 0.0), None, p.elevation(s))).collect())
                         .unwrap_or_default();
                     self.step = Step::Alignment;
-                    CmdResult::AddCogoPoints { points, lines: Vec::new(), done: false }
+                    CmdResult::Edit(DocumentEdit::AddCogoPoints { points, lines: Vec::new(), done: false })
                 }
             });
         }
@@ -819,7 +820,7 @@ impl CadCommand for AlignmentPointCommand {
                 self.profile = None;
                 if self.kind == Kind::Import {
                     let (points, lines) = self.imported();
-                    return CmdResult::AddCogoPoints { points, lines, done: true };
+                    return CmdResult::Edit(DocumentEdit::AddCogoPoints { points, lines, done: true });
                 }
                 if self.alignment.as_ref().is_some_and(|a| self.kind.asks_profile() && a.viewed && !a.profiles.is_empty()) {
                     self.step = Step::Profile;
@@ -1021,7 +1022,7 @@ impl CadCommand for AlignmentPointCommand {
                 if let Some(&(at, Some(z))) = self.queue.front() {
                     self.queue.pop_front();
                     self.next();
-                    return Some(CmdResult::AddCogoPoint { position: at, description: d, elevation: Some(z), echo: false, then: None });
+                    return Some(CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation: Some(z), echo: false, then: None }));
                 }
                 self.step = Step::Elevation(d);
             }
@@ -1035,7 +1036,7 @@ impl CadCommand for AlignmentPointCommand {
                 };
                 let (at, _) = self.queue.pop_front()?;
                 self.next();
-                return Some(CmdResult::AddCogoPoint { position: at, description: d, elevation, echo: false, then: None });
+                return Some(CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation, echo: false, then: None }));
             }
         }
         Some(CmdResult::NeedPoint)

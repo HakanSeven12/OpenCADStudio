@@ -24,6 +24,7 @@ use crate::command::{CadCommand, CmdResult, DynField, EntityTransform};
 use crate::modules::draw::defaults;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 #[allow(dead_code)]
 pub fn tool() -> ToolDef {
@@ -102,9 +103,9 @@ impl ScaleCommand {
             factor,
         };
         if self.copy {
-            CmdResult::CopySelectedAndExit(self.handles.clone(), transform)
+            CmdResult::Edit(DocumentEdit::CopySelectedAndExit(self.handles.clone(), transform))
         } else {
-            CmdResult::TransformSelected(self.handles.clone(), transform)
+            CmdResult::Edit(DocumentEdit::TransformSelected(self.handles.clone(), transform))
         }
     }
 }

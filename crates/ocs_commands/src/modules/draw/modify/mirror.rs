@@ -15,6 +15,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdResult, EntityTransform, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub fn tool() -> ToolDef {
     ToolDef {
@@ -204,9 +205,9 @@ impl MirrorCommand {
             working_normal: self.plane.z,
         };
         if erase {
-            CmdResult::TransformSelected(self.handles.clone(), xform)
+            CmdResult::Edit(DocumentEdit::TransformSelected(self.handles.clone(), xform))
         } else {
-            CmdResult::BatchCopy(self.handles.clone(), vec![xform])
+            CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), vec![xform]))
         }
     }
 }

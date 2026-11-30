@@ -2,6 +2,7 @@ use super::{Message, ModalKind, OpenCADStudio};
 use crate::scene::{block_basepoint, block_lookup as lookup};
 use crate::ui::window::block_lookup::{Action, Draft, State};
 use iced::Task;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(in crate::app) fn handle_place_block_single_parameter(
@@ -9,14 +10,14 @@ impl OpenCADStudio {
         result: crate::command::CmdResult,
     ) -> Task<Message> {
         use crate::modules::block_editor::single_parameter::Kind;
-        let crate::command::CmdResult::PlaceBlockSingleParameter {
+        let crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
             document_id,
             definition,
             kind,
             location,
             grips,
             options,
-        } = result
+        }) = result
         else {
             unreachable!()
         };

@@ -8,6 +8,7 @@ use ocs_geom::space::PlanarCurve;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, CurveMarker, WorkingPlane};
 use crate::entities::curve::{entity_curve, entity_spatial_measurement};
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
@@ -168,22 +169,22 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
                         .parse::<f64>()
                         .ok()
                         .filter(|distance| distance.is_finite() && *distance > 0.0)?;
-                    return Some(CmdResult::MeasureEntity {
+                    return Some(CmdResult::Edit(DocumentEdit::MeasureEntity {
                         handle: self.target?,
                         segment_length,
                         pick_point: self.pick_point,
                         marker: self.marker(),
-                    });
+                    }));
                 } else {
                     let n = text
                         .parse::<usize>()
                         .ok()
                         .filter(|n| (2..=32767).contains(n))?;
-                    return Some(CmdResult::DivideEntity {
+                    return Some(CmdResult::Edit(DocumentEdit::DivideEntity {
                         handle: self.target?,
                         n,
                         marker: self.marker(),
-                    });
+                    }));
                 }
             }
             Step::Pick => return None,

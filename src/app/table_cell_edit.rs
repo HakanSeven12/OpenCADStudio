@@ -4,6 +4,7 @@ use crate::command::CadCommand;
 use document::{EntityType, Handle};
 use glam::DVec3;
 use iced::Task;
+use crate::command::result::DocumentEdit;
 
 pub(crate) struct TableCellEditor {
     pub tab_id: u64,
@@ -288,7 +289,7 @@ impl OpenCADStudio {
                 crate::entities::table::entered_value_type(&value);
             command = command.with_value_type(data_type, unit_type, &picture);
         }
-        let Some(crate::command::CmdResult::ReplaceMany(mut replacements, _)) =
+        let Some(crate::command::CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _))) =
             command.on_text_input(&value)
         else {
             return false;
@@ -414,7 +415,7 @@ impl OpenCADStudio {
             let mut command = crate::modules::annotate::table_cmd::TableCellEditCommand::new(
                 handle, table, row, column,
             );
-            let Some(crate::command::CmdResult::ReplaceMany(mut replacements, _)) =
+            let Some(crate::command::CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _))) =
                 command.on_text_input(value)
             else {
                 continue;

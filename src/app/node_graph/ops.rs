@@ -12,6 +12,7 @@ use graph::{NodeId, Spec};
 use ocs_geom::geom2d::{cross, Tolerance};
 use serde_json::{json, Value};
 pub use crate::modules::node_graph::*;
+use crate::command::result::DocumentEdit;
 
 impl AppHost<'_> {
     pub(super) fn op(&mut self, _node: NodeId, spec: &'static Spec, a: &[Value]) -> Vec<Value> {
@@ -1089,7 +1090,7 @@ impl AppHost<'_> {
         for &point in points {
             match command.on_point(point) {
                 CmdResult::NeedPoint => {}
-                CmdResult::CommitDimension { entity, .. } | CmdResult::CommitAndExit(entity) => {
+                CmdResult::Edit(DocumentEdit::CommitDimension { entity, .. }) | CmdResult::Edit(DocumentEdit::CommitAndExit(entity)) => {
                     return self.create(entity)
                 }
                 _ => return Value::Null,

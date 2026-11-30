@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::properties::PropMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
@@ -298,13 +299,13 @@ fn authoring_edit_basepoint_attribute_relocation_undo_and_cancel() {
     };
     insert.attributes.push(attribute);
     let before = app.tabs[i].scene.session.document.clone();
-    let result = crate::command::CmdResult::EditBlockAuthoring {
+    let result = crate::command::CmdResult::Edit(DocumentEdit::EditBlockAuthoring {
         document: app.tabs[i].id,
         definition: def,
         handle,
         part: crate::scene::block_authoring::edit::Part::Point,
         position: glam::DVec3::new(4., 6., 0.),
-    };
+    });
     let _ = app.handle_authoring_edit(result);
     assert_ne!(
         app.tabs[i].scene.session.document.get_entity(reference),

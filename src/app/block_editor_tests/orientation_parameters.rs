@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn orientation_parameter_batch_numeric_rotation_local_history_save_and_parent_undo() {
@@ -399,7 +400,7 @@ fn orientation_parameter_stale_context_and_invalid_result_do_not_start_history()
         (id, glam::DVec3::splat(f64::NAN)),
     ] {
         let _ = app.handle_place_block_orientation_parameter(
-            crate::command::CmdResult::PlaceBlockOrientationParameter {
+            crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockOrientationParameter {
                 document_id,
                 definition,
                 kind: Kind::Flip,
@@ -410,7 +411,7 @@ fn orientation_parameter_stale_context_and_invalid_result_do_not_start_history()
                 label_offset: None,
                 grips: None,
                 options: Default::default(),
-            },
+            }),
         );
         assert_eq!(app.tabs[i].scene.session.document, before);
         assert!(app.tabs[i].history.undo_stack.is_empty());

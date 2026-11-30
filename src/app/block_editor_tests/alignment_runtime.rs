@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::messages::ViewportMsg;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
@@ -365,12 +366,12 @@ fn block_alignment_runtime_rejects_stale_sources_and_reevaluates_targets() {
     app.undo_steps(1);
     app.tabs[i].selected_handle = Some(reference);
     let before = app.tabs[i].scene.session.document.clone();
-    let _ = app.handle_block_alignment(crate::command::CmdResult::AlignBlockReference {
+    let _ = app.handle_block_alignment(crate::command::CmdResult::Edit(DocumentEdit::AlignBlockReference {
         document: document + 1,
         alignment: Box::new(current),
         cursor,
         context: None,
         flipped: false,
-    });
+    }));
     assert_eq!(app.tabs[i].scene.session.document, before);
 }

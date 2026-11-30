@@ -13,6 +13,8 @@ use crate::scene::model::presspull_model::{self, PresspullTarget, PresspullTarge
 use crate::scene::WireModel;
 use crate::t;
 pub use crate::scene::model::sweep_model::{empty_extruded_surface, empty_revolved_surface};
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 // ── EXTRUDE command ────────────────────────────────────────────────────────
 
@@ -134,13 +136,13 @@ impl ExtrudeCommand {
                 .unwrap_or_else(|error| error.into_inner())
                 .height = Some(height);
         }
-        CmdResult::ExtrudeEntities {
+        CmdResult::Edit(DocumentEdit::ExtrudeEntities {
             handles: self.handles.clone(),
             extent,
             mode: self.mode,
             taper_angle: self.taper_angle,
             color: self.color,
-        }
+        })
     }
 
     fn preview_wires(&self, cursor: DVec3) -> Vec<WireModel> {
@@ -589,10 +591,10 @@ impl ThickenCommand {
         *thicken_default()
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = distance;
-        CmdResult::ThickenEntities {
+        CmdResult::Edit(DocumentEdit::ThickenEntities {
             handles: self.handles.clone(),
             distance,
-        }
+        })
     }
 }
 
@@ -829,12 +831,12 @@ impl PresspullCommand {
         if !point.is_finite() {
             return CmdResult::NeedPoint;
         }
-        CmdResult::PresspullPick {
+        CmdResult::Request(HostRequest::PresspullPick {
             handle: handle.filter(|handle| !handle.is_null()),
             point,
             offset: self.ctrl,
             multiple: self.step == PresspullStep::Multiple || self.shift,
-        }
+        })
     }
 
     fn height(&self, point: DVec3) -> Option<f64> {
@@ -865,11 +867,11 @@ impl PresspullCommand {
         } else {
             self.targets.clone()
         };
-        CmdResult::PresspullApply {
+        CmdResult::Edit(DocumentEdit::PresspullApply {
             targets,
             distance,
             color: self.color,
-        }
+        })
     }
 
     fn modifies_solid(&self) -> bool {
@@ -1420,7 +1422,7 @@ impl RevolveCommand {
             defaults.angle = angle.abs();
             defaults.start_angle = self.start_angle;
         }
-        CmdResult::RevolveEntities {
+        CmdResult::Edit(DocumentEdit::RevolveEntities {
             handles: self.handles.clone(),
             axis_start: self.axis_start,
             axis_end: self.axis_end,
@@ -1429,7 +1431,7 @@ impl RevolveCommand {
             start_angle: self.start_angle,
             mode: self.mode,
             color: self.color,
-        }
+        })
     }
 }
 
@@ -1921,14 +1923,14 @@ impl SweepCommand {
     }
 
     fn finish(&self, path_handle: Handle) -> CmdResult {
-        CmdResult::SweepEntities {
+        CmdResult::Edit(DocumentEdit::SweepEntities {
             handles: self.profiles.iter().map(|(handle, _)| *handle).collect(),
             path_handle,
             mode: self.mode,
             options: self.options,
             color: self.color,
             expressions: self.expressions.clone(),
-        }
+        })
     }
 
     fn set_scale(&mut self, scale: f64) -> bool {
@@ -2621,14 +2623,14 @@ impl LoftCommand {
         if let Some(error) = self.preview_error.clone() {
             return self.invalid(error);
         }
-        CmdResult::LoftEntities {
+        CmdResult::Edit(DocumentEdit::LoftEntities {
             sections: self.state.sections.clone(),
             guides: self.state.guides.clone(),
             path: self.state.path,
             mode: self.state.mode,
             options: self.state.options,
             color: self.color,
-        }
+        })
     }
 
     fn undo_selection(&mut self) -> CmdResult {
@@ -3221,7 +3223,7 @@ mod presspull_command_tests {
 
     fn applied_owner(command: &mut PresspullCommand) -> Option<Handle> {
         match command.on_text_input("5") {
-            Some(CmdResult::PresspullApply { targets, .. }) => match &targets[0].kind {
+            Some(CmdResult::Edit(DocumentEdit::PresspullApply { targets, .. })) => match &targets[0].kind {
                 PresspullTargetKind::Profile { owner, .. } => *owner,
                 _ => panic!("expected a profile"),
             },
@@ -3264,10 +3266,10 @@ mod extrude_command_tests {
         assert!(command.dynamic_input().is_some_and(|c| c.dyn_commit_as_text()));
         assert!(matches!(
             command.on_text_input("5"),
-            Some(CmdResult::ExtrudeEntities {
+            Some(CmdResult::Edit(DocumentEdit::ExtrudeEntities {
                 extent: ExtrudeExtent::Height(5.0),
                 ..
-            })
+            }))
         ));
     }
 }
@@ -3331,7 +3333,7 @@ mod thicken_command_tests {
         assert!(command.input_kind().wants_text());
         assert!(matches!(
             command.on_text_input("-2"),
-            Some(CmdResult::ThickenEntities { distance: -2.0, .. })
+            Some(CmdResult::Edit(DocumentEdit::ThickenEntities { distance: -2.0, .. }))
         ));
         assert!(matches!(
             command.on_point(DVec3::ZERO),
@@ -3341,7 +3343,7 @@ mod thicken_command_tests {
         let _ = command.on_point(DVec3::ZERO);
         assert!(matches!(
             command.on_point(DVec3::new(3.0, 4.0, 0.0)),
-            CmdResult::ThickenEntities { distance: 5.0, .. }
+            CmdResult::Edit(DocumentEdit::ThickenEntities { distance: 5.0, .. })
         ));
         let mut empty = ThickenCommand::new(Vec::new());
         assert!(empty.is_selection_gathering());

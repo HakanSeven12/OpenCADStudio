@@ -42,6 +42,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub struct LayMatchCommand {
     dest_handles: Vec<Handle>,
@@ -107,11 +108,11 @@ impl CadCommand for LayMatchCommand {
         } else {
             // Phase 2 complete — first handle is the source object.
             let src = handles[0];
-            CmdResult::MatchEntityLayer {
+            CmdResult::Edit(DocumentEdit::MatchEntityLayer {
                 dest: std::mem::take(&mut self.dest_handles),
                 src,
                 copy: self.copy,
-            }
+            })
         }
     }
 

@@ -22,6 +22,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, VpOverrideChannel};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub struct VplayerCommand {
     vp_handle: Handle,
@@ -89,12 +90,12 @@ impl CadCommand for VplayerCommand {
             } else {
                 self.vp_handle
             };
-            return Some(CmdResult::VpLayerOverride {
+            return Some(CmdResult::Edit(DocumentEdit::VpLayerOverride {
                 vp_handle,
                 layer,
                 channel,
                 value,
-            });
+            }));
         }
 
         // Check for ALL keyword: "F ALL layer1 layer2" or "T ALL layer1"
@@ -125,16 +126,16 @@ impl CadCommand for VplayerCommand {
         };
 
         match op.as_str() {
-            "F" | "FREEZE" => Some(CmdResult::VpLayerUpdate {
+            "F" | "FREEZE" => Some(CmdResult::Edit(DocumentEdit::VpLayerUpdate {
                 vp_handle,
                 freeze: layer_names,
                 thaw: vec![],
-            }),
-            "T" | "THAW" => Some(CmdResult::VpLayerUpdate {
+            })),
+            "T" | "THAW" => Some(CmdResult::Edit(DocumentEdit::VpLayerUpdate {
                 vp_handle,
                 freeze: vec![],
                 thaw: layer_names,
-            }),
+            })),
             _ => None, // unknown op — ignore
         }
     }

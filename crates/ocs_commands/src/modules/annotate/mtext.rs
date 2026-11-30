@@ -8,6 +8,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, DynField, InputKind, Work
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
+use crate::command::result::HostRequest;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/mtext.svg"));
 
@@ -259,13 +260,13 @@ impl MTextCommand {
                 template.rectangle_height = Some(self.column_height);
             }
         }
-        CmdResult::OpenMTextEditor {
+        CmdResult::Request(HostRequest::OpenMTextEditor {
             pos: insertion,
             handle: None,
             initial: String::new(),
             height: self.height,
             template: Some(Box::new(template)),
-        }
+        })
     }
 }
 

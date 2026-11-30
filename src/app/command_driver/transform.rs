@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(super) fn handle_transform_selected(
@@ -109,13 +110,13 @@ impl OpenCADStudio {
 
     pub(super) fn handle_align_selected(&mut self, result: CmdResult) {
         let i = self.active_tab;
-        let CmdResult::AlignSelected {
+        let CmdResult::Edit(DocumentEdit::AlignSelected {
             mut handles,
             src1,
             dst1,
             angle_rad,
             scale,
-        } = result
+        }) = result
         else {
             unreachable!("router only routes the matching variant");
         };

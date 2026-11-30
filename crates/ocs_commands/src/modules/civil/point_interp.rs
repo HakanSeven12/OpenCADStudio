@@ -7,6 +7,7 @@ use document::{EntityType, Handle};
 use glam::{DVec2, DVec3};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
+use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -711,7 +712,7 @@ impl CadCommand for InterpolatePointCommand {
                 self.description = d.clone();
                 let at = self.queue.pop_front()?;
                 self.back_to_value();
-                CmdResult::AddCogoPoint { position: at, description: d, elevation: Some(at.z), echo: false, then: None }
+                CmdResult::Edit(DocumentEdit::AddCogoPoint { position: at, description: d, elevation: Some(at.z), echo: false, then: None })
             }
         })
     }

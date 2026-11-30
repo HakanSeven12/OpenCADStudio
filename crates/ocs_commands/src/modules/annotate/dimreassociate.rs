@@ -7,6 +7,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, ReassociateTarget};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 /// Which definition points a dimension asks for.
 #[derive(Clone, Copy, PartialEq)]
@@ -83,11 +84,11 @@ impl DimReassociateCommand {
     fn apply(&mut self, target: ReassociateTarget, whole_dimension: bool) -> CmdResult {
         let dimension = self.items[self.item].0;
         let more = self.advance(whole_dimension);
-        CmdResult::ReassociateDimension {
+        CmdResult::Edit(DocumentEdit::ReassociateDimension {
             dimension,
             target,
             last: !more,
-        }
+        })
     }
 
     /// Whether the current prompt picks an object rather than a point.

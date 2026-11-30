@@ -13,6 +13,7 @@ use crate::scene::WireModel;
 use document::{EntityType, Handle};
 use glam::DVec3;
 use std::sync::atomic::{AtomicU64, Ordering};
+use crate::command::result::HostRequest;
 
 /// Ends closer than this meet; they are not a gap.
 const COINCIDENT: f64 = 1e-6;
@@ -136,10 +137,10 @@ impl GapCheckCommand {
         let mid = (gap.a.1 + gap.b.1) * 0.5;
         // Enough room around the gap to see the two curves leave it.
         let margin = (self.max * 5.0).max(gap.distance() * 5.0);
-        CmdResult::Show {
+        CmdResult::Request(HostRequest::Show {
             p1: mid - DVec3::splat(margin),
             p2: mid + DVec3::splat(margin),
-        }
+        })
     }
 
     fn marker(&self, gap: &Gap, current: bool) -> Vec<WireModel> {

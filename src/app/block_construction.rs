@@ -2,6 +2,7 @@ use super::{Message, OpenCADStudio};
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::block_editor::construction::{ConstructionCommand, Operation};
 use iced::Task;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(in crate::app) fn start_block_construction(&mut self, args: &str) -> Task<Message> {
@@ -40,12 +41,12 @@ impl OpenCADStudio {
         if let Some(operation) = operation {
             if matches!(operation, Operation::Show | Operation::Hide) || !command.handles.is_empty()
             {
-                return self.set_block_construction(CmdResult::SetBlockConstruction {
+                return self.set_block_construction(CmdResult::Edit(DocumentEdit::SetBlockConstruction {
                     document: command.document,
                     definition,
                     handles: command.handles,
                     operation,
-                });
+                }));
             }
         }
         self.command_line.push_info(&command.prompt());
@@ -55,12 +56,12 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn set_block_construction(&mut self, result: CmdResult) -> Task<Message> {
-        let CmdResult::SetBlockConstruction {
+        let CmdResult::Edit(DocumentEdit::SetBlockConstruction {
             document,
             definition,
             handles,
             operation,
-        } = result
+        }) = result
         else {
             return Task::none();
         };

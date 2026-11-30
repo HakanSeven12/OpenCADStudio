@@ -17,6 +17,7 @@ use crate::command::{
 };
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::command::result::DocumentEdit;
 
 pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_continue.svg"));
 
@@ -408,12 +409,12 @@ impl CadCommand for DimContinueCommand {
             self.history.push(base);
         }
         self.advance(point);
-        CmdResult::CommitDimension {
+        CmdResult::Edit(DocumentEdit::CommitDimension {
             entity: EntityType::Dimension(Box::new(dimension)),
             association: DimensionAssociationInput::Infer(None),
             preserve_base_style: self.preserve_base_style,
             continue_command: true,
-        }
+        })
     }
 
     fn on_enter(&mut self) -> CmdResult {

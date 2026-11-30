@@ -5,6 +5,8 @@ use crate::command::{CadCommand, CmdOption, CmdResult, CoincidentPick};
 use crate::scene::parametric_constraints::{
     measured_expression, resolve_point, ConstraintKind, ParametricRef,
 };
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 /// Which distance a dimensional constraint measures.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -322,7 +324,7 @@ impl DimConstraintCommand {
                 vec![vertex.1, first.1, second.1],
             ),
         };
-        Some(CmdResult::AddAngularConstraint {
+        Some(CmdResult::Edit(DocumentEdit::AddAngularConstraint {
             refs,
             points,
             location,
@@ -330,7 +332,7 @@ impl DimConstraintCommand {
             renamed: name != self.default_name,
             name,
             expression,
-        })
+        }))
     }
 
     fn command_name(&self) -> &'static str {
@@ -381,7 +383,7 @@ impl DimConstraintCommand {
         if expression.trim().is_empty() {
             return None;
         }
-        Some(CmdResult::AddRadialConstraint {
+        Some(CmdResult::Edit(DocumentEdit::AddRadialConstraint {
             circle: target.circle,
             center: target.center,
             radius: target.radius,
@@ -390,7 +392,7 @@ impl DimConstraintCommand {
             renamed: name != self.default_name,
             name,
             expression,
-        })
+        }))
     }
 
     fn report(message: &str) -> CmdResult {
@@ -599,7 +601,7 @@ impl DimConstraintCommand {
         if expression.trim().is_empty() {
             return None;
         }
-        Some(CmdResult::AddDimensionalConstraint {
+        Some(CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
             kind,
             first,
             second,
@@ -620,7 +622,7 @@ impl DimConstraintCommand {
                 | DimConstraintAxis::Radius
                 | DimConstraintAxis::Diameter => "Aligned constraint",
             },
-        })
+        }))
     }
 }
 
@@ -807,11 +809,11 @@ impl CadCommand for DimConstraintCommand {
             // The host resolves the constraint point and hands it back
             // through `accept_constraint_point`.
             Step::First | Step::Second { .. } | Step::PointLinePoint | Step::LinePoint { .. } => {
-                CmdResult::CheckConstraintPoint(CoincidentPick {
+                CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
                     handle: (!handle.is_null()).then_some(handle),
                     point,
                     whole_curve: false,
-                })
+                }))
             }
             Step::PointLineLine {
                 point: first,
@@ -865,13 +867,13 @@ impl CadCommand for DimConstraintCommand {
                         second: second_line,
                         pick: point,
                     };
-                    CmdResult::MakeParallel {
+                    CmdResult::Edit(DocumentEdit::MakeParallel {
                         first_line: first_line.line,
                         first_ends: [first_line.ends[0].0, first_line.ends[1].0],
                         first_pick,
                         second_line: second_line.line,
                         second_ends: [second_line.ends[0].0, second_line.ends[1].0],
-                    }
+                    })
                 }
                 Err("") => CmdResult::NeedPoint,
                 Err(message) => Self::report(message),
@@ -969,11 +971,11 @@ impl CadCommand for DimConstraintCommand {
                 CmdResult::NeedPoint
             }
             Step::AngularVertex | Step::AngularPoint1 { .. } | Step::AngularPoint2 { .. } => {
-                CmdResult::CheckConstraintPoint(CoincidentPick {
+                CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
                     handle: (!handle.is_null()).then_some(handle),
                     point,
                     whole_curve: false,
-                })
+                }))
             }
             Step::RadialObject => {
                 if handle.is_null() {
@@ -1013,18 +1015,18 @@ impl CadCommand for DimConstraintCommand {
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         match self.step {
             Step::First | Step::Second { .. } | Step::PointLinePoint | Step::LinePoint { .. } => {
-                CmdResult::CheckConstraintPoint(CoincidentPick {
+                CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
                     handle: None,
                     point,
                     whole_curve: false,
-                })
+                }))
             }
             Step::AngularVertex | Step::AngularPoint1 { .. } | Step::AngularPoint2 { .. } => {
-                CmdResult::CheckConstraintPoint(CoincidentPick {
+                CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
                     handle: None,
                     point,
                     whole_curve: false,
-                })
+                }))
             }
             Step::Object
             | Step::PointLineLine { .. }
@@ -1489,12 +1491,12 @@ mod tests {
             command.prompt(),
             "DCLINEAR  Enter value or name and value <d1=100>:"
         );
-        let CmdResult::AddDimensionalConstraint {
+        let CmdResult::Edit(DocumentEdit::AddDimensionalConstraint {
             kind,
             name,
             expression,
             ..
-        } = command
+        }) = command
             .on_text_input("w=d1*2")
             .expect("a value builds the constraint")
         else {

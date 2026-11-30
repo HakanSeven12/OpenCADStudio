@@ -3,6 +3,8 @@ use crate::command::{CadCommand, CmdOption, CmdResult, DynField, InputKind, Poin
 use crate::scene::block_actions::{self as actions, Kind, Parameter, XyKeyPoint};
 use document::{Document, Handle};
 use glam::DVec3;
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BACTION", "BACTIONTOOL", "BARRAY"]
@@ -196,11 +198,11 @@ impl ActionCommand {
         };
         if let Some(name) = &self.lookup {
             return if matches!(s.trim().to_ascii_uppercase().as_str(), "LOOKUP" | "L") {
-                CmdResult::OpenBlockLookupTable {
+                CmdResult::Request(HostRequest::OpenBlockLookupTable {
                     document: self.document,
                     definition: self.definition,
                     name: name.clone(),
-                }
+                })
             } else {
                 refusal()
             };
@@ -232,7 +234,7 @@ impl ActionCommand {
         } else {
             None
         };
-        CmdResult::PlaceBlockAction {
+        CmdResult::Edit(DocumentEdit::PlaceBlockAction {
             document: self.document,
             definition: self.definition,
             kind: self.kind.unwrap(),
@@ -255,7 +257,7 @@ impl ActionCommand {
             )
             .then_some((self.multiplier, self.angle_offset)),
             rotate_only: self.rotate_only.clone(),
-        }
+        })
     }
 }
 impl CadCommand for ActionCommand {
@@ -972,14 +974,14 @@ impl TestParameterCommand {
     }
 
     fn parameter_result(&self, value: actions::Value) -> CmdResult {
-        CmdResult::EvaluateBlockParameter {
+        CmdResult::Edit(DocumentEdit::EvaluateBlockParameter {
             grip: self.grip_input.as_ref().map(|input| input.id),
             insert: self.insert,
             document: self.document,
             definition: self.definition,
             parameter: self.parameter,
             value,
-        }
+        })
     }
 
     fn position_result(&self, position: DVec3) -> CmdResult {

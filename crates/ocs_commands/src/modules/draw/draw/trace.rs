@@ -20,6 +20,7 @@ use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
+use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
 
@@ -131,7 +132,7 @@ impl CadCommand for TraceCommand {
             return CmdResult::NeedPoint;
         }
         match self.build() {
-            Some(e) => CmdResult::CommitAndExit(e),
+            Some(e) => CmdResult::Edit(DocumentEdit::CommitAndExit(e)),
             None => CmdResult::Cancel,
         }
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::result::DocumentEdit;
 
 #[test]
 fn distance_parameter_batch_three_picks_local_undo_redo_and_saved_parent_undo() {
@@ -280,7 +281,7 @@ fn distance_parameter_stale_context_and_invalid_result_do_not_start_history() {
         (id, glam::DVec3::splat(f64::NAN)),
     ] {
         let _ = app.handle_place_block_distance_parameter(
-            crate::command::CmdResult::PlaceBlockDistanceParameter {
+            crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter {
                 document_id,
                 definition,
                 kind: Kind::Linear,
@@ -289,7 +290,7 @@ fn distance_parameter_stale_context_and_invalid_result_do_not_start_history() {
                 label: glam::DVec3::ZERO,
                 grips: None,
                 options: Default::default(),
-            },
+            }),
         );
         assert_eq!(app.tabs[i].scene.session.document, before);
         assert!(app.tabs[i].history.undo_stack.is_empty());
@@ -528,13 +529,13 @@ fn point_parameter_placement_discard_and_stale_context_leave_no_objects() {
         (id, glam::DVec3::splat(f64::NAN)),
     ] {
         let _ = app.handle_place_block_point_parameter(
-            crate::command::CmdResult::PlaceBlockPointParameter {
+            crate::command::CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter {
                 document_id: document,
                 definition,
                 location,
                 label: glam::DVec3::ZERO,
                 options: Default::default(),
-            },
+            }),
         );
         assert_eq!(app.tabs[i].scene.session.document, start);
     }

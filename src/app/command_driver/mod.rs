@@ -103,6 +103,8 @@ pub(crate) use clipboard::{
     copy_to_clipboard_kernel, paste_entities_kernel, remap_ext_subtree_reference, remap_object,
     PasteSpace,
 };
+use crate::command::result::HostRequest;
+use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     /// Applies one command result, then — when that result ended the active
@@ -256,16 +258,16 @@ impl OpenCADStudio {
                 // A picked path hands its set on through the selection step
                 // it completes, which decides what stays selected.
                 | CmdResult::SelectByPath { .. }
-                | CmdResult::QSelectSample { .. }
-                | CmdResult::FilterSample { .. }
-                | CmdResult::SolidEdgeBlend { .. }
-                | CmdResult::SolidSubtract { .. }
-                | CmdResult::SliceEntities { .. }
-                | CmdResult::SliceSurfaceEntities { .. }
+                | CmdResult::Request(HostRequest::QSelectSample { .. })
+                | CmdResult::Request(HostRequest::FilterSample { .. })
+                | CmdResult::Edit(DocumentEdit::SolidEdgeBlend { .. })
+                | CmdResult::Edit(DocumentEdit::SolidSubtract { .. })
+                | CmdResult::Edit(DocumentEdit::SliceEntities { .. })
+                | CmdResult::Edit(DocumentEdit::SliceSurfaceEntities { .. })
                 // An array arrow keeps the array selected for the next arrow.
-                | CmdResult::EditAssocArray { .. }
+                | CmdResult::Edit(DocumentEdit::EditAssocArray { .. })
                 // A parameter grip keeps its references selected, as other grips do.
-                | CmdResult::EvaluateBlockParameter { insert: Some(_), .. }
+                | CmdResult::Edit(DocumentEdit::EvaluateBlockParameter { insert: Some(_), .. })
         );
         self.result_depth += 1;
         let task = self.apply_cmd_result_inner(result);
@@ -668,21 +670,21 @@ impl OpenCADStudio {
         // selection behind.
         let mut selection_left = false;
         match result {
-            CmdResult::QSelectSample {
+            CmdResult::Request(HostRequest::QSelectSample {
                 state,
                 tab_id,
                 handle,
-            } => {
+            }) => {
                 self.finish_qselect_sample(*state, tab_id, handle);
             }
-            CmdResult::FilterSample {
+            CmdResult::Request(HostRequest::FilterSample {
                 state,
                 tab_id,
                 handle,
-            } => {
+            }) => {
                 self.finish_filter_sample(*state, tab_id, handle);
             }
-            CmdResult::QuickCalcPick(value) => {
+            CmdResult::Request(HostRequest::QuickCalcPick(value)) => {
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
                 self.tabs[i].scene.clear_preview_wire();
@@ -691,11 +693,11 @@ impl OpenCADStudio {
                     crate::ui::window::quick_calc::QuickCalcMsg::Picked(value),
                 ));
             }
-            CmdResult::TableTemplatePick(handle) => self.table_template_pick_done(handle),
-            CmdResult::SetLayerOn { layer, on } => self.set_layer_on_from_command(i, &layer, on),
-            CmdResult::OpenTxt2MtxtSettings => self.open_txt2mtxt_settings(),
-            CmdResult::OpenMatchPropSettings(src) => self.open_matchprop_settings(src),
-            CmdResult::OpenAutoConstrainSettings => {
+            CmdResult::Request(HostRequest::TableTemplatePick(handle)) => self.table_template_pick_done(handle),
+            CmdResult::Edit(DocumentEdit::SetLayerOn { layer, on }) => self.set_layer_on_from_command(i, &layer, on),
+            CmdResult::Request(HostRequest::OpenTxt2MtxtSettings) => self.open_txt2mtxt_settings(),
+            CmdResult::Request(HostRequest::OpenMatchPropSettings(src)) => self.open_matchprop_settings(src),
+            CmdResult::Request(HostRequest::OpenAutoConstrainSettings) => {
                 self.handle_open_auto_constrain_settings();
             }
             CmdResult::NeedPoint => {
@@ -713,12 +715,12 @@ impl OpenCADStudio {
             CmdResult::InterimWire(wire) => {
                 self.handle_interim_wire(wire);
             }
-            CmdResult::CommitEntity(entity) => {
+            CmdResult::Edit(DocumentEdit::CommitEntity(entity)) => {
                 if let Some(task) = self.handle_commit_entity(entity, preserve_commit_layer) {
                     return task;
                 }
             }
-            CmdResult::CommitEntities(entities) => {
+            CmdResult::Edit(DocumentEdit::CommitEntities(entities)) => {
                 if let Some(task) = self.handle_commit_entities(
                     entities,
                     preserve_commit_style,
@@ -727,24 +729,24 @@ impl OpenCADStudio {
                     return task;
                 }
             }
-            CmdResult::CommitEntitiesAndExit(entities) => {
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities)) => {
                 self.handle_commit_entities_and_exit(
                     entities,
                     preserve_commit_style,
                     preserve_commit_layer,
                 );
             }
-            CmdResult::MviewCreate {
+            CmdResult::Edit(DocumentEdit::MviewCreate {
                 viewport,
                 preserve_view,
-            } => {
+            }) => {
                 self.handle_mview_create(viewport, preserve_view);
             }
-            CmdResult::MviewCreateClipped {
+            CmdResult::Edit(DocumentEdit::MviewCreateClipped {
                 boundary,
                 boundary_handle,
                 target,
-            } => {
+            }) => {
                 if !target.is_null() {
                     self.handle_vpclip(target, boundary, boundary_handle);
                 } else if let Some(task) =
@@ -753,24 +755,24 @@ impl OpenCADStudio {
                     return task;
                 }
             }
-            CmdResult::WipeoutFromPolyline {
+            CmdResult::Edit(DocumentEdit::WipeoutFromPolyline {
                 handle,
                 erase_source,
-            } => {
+            }) => {
                 if let Some(task) = self.handle_wipeout_from_polyline(handle, erase_source) {
                     return task;
                 }
             }
-            CmdResult::MviewSwitchLayout(layout) => return self.handle_mview_switch_layout(layout),
-            CmdResult::MviewCancelToLayout(layout) => {
+            CmdResult::Request(HostRequest::MviewSwitchLayout(layout)) => return self.handle_mview_switch_layout(layout),
+            CmdResult::Request(HostRequest::MviewCancelToLayout(layout)) => {
                 return self.handle_mview_cancel_to_layout(layout)
             }
-            CmdResult::TransformSelected(handles, transform) => {
+            CmdResult::Edit(DocumentEdit::TransformSelected(handles, transform)) => {
                 if let Some(task) = self.handle_transform_selected(handles, transform) {
                     return task;
                 }
             }
-            CmdResult::MoveLayerCopies(handles, delta) => {
+            CmdResult::Edit(DocumentEdit::MoveLayerCopies(handles, delta)) => {
                 let i = self.active_tab;
                 // Copy + layer + placement share the snapshot taken before copying.
                 self.tabs[i].scene.transform_entities(
@@ -783,7 +785,7 @@ impl OpenCADStudio {
                 self.tabs[i].snap_result = None;
                 self.refresh_properties();
             }
-            CmdResult::CopySelected(handles, transform) => {
+            CmdResult::Edit(DocumentEdit::CopySelected(handles, transform)) => {
                 // Every further copy is placed from the base point, so ortho,
                 // polar and a typed distance measure from it, not from the
                 // copy just made (#3519).
@@ -799,7 +801,7 @@ impl OpenCADStudio {
                     return task;
                 }
             }
-            CmdResult::CopySelectedAndExit(handles, transform) => {
+            CmdResult::Edit(DocumentEdit::CopySelectedAndExit(handles, transform)) => {
                 if let Some(task) = self.handle_copy_selected(handles, transform) {
                     return task;
                 }
@@ -810,216 +812,216 @@ impl OpenCADStudio {
                 self.restore_pre_cmd_tangent();
                 self.refresh_properties();
             }
-            CmdResult::CopyToClipboard { handles, base } => {
+            CmdResult::Request(HostRequest::CopyToClipboard { handles, base }) => {
                 self.handle_copy_to_clipboard(handles, base);
             }
-            CmdResult::CommitAndExit(entity) => {
+            CmdResult::Edit(DocumentEdit::CommitAndExit(entity)) => {
                 if let Some(task) = self.handle_commit_and_exit(entity, preserve_commit_layer) {
                     return task;
                 }
             }
-            CmdResult::CommitAndReport(entity, message) => {
+            CmdResult::Edit(DocumentEdit::CommitAndReport(entity, message)) => {
                 let task = self.handle_commit_and_exit(entity, preserve_commit_layer);
                 self.command_line.push_output(&message);
                 if let Some(task) = task {
                     return task;
                 }
             }
-            result @ CmdResult::CommitDimension { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::CommitDimension { .. }) => {
                 if let Some(task) = self.handle_commit_dimension(result) {
                     return task;
                 }
             }
-            CmdResult::CommitDimensionsAndExit(dimensions) => {
+            CmdResult::Edit(DocumentEdit::CommitDimensionsAndExit(dimensions)) => {
                 self.handle_commit_dimensions_and_exit(dimensions);
             }
-            CmdResult::SetQuickDimensionSnapPriority(priority) => {
+            CmdResult::Request(HostRequest::SetQuickDimensionSnapPriority(priority)) => {
                 self.handle_set_quick_dimension_snap_priority(priority);
             }
-            CmdResult::AlignMLeaders {
+            CmdResult::Edit(DocumentEdit::AlignMLeaders {
                 handles,
                 reference,
                 mode,
                 spacing,
                 from,
                 to,
-            } => {
+            }) => {
                 self.handle_align_mleaders(handles, reference, mode, spacing, from, to);
             }
-            CmdResult::CollectMLeaders {
+            CmdResult::Edit(DocumentEdit::CollectMLeaders {
                 handles,
                 point,
                 layout,
-            } => {
+            }) => {
                 self.handle_collect_mleaders(handles, point, layout);
             }
-            result @ CmdResult::CommitSolid { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::CommitSolid { .. }) => {
                 self.handle_commit_solid(result);
             }
-            CmdResult::CommitAndEditText(entity) => {
+            CmdResult::Edit(DocumentEdit::CommitAndEditText(entity)) => {
                 if let Some(task) = self.handle_commit_and_edit_text(entity) {
                     return task;
                 }
             }
-            CmdResult::CommitManyAndEditText {
+            CmdResult::Edit(DocumentEdit::CommitManyAndEditText {
                 entities,
                 edit_index,
                 open_editor,
-            } => {
+            }) => {
                 if let Some(task) =
                     self.handle_commit_many_and_edit_text(entities, edit_index, open_editor)
                 {
                     return task;
                 }
             }
-            CmdResult::CreateBlock {
+            CmdResult::Edit(DocumentEdit::CreateBlock {
                 handles,
                 name,
                 base,
-            } => {
+            }) => {
                 if let Some(task) = self.handle_create_block(handles, name, base) {
                     return task;
                 }
             }
-            result @ CmdResult::SetBlockParameterGrips { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::SetBlockParameterGrips { .. }) => {
                 return self.set_block_parameter_grips(result);
             }
-            result @ CmdResult::SetBlockConstruction { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::SetBlockConstruction { .. }) => {
                 return self.set_block_construction(result);
             }
-            result @ CmdResult::EditBlockAuthoring { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::EditBlockAuthoring { .. }) => {
                 return self.handle_authoring_edit(result);
             }
-            CmdResult::SetBlockActionBars {
+            CmdResult::Request(HostRequest::SetBlockActionBars {
                 document,
                 definition,
                 mode,
                 parameters,
-            } => {
+            }) => {
                 return self.set_action_bars(document, definition, mode, parameters);
             }
-            result @ CmdResult::AlignBlockReference { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AlignBlockReference { .. }) => {
                 return self.handle_block_alignment(result);
             }
-            result @ (CmdResult::PlaceBlockAction { .. }
-            | CmdResult::EditBlockActionSet { .. }
-            | CmdResult::AssociateBlockAction { .. }
-            | CmdResult::EvaluateBlockParameter { .. }) => {
+            result @ (CmdResult::Edit(DocumentEdit::PlaceBlockAction { .. })
+            | CmdResult::Edit(DocumentEdit::EditBlockActionSet { .. })
+            | CmdResult::Edit(DocumentEdit::AssociateBlockAction { .. })
+            | CmdResult::Edit(DocumentEdit::EvaluateBlockParameter { .. })) => {
                 return self.handle_block_action_result(result);
             }
-            result @ CmdResult::PlaceBlockSingleParameter { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter { .. }) => {
                 return self.handle_place_block_single_parameter(result);
             }
-            CmdResult::OpenBlockLookupTable {
+            CmdResult::Request(HostRequest::OpenBlockLookupTable {
                 document,
                 definition,
                 name,
-            } => {
+            }) => {
                 return self.open_lookup_table_from_action(document, definition, name);
             }
-            result @ CmdResult::PlaceBlockOrientationParameter { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::PlaceBlockOrientationParameter { .. }) => {
                 return self.handle_place_block_orientation_parameter(result);
             }
-            result @ CmdResult::PlaceBlockDistanceParameter { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter { .. }) => {
                 return self.handle_place_block_distance_parameter(result);
             }
-            result @ CmdResult::PlaceBlockPointParameter { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter { .. }) => {
                 return self.handle_place_block_point_parameter(result);
             }
-            CmdResult::PlaceBlockVisibilityParameter {
+            CmdResult::Edit(DocumentEdit::PlaceBlockVisibilityParameter {
                 document_id,
                 definition,
                 location,
-            } => {
+            }) => {
                 return self.handle_place_block_visibility_parameter(
                     document_id,
                     definition,
                     location,
                 );
             }
-            CmdResult::CreateBlockWithOptions { options } => {
+            CmdResult::Edit(DocumentEdit::CreateBlockWithOptions { options }) => {
                 if let Some(task) = self.handle_create_block_with_options(options) {
                     return task;
                 }
             }
-            CmdResult::CommitHatch(hatch) => {
+            CmdResult::Edit(DocumentEdit::CommitHatch(hatch)) => {
                 self.handle_commit_hatch(hatch);
             }
-            CmdResult::CommitStyledHatch {
+            CmdResult::Edit(DocumentEdit::CommitStyledHatch {
                 hatch,
                 color,
                 transparency,
-            } => {
+            }) => {
                 self.handle_commit_styled_hatch(hatch, color, transparency);
             }
-            CmdResult::CommitHatchWithBoundaries {
+            CmdResult::Edit(DocumentEdit::CommitHatchWithBoundaries {
                 hatch,
                 boundaries,
                 entity_style,
-            } => {
+            }) => {
                 self.handle_commit_hatch_with_boundaries(hatch, boundaries, entity_style);
             }
-            CmdResult::ShowHatchPanel => {
+            CmdResult::Request(HostRequest::ShowHatchPanel) => {
                 self.hatch_panel_shown = true;
                 self.hatch_reprompt();
             }
-            CmdResult::HatchBoundaryMissed(lead) => self.hatch_boundary_missed(lead),
-            CmdResult::CommitHatchContinue {
+            CmdResult::Request(HostRequest::HatchBoundaryMissed(lead)) => self.hatch_boundary_missed(lead),
+            CmdResult::Edit(DocumentEdit::CommitHatchContinue {
                 hatch,
                 entity_style,
                 message,
-            } => {
+            }) => {
                 self.handle_commit_hatch_continue(hatch, entity_style, message);
             }
-            CmdResult::CommitHatches {
+            CmdResult::Edit(DocumentEdit::CommitHatches {
                 hatches,
                 entity_style,
-            } => {
+            }) => {
                 self.handle_commit_hatches(hatches, entity_style);
             }
-            CmdResult::BatchCopy(handles, transforms) => {
+            CmdResult::Edit(DocumentEdit::BatchCopy(handles, transforms)) => {
                 if let Some(task) = self.handle_batch_copy(handles, transforms) {
                     return task;
                 }
             }
-            CmdResult::AssocArray {
+            CmdResult::Edit(DocumentEdit::AssocArray {
                 handles,
                 spec,
                 base_point,
-            } => {
+            }) => {
                 self.handle_assoc_array(handles, spec, base_point);
             }
-            CmdResult::ReplaceMany(replacements, additions) => {
+            CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) => {
                 if let Some(task) = self.handle_replace_many(replacements, additions) {
                     return task;
                 }
             }
-            CmdResult::ReplaceManyContinue(replacements) => {
+            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) => {
                 if let Some(task) = self.handle_replace_many_continue(replacements) {
                     return task;
                 }
             }
-            CmdResult::XClip { inserts, action } => {
+            CmdResult::Edit(DocumentEdit::XClip { inserts, action }) => {
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
                 self.apply_xclip(i, inserts, action);
             }
-            CmdResult::OpenPdfImportSettings => self.open_pdf_import_settings(),
-            CmdResult::PdfPassword {
+            CmdResult::Request(HostRequest::OpenPdfImportSettings) => self.open_pdf_import_settings(),
+            CmdResult::Request(HostRequest::PdfPassword {
                 path,
                 input,
                 stage,
                 remembered,
                 attach,
-            } => return self.handle_pdf_password(path, input, stage, remembered, attach),
-            CmdResult::DgnImport(request) => {
+            }) => return self.handle_pdf_password(path, input, stage, remembered, attach),
+            CmdResult::Edit(DocumentEdit::DgnImport(request)) => {
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
                 return self.run_dgn_import(i, request);
             }
-            CmdResult::PdfImportFile(import) => {
+            CmdResult::Edit(DocumentEdit::PdfImportFile(import)) => {
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
@@ -1028,28 +1030,28 @@ impl OpenCADStudio {
                     crate::app::commands::pdf_import::PdfImportSource::File(import),
                 );
             }
-            CmdResult::ReadPdfForImport(path) => {
+            CmdResult::Request(HostRequest::ReadPdfForImport(path)) => {
                 let read = self.read_pdf_for_import_prompt(i, path);
                 return match self.handle_need_point() {
                     Some(task) => Task::batch([read, task]),
                     None => read,
                 };
             }
-            CmdResult::ReadDgnForImport(path) => {
+            CmdResult::Request(HostRequest::ReadDgnForImport(path)) => {
                 let read = self.read_dgn_for_import_prompt(i, path);
                 return match self.handle_need_point() {
                     Some(task) => Task::batch([read, task]),
                     None => read,
                 };
             }
-            CmdResult::ReadPointCloud(path) => {
+            CmdResult::Request(HostRequest::ReadPointCloud(path)) => {
                 let read = self.read_point_cloud_for_prompt(i, path);
                 return match self.handle_need_point() {
                     Some(task) => Task::batch([read, task]),
                     None => read,
                 };
             }
-            CmdResult::AttachPointCloud { placement, message } => {
+            CmdResult::Edit(DocumentEdit::AttachPointCloud { placement, message }) => {
                 let label = self.history_label_from_active_cmd(i, "POINTCLOUDATTACH");
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
@@ -1058,12 +1060,12 @@ impl OpenCADStudio {
                 self.restore_pre_cmd_tangent();
                 return self.attach_point_cloud(i, label, placement);
             }
-            CmdResult::AttachPdfPages {
+            CmdResult::Edit(DocumentEdit::AttachPdfPages {
                 kind,
                 path,
                 pages,
                 auto_place,
-            } => {
+            }) => {
                 let label = self.history_label_from_active_cmd(i, "PDFATTACH");
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
@@ -1072,7 +1074,7 @@ impl OpenCADStudio {
                 self.restore_pre_cmd_tangent();
                 return placed;
             }
-            CmdResult::PdfImport(request) => {
+            CmdResult::Edit(DocumentEdit::PdfImport(request)) => {
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
@@ -1081,36 +1083,36 @@ impl OpenCADStudio {
                     crate::app::commands::pdf_import::PdfImportSource::Underlay(request),
                 );
             }
-            CmdResult::UpdateEntityAndFinish { handle, entity } => {
+            CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish { handle, entity }) => {
                 if let Some(task) = self.handle_update_entity_and_finish(handle, entity) {
                     return task;
                 }
             }
-            CmdResult::UpdateEntityAndReport {
+            CmdResult::Edit(DocumentEdit::UpdateEntityAndReport {
                 handle,
                 entity,
                 message,
-            } => {
+            }) => {
                 let task = self.handle_update_entity_and_finish(handle, entity);
                 self.command_line.push_output(&message);
                 if let Some(task) = task {
                     return task;
                 }
             }
-            result @ CmdResult::AddParametricConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddParametricConstraint { .. }) => {
                 if let Some(task) = self.handle_add_parametric_constraint(result) {
                     return task;
                 }
             }
-            result @ CmdResult::AddEqualConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddEqualConstraint { .. }) => {
                 if let Some(task) = self.handle_add_equal_constraint(result) {
                     return task;
                 }
             }
-            CmdResult::CheckConstraintPoint(pick) => {
+            CmdResult::Request(HostRequest::CheckConstraintPoint(pick)) => {
                 return self.handle_check_constraint_point(pick)
             }
-            result @ CmdResult::AddDimensionalConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddDimensionalConstraint { .. }) => {
                 if let Some(task) = self.handle_add_dimensional_constraint(result) {
                     return task;
                 }
@@ -1118,133 +1120,133 @@ impl OpenCADStudio {
             CmdResult::CancelWithMessage(message) => {
                 return self.handle_cancel_with_message(message)
             }
-            result @ CmdResult::AddRadialConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddRadialConstraint { .. }) => {
                 if let Some(task) = self.handle_add_radial_constraint(result) {
                     return task;
                 }
             }
-            result @ CmdResult::AddAngularConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddAngularConstraint { .. }) => {
                 if let Some(task) = self.handle_add_angular_constraint(result) {
                     return task;
                 }
             }
-            result @ CmdResult::MakeParallel { .. } => return self.handle_make_parallel(result),
-            CmdResult::AddFixedConstraint(pick) => return self.handle_add_fixed_constraint(pick),
-            CmdResult::CheckHorizontalPoint { kind, pick } => {
+            result @ CmdResult::Edit(DocumentEdit::MakeParallel { .. }) => return self.handle_make_parallel(result),
+            CmdResult::Edit(DocumentEdit::AddFixedConstraint(pick)) => return self.handle_add_fixed_constraint(pick),
+            CmdResult::Request(HostRequest::CheckHorizontalPoint { kind, pick }) => {
                 return self.handle_check_horizontal_point(kind, pick)
             }
-            result @ CmdResult::AddHorizontalConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddHorizontalConstraint { .. }) => {
                 if let Some(task) = self.handle_add_horizontal_constraint(result) {
                     return task;
                 }
             }
-            CmdResult::AddSymmetricConstraint {
+            CmdResult::Edit(DocumentEdit::AddSymmetricConstraint {
                 selection,
                 axis,
                 label,
-            } => {
+            }) => {
                 if let Some(task) = self.handle_add_symmetric_constraint(selection, axis, label) {
                     return task;
                 }
             }
-            result @ CmdResult::AddPerpendicularConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint { .. }) => {
                 if let Some(task) = self.handle_add_perpendicular_constraint(result) {
                     return task;
                 }
             }
-            CmdResult::AddTangentConstraint {
+            CmdResult::Edit(DocumentEdit::AddTangentConstraint {
                 first,
                 second,
                 label,
-            } => {
+            }) => {
                 if let Some(task) = self.handle_add_tangent_constraint(first, second, label) {
                     return task;
                 }
             }
-            CmdResult::AddConcentricConstraint {
+            CmdResult::Edit(DocumentEdit::AddConcentricConstraint {
                 first,
                 second,
                 label,
-            } => {
+            }) => {
                 if let Some(task) = self.handle_add_concentric_constraint(first, second, label) {
                     return task;
                 }
             }
-            result @ CmdResult::AddCoincidentConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddCoincidentConstraint { .. }) => {
                 if let Some(task) = self.handle_add_coincident_constraint(result) {
                     return task;
                 }
             }
-            CmdResult::AddAutoCoincidentConstraints { handles } => {
+            CmdResult::Edit(DocumentEdit::AddAutoCoincidentConstraints { handles }) => {
                 self.handle_add_auto_coincident_constraints(handles);
             }
-            result @ CmdResult::AddPointOnEntityConstraint { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AddPointOnEntityConstraint { .. }) => {
                 if let Some(task) = self.handle_add_point_on_entity_constraint(result) {
                     return task;
                 }
             }
-            CmdResult::AddEqualDistanceConstraint { points, label } => {
+            CmdResult::Edit(DocumentEdit::AddEqualDistanceConstraint { points, label }) => {
                 if let Some(task) = self.handle_add_equal_distance_constraint(points, label) {
                     return task;
                 }
             }
-            CmdResult::ReassociateCenterMark {
+            CmdResult::Edit(DocumentEdit::ReassociateCenterMark {
                 target,
                 source,
                 point,
-            } => {
+            }) => {
                 if let Some(task) = self.handle_reassociate_center_mark(target, source, point) {
                     return task;
                 }
             }
-            CmdResult::ReassociateCenterLine {
+            CmdResult::Edit(DocumentEdit::ReassociateCenterLine {
                 target,
                 first,
                 second,
-            } => {
+            }) => {
                 if let Some(task) = self.handle_reassociate_center_line(target, first, second) {
                     return task;
                 }
             }
-            CmdResult::EditDimensionBreak {
+            CmdResult::Edit(DocumentEdit::EditDimensionBreak {
                 dimensions,
                 operation,
-            } => {
+            }) => {
                 self.handle_edit_dimension_break(dimensions, operation);
             }
-            CmdResult::EditDimensionJog { dimension, point } => {
+            CmdResult::Edit(DocumentEdit::EditDimensionJog { dimension, point }) => {
                 self.handle_edit_dimension_jog(dimension, point);
             }
-            CmdResult::ReassociateDimension {
+            CmdResult::Edit(DocumentEdit::ReassociateDimension {
                 dimension,
                 target,
                 last,
-            } => {
+            }) => {
                 self.handle_reassociate_dimension(dimension, target, last);
             }
-            CmdResult::SpaceDimensions {
+            CmdResult::Edit(DocumentEdit::SpaceDimensions {
                 base,
                 others,
                 spacing,
-            } => {
+            }) => {
                 self.handle_space_dimensions(base, others, spacing);
             }
-            CmdResult::DistributeDimensions {
+            CmdResult::Edit(DocumentEdit::DistributeDimensions {
                 base,
                 dimensions,
                 offset,
-            } => {
+            }) => {
                 self.handle_distribute_dimensions(base, dimensions, offset);
             }
-            CmdResult::EditAssocArray { insert, changes } => {
+            CmdResult::Edit(DocumentEdit::EditAssocArray { insert, changes }) => {
                 self.handle_edit_assoc_array(insert, changes);
             }
-            CmdResult::ReplaceEntity(handle, new_entities) => {
+            CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities)) => {
                 if let Some(task) = self.handle_replace_entity(handle, new_entities) {
                     return task;
                 }
             }
-            CmdResult::CommitExplodedInsert { insert, keep_going } => {
+            CmdResult::Edit(DocumentEdit::CommitExplodedInsert { insert, keep_going }) => {
                 let i = self.active_tab;
                 if let document::EntityType::Insert(ins) = &insert {
                     let name = ins.block_name.clone();
@@ -1270,38 +1272,38 @@ impl OpenCADStudio {
                     );
                 }
             }
-            CmdResult::AttreqNeeded { block_name } => {
+            CmdResult::Request(HostRequest::AttreqNeeded { block_name }) => {
                 if let Some(task) = self.handle_attreq_needed(block_name) {
                     return task;
                 }
             }
-            CmdResult::CommitLiveEntity(entity) => {
+            CmdResult::Edit(DocumentEdit::CommitLiveEntity(entity)) => {
                 self.handle_commit_live_entity(entity);
             }
-            CmdResult::UpdateLiveEntity {
+            CmdResult::Edit(DocumentEdit::UpdateLiveEntity {
                 handle,
                 entity,
                 finish,
-            } => {
+            }) => {
                 self.handle_update_live_entity(handle, entity, finish);
             }
-            CmdResult::FinalizeLiveEntity(handle) => {
+            CmdResult::Edit(DocumentEdit::FinalizeLiveEntity(handle)) => {
                 self.handle_finalize_live_entity(handle);
             }
-            CmdResult::RemoveLiveEntity(handle) => {
+            CmdResult::Edit(DocumentEdit::RemoveLiveEntity(handle)) => {
                 self.handle_remove_live_entity(handle);
             }
             CmdResult::Done => {
                 self.handle_done();
             }
-            CmdResult::AddCogoPoint { position, description, elevation, echo, then } => {
+            CmdResult::Edit(DocumentEdit::AddCogoPoint { position, description, elevation, echo, then }) => {
                 self.add_created_cogo_point(position, description, elevation, echo);
                 if let Some(line) = then {
                     self.command_line.push_output(&line);
                 }
                 let _ = self.handle_need_point();
             }
-            CmdResult::ConvertCadPoint { handle, at, description, more } => {
+            CmdResult::Edit(DocumentEdit::ConvertCadPoint { handle, at, description, more }) => {
                 self.add_created_cogo_point(at, description, Some(at.z), false);
                 self.tabs[i].scene.erase_entities(&[handle]);
                 if more {
@@ -1313,7 +1315,7 @@ impl OpenCADStudio {
                     self.tabs[i].active_cmd = Some(Box::new(next));
                 }
             }
-            CmdResult::AddCogoPoints { points, lines, done } => {
+            CmdResult::Edit(DocumentEdit::AddCogoPoints { points, lines, done }) => {
                 for line in &lines {
                     self.command_line.push_output(line);
                 }
@@ -1345,84 +1347,84 @@ impl OpenCADStudio {
             CmdResult::Script(script) => {
                 dispatched = self.handle_script(script);
             }
-            CmdResult::EditTableCell { handle, point } => {
+            CmdResult::Request(HostRequest::EditTableCell { handle, point }) => {
                 if let Some(task) = self.handle_edit_table_cell(handle, point) {
                     return task;
                 }
             }
-            CmdResult::MergeLayers { sources, target } => {
+            CmdResult::Edit(DocumentEdit::MergeLayers { sources, target }) => {
                 self.handle_merge_layers(sources, target);
             }
-            CmdResult::MatchEntityLayer { dest, src, copy } => {
+            CmdResult::Edit(DocumentEdit::MatchEntityLayer { dest, src, copy }) => {
                 self.handle_match_entity_layer(dest, src, copy);
             }
-            CmdResult::MatchProperties { dest, src } => {
+            CmdResult::Edit(DocumentEdit::MatchProperties { dest, src }) => {
                 if let Some(task) = self.handle_match_properties(dest, src) {
                     return task;
                 }
             }
-            CmdResult::PasteClipboard { base_pt } => {
+            CmdResult::Edit(DocumentEdit::PasteClipboard { base_pt }) => {
                 self.handle_paste_clipboard(base_pt);
             }
-            CmdResult::PlaceLinkedTable(link) => {
+            CmdResult::Edit(DocumentEdit::PlaceLinkedTable(link)) => {
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
                 self.tabs[i].scene.clear_preview_wire();
                 self.restore_pre_cmd_tangent();
                 self.place_linked_table(link);
             }
-            CmdResult::PlacePastedImage { image, embedded } => {
+            CmdResult::Edit(DocumentEdit::PlacePastedImage { image, embedded }) => {
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
                 self.tabs[i].scene.clear_preview_wire();
                 self.restore_pre_cmd_tangent();
                 dispatched = self.place_pasted_image(image, embedded);
             }
-            CmdResult::CreateGroup { handles, name } => {
+            CmdResult::Edit(DocumentEdit::CreateGroup { handles, name }) => {
                 if let Some(task) = self.handle_create_group(handles, name) {
                     return task;
                 }
             }
-            CmdResult::DeleteGroups { handles } => {
+            CmdResult::Edit(DocumentEdit::DeleteGroups { handles }) => {
                 if let Some(task) = self.handle_delete_groups(handles) {
                     return task;
                 }
             }
-            CmdResult::VpLayerOverride {
+            CmdResult::Edit(DocumentEdit::VpLayerOverride {
                 vp_handle,
                 layer,
                 channel,
                 value,
-            } => {
+            }) => {
                 self.handle_vp_layer_override(vp_handle, &layer, channel, &value);
             }
 
-            CmdResult::VpLayerUpdate {
+            CmdResult::Edit(DocumentEdit::VpLayerUpdate {
                 vp_handle,
                 freeze,
                 thaw,
-            } => {
+            }) => {
                 self.handle_vp_layer_update(vp_handle, freeze, thaw);
             }
 
-            CmdResult::ZoomToWindow { p1, p2 } => {
+            CmdResult::Request(HostRequest::ZoomToWindow { p1, p2 }) => {
                 self.handle_zoom_to_window(p1, p2);
             }
-            CmdResult::Show { p1, p2 } => {
+            CmdResult::Request(HostRequest::Show { p1, p2 }) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.remember_current_view();
                 self.tabs[i]
                     .scene
                     .zoom_to_window(p1.as_vec3(), p2.as_vec3());
             }
-            CmdResult::CommitAndZoom { entity, p1, p2 } => {
+            CmdResult::Edit(DocumentEdit::CommitAndZoom { entity, p1, p2 }) => {
                 self.handle_commit_entities_and_exit(vec![entity], false, false);
                 self.handle_zoom_to_window(p1, p2);
             }
-            CmdResult::ScaleViewports { handles, factor } => {
+            CmdResult::Edit(DocumentEdit::ScaleViewports { handles, factor }) => {
                 self.handle_scale_viewports(handles, factor);
             }
-            CmdResult::TwistView(twist) => {
+            CmdResult::Request(HostRequest::TwistView(twist)) => {
                 self.handle_twist_view(twist);
             }
             CmdResult::Measurement(msg) => {
@@ -1453,51 +1455,51 @@ impl OpenCADStudio {
             CmdResult::DeselectAndContinue => {
                 self.handle_deselect_and_continue();
             }
-            result @ CmdResult::AlignSelected { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::AlignSelected { .. }) => {
                 self.handle_align_selected(result);
             }
-            CmdResult::LengthenEntity {
+            CmdResult::Edit(DocumentEdit::LengthenEntity {
                 handle,
                 pick_pt,
                 mode,
-            } => {
+            }) => {
                 if let Some(task) = self.handle_lengthen_entity(handle, pick_pt, mode) {
                     return task;
                 }
             }
-            CmdResult::DivideEntity { handle, n, marker } => {
+            CmdResult::Edit(DocumentEdit::DivideEntity { handle, n, marker }) => {
                 self.handle_divide_entity(handle, n, marker);
             }
-            result @ CmdResult::MeasureEntity { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::MeasureEntity { .. }) => {
                 self.handle_measure_entity(result);
             }
-            CmdResult::PeditOp { handle, op } => return self.handle_pedit_op(handle, op),
-            CmdResult::JoinToSource { source, handles } => {
+            CmdResult::Edit(DocumentEdit::PeditOp { handle, op }) => return self.handle_pedit_op(handle, op),
+            CmdResult::Edit(DocumentEdit::JoinToSource { source, handles }) => {
                 if let Some(task) = self.handle_join_to_source(source, handles) {
                     return task;
                 }
             }
-            CmdResult::JoinEntities(handles) => {
+            CmdResult::Edit(DocumentEdit::JoinEntities(handles)) => {
                 if let Some(task) = self.handle_join_entities(handles) {
                     return task;
                 }
             }
-            CmdResult::BreakEntity { handle, p1, p2 } => {
+            CmdResult::Edit(DocumentEdit::BreakEntity { handle, p1, p2 }) => {
                 if let Some(task) = self.handle_break_entity(handle, p1, p2) {
                     return task;
                 }
             }
-            CmdResult::SetPlotWindow { p1, p2 } => {
+            CmdResult::Edit(DocumentEdit::SetPlotWindow { p1, p2 }) => {
                 self.handle_set_plot_window(p1, p2);
             }
-            CmdResult::QuickPrint(handles) => return self.handle_quick_print(handles),
-            CmdResult::StretchWindow {
+            CmdResult::Request(HostRequest::QuickPrint(handles)) => return self.handle_quick_print(handles),
+            CmdResult::Request(HostRequest::StretchWindow {
                 handles,
                 windows,
                 excluded_points,
                 subtract_window,
                 removed_handles,
-            } => {
+            }) => {
                 self.handle_stretch_window(
                     handles,
                     windows,
@@ -1506,12 +1508,12 @@ impl OpenCADStudio {
                     removed_handles,
                 );
             }
-            CmdResult::StretchEntities {
+            CmdResult::Edit(DocumentEdit::StretchEntities {
                 handles,
                 windows,
                 excluded_points,
                 delta,
-            } => {
+            }) => {
                 if let Some(task) =
                     self.handle_stretch_entities(handles, windows, excluded_points, delta)
                 {
@@ -1519,119 +1521,119 @@ impl OpenCADStudio {
                 }
             }
             // ── EXTRUDE ────────────────────────────────────────────────────
-            result @ CmdResult::ExtrudeEntities { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::ExtrudeEntities { .. }) => {
                 if let Some(task) = self.handle_extrude_entities(result) {
                     return task;
                 }
             }
 
             // Carried out at once; the command then ends as any other does.
-            CmdResult::Surfacing(request) => {
+            CmdResult::Edit(DocumentEdit::Surfacing(request)) => {
                 let _ = self.handle_surfacing(*request);
             }
 
-            CmdResult::ThickenEntities { handles, distance } => {
+            CmdResult::Edit(DocumentEdit::ThickenEntities { handles, distance }) => {
                 if let Some(task) = self.handle_thicken_entities(handles, distance) {
                     return task;
                 }
             }
 
-            result @ CmdResult::PresspullPick { .. } => {
+            result @ CmdResult::Request(HostRequest::PresspullPick { .. }) => {
                 self.handle_presspull_pick(result);
             }
-            CmdResult::PresspullApply {
+            CmdResult::Edit(DocumentEdit::PresspullApply {
                 targets,
                 distance,
                 color: _,
-            } => {
+            }) => {
                 self.handle_presspull_apply(targets, distance);
             }
 
             // ── REVOLVE ────────────────────────────────────────────────────
-            result @ CmdResult::RevolveEntities { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::RevolveEntities { .. }) => {
                 if let Some(task) = self.handle_revolve_entities(result) {
                     return task;
                 }
             }
             // ── SWEEP ─────────────────────────────────────────────────────
-            result @ CmdResult::SweepEntities { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::SweepEntities { .. }) => {
                 self.handle_sweep_entities(result);
             }
 
             // ── LOFT ──────────────────────────────────────────────────────
-            result @ CmdResult::LoftEntities { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::LoftEntities { .. }) => {
                 if let Some(task) = self.handle_loft_entities(result) {
                     return task;
                 }
             }
 
-            result @ CmdResult::SolidEdgeBlend { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::SolidEdgeBlend { .. }) => {
                 return self.handle_solid_edge_blend(result)
             }
 
-            CmdResult::SolidShell {
+            CmdResult::Edit(DocumentEdit::SolidShell {
                 handle,
                 actions,
                 distance,
-            } => return self.handle_solid_shell(handle, actions, distance),
+            }) => return self.handle_solid_shell(handle, actions, distance),
 
-            CmdResult::SolidEdit(request) => return self.handle_solid_edit(*request),
+            CmdResult::Edit(DocumentEdit::SolidEdit(request)) => return self.handle_solid_edit(*request),
 
-            CmdResult::ExtractEdges(handles) => return self.handle_extract_edges(handles),
+            CmdResult::Edit(DocumentEdit::ExtractEdges(handles)) => return self.handle_extract_edges(handles),
 
-            CmdResult::SolidSubtract {
+            CmdResult::Edit(DocumentEdit::SolidSubtract {
                 bases,
                 cutters,
                 convert_meshes,
-            } => return self.handle_solid_subtract(bases, cutters, convert_meshes),
+            }) => return self.handle_solid_subtract(bases, cutters, convert_meshes),
 
-            CmdResult::SliceEntities {
+            CmdResult::Edit(DocumentEdit::SliceEntities {
                 targets,
                 plane,
                 keep_point,
-            } => return self.handle_slice_entities(targets, plane, keep_point),
+            }) => return self.handle_slice_entities(targets, plane, keep_point),
 
-            CmdResult::SliceSurfaceEntities {
+            CmdResult::Edit(DocumentEdit::SliceSurfaceEntities {
                 targets,
                 cutter,
                 keep_point,
-            } => return self.handle_slice_surface_entities(targets, cutter, keep_point),
+            }) => return self.handle_slice_surface_entities(targets, cutter, keep_point),
 
-            result @ CmdResult::HatcheditApply { .. } => {
+            result @ CmdResult::Edit(DocumentEdit::HatcheditApply { .. }) => {
                 if let Some(task) = self.handle_hatchedit_apply(result) {
                     return task;
                 }
             }
-            result @ CmdResult::OpenMTextEditor { .. } => {
+            result @ CmdResult::Request(HostRequest::OpenMTextEditor { .. }) => {
                 self.handle_open_mtext_editor(result);
             }
-            CmdResult::SuspendForMTextInput {
+            CmdResult::Request(HostRequest::SuspendForMTextInput {
                 pos,
                 initial,
                 height,
-            } => {
+            }) => {
                 self.handle_suspend_for_mtext_input(pos, initial, height);
             }
-            result @ CmdResult::OpenTextEditor { .. } => {
+            result @ CmdResult::Request(HostRequest::OpenTextEditor { .. }) => {
                 self.handle_open_text_editor(result);
             }
-            CmdResult::SuspendForTextInput { pos, entity } => {
+            CmdResult::Request(HostRequest::SuspendForTextInput { pos, entity }) => {
                 self.handle_suspend_for_text_input(pos, entity);
             }
-            CmdResult::EditTextEntity { handle } => return self.handle_edit_text_entity(handle),
-            CmdResult::SuspendForTextEdit { handle } => {
+            CmdResult::Request(HostRequest::EditTextEntity { handle }) => return self.handle_edit_text_entity(handle),
+            CmdResult::Request(HostRequest::SuspendForTextEdit { handle }) => {
                 return self.handle_suspend_for_text_edit(handle)
             }
             CmdResult::UndoDocument => {
                 self.handle_undo_document();
             }
-            CmdResult::SetTexteditMode(val) => {
+            CmdResult::Request(HostRequest::SetTexteditMode(val)) => {
                 self.handle_set_textedit_mode(val);
             }
-            CmdResult::EditDimensions { handles, operation } => {
+            CmdResult::Edit(DocumentEdit::EditDimensions { handles, operation }) => {
                 self.handle_edit_dimensions(handles, operation);
             }
-            CmdResult::DdeditEntity { handle, new_text } => {
+            CmdResult::Edit(DocumentEdit::DdeditEntity { handle, new_text }) => {
                 if let Some(task) = self.handle_ddedit_entity(handle, new_text) {
                     return task;
                 }

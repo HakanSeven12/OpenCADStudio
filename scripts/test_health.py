@@ -513,7 +513,8 @@ class Coverage(unittest.TestCase):
         repo = HERE.parent
         if not (repo / "src").is_dir():
             self.skipTest("not in a full checkout")
-        files = [p.relative_to(repo).as_posix() for p in (repo / "src").rglob("*.rs")]
+        files = [p.relative_to(repo).as_posix()
+                 for base in health.source_roots(repo) for p in (repo / base).rglob("*.rs")]
         for pat in health.coverage_config()["exclude"]:
             self.assertTrue(any(health.excluded(f, [pat]) for f in files), f"{pat} matches nothing")
 

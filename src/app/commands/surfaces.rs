@@ -184,12 +184,18 @@ impl OpenCADStudio {
                 let corridor = defs.iter().find(|d| matches!(d.operation, c3d::TinOperation::CorridorSurface(_)))?.sources.first().copied()?;
                 corridors.iter().any(|c| c.value() == corridor).then_some(())?;
                 let style = a.typed_handles().last().map(|r| r.0).and_then(|s| styles.iter().find(|x| x.1 == s)).map_or_else(String::new, |s| s.0.clone());
+                // The corridor surface's own render material: a drawing
+                // material by name when it points at one.
                 let material = match e.common().material_flags {
-                    1 => "ByBlock",
-                    2 => "Global",
-                    _ => "ByLayer",
+                    1 => "ByBlock".to_string(),
+                    2 => "Global".to_string(),
+                    3 => match e.common().material_handle.and_then(|h| doc.objects.get(&h)) {
+                        Some(ObjectType::Material(m)) => m.name.clone(),
+                        _ => "ByLayer".to_string(),
+                    },
+                    _ => "ByLayer".to_string(),
                 };
-                Some((surface_name(a), true, style, material.to_string(), e.common().handle.value()))
+                Some((surface_name(a), true, style, material, e.common().handle.value()))
             })
             .collect();
         if rows.is_empty() {
@@ -757,6 +763,8 @@ impl OpenCADStudio {
             let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
             let new_name = numbered(&name, &taken);
             let tin = doc.get_entity(Handle::new(source)).and_then(arch_entity).and_then(|a| a.tin_surface()).filter(|t| !t.triangles.is_empty());
+            // The new surface keeps the corridor surface's render material.
+            let material = doc.get_entity(Handle::new(source)).map(|e| (e.common().material_flags, e.common().material_handle));
             let style = surface_styles(doc).into_iter().find(|s| s.0 == style).map(|s| Handle::new(s.1));
             let layer = SurfaceKind::Tin.layer();
             let Some(tin) = tin else {
@@ -767,8 +775,13 @@ impl OpenCADStudio {
                 continue;
             }
             let props = c3d::SurfaceProperties { name: new_name.clone(), description: String::new(), style, layer: Some(layer.into()) };
-            match c3d::add_tin_surface_copy(&mut self.tabs[i].scene.session.document, &props, &tin) {
+            let doc = &mut self.tabs[i].scene.session.document;
+            match c3d::add_tin_surface_copy(doc, &props, &tin) {
                 Ok(h) => {
+                    if let (Some((flags, handle)), Some(e)) = (material, doc.get_entity_mut(h)) {
+                        e.common_mut().material_flags = flags;
+                        e.common_mut().material_handle = handle;
+                    }
                     changes.push((h, ChangeKind::Added));
                     self.command_line.push_output(&crate::tf!("Surface '{}' created.", new_name));
                 }

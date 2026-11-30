@@ -55,15 +55,6 @@ pub enum HatchEditOperation {
     DrawOrderBack,
 }
 
-/// Domain object resolved under the cursor for ObjectPick snapping.
-#[derive(Clone, Copy, Debug)]
-pub struct ObjectPickHit {
-    pub handle: Handle,
-    pub x: f64,
-    pub y: f64,
-    pub label: &'static str,
-}
-
 #[derive(Clone)]
 pub struct SelectionEntity {
     pub handle: Handle,
@@ -3587,18 +3578,13 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// Resolve a domain object near `(x, y)` while `needs_structure_point_pick()` is active.
-    fn resolve_object_pick(&self, _scene: &Scene, _x: f64, _y: f64) -> Option<ObjectPickHit> {
-        None
-    }
-
     /// Preview wires while hovering during object-point pick.
     fn object_pick_hover_previews(&self, _scene: &Scene, _cursor: DVec3) -> Vec<WireModel> {
         vec![]
     }
 
-    /// Message when `resolve_object_pick` returns none on click; an empty one
-    /// passes the click to `on_point` instead.
+    /// Message for a click during object-point pick; an empty one passes
+    /// the click to `on_point` instead.
     fn object_pick_miss_message(&self) -> &'static str {
         "No object near click."
     }
@@ -3612,14 +3598,6 @@ pub trait CadCommand: Send {
     fn entity_pick_acquire_previews(&self, _scene: &Scene, _handle: Handle) -> Vec<WireModel> {
         vec![]
     }
-
-    /// Acquisition hint label during entity pick hover.
-    fn entity_pick_acquire_hint(&self, _handle: Handle) -> Option<&'static str> {
-        None
-    }
-
-    /// Hover label for object acquisition (e.g. "Inlet" under cursor).
-    fn set_acquisition_hint(&mut self, _hint: Option<&str>) {}
 
     /// Called after `CmdResult::ReplaceEntity` is applied to the document.
     /// `old` is the erased handle; `new_handles` are the handles assigned to the replacement entities.
@@ -3820,10 +3798,7 @@ pub trait CadCommand: Send {
     /// What kind of input the current step expects from the command line.
     /// Default is [`InputKind::Point`].
     fn input_kind(&self) -> InputKind {
-        #[allow(deprecated)]
-        if self.wants_text_with_spaces() {
-            InputKind::FreeText
-        } else if self.wants_text_input() {
+        if self.wants_text_input() {
             InputKind::SingleToken
         } else {
             InputKind::Point
@@ -3869,14 +3844,6 @@ pub trait CadCommand: Send {
     /// as soon as it differs from what the drawing holds.
     fn drawing_variable_update(&self) -> Option<(&'static str, String)> {
         None
-    }
-
-    /// Returns `true` when the active text prompt expects free-form prose
-    /// that can legitimately contain whitespace (the body of a TEXT /
-    /// MTEXT / DDEDIT entity, a table cell, an attribute default value).
-    #[deprecated(note = "Use `input_kind().is_free_text()` instead")]
-    fn wants_text_with_spaces(&self) -> bool {
-        false
     }
 
     /// The current step collects free-form prose from the command line:
@@ -4299,11 +4266,6 @@ pub trait CadCommand: Send {
     /// that cache document entities (FILLET, CHAMFER) refresh them here so
     /// the next pick sees the restored geometry. Default: no-op.
     fn on_document_undone(&mut self, _document: &document::Document) {}
-
-    /// Supply the tessellated surface area associated with the picked entity.
-    /// Commands that measure mesh-backed objects can opt in without owning the
-    /// scene's render cache.
-    fn inject_picked_surface_area(&mut self, _area: f64) {}
 
     /// What the command is asking for at this step, used to label the
     /// dynamic-input overlay. Default is a point pick; commands waiting

@@ -2293,46 +2293,6 @@ impl OpenCADStudio {
             let wo_f = glam::DVec3::new(wo_local[0], wo_local[1], wo_local[2]);
             let effective_wcs = effective + wo_f;
 
-            // Orange object snap (plugin commands implement resolve_object_pick).
-            if needs_structure {
-                use crate::snap::{SnapResult, SnapType};
-                let pick = self.tabs[i].active_cmd.as_ref().and_then(|c| {
-                    c.resolve_object_pick(
-                        &self.tabs[i].scene,
-                        effective.x as f64,
-                        effective.y as f64,
-                    )
-                });
-                if let Some(pick) = pick {
-                    let world = glam::DVec3::new(pick.x, pick.y, effective.z);
-                    let ndc = view_rot.project_point3((world - eye).as_vec3());
-                    let screen = iced::Point::new(
-                        (ndc.x + 1.0) * 0.5 * bounds.width,
-                        (1.0 - ndc.y) * 0.5 * bounds.height,
-                    );
-                    self.tabs[i].snap_result = Some(SnapResult {
-                        world,
-                        screen,
-                        snap_type: SnapType::ObjectPick,
-                        tangent_obj: None,
-                        deferred: None,
-                        extension_base: None,
-                        extension_base2: None,
-                        extension_origin: None,
-                        extension_dir: None,
-                        viewport: None,
-                        source: None,
-                        secondary_source: None,
-                        model_point: None,
-                    });
-                    if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                        cmd.set_acquisition_hint(Some(pick.label));
-                    }
-                } else if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                    cmd.set_acquisition_hint(None);
-                }
-            }
-
             // Move Extension's acquired endpoints along with the snap glyph.
             // Previously only s.screen moved to canvas pixels, leaving the
             // dashed Extension line offset from the actual endpoint.
@@ -2520,11 +2480,6 @@ impl OpenCADStudio {
                         p.extend(
                             cmd.entity_pick_acquire_previews(&self.tabs[i].scene, hover_handle),
                         );
-                    }
-                    if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                        if let Some(hint) = cmd.entity_pick_acquire_hint(hover_handle) {
-                            cmd.set_acquisition_hint(Some(hint));
-                        }
                     }
                 }
                 p

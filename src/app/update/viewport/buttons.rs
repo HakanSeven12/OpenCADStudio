@@ -1342,33 +1342,19 @@ impl OpenCADStudio {
                 .map(|c| c.needs_structure_point_pick())
                 .unwrap_or(false)
             {
-                let pick = self.tabs[i].active_cmd.as_ref().and_then(|c| {
-                    c.resolve_object_pick(&self.tabs[i].scene, pick_wcs.x as f64, pick_wcs.y as f64)
-                });
-                if let Some(pick) = pick {
-                    let center = glam::DVec3::new(pick.x, pick.y, pick_wcs.z);
-                    let result = self.tabs[i]
+                let msg = self.tabs[i]
+                    .active_cmd
+                    .as_ref()
+                    .map(|c| c.object_pick_miss_message())
+                    .unwrap_or("No object near click.");
+                if msg.is_empty() {
+                    self.tabs[i]
                         .active_cmd
                         .as_mut()
-                        .map(|c| c.on_structure_pick(pick.handle, center));
-                    self.command_line
-                        .push_info(crate::tf!("{} acquired.", pick.label).as_ref());
-                    result
+                        .map(|c| c.on_point(pick_wcs))
                 } else {
-                    let msg = self.tabs[i]
-                        .active_cmd
-                        .as_ref()
-                        .map(|c| c.object_pick_miss_message())
-                        .unwrap_or("No object near click.");
-                    if msg.is_empty() {
-                        self.tabs[i]
-                            .active_cmd
-                            .as_mut()
-                            .map(|c| c.on_point(pick_wcs))
-                    } else {
-                        self.command_line.push_error(msg);
-                        None
-                    }
+                    self.command_line.push_error(msg);
+                    None
                 }
             } else if self.tabs[i]
                 .active_cmd
@@ -1580,12 +1566,6 @@ impl OpenCADStudio {
                         .map(|c| c.inject_before_entity_pick())
                         .unwrap_or(false);
                     if inject_first {
-                        let surface_area = self.tabs[i]
-                            .scene
-                            .models.meshes
-                            .get(&handle)
-                            .or_else(|| self.tabs[i].scene.models.block_meshes.get(&handle))
-                            .map(|mesh| mesh.metrics.surface_area);
                         if let Some(entity) = nested
                             .map(|(entity, _)| entity)
                             .or_else(|| self.tabs[i].scene.session.document.get_entity(handle).cloned())
@@ -1594,9 +1574,6 @@ impl OpenCADStudio {
                             if let Some(cmd) = tab.active_cmd.as_mut() {
                                 cmd.inject_picked_entity(entity);
                                 cmd.inject_picked_from(&tab.scene.session.document);
-                                if let Some(area) = surface_area {
-                                    cmd.inject_picked_surface_area(area);
-                                }
                             }
                         }
                     }

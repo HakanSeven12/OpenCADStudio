@@ -55,7 +55,7 @@ mod bricscad_visibility_tests;
 mod visibilitystates_tests;
 pub(crate) use crate::calc;
 mod command_driver;
-mod extraction_catalog;
+pub(crate) use crate::modules::annotate::extraction_catalog;
 mod attr_editor;
 mod insert_attributes;
 #[cfg(test)]

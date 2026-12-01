@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::command::SelectionGathering;
 use super::*;
 use crate::ui::window::alias_editor::AliasMsg;

@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::command::SelectionGathering;
 // Spline tool — ribbon definition + interactive command.
 //

@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::command::SelectionGathering;
 // GROUPEDIT: pick a group (or name it), then add objects to it, remove
 // members from it or rename it. The edit itself runs through the typed

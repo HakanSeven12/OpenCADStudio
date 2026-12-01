@@ -6,6 +6,7 @@ pub mod annotation_scale;
 pub mod arc_length_dim;
 pub mod count_cmd;
 pub mod data_extract;
+pub mod extraction_catalog;
 pub mod data_link;
 pub mod ddedit;
 pub mod diameter_dim;

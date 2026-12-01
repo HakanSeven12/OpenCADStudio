@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::command::SelectionGathering;
 // NAMEDSEL: save the selection under a name, recall it, add objects to a
 // set or remove them, rename or delete a set, or list the sets. Each choice

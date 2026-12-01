@@ -258,6 +258,31 @@ pub fn check<'a>(
     .into()
 }
 
+/// A three-state check box (no label): checked, cleared, or mixed
+/// (`None`, a dash in the checked box's colours) for a parent whose
+/// children are partly checked. A press sends `on_press`.
+pub fn tri_check<'a>(state: Option<bool>, on_press: Message) -> Element<'a, Message> {
+    match state {
+        Some(checked) => checkbox(checked).on_toggle(move |_| on_press.clone()).size(km::FORM_CHECK).style(check_style).into(),
+        None => btn(
+            container(crate::ui::icons::tinted(crate::ui::icons::MINUS, km::FORM_CHECK - 2.0, chrome::on_accent)).center(Length::Fill),
+        )
+        .on_press(on_press)
+        .padding(0)
+        .width(Length::Fixed(km::FORM_CHECK))
+        .height(Length::Fixed(km::FORM_CHECK))
+        .style(|theme: &Theme, status| {
+            let s = check_style(theme, match status {
+                btn::Status::Hovered | btn::Status::Pressed => checkbox::Status::Hovered { is_checked: true },
+                btn::Status::Disabled => checkbox::Status::Disabled { is_checked: true },
+                btn::Status::Active => checkbox::Status::Active { is_checked: true },
+            });
+            btn::Style { background: Some(s.background), border: s.border, ..Default::default() }
+        })
+        .into(),
+    }
+}
+
 /// [`check`] in the left half and `control` in the right half. The caller
 /// disables `control` (a [`select`] with `disabled`) while the box is
 /// cleared.

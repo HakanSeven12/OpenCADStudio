@@ -102,9 +102,13 @@ pub struct ObjectLayerStep {
     pub list: Option<LayerList>,
 }
 
+/// A layer in Layer Selection: name, colour swatch and the columns
+/// (colour, linetype, lineweight, plot style, plot).
+pub type LayerRow = (String, iced::Color, [String; 5]);
+
 #[derive(Debug, Clone)]
 pub struct LayerList {
-    pub layers: Vec<(String, iced::Color)>,
+    pub layers: Vec<LayerRow>,
     pub picked: usize,
     pub new_name: String,
 }
@@ -191,6 +195,16 @@ pub struct CorridorSurfacesWindow {
     /// `search` (any case).
     pub only_picked: bool,
     pub search: String,
+    /// The list open: (row, 0 style / 1 material); row `usize::MAX` for the
+    /// bulk bar.
+    pub open_list: Option<(usize, u8)>,
+}
+
+/// The short name a material shows closed: its last two dotted parts
+/// ("Sitework.Planting.Soil" -> "Planting.Soil").
+pub fn material_short(name: &str) -> String {
+    let parts: Vec<&str> = name.split('.').collect();
+    parts[parts.len().saturating_sub(2)..].join(".")
 }
 
 /// Where Create Cropped Surface writes the new surface.
@@ -238,8 +252,8 @@ pub struct CropSurfaceWindow {
     pub style: String,
     /// The target drawing's layers (once known) and the source drawing's,
     /// for the Layer Selection step.
-    pub layers: Option<Vec<(String, iced::Color)>>,
-    pub source_layers: Vec<(String, iced::Color)>,
+    pub layers: Option<Vec<LayerRow>>,
+    pub source_layers: Vec<LayerRow>,
     pub layer: String,
     /// Layer Selection, open; the list shows the source drawing's layers
     /// when `layer_from_source`.
@@ -313,6 +327,7 @@ pub enum SurfaceDialogMsg {
     CorridorMaterial(usize, String),
     CorridorBulkStyle(String),
     CorridorBulkMaterial(String),
+    CorridorList(Option<(usize, u8)>),
     CorridorOk,
     // Create Cropped Surface
     CropSource(String),
@@ -569,8 +584,13 @@ fn view_layer_list<'a>(list: &'a LayerList, sizing: crate::ui::modal::ModalSizin
 /// Layer Selection: the layers (one picked), a new layer's name, and
 /// above them, when given, the layer source chooser.
 fn layer_list_view<'a>(list: &'a LayerList, source: Option<Element<'a, Message>>, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
-    let mut rows = column![].spacing(2);
-    for (k, (name, color)) in list.layers.iter().enumerate() {
+    let cols = |cells: Vec<Element<'a, Message>>| {
+        let widths = [3, 2, 2, 2, 2, 1];
+        iced::widget::Row::with_children(cells.into_iter().zip(widths).map(|(c, w)| container(c).width(Length::FillPortion(w)).into()).collect::<Vec<_>>()).spacing(8).align_y(iced::Center)
+    };
+    let heads = ["Layer", "Color", "Linetype", "Lineweight", "Plot style", "Plot"];
+    let mut rows = column![container(cols(heads.iter().map(|h| small(t!(*h).into_owned()).style(muted_style).into()).collect())).padding([0, 10])].spacing(2);
+    for (k, (name, color, columns)) in list.layers.iter().enumerate() {
         let color = *color;
         let swatch = container(Space::new().width(10).height(10)).style(move |_: &Theme| container::Style {
             background: Some(Background::Color(color)),
@@ -578,7 +598,11 @@ fn layer_list_view<'a>(list: &'a LayerList, source: Option<Element<'a, Message>>
             ..Default::default()
         });
         rows = rows.push(
-            button(row![swatch, small(name.clone())].spacing(8).align_y(iced::Center))
+            button({
+                let mut cells: Vec<Element<'a, Message>> = vec![small(name.clone()).into(), row![swatch, small(t!(columns[0].as_str()).into_owned())].spacing(6).align_y(iced::Center).into()];
+                cells.extend(columns[1..].iter().map(|c| small(t!(c.as_str()).into_owned()).into()));
+                cols(cells)
+            })
                 .on_press(msg(SurfaceDialogMsg::LayerPick(k)))
                 .style(button_style(k == list.picked))
                 .padding([4, 10])
@@ -758,7 +782,24 @@ pub fn view_crop<'a>(state: &'a CropSurfaceWindow, sizing: crate::ui::modal::Mod
         .into()
 }
 
+/// One of the corridor window's lists: the kit's choice field showing
+/// `shown`, its options the full names.
+fn corridor_select<'a>(state: &CorridorSurfacesWindow, key: (usize, u8), shown: String, current: Option<&str>, options: &[String], make: impl Fn(String) -> SurfaceDialogMsg) -> Element<'a, Message> {
+    use crate::ui::kit;
+    let open = state.open_list == Some(key);
+    let toggle = msg(SurfaceDialogMsg::CorridorList(if open { None } else { Some(key) }));
+    let width = kit::dropdown_width(options.iter().map(|o| o.as_str()), 160.0);
+    let selected = current.and_then(|c| options.iter().position(|o| o == c));
+    let rows = options.iter().map(|o| kit::dropdown_option(o.clone(), o.clone(), msg(make(o.clone())), Some(o.as_str()) == current)).collect();
+    let list = crate::ui::dropdown_list::DropdownList::new(rows)
+        .selected(selected)
+        .select_first_by_default(selected.is_some())
+        .on_escape(msg(SurfaceDialogMsg::CorridorList(None)));
+    kit::form::select(shown, open, toggle, list, width, false)
+}
+
 pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
+    use crate::ui::kit;
     let total = state.rows.len();
     let picked = state.rows.iter().filter(|r| r.1).count();
     let search = state.search.to_lowercase();
@@ -773,19 +814,11 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
     .spacing(8)
     .align_y(iced::Center);
     // The bulk bar: what is picked here applies to the checked rows only.
-    let bulk_list = |placeholder: String, options: Vec<String>, on: fn(String) -> SurfaceDialogMsg| {
-        pick_list(None::<String>, options, |s: &String| s.clone())
-            .placeholder(placeholder)
-            .on_select(move |s| msg(on(s)))
-            .text_size(11)
-            .padding([4, 8])
-            .width(Length::Fixed(170.0))
-    };
     let bulk = container(
         row![
             small(crate::tf!("For {} selected:", picked).into_owned()),
-            bulk_list(t!("Change style").into_owned(), state.styles.clone(), SurfaceDialogMsg::CorridorBulkStyle),
-            bulk_list(t!("Change material").into_owned(), state.materials.clone(), SurfaceDialogMsg::CorridorBulkMaterial),
+            container(corridor_select(state, (usize::MAX, 0), t!("Change style").into_owned(), None, &state.styles, SurfaceDialogMsg::CorridorBulkStyle)).width(Length::Fixed(170.0)),
+            container(corridor_select(state, (usize::MAX, 1), t!("Change material").into_owned(), None, &state.materials, SurfaceDialogMsg::CorridorBulkMaterial)).width(Length::Fixed(170.0)),
         ]
         .spacing(8)
         .align_y(iced::Center),
@@ -797,14 +830,15 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
         border: Border { radius: 6.0.into(), width: 1.0, color: theme.palette().primary.base.color },
         ..Default::default()
     });
-    // The header check box: all, some (a dash, picks all) or none.
-    let head_box: Element<'a, Message> = if picked > 0 && picked < total {
-        button(text("−").size(11).align_x(iced::Center).width(Fill)).on_press(msg(SurfaceDialogMsg::CorridorAll(true))).style(button_style(true)).padding(0).width(16).height(16).into()
-    } else {
-        checkbox(picked == total && total > 0).size(14).on_toggle(|v| msg(SurfaceDialogMsg::CorridorAll(v))).into()
+    // The header box: all, some (a dash) or none; from some or none a press
+    // checks them all, from all it clears them.
+    let head_state = match picked {
+        0 => Some(false),
+        n if n == total => Some(true),
+        _ => None,
     };
     let head = row![
-        head_box,
+        kit::form::tri_check(head_state, msg(SurfaceDialogMsg::CorridorAll(head_state != Some(true)))),
         small(t!("Surface").into_owned()).style(muted_style).width(Length::FillPortion(4)),
         small(t!("Surface Style").into_owned()).style(muted_style).width(Length::FillPortion(3)),
         small(t!("Render Material").into_owned()).style(muted_style).width(Length::FillPortion(3)),
@@ -821,19 +855,23 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
         if !on {
             title = title.style(muted_style);
         }
+        let style_list = corridor_select(state, (k, 0), style.clone(), Some(style), &state.styles, move |s| SurfaceDialogMsg::CorridorStyle(k, s));
+        let material_list = corridor_select(state, (k, 1), material_short(material), Some(material), &state.materials, move |s| SurfaceDialogMsg::CorridorMaterial(k, s));
         let line = row![
-            checkbox(on).size(14).on_toggle(move |v| msg(SurfaceDialogMsg::CorridorPick(k, v))),
+            kit::form::tri_check(Some(on), msg(SurfaceDialogMsg::CorridorPick(k, !on))),
             container(title).width(Length::FillPortion(4)),
-            container(pick_list(Some(style.clone()), state.styles.clone(), |s: &String| s.clone()).on_select(move |s| msg(SurfaceDialogMsg::CorridorStyle(k, s))).text_size(11).padding([4, 8]).width(Fill)).width(Length::FillPortion(3)),
-            container(pick_list(Some(material.clone()), state.materials.clone(), |s: &String| s.clone()).on_select(move |s| msg(SurfaceDialogMsg::CorridorMaterial(k, s))).text_size(11).padding([4, 8]).width(Fill)).width(Length::FillPortion(3)),
+            container(style_list).width(Length::FillPortion(3)),
+            container(kit::tooltip(material_list, material.clone(), kit::TipPosition::Bottom)).width(Length::FillPortion(3)),
         ]
         .spacing(10)
         .align_y(iced::Center);
-        rows = rows.push(container(line).padding([4, 6]).width(Fill).style(move |theme: &Theme| container::Style {
+        let line = container(line).padding([4, 6]).width(Fill).style(move |theme: &Theme| container::Style {
             background: on.then(|| Background::Color(theme.palette().primary.base.color.scale_alpha(0.08))),
             border: Border { radius: 4.0.into(), ..Default::default() },
             ..Default::default()
-        }));
+        });
+        // The row's tip gives the full material name too.
+        rows = rows.push(kit::tooltip(line, format!("{name} · {material}"), kit::TipPosition::Top));
     }
     let bottom = row![
         button(text("?").size(12)).on_press(msg(SurfaceDialogMsg::Help("corridor"))).style(button_style(false)).padding([5, 11]),

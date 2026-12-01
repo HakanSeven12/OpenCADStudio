@@ -187,15 +187,13 @@ pub struct PointsMenu {
     pub expanded: Option<usize>,
     /// Whether the point group list is dropped down.
     pub groups_open: bool,
-    /// Whether the point tools are folded open.
-    pub tools_open: bool,
     /// The point group picked in the list, by name.
     pub selected: Option<String>,
 }
 
 impl Default for PointsMenu {
     fn default() -> Self {
-        Self { open: false, expanded: Some(0), groups_open: false, tools_open: true, selected: None }
+        Self { open: false, expanded: Some(0), groups_open: false, selected: None }
     }
 }
 
@@ -212,8 +210,9 @@ pub enum PointsMenuMsg {
     /// The gear: the picked group's Point Group Properties (the app opens
     /// them).
     GroupProperties,
-    /// Fold the point tools open or shut.
-    ToggleTools,
+    /// The gear under the tools: Point Creation Settings (the app opens
+    /// them).
+    Settings,
 }
 
 impl PointsMenu {
@@ -228,8 +227,7 @@ impl PointsMenu {
                 self.selected = Some(name);
                 self.groups_open = false;
             }
-            PointsMenuMsg::GroupProperties => {}
-            PointsMenuMsg::ToggleTools => self.tools_open = !self.tools_open,
+            PointsMenuMsg::GroupProperties | PointsMenuMsg::Settings => {}
         }
     }
 }
@@ -323,8 +321,59 @@ fn point_groups(state: &PointsMenu, groups: &[(String, usize)], width: f32) -> E
     kit::dropdown(head, list, width, msg(PointsMenuMsg::CloseGroups), state.groups_open)
 }
 
-/// The pallet: the point groups bar, then each command group and the point
-/// tools under a fold-open category bar. `groups` lists the drawing's point
+/// The look of the gear beside the tools: a flat button with a frame.
+fn framed_style(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = kit::flat_button_style(false)(theme, status);
+    if style.border.width == 0.0 {
+        style.border = iced::Border { color: chrome::border(theme), width: km::line(), radius: style.border.radius };
+    }
+    style
+}
+
+/// The foot of the pallet: the gear (Point Creation Settings) and the point
+/// tools, each its icon over its name.
+fn tools_bar() -> Element<'static, Message> {
+    const TOOL_H: f32 = 64.0;
+    let gear = kit::tooltip(
+        button(container(crate::ui::icons::tinted(crate::ui::icons::GEAR, km::ROW_ICON, chrome::text)).center(Length::Fill))
+            .on_press(msg(PointsMenuMsg::Settings))
+            .width(Length::Fixed(32.0))
+            .height(Length::Fixed(TOOL_H))
+            .padding(0)
+            .style(framed_style),
+        label("Point creation settings"),
+        kit::TipPosition::Top,
+    );
+    let mut bar = iced::widget::row![gear].spacing(km::TOOL_GAP).align_y(iced::Center);
+    for entry in TOOLS {
+        let tool = button(
+            column![
+                crate::ui::icons::semantic(entry.icon, km::ROW_ICON),
+                text(label(entry.label)).size(10).center().width(Length::Fill),
+            ]
+            .spacing(3)
+            .align_x(iced::Center),
+        )
+        .on_press(run(entry.command))
+        .width(Length::FillPortion(1))
+        .height(Length::Fixed(TOOL_H))
+        .padding([4, 2])
+        .style(kit::flat_button_style(false));
+        bar = bar.push(kit::tooltip(tool, label(entry.label), kit::TipPosition::Top));
+    }
+    container(bar)
+        .width(Length::Fill)
+        .padding(Padding::ZERO.top(km::TOOL_GAP).bottom(km::TOOL_GAP).left(km::GRID_INSET_L).right(km::GRID_INSET_R))
+        .style(|theme: &Theme| container::Style {
+            border: iced::Border { color: chrome::border(theme), width: 0.0, radius: 0.0.into() },
+            background: Some(Background::Color(chrome::surface_raised(theme))),
+            ..Default::default()
+        })
+        .into()
+}
+
+/// The pallet: the point groups bar, each command group under a fold-open
+/// category bar, and the point tools at its foot. `groups` lists the drawing's point
 /// groups (name, point count).
 pub fn view(state: &PointsMenu, groups: &[(String, usize)], width: f32, chrome: Chrome) -> Element<'static, Message> {
     let title_bar = crate::ui::dock::title_bar(PanelId::CreatePoints, label("Create Points"), chrome);
@@ -341,11 +390,5 @@ pub fn view(state: &PointsMenu, groups: &[(String, usize)], width: f32, chrome: 
             }
         }
     }
-    list = list.push(kit::category_bar(label("Tools"), !state.tools_open, msg(PointsMenuMsg::ToggleTools)));
-    if state.tools_open {
-        for entry in TOOLS {
-            list = list.push(entry_row(entry));
-        }
-    }
-    kit::palette(title_bar, kit::scroll_area(list), width)
+    kit::palette(title_bar, column![kit::scroll_area(list), tools_bar()], width)
 }

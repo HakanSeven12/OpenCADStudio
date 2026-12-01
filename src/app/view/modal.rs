@@ -99,6 +99,7 @@ impl OpenCADStudio {
             Some(K::PointBlocks) => crate::t!("Create Blocks from COGO Points").into_owned(),
             Some(K::BlockDuplicate) => crate::t!("Point Blocks with Duplicate Point Numbers Found").into_owned(),
             Some(K::DuplicatePoint) => crate::t!("Duplicate Point Number").into_owned(),
+            Some(K::PointSettings) => crate::t!("Point Creation Settings").into_owned(),
             Some(K::PointGroup) => format!(
                 "{} - {}",
                 crate::t!("Point Group Properties"),
@@ -802,6 +803,10 @@ impl OpenCADStudio {
             super::super::ModalKind::DuplicatePoint => {
                 let state = self.point_ui.point_tools.duplicate.as_ref()?;
                 sized_flow(ex, 400, 380, |flow| crate::ui::window::point_tools::view_duplicate(state, flow))
+            }
+            super::super::ModalKind::PointSettings => {
+                let state = self.point_ui.point_tools.settings.as_ref()?;
+                sized_flow(ex, 600, 660, |flow| crate::ui::window::point_settings::view(state, flow))
             }
             super::super::ModalKind::PointGroup => {
                 let state = self.point_ui.point_tools.point_group.as_ref()?;

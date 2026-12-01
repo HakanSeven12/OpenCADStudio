@@ -216,6 +216,8 @@ pub enum ModalKind {
     /// The surface list of a Create Points > Surface command.
     SurfaceList,
     PointGroup,
+    /// The Create Points pallet's Point Creation Settings.
+    PointSettings,
     CorridorPoints,
     /// Create Surface (also the second step of Create Surface from Grading).
     CreateSurface,

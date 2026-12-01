@@ -71,6 +71,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The Create Points pallet's bars fold, its point group list drops down and
 /// picks, the picked group's properties open, and it floats and docks from a
 /// script: `points_pallet`.
+/// The Create Points pallet's Point Creation Settings window: `points_settings`.
 /// `wblock` refuses an existing target unless it is given `overwrite`.
 #[cfg(test)]
 const TOOL_SCHEMA_DIGEST: &str = "7151ef297debf7ef74642dc2b6d16b81acb089f647d79666929fe4cca1f0882a";

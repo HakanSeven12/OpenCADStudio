@@ -2005,6 +2005,11 @@ impl OpenCADStudio {
                 follow.map_or_else(Task::none, Task::done)
             }
 
+            Message::PointsMenu(crate::ui::points_menu::PointsMenuMsg::Settings) => {
+                self.open_point_settings();
+                Task::none()
+            }
+            Message::PointSettings(message) => self.on_point_settings(message),
             Message::PointsMenu(crate::ui::points_menu::PointsMenuMsg::GroupProperties) => {
                 if let Some(name) = self.palettes.points_menu.selected.clone() {
                     self.open_point_group_window(Some(&name));

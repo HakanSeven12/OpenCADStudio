@@ -110,34 +110,29 @@ pub struct PointGroupWindow {
     pub applied: (String, String),
     /// The drawing's coordinate unit mark (`m`, `'` or none).
     pub unit: &'static str,
-    /// The group edited keeps its name, description, query, overrides and
-    /// lock (`_All Points`, or a query the window cannot read): only its
-    /// styles change.
+    /// The group edited keeps its name, description and query
+    /// (`_All Points`, or a query the window cannot read): its styles,
+    /// overrides and lock still change (measured on `_All Points`).
     pub fixed: bool,
 }
 
 impl PointGroupWindow {
-    /// Whether the fields other than the styles are off.
+    /// Whether the name, description and query fields are off.
     pub fn frozen(&self) -> bool {
         self.locked || self.fixed
     }
 
-    /// The query the window describes; the Include terms take the points of
-    /// the groups picked on Point Groups.
+    /// The query the window describes, with the groups picked on Point
+    /// Groups taken in.
     pub fn query(&self) -> Result<Query, (Attr, crate::modules::civil::point_group_query::Bad)> {
-        use crate::modules::civil::point_group_query::{Value, rules_terms};
-        let mut include = Vec::new();
-        for g in self.groups.iter().filter(|g| g.picked) {
-            include.extend(g.numbers.iter().map(|n| Term::Compare(Attr::Number, Op::Eq, Value::Number(*n as f64))));
-        }
-        include.extend(rules_terms(&self.include)?);
-        let exclude = rules_terms(&self.exclude)?;
+        use crate::modules::civil::point_group_query::rules_terms;
         Ok(Query {
             include_all: self.include_all,
-            include,
-            exclude,
+            include: rules_terms(&self.include)?,
+            exclude: rules_terms(&self.exclude)?,
             custom: self.modify_query.then(|| self.rows.clone()),
             case_sensitive: self.case_sensitive,
+            groups: self.groups.iter().filter(|g| g.picked).map(|g| (g.name.clone(), g.numbers.clone())).collect(),
         })
     }
 }
@@ -167,11 +162,11 @@ pub enum PointGroupMsg {
     DeleteRow,
     SelectRow(usize),
     RowJoint(usize, Joint),
-    RowOpen(usize, bool),
+    RowOpen(usize, u8),
     RowAttr(usize, Attr),
     RowOp(usize, Op),
     RowValue(usize, String),
-    RowClose(usize, bool),
+    RowClose(usize, u8),
     Reset,
     Override(usize, bool),
     OverrideText(usize, String),
@@ -212,6 +207,22 @@ fn rule_row<'a>(label: String, rule: &'a crate::modules::civil::point_group_quer
     row![check, field(&rule.text, enabled && rule.on, move |s| msg(PointGroupMsg::RuleText(exclude, index, s)))]
         .spacing(8)
         .align_y(iced::Center)
+        .into()
+}
+
+/// Width of a Query Builder row's parenthesis columns.
+const PARENS_W: f32 = 52.0;
+
+/// A Query Builder row's parentheses: none up to `MAX_PARENS` of `mark`.
+fn parens<'a>(count: u8, mark: char, on: impl Fn(u8) -> Message + 'a) -> Element<'a, Message> {
+    use crate::modules::civil::point_group_query::MAX_PARENS;
+    let label = |n: u8| mark.to_string().repeat(n.into());
+    let options: Vec<String> = (0..=MAX_PARENS).map(label).collect();
+    pick_list(Some(label(count)), options, |s: &String| s.clone())
+        .on_select(move |s: String| on(s.chars().count() as u8))
+        .text_size(11)
+        .padding([3, 6])
+        .width(Length::Fixed(PARENS_W))
         .into()
 }
 
@@ -280,11 +291,11 @@ fn query_builder<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
     .spacing(6);
     let header = row![
         small(t!("Set Operator")).style(muted_style).width(Length::Fixed(90.0)),
-        small("(").style(muted_style).width(Length::Fixed(28.0)),
+        small("(").style(muted_style).width(Length::Fixed(PARENS_W)),
         small(t!("Property")).style(muted_style).width(Length::Fixed(150.0)),
         small(t!("Operator")).style(muted_style).width(Length::Fixed(70.0)),
         small(t!("Value")).style(muted_style).width(Fill),
-        small(")").style(muted_style).width(Length::Fixed(28.0)),
+        small(")").style(muted_style).width(Length::Fixed(PARENS_W)),
     ]
     .spacing(6);
     let mut list = column![header].spacing(4);
@@ -299,7 +310,7 @@ fn query_builder<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
                 .text_size(11)
                 .padding([3, 6])
                 .width(Length::Fixed(90.0)),
-            checkbox(r.open).size(13).on_toggle(move |v| msg(PointGroupMsg::RowOpen(k, v))).width(Length::Fixed(28.0)),
+            parens(r.open, '(', move |n| msg(PointGroupMsg::RowOpen(k, n))),
             pick_list(Some(t!(r.attr.label()).into_owned()), attrs, |s: &String| s.clone())
                 .on_select(move |s| msg(PointGroupMsg::RowAttr(k, Attr::ALL.into_iter().find(|a| t!(a.label()) == s.as_str()).unwrap_or(Attr::Name))))
                 .text_size(11)
@@ -311,7 +322,7 @@ fn query_builder<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
                 .padding([3, 6])
                 .width(Length::Fixed(70.0)),
             field(&r.value, true, move |s| msg(PointGroupMsg::RowValue(k, s))),
-            checkbox(r.close).size(13).on_toggle(move |v| msg(PointGroupMsg::RowClose(k, v))).width(Length::Fixed(28.0)),
+            parens(r.close, ')', move |n| msg(PointGroupMsg::RowClose(k, n))),
         ]
         .spacing(6)
         .align_y(iced::Center);
@@ -351,7 +362,7 @@ fn query_builder<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
 fn overrides<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
     let style = state.point_styles.get(state.point_style).map(|s| s.0.clone()).unwrap_or_default();
     let label = state.label_styles.get(state.label_style).map(|s| s.0.clone()).unwrap_or_default();
-    let free = !state.frozen();
+    let free = !state.locked;
     let line = |index: usize, name: String, on: bool, value: Element<'a, Message>| -> Element<'a, Message> {
         row![
             checkbox(on).label(name).size(14).text_size(11).on_toggle_maybe(free.then_some(move |v| msg(PointGroupMsg::Override(index, v)))).width(Length::Fixed(200.0)),
@@ -731,10 +742,7 @@ pub fn view<'a>(state: &'a PointGroupWindow, sizing: crate::ui::modal::ModalSizi
                 column![
                     row![small(t!("Name:")).style(muted_style).width(Length::Fixed(110.0)), field(&state.name, !state.frozen(), |s| msg(PointGroupMsg::Name(s)))].spacing(8).align_y(iced::Center),
                     row![small(t!("Description:")).style(muted_style).width(Length::Fixed(110.0)), field(&state.description, !state.frozen(), |s| msg(PointGroupMsg::Description(s)))].spacing(8).align_y(iced::Center),
-                    {
-                        let c = checkbox(state.locked).label(t!("Object locked")).size(14).text_size(11);
-                        if state.fixed { c } else { c.on_toggle(|v| msg(PointGroupMsg::Locked(v))) }
-                    },
+                    checkbox(state.locked).label(t!("Object locked")).size(14).text_size(11).on_toggle(|v| msg(PointGroupMsg::Locked(v))),
                 ]
                 .spacing(8),
             ),

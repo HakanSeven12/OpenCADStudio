@@ -18,6 +18,8 @@ use crate::ui::window::point_tools::{CorridorPointsWindow, DuplicatePointWindow,
 #[derive(Debug, Default)]
 pub struct PointTools {
     pub point_group: Option<PointGroupWindow>,
+    /// Point Creation Settings.
+    pub settings: Option<crate::ui::window::point_settings::PointSettingsWindow>,
     pub corridor: Option<CorridorPointsWindow>,
     pub blocks: Option<PointBlocksWindow>,
     /// The block conversion waiting on its duplicate question.
@@ -126,6 +128,66 @@ fn point_group_handle(doc: &document::Document, name: &str) -> Option<Handle> {
 }
 
 impl OpenCADStudio {
+    /// The Create Points pallet's gear: the drawing's point creation
+    /// settings in their window.
+    pub(crate) fn open_point_settings(&mut self) {
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        let settings = c3d::point_creation_settings(doc).unwrap_or_default();
+        let mut layers: Vec<String> = doc.layers.iter().map(|l| l.name.clone()).collect();
+        layers.sort_by_key(|l| l.to_lowercase());
+        // The drawing's default styles, as _All Points holds them.
+        let all = point_groups(doc).into_iter().find(|g| g.0 == "_All Points");
+        let name = |h: Option<u64>| h.and_then(|h| doc.objects.get(&Handle::new(h))).and_then(arch).map(style_name).unwrap_or_default();
+        let (point_style, label_style) = (name(all.as_ref().map(|g| g.3)), name(all.as_ref().map(|g| g.4)));
+        self.point_ui.point_tools.settings = Some(crate::ui::window::point_settings::PointSettingsWindow::new(settings, layers, point_style, label_style));
+        self.active_modal = Some(crate::app::ModalKind::PointSettings);
+    }
+
+    pub(in crate::app) fn on_point_settings(&mut self, message: crate::ui::window::point_settings::PointSettingsMsg) -> Task<Message> {
+        use crate::ui::window::point_settings::PointSettingsMsg as M;
+        let Some(w) = self.point_ui.point_tools.settings.as_mut() else { return Task::none() };
+        match message {
+            M::Fold(g) => {
+                if let Some(f) = w.folded.get_mut(g) {
+                    *f = !*f;
+                }
+            }
+            M::Pick(choice, label) => {
+                choice.pick(&mut w.settings, &label);
+            }
+            M::Layer(name) => w.settings.layer = w.layers.contains(&name).then_some(name),
+            M::Text(entry, value) => w.set_text(entry, value),
+            M::DismissError => w.error = None,
+            M::Help => self.command_line.push_info(
+                crate::t!("Sets how the point creation tools number, name, describe and elevate the points they make, and the layer they put them on; the values are saved in the drawing.").as_ref(),
+            ),
+            M::Ok => {
+                let settings = match w.settings() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        w.error = Some(e);
+                        return Task::none();
+                    }
+                };
+                let i = self.active_tab;
+                self.push_undo_snapshot(i, "CREATEPOINTS");
+                match c3d::set_point_creation_settings(&mut self.tabs[i].scene.session.document, &settings) {
+                    Ok(()) => {
+                        self.tabs[i].dirty = true;
+                        self.point_ui.point_tools.settings = None;
+                        self.close_active_modal();
+                    }
+                    Err(e) => {
+                        if let Some(w) = self.point_ui.point_tools.settings.as_mut() {
+                            w.error = Some(e.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        Task::none()
+    }
+
     /// The Create Points button: show the pallet (docked on the right the
     /// first time), or close it when it is showing.
     pub(crate) fn toggle_points_pallet(&mut self) -> Task<Message> {
@@ -257,6 +319,9 @@ impl OpenCADStudio {
             // query: only the styles change.
             match loaded {
                 Some(l) => {
+                    for g in &mut w.groups {
+                        g.picked = l.groups.contains(&g.name);
+                    }
                     w.include = l.include;
                     w.include_all = l.include_all;
                     w.exclude = l.exclude;
@@ -316,7 +381,11 @@ impl OpenCADStudio {
                 | PointGroupMsg::Ok
                 | PointGroupMsg::Help
         );
-        if (state.locked && editing) || (state.fixed && (editing || matches!(message, PointGroupMsg::Locked(_)))) {
+        // _All Points (and a query the window cannot read) keeps its name,
+        // description and query; its styles, overrides and lock change
+        // (measured: the name, description and query writes are refused).
+        let query_edit = editing && !matches!(message, PointGroupMsg::Override(..) | PointGroupMsg::OverrideText(..));
+        if (state.locked && editing) || (state.fixed && query_edit) {
             return Task::none();
         }
         match message {
@@ -578,13 +647,34 @@ impl OpenCADStudio {
         // (measured: a name typed and then locked before Apply is not
         // taken; the group refuses a new name or description).
         // A group whose query stays (_All Points, a query not read) takes
-        // only its styles.
+        // its styles, overrides and lock.
         if state.fixed {
-            let (Some(h), true) = (state.written, state.styles_picked) else { return true };
-            let style = state.point_styles.get(state.point_style).map(|s| s.1).unwrap_or(0);
-            let label = state.label_styles.get(state.label_style).map(|s| s.1).unwrap_or(0);
+            let Some(h) = state.written else { return true };
+            let style = state.point_styles.get(state.point_style).map(|s| s.1);
+            let label = state.label_styles.get(state.label_style).map(|s| s.1);
+            let elevation = match state.override_elevation.0 {
+                true => match state.override_elevation.1.trim().parse::<f64>() {
+                    Ok(v) if v.is_finite() => Some(v),
+                    _ => {
+                        self.point_group_refusal(Bad::Mismatch);
+                        return false;
+                    }
+                },
+                false => None,
+            };
+            let overrides = c3d::PointGroupOverrides {
+                point_style: style.filter(|_| state.override_style),
+                label_style: label.filter(|_| state.override_label),
+                elevation,
+                raw_description: state.override_raw.0.then(|| state.override_raw.1.clone()),
+                locked: state.locked,
+                classification: c3d::PointGroupClassification::None,
+            };
+            let picked = state.styles_picked.then(|| (style.unwrap_or(0), label.unwrap_or(0)));
             self.push_undo_snapshot(i, "CREATEPOINTGROUP");
-            return match c3d::set_point_group_styles(&mut self.tabs[i].scene.session.document, h, style, label) {
+            let doc = &mut self.tabs[i].scene.session.document;
+            let result = picked.map_or(Ok(()), |(style, label)| c3d::set_point_group_styles(doc, h, style, label)).and_then(|()| c3d::set_point_group_overrides(doc, h, &overrides));
+            return match result {
                 Ok(()) => {
                     self.tabs[i].dirty = true;
                     self.tabs[i].scene.bump_geometry();

@@ -206,9 +206,9 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b630
 # others once the input pauses, so a second window no longer takes the main
 # window's WM_PAINTs on Windows.
 # Drop the upstream picks when iced is bumped past them.
-# Point group queries read back (acadrust PR 828).
+# Point groups taken in by point groups, point creation settings (acadrust PR 836).
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "aa70f020529c9a8a63c9a2ec046fd48171e8f765" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "fa14d45e9b22fe5ad2ed2e54e1f0e7e8a62cd4de" }
 
 [patch."https://github.com/iced-rs/iced.git"]
 iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }

@@ -7429,6 +7429,36 @@ pub fn entered_value_type(text: &str) -> (i32, i32, String) {
 /// another unit (`$12` in a Decimal cell shows `%lu6`, `12` in a Currency
 /// cell the currency picture), and keeps its picture otherwise. `None`
 /// leaves the cell's type as it is.
+/// A formula with one colour over its whole text, as the cell editor writes
+/// it when a colour is picked for all of it: `{\C1;=A1*2}`, `\C1;=A1*2` or
+/// the true-colour `\c<rgb>;` form. Returns the formula and the colour; a
+/// colour on part of the text, or any other code, gives None.
+pub fn whole_text_formula_color(text: &str) -> Option<(&str, document::types::Color)> {
+    let body = match text.strip_prefix('{') {
+        Some(inner) => inner.strip_suffix('}')?,
+        None => text,
+    };
+    let rest = body.strip_prefix('\\')?;
+    let true_color = rest.starts_with('c');
+    let rest = rest.strip_prefix(['C', 'c'])?;
+    let end = rest.find(';')?;
+    let value: u32 = rest[..end].trim().parse().ok()?;
+    let formula = &rest[end + 1..];
+    if !formula.trim_start().starts_with('=') || formula.contains(['{', '}', '\\']) {
+        return None;
+    }
+    let color = if true_color {
+        document::types::Color::Rgb {
+            r: (value >> 16 & 0xFF) as u8,
+            g: (value >> 8 & 0xFF) as u8,
+            b: (value & 0xFF) as u8,
+        }
+    } else {
+        document::types::Color::from_index(i16::try_from(value).ok().filter(|i| *i <= 257)?)
+    };
+    Some((formula, color))
+}
+
 pub fn typed_entry_type(
     table: &Table,
     row: usize,

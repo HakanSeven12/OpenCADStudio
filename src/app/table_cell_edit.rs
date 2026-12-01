@@ -260,6 +260,11 @@ impl OpenCADStudio {
             return false;
         }
         let value = ed.build_mtext().value;
+        // A colour over a whole formula becomes the cell's text colour (the
+        // edit command splits it off), so the checks see the formula.
+        let checked = crate::entities::table::whole_text_formula_color(&value)
+            .map_or(value.as_str(), |(formula, _)| formula)
+            .to_string();
         let fields = ed.field_host.clone();
         if value == cell.original && !fields.as_ref().is_some_and(|f| f.has_changes()) {
             self.close_table_cell_editor();
@@ -276,7 +281,7 @@ impl OpenCADStudio {
                 table,
                 row,
                 column,
-                &value,
+                &checked,
             )
         {
             self.ask_table_editor_value_type(handle, row, column, value);
@@ -287,7 +292,7 @@ impl OpenCADStudio {
         );
         if std::mem::take(&mut self.table_edit_ui.table_cell_entry_typed) {
             let (data_type, unit_type, picture) =
-                crate::entities::table::entered_value_type(&value);
+                crate::entities::table::entered_value_type(&checked);
             command = command.with_value_type(data_type, unit_type, &picture);
         }
         let Some(crate::command::CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _))) =

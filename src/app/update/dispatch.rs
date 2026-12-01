@@ -1994,6 +1994,12 @@ impl OpenCADStudio {
                 follow.map_or_else(Task::none, Task::done)
             }
 
+            Message::PointsMenu(crate::ui::points_menu::PointsMenuMsg::GroupProperties) => {
+                if let Some(name) = self.palettes.points_menu.selected.clone() {
+                    self.open_point_group_window(Some(&name));
+                }
+                Task::none()
+            }
             Message::PointsMenu(msg) => {
                 self.palettes.points_menu.update(msg);
                 Task::none()

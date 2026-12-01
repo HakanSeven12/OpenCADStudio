@@ -4,14 +4,15 @@
 //! tools. Each row runs its command through
 //! [`Message::Ribbon(RibbonMsg::ToolClick)`], like a ribbon button.
 
-use iced::widget::{column, container, Column, Space};
-use iced::{Background, Element, Length, Padding, Theme};
+use iced::widget::{button, column, container, mouse_area, text, Space};
+use iced::{Background, Color, Element, Length, Padding, Theme};
 
 use crate::modules::ModuleEvent;
 use crate::ui::dock::{Chrome, PanelId};
 use crate::ui::kit;
 use crate::ui::message::Message;
-use crate::ui::style::{chrome, kit_metrics as km};
+use crate::ui::dropdown_list::{DropdownList, DropdownRow};
+use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 pub use crate::modules::civil::OPEN_COMMAND;
 use crate::ui::ribbon::RibbonMsg;
 
@@ -177,21 +178,24 @@ pub fn is_pending(cmd: &str) -> bool {
         && GROUPS.iter().flat_map(|g| g.entries.iter().flatten()).any(|e| e.command == cmd)
 }
 
-/// Whether the pallet is open and which of its bars are folded open.
+/// Whether the pallet is open, which of its bars are folded open and the
+/// point group picked in the group list.
 #[derive(Debug, Clone)]
 pub struct PointsMenu {
     pub open: bool,
     /// The one command group folded open, if any.
     pub expanded: Option<usize>,
-    /// Whether the point group list is folded open.
+    /// Whether the point group list is dropped down.
     pub groups_open: bool,
     /// Whether the point tools are folded open.
     pub tools_open: bool,
+    /// The point group picked in the list, by name.
+    pub selected: Option<String>,
 }
 
 impl Default for PointsMenu {
     fn default() -> Self {
-        Self { open: false, expanded: Some(0), groups_open: false, tools_open: true }
+        Self { open: false, expanded: Some(0), groups_open: false, tools_open: true, selected: None }
     }
 }
 
@@ -199,8 +203,15 @@ impl Default for PointsMenu {
 pub enum PointsMenuMsg {
     /// Fold group `i` open, or shut it when it already is.
     Expand(usize),
-    /// Fold the point group list open or shut.
+    /// Drop the point group list down, or close it.
     ToggleGroups,
+    /// Close the point group list (a click outside it, Esc).
+    CloseGroups,
+    /// Pick the point group of this name and close the list.
+    SelectGroup(String),
+    /// The gear: the picked group's Point Group Properties (the app opens
+    /// them).
+    GroupProperties,
     /// Fold the point tools open or shut.
     ToggleTools,
 }
@@ -212,6 +223,12 @@ impl PointsMenu {
                 self.expanded = (self.expanded != Some(i)).then_some(i);
             }
             PointsMenuMsg::ToggleGroups => self.groups_open = !self.groups_open,
+            PointsMenuMsg::CloseGroups => self.groups_open = false,
+            PointsMenuMsg::SelectGroup(name) => {
+                self.selected = Some(name);
+                self.groups_open = false;
+            }
+            PointsMenuMsg::GroupProperties => {}
             PointsMenuMsg::ToggleTools => self.tools_open = !self.tools_open,
         }
     }
@@ -223,6 +240,10 @@ fn run(cmd: &'static str) -> Message {
 
 fn label(s: &'static str) -> String {
     crate::t!(s).to_string()
+}
+
+fn msg(m: PointsMenuMsg) -> Message {
+    Message::PointsMenu(m)
 }
 
 /// A command row: its icon and label, lit on hover.
@@ -246,43 +267,71 @@ fn rule() -> Element<'static, Message> {
     .into()
 }
 
-/// The drawing's point groups: a section bar with + (a new group) and a
-/// fold caret. `groups` holds each group's name and point count.
-fn point_groups(open: bool, groups: &[(String, usize)], col: Column<'static, Message>) -> Column<'static, Message> {
-    let caret = if open { crate::ui::icons::TRI_DOWN } else { crate::ui::icons::TRI_RIGHT };
-    let mut col = col.push(kit::section_bar(
-        label("Point Groups"),
+/// The point groups bar: its title (with the picked group's name), the
+/// gear (the picked group's properties, in the accent colour while a group
+/// is picked, off without one), + (a new group) and the caret; a click on
+/// the bar drops the drawing's point groups down over the pallet, in the
+/// list the ribbon's dropdowns use. `groups` holds each group's name and
+/// point count; `width` is the list's.
+fn point_groups(state: &PointsMenu, groups: &[(String, usize)], width: f32) -> Element<'static, Message> {
+    let selected = state.selected.as_ref().filter(|s| groups.iter().any(|g| &g.0 == *s));
+    let title = match selected {
+        Some(name) => format!("{} \u{b7} {name}", label("Point Groups")),
+        None => label("Point Groups"),
+    };
+    let gear_color: fn(&Theme) -> Color = if selected.is_some() { chrome::accent } else { chrome::muted };
+    let gear = kit::tooltip(
+        button(container(crate::ui::icons::tinted(crate::ui::icons::GEAR, km::BAR_ICON, gear_color)).center(Length::Fill))
+            .on_press_maybe(selected.map(|_| msg(PointsMenuMsg::GroupProperties)))
+            .width(Length::Fixed(km::BAR_BUTTON))
+            .height(Length::Fixed(km::BAR_BUTTON))
+            .padding(0)
+            .style(kit::flat_button_style(false)),
+        label("Point group properties"),
+        kit::TipPosition::Bottom,
+    );
+    let caret = if state.groups_open { crate::ui::icons::TRI_DOWN } else { crate::ui::icons::TRI_RIGHT };
+    let bar = kit::section_bar(
+        title,
         vec![
+            gear,
             kit::bar_button(crate::ui::icons::PLUS, label("Create Point Group"), run("CREATEPOINTGROUP")),
-            kit::bar_button(caret, label("Point Groups"), Message::PointsMenu(PointsMenuMsg::ToggleGroups)),
+            kit::bar_button(caret, label("Point Groups"), msg(PointsMenuMsg::ToggleGroups)),
         ],
-    ));
-    if !open {
-        return col;
-    }
-    if groups.is_empty() {
-        return col.push(kit::tree_row(label("No point groups in the drawing")).depth(1).muted(true).view());
-    }
-    for (name, count) in groups {
-        col = col.push(
-            kit::tree_row(name.clone())
-                .depth(1)
-                .trailing(kit::value_text(count.to_string(), true))
-                .view(),
-        );
-    }
-    col
+    );
+    let head = mouse_area(bar).on_press(msg(PointsMenuMsg::ToggleGroups)).interaction(iced::mouse::Interaction::Pointer).into();
+    let rows: Vec<DropdownRow<'static, Message>> = if groups.is_empty() {
+        vec![DropdownRow::header(
+            container(text(label("No point groups in the drawing")).size(ui_text::UI).line_height(ui_text::line()).style(|theme: &Theme| {
+                iced::widget::text::Style { color: Some(chrome::muted(theme)) }
+            }))
+            .padding([2.0, km::DROPDOWN_ITEM_PAD_X]),
+        )]
+    } else {
+        groups
+            .iter()
+            .map(|(name, count)| {
+                kit::dropdown_option(format!("{name} ({count})"), name.clone(), msg(PointsMenuMsg::SelectGroup(name.clone())), Some(name) == selected)
+            })
+            .collect()
+    };
+    let current = selected.and_then(|s| groups.iter().position(|g| &g.0 == s));
+    let list = DropdownList::new(rows)
+        .selected(current)
+        .select_first_by_default(current.is_some())
+        .on_escape(msg(PointsMenuMsg::CloseGroups));
+    kit::dropdown(head, list, width, msg(PointsMenuMsg::CloseGroups), state.groups_open)
 }
 
-/// The pallet: the point groups, then each command group and the point
+/// The pallet: the point groups bar, then each command group and the point
 /// tools under a fold-open category bar. `groups` lists the drawing's point
 /// groups (name, point count).
 pub fn view(state: &PointsMenu, groups: &[(String, usize)], width: f32, chrome: Chrome) -> Element<'static, Message> {
     let title_bar = crate::ui::dock::title_bar(PanelId::CreatePoints, label("Create Points"), chrome);
-    let mut list = point_groups(state.groups_open, groups, column![]);
+    let mut list = column![point_groups(state, groups, (width - km::GRID_INSET_L - km::GRID_INSET_R).max(80.0))];
     for (i, group) in GROUPS.iter().enumerate() {
         let open = state.expanded == Some(i);
-        list = list.push(kit::category_bar(label(group.label), !open, Message::PointsMenu(PointsMenuMsg::Expand(i))));
+        list = list.push(kit::category_bar(label(group.label), !open, msg(PointsMenuMsg::Expand(i))));
         if open {
             for entry in group.entries {
                 list = list.push(match entry {
@@ -292,7 +341,7 @@ pub fn view(state: &PointsMenu, groups: &[(String, usize)], width: f32, chrome: 
             }
         }
     }
-    list = list.push(kit::category_bar(label("Tools"), !state.tools_open, Message::PointsMenu(PointsMenuMsg::ToggleTools)));
+    list = list.push(kit::category_bar(label("Tools"), !state.tools_open, msg(PointsMenuMsg::ToggleTools)));
     if state.tools_open {
         for entry in TOOLS {
             list = list.push(entry_row(entry));

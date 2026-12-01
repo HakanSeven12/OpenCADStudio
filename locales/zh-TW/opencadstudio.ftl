@@ -10811,6 +10811,7 @@ civil-cmd =
     .points-group-label-style = 點標籤型式：
     .points-group-point-groups = 點群組
     .points-menu-no-groups = 圖面中沒有點群組
+    .points-menu-group-properties = Point group properties
     .points-group-raw-matching = 原始描述比對
     .points-group-code = 代碼
     .points-group-include = 包含

@@ -68,9 +68,12 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The surface list of the Create Points > Surface commands: `surface_list_dialog`.
 /// The windows of the Create Points tools: `points_tool_dialog`.
 /// The windows of the Surfaces menu: `surface_dialog`.
+/// The Create Points pallet's bars fold, its point group list drops down and
+/// picks, the picked group's properties open, and it floats and docks from a
+/// script: `points_pallet`.
 /// `wblock` refuses an existing target unless it is given `overwrite`.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "5c1d36bb1638d384b409baf0e67f93ad7fb12da11d6be346383ba8147f3405aa";
+const TOOL_SCHEMA_DIGEST: &str = "7151ef297debf7ef74642dc2b6d16b81acb089f647d79666929fe4cca1f0882a";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

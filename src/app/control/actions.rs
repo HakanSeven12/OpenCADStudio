@@ -167,6 +167,7 @@ pub(super) const NAMES: &[&str] = &[
     "mleader_style_dialog",
     "dimstyle_dialog",
     "anno_scale_prompt",
+    "points_pallet",
     "points_tool_dialog",
     "surface_list_dialog",
     "surface_dialog",
@@ -3832,6 +3833,37 @@ impl OpenCADStudio {
                     "pick_in_drawing" => Message::SurfaceList(S::FromDrawing),
                     "cancel" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
+                }
+            }
+            // The Create Points pallet: "expand=<n>" folds command group n
+            // open or shut, "groups" drops the point group list down or
+            // closes it, "close_groups" closes it, "select=<name>" picks a
+            // group, "properties" opens the picked group's Point Group
+            // Properties, "tools" folds the tools, "float" floats the docked
+            // pallet and "dock=left|right" docks it again.
+            "points_pallet" => {
+                use crate::ui::dock::{DockMsg, PanelId};
+                use crate::ui::points_menu::PointsMenuMsg as P;
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                match key {
+                    "expand" => Message::PointsMenu(P::Expand(value.parse().map_err(|_| bad())?)),
+                    "groups" => Message::PointsMenu(P::ToggleGroups),
+                    "close_groups" => Message::PointsMenu(P::CloseGroups),
+                    "select" => Message::PointsMenu(P::SelectGroup(value.to_string())),
+                    "properties" => Message::PointsMenu(P::GroupProperties),
+                    "tools" => Message::PointsMenu(P::ToggleTools),
+                    "float" => Message::Dock(DockMsg::FloatOut(PanelId::CreatePoints)),
+                    "dock" => Message::Dock(DockMsg::DockTo(
+                        PanelId::CreatePoints,
+                        match value {
+                            "left" => crate::app::config::DockSide::Left,
+                            "right" => crate::app::config::DockSide::Right,
+                            _ => return Err(bad()),
+                        },
+                    )),
+                    _ => return Err(bad()),
                 }
             }
             // The windows of the Create Points tools, one "key=value" per

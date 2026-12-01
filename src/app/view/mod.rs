@@ -581,7 +581,7 @@ pub(crate) fn window_event_with_context(
         #[cfg(not(target_arch = "wasm32"))]
         iced::Event::Window(window::Event::Moved(at)) => Some(Message::OsWindow(OsWindowMsg::Moved(win_id, at))),
         // Keys typed in a window of its own stay with its widgets; only Esc,
-        // an unclaimed Enter and the list's Up and Down reach its dialog.
+        // an unclaimed Enter and a list's arrow keys reach its dialog.
         #[cfg(not(target_arch = "wasm32"))]
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key,
@@ -610,15 +610,27 @@ pub(crate) fn window_event_with_context(
                 keyboard::Key::Named(keyboard::key::Named::Enter) if status == Status::Ignored => {
                     "ENTER"
                 }
-                keyboard::Key::Named(keyboard::key::Named::ArrowUp)
-                    if status == Status::Ignored =>
-                {
-                    "ARROWUP"
-                }
-                keyboard::Key::Named(keyboard::key::Named::ArrowDown)
-                    if status == Status::Ignored =>
-                {
-                    "ARROWDOWN"
+                // A list's or a grid's arrow keys, with Shift for a list that
+                // extends its selection; a focused text field keeps them.
+                keyboard::Key::Named(
+                    named @ (keyboard::key::Named::ArrowUp
+                    | keyboard::key::Named::ArrowDown
+                    | keyboard::key::Named::ArrowLeft
+                    | keyboard::key::Named::ArrowRight),
+                ) if status == Status::Ignored => {
+                    let arrow = match named {
+                        keyboard::key::Named::ArrowUp => "ARROWUP",
+                        keyboard::key::Named::ArrowDown => "ARROWDOWN",
+                        keyboard::key::Named::ArrowLeft => "ARROWLEFT",
+                        _ => "ARROWRIGHT",
+                    };
+                    if modifiers.shift() {
+                        return Some(Message::OsWindow(OsWindowMsg::Key(
+                            win_id,
+                            format!("SHIFT+{arrow}"),
+                        )));
+                    }
+                    arrow
                 }
                 // A pallet's list in a window of its own (the External
                 // References list detaches on Delete); a text field keeps it.

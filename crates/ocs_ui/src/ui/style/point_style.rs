@@ -22,6 +22,25 @@ const CELL_PX: f32 = 44.0;
 const ENCLOSURES: [i16; 4] = [0, 32, 64, 96];
 const SHAPES: [i16; 5] = [0, 1, 2, 3, 4];
 
+/// The glyph grid for the arrow keys: its cells in reading order, a row for
+/// each enclosure and a column for each shape.
+pub const GRID_COLUMNS: usize = SHAPES.len();
+pub const GRID_CELLS: usize = ENCLOSURES.len() * SHAPES.len();
+
+/// The grid cell of `pdmode`; `None` for a value the grid does not show.
+pub fn grid_index(pdmode: i16) -> Option<usize> {
+    let row = ENCLOSURES
+        .iter()
+        .position(|&enclosure| enclosure == pdmode & 96)?;
+    let column = SHAPES.iter().position(|&shape| shape == pdmode & !96)?;
+    Some(row * GRID_COLUMNS + column)
+}
+
+/// The PDMODE of grid cell `index`.
+pub fn grid_mode(index: usize) -> Option<i16> {
+    Some(ENCLOSURES.get(index / GRID_COLUMNS)? + SHAPES.get(index % GRID_COLUMNS)?)
+}
+
 /// Canvas that renders a single PDMODE glyph inside a grid cell.
 struct GlyphCanvas {
     mode: i16,

@@ -68,6 +68,10 @@ impl OpenCADStudio {
                 self.anno_scale.anno_object_scale.click(name, ctrl, shift);
                 Task::none()
             }
+            AnnoObjectMsg::ListScrolled(view) => {
+                self.anno_object_scale.list_view = Some(view);
+                Task::none()
+            }
             AnnoObjectMsg::ScaleAdd => {
                 self.anno_scale.anno_object_scale.adding = Some(Vec::new());
                 Task::none()
@@ -170,5 +174,29 @@ impl OpenCADStudio {
                 Task::none()
             }
         }
+    }
+
+    /// Up or Down in the Annotation Object Scale list, Shift to extend the
+    /// selection; the list scrolls to keep the reached scale in view.
+    pub(in crate::app) fn anno_object_arrow(
+        &mut self,
+        direction: crate::ui::messages::ArrowKey,
+        shift: bool,
+    ) -> Task<Message> {
+        let Some((row, count)) = self.anno_object_scale.arrow(direction, shift) else {
+            return Task::none();
+        };
+        let Some(view) = self.anno_object_scale.list_view.as_mut() else {
+            return Task::none();
+        };
+        let Some(offset) = view.offset_for_row(row, count) else {
+            return Task::none();
+        };
+        // Known at once, for the next key before the list reports back.
+        view.offset = offset;
+        iced::widget::operation::scroll_to(
+            crate::ui::style::anno_object_scale::scale_list_id(),
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+        )
     }
 }

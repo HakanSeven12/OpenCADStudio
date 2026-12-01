@@ -106,3 +106,87 @@ fn closing_after_save_keeps_saved_table_and_discards_later_edits() {
         "closing should keep the last successfully saved table state"
     );
 }
+
+// ── Arrow keys in the ACI list ───────────────────────────────────────────
+
+fn opened() -> OpenCADStudio {
+    let mut app = app_with_test_table();
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelOpen));
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::Plotstyle));
+    app
+}
+
+fn key(app: &mut OpenCADStudio, name: &str) {
+    use crate::ui::window::shortcuts::ShortcutMsg;
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(name.into())));
+}
+
+#[test]
+fn up_and_down_step_through_the_colors_and_the_fields_follow() {
+    let mut app = opened();
+    assert_eq!(app.plotstyle_panel_aci, 1);
+    key(&mut app, "ARROWDOWN");
+    assert_eq!(app.plotstyle_panel_aci, 2);
+    assert_eq!(app.ps_screening_buf, "100", "the fields show ACI 2");
+    key(&mut app, "ARROWUP");
+    assert_eq!(app.plotstyle_panel_aci, 1);
+    assert_eq!(app.ps_screening_buf, "65", "the fields show ACI 1");
+    assert_eq!(
+        app.active_modal,
+        Some(crate::app::ModalKind::Plotstyle),
+        "the keys do not close it"
+    );
+}
+
+#[test]
+fn the_arrows_stop_at_aci_1_and_aci_255() {
+    let mut app = opened();
+    key(&mut app, "ARROWDOWN");
+    key(&mut app, "ARROWUP");
+    key(&mut app, "ARROWUP");
+    assert_eq!(app.plotstyle_panel_aci, 1);
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelSelectAci(254)));
+    key(&mut app, "ARROWDOWN");
+    assert_eq!(app.plotstyle_panel_aci, 255);
+    key(&mut app, "ARROWDOWN");
+    assert_eq!(app.plotstyle_panel_aci, 255);
+}
+
+#[test]
+fn the_list_scrolls_only_when_the_color_leaves_the_view() {
+    use crate::ui::list_keys::ListView;
+    let mut app = opened();
+    // Rows 22 tall with 1 between, showing four and a bit.
+    let _ = app.update(Message::Plot(PlotMsg::StyleListScrolled(ListView {
+        offset: 0.0,
+        height: 100.0,
+        content: 255.0 * 23.0 - 1.0,
+    })));
+    let offset = |app: &OpenCADStudio| app.plotstyle_list_view.unwrap().offset;
+    for _ in 0..3 {
+        key(&mut app, "ARROWDOWN");
+    }
+    assert_eq!(app.plotstyle_panel_aci, 4);
+    assert_eq!(offset(&app), 0.0, "ACI 4 is in view");
+    key(&mut app, "ARROWDOWN");
+    assert_eq!(offset(&app), 14.0, "just far enough for ACI 5");
+}
+
+#[test]
+fn typing_in_a_field_hands_the_arrows_to_it_until_a_color_is_picked() {
+    let mut app = opened();
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelScreenBuf("70".into())));
+    key(&mut app, "ARROWDOWN");
+    assert_eq!(app.plotstyle_panel_aci, 1);
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelSelectAci(1)));
+    key(&mut app, "ARROWDOWN");
+    assert_eq!(app.plotstyle_panel_aci, 2);
+}
+
+#[test]
+fn left_and_right_do_nothing_in_the_list() {
+    let mut app = opened();
+    key(&mut app, "ARROWRIGHT");
+    key(&mut app, "ARROWLEFT");
+    assert_eq!(app.plotstyle_panel_aci, 1);
+}

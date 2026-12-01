@@ -4,6 +4,7 @@
 
 use crate::app::{Message, ModalKind, OpenCADStudio, StyleKind};
 use crate::scene::linetype_service as service;
+use crate::ui::messages::ArrowKey;
 use crate::ui::style::linetype::{
     ElementKind, LinetypeDraft, LinetypeMsg, PatternRow, PreviewElement,
 };
@@ -289,16 +290,12 @@ impl OpenCADStudio {
         else {
             return Task::none();
         };
-        let target = if down {
-            index + 1
-        } else if index > 0 {
-            index - 1
-        } else {
+        let direction = if down { ArrowKey::Down } else { ArrowKey::Up };
+        let Some(target) = crate::ui::list_keys::step(Some(index), names.len(), 1, direction)
+        else {
             return Task::none();
         };
-        let Some(name) = names.get(target).cloned() else {
-            return Task::none();
-        };
+        let name = names[target].clone();
         let selected = self.on_linetype_message(LinetypeMsg::Select(name));
         let Some(view) = self.linetype_manager.linetype_list_view.as_mut() else {
             return selected;

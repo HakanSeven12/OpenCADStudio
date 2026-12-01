@@ -28,6 +28,11 @@ pub struct State {
     pub staged: Vec<(Handle, Vec<String>)>,
     /// The Add list while it is open: the scales ticked in it.
     pub adding: Option<Vec<String>>,
+    /// The scale the arrow keys move from: the last one clicked or reached
+    /// by a key. Shift+click and Shift+arrow move it, not the anchor.
+    pub cursor: Option<String>,
+    /// Where the list is scrolled, as it last reported it.
+    pub list_view: Option<crate::ui::list_keys::ListView>,
 }
 
 impl State {
@@ -104,6 +109,7 @@ impl State {
     /// A click on `name`: Ctrl toggles it, Shift selects the run from the
     /// last clicked scale, a plain click selects it alone.
     pub fn click(&mut self, name: String, ctrl: bool, shift: bool) {
+        self.cursor = Some(name.clone());
         let listed = self.listed();
         let at = |n: &str| listed.iter().position(|l| l.eq_ignore_ascii_case(n));
         if shift {
@@ -124,6 +130,48 @@ impl State {
         }
         self.anchor = Some(name);
     }
+
+    /// Up or Down in the list: the scale above or below the cursor, alone,
+    /// as a plain click; with Shift, the run from the anchor to it, as a
+    /// Shift click. It stops at the ends, and does nothing while the Add
+    /// list is open. Gives the reached row and the row count, for the
+    /// scroll.
+    pub fn arrow(
+        &mut self,
+        direction: crate::ui::messages::ArrowKey,
+        shift: bool,
+    ) -> Option<(usize, usize)> {
+        if self.adding.is_some() {
+            return None;
+        }
+        let listed = self.listed();
+        let at = |n: &str| listed.iter().position(|l| l.eq_ignore_ascii_case(n));
+        let from = self
+            .cursor
+            .as_deref()
+            .or(self.anchor.as_deref())
+            .and_then(at);
+        let to = crate::ui::list_keys::step(from, listed.len(), 1, direction)?;
+        let name = listed[to].clone();
+        self.cursor = Some(name.clone());
+        if let Some(anchor) = self.anchor.as_deref().and_then(at).filter(|_| shift) {
+            let (a, b) = if anchor <= to {
+                (anchor, to)
+            } else {
+                (to, anchor)
+            };
+            self.selected = listed[a..=b].to_vec();
+        } else {
+            self.selected = vec![name.clone()];
+            self.anchor = Some(name);
+        }
+        Some((to, listed.len()))
+    }
+}
+
+/// The scale list, scrolled to follow its arrow keys.
+pub fn scale_list_id() -> iced::widget::Id {
+    iced::widget::Id::new("anno-object-scale-list")
 }
 
 /// `scales` is every drawing scale with its paper and drawing units; `label`
@@ -200,7 +248,7 @@ pub fn view_window(
             text(t!("Object: %{object_label}", object_label = label)).size(11),
             Space::new().width(Length::Fill),
         ],
-        row![list_box(rows, sizing), buttons].spacing(10),
+        row![list_box(rows, sizing, true), buttons].spacing(10),
         text(units).size(11).style(muted_text_style),
         mode,
     ]
@@ -253,7 +301,7 @@ fn add_view(
         text(t!("Scales to add to the objects"))
             .size(11)
             .style(muted_text_style),
-        list_box(rows, sizing),
+        list_box(rows, sizing, false),
     ]
     .spacing(8)
     .padding(14);
@@ -289,11 +337,24 @@ fn list_row(name: String, selected: bool, on_press: Message) -> Element<'static,
     mouse_area(cell).on_press(on_press).into()
 }
 
+/// `follows_keys`: the scale list, which reports its scroll for the arrow
+/// keys; the Add list does not take them.
 fn list_box(
     rows: Vec<Element<'static, Message>>,
     _sizing: crate::ui::modal::ModalSizing,
+    follows_keys: bool,
 ) -> Element<'static, Message> {
-    container(scrollable(column(rows).spacing(1)).spacing(4).height(Length::Fill))
+    let mut list = scrollable(column(rows).spacing(1))
+        .spacing(4)
+        .height(Length::Fill);
+    if follows_keys {
+        list = list.id(scale_list_id()).on_scroll(|viewport| {
+            Message::AnnoObject(AnnoObjectMsg::ListScrolled(
+                crate::ui::list_keys::ListView::from_viewport(viewport),
+            ))
+        });
+    }
+    container(list)
         .style(|theme: &Theme| {
             let palette = theme.palette();
             container::Style {
@@ -375,6 +436,8 @@ pub enum AnnoObjectMsg {
     ScaleCommon(bool),
     /// Annotation Object Scale window: pick a scale in the list.
     ScaleSelect(String),
+    /// Annotation Object Scale window: the scale list was scrolled.
+    ListScrolled(crate::ui::list_keys::ListView),
     /// Annotation Object Scale window: open the list of scales to add.
     ScaleAdd,
     /// Annotation Object Scale window: tick a scale to add.

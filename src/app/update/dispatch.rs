@@ -7867,6 +7867,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::PointStyle(PointStyleMsg::SetMode(mode)) => {
+                self.point_ui.point_style_keys_active = true;
                 self.set_point_mode_bits(!0, mode);
                 Task::none()
             }
@@ -7875,6 +7876,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::PointStyle(PointStyleMsg::SizeInput(s)) => {
+                // The size field keeps the arrows until a cell is picked again.
+                self.point_ui.point_style_keys_active = false;
                 self.point_ui.point_size_buf = s;
                 Task::none()
             }
@@ -8690,6 +8693,8 @@ impl OpenCADStudio {
                 }
                 // Initialise edit buffers for ACI 1.
                 self.plotstyle_panel_aci = 1;
+                self.plotstyle_keys_active = true;
+                self.plotstyle_list_view = None;
                 let entry = self
                     .active_plot_style
                     .as_ref()
@@ -8729,6 +8734,7 @@ impl OpenCADStudio {
             }
             Message::Plot(PlotMsg::StylePanelSelectAci(aci)) => {
                 self.plotstyle_panel_aci = aci;
+                self.plotstyle_keys_active = true;
                 let entry = self
                     .active_plot_style
                     .as_ref()
@@ -8747,12 +8753,19 @@ impl OpenCADStudio {
                     .unwrap_or("100".into());
                 Task::none()
             }
+            Message::Plot(PlotMsg::StyleListScrolled(view)) => {
+                self.plotstyle_list_view = Some(view);
+                Task::none()
+            }
+            // An edit field keeps the arrows until a color is picked again.
             Message::Plot(PlotMsg::StylePanelColorBuf(s)) => {
+                self.plotstyle_keys_active = false;
                 self.ps_color_buf = s;
                 self.on_plot_style_panel_apply()
             }
 
             Message::Plot(PlotMsg::StylePanelLwBuf(s)) => {
+                self.plotstyle_keys_active = false;
                 self.ps_lineweight_buf = s;
                 self.on_plot_style_panel_apply()
             }
@@ -8762,6 +8775,7 @@ impl OpenCADStudio {
             }
 
             Message::Plot(PlotMsg::StylePanelScreenBuf(s)) => {
+                self.plotstyle_keys_active = false;
                 self.ps_screening_buf = s;
                 self.on_plot_style_panel_apply()
             }

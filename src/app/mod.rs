@@ -1276,6 +1276,11 @@ pub(super) struct OpenCADStudio {
     // ── Plot Style Panel ──────────────────────────────────────────────────
     /// Selected ACI index in the panel (1-255).
     plotstyle_panel_aci: u8,
+    /// The ACI list takes Up and Down: on at open and after a click in the
+    /// list, off after a key in an edit field.
+    plotstyle_keys_active: bool,
+    /// Where the ACI list is scrolled, as it last reported it.
+    plotstyle_list_view: Option<crate::ui::list_keys::ListView>,
     /// Edit buffers for the selected entry.
     ps_color_buf: String,
     ps_lineweight_buf: String,
@@ -1450,6 +1455,9 @@ pub(crate) struct PointUi {
     /// Staged PDMODE selection; the document is changed only when the dialog
     /// is accepted.
     point_mode_buf: Option<i16>,
+    /// The Point Style grid takes the arrow keys: on at open and after a
+    /// click in the grid, off after a key in the size field.
+    point_style_keys_active: bool,
     /// Point Style size mode: `true` = relative to screen, `false` = absolute.
     /// Tracked separately from the PDSIZE sign so a size of 0 (sign-less) still
     /// remembers which radio is active.
@@ -2688,6 +2696,7 @@ impl OpenCADStudio {
                 point_size_buf: String::new(),
                 point_style_tab_id: None,
                 point_mode_buf: None,
+                point_style_keys_active: false,
                 point_size_relative: true,
             },
             command_line_ui: CommandLineUi {
@@ -3494,6 +3503,8 @@ impl OpenCADStudio {
             named_parameter_editor_rows: Vec::new(),
             cal_context: calc::CalcContext::default(),
             plotstyle_panel_aci: 1,
+            plotstyle_keys_active: false,
+            plotstyle_list_view: None,
             ps_color_buf: String::new(),
             ps_lineweight_buf: "255".to_string(),
             ps_screening_buf: "100".to_string(),

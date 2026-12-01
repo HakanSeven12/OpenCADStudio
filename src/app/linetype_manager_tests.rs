@@ -305,6 +305,31 @@ fn the_arrow_key_message_of_a_frame_steps_too() {
 }
 
 #[test]
+fn shift_and_the_side_arrows_leave_the_list_alone() {
+    let mut app = fresh();
+    send(&mut app, M::Open);
+    send(&mut app, M::Select("ByBlock".into()));
+    for name in [
+        "SHIFT+ARROWDOWN",
+        "SHIFT+ARROWUP",
+        "ARROWLEFT",
+        "ARROWRIGHT",
+    ] {
+        key(&mut app, name);
+        assert_eq!(app.linetype_manager.linetype_selected, "ByBlock", "{name}");
+    }
+    let _ = app.update(Message::ArrowKeyPressed {
+        direction: ArrowKey::Down,
+        shortcut: String::new(),
+        extend_selection: true,
+    });
+    assert_eq!(
+        app.linetype_manager.linetype_selected, "ByBlock",
+        "a frame's Shift+Down"
+    );
+}
+
+#[test]
 fn the_arrows_follow_the_in_use_filter() {
     let mut app = fresh();
     add_simple(&mut app, "AAA-USED", &[8.0, -2.0]);

@@ -1712,6 +1712,97 @@ pub(in crate::app) mod tests {
         assert!(!app.tool_open(ModalKind::BlockDefinition));
     }
 
+    /// A real arrow key event in a dialog's window of its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn arrow_event(
+        named: iced::keyboard::key::Named,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> iced::Event {
+        use iced::keyboard::{key::NativeCode, key::Physical, Event, Key, Location};
+        iced::Event::Keyboard(Event::KeyPressed {
+            key: Key::Named(named),
+            modified_key: Key::Named(named),
+            physical_key: Physical::Unidentified(NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        })
+    }
+
+    /// A dialog's window of its own passes all four arrows to the dialog,
+    /// with Shift for a list that extends its selection; a text field keeps
+    /// the arrows it takes.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_dialog_window_passes_every_arrow_and_shift_to_its_dialog() {
+        use iced::event::Status;
+        use iced::keyboard::{key::Named, Modifiers};
+        let id = iced::window::Id::unique();
+        for (named, modifiers, name) in [
+            (Named::ArrowLeft, Modifiers::empty(), "ARROWLEFT"),
+            (Named::ArrowRight, Modifiers::empty(), "ARROWRIGHT"),
+            (Named::ArrowDown, Modifiers::empty(), "ARROWDOWN"),
+            (Named::ArrowUp, Modifiers::SHIFT, "SHIFT+ARROWUP"),
+            (Named::ArrowDown, Modifiers::SHIFT, "SHIFT+ARROWDOWN"),
+        ] {
+            let message = crate::app::view::window_event_with_context(
+                arrow_event(named, modifiers),
+                Status::Ignored,
+                id,
+                false,
+            );
+            assert!(
+                matches!(&message, Some(Message::OsWindow(OsWindowMsg::Key(window, key)))
+                    if *window == id && key == name),
+                "{name}"
+            );
+        }
+        let captured = crate::app::view::window_event_with_context(
+            arrow_event(Named::ArrowLeft, Modifiers::empty()),
+            Status::Captured,
+            id,
+            false,
+        );
+        assert!(captured.is_none(), "a focused text field keeps Left");
+    }
+
+    /// Left and Right reach the Point Style grid in its window of its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_point_style_grid_in_its_own_window_takes_left_and_right() {
+        use iced::event::Status;
+        use iced::keyboard::{key::Named, Modifiers};
+        let mut app = OpenCADStudio::new_for_test();
+        let main = iced::window::Id::unique();
+        app.main_window = Some(main);
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .header
+            .point_display_mode = 0;
+        app.begin_point_style_dialog();
+        let window = dialog_window(&mut app, ModalKind::PointStyle);
+        let press = |app: &mut OpenCADStudio, named| {
+            let event = arrow_event(named, Modifiers::empty());
+            if let Some(message) = crate::app::view::window_event_with_context(
+                event,
+                Status::Ignored,
+                window.id,
+                false,
+            ) {
+                let _ = app.update_root(message);
+            }
+        };
+        press(&mut app, Named::ArrowRight);
+        assert_eq!(app.point_ui.point_mode_buf, Some(1));
+        press(&mut app, Named::ArrowDown);
+        assert_eq!(app.point_ui.point_mode_buf, Some(33));
+        press(&mut app, Named::ArrowLeft);
+        assert_eq!(app.point_ui.point_mode_buf, Some(32));
+    }
+
     /// Real events traverse the listener and both kinds of tool window.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

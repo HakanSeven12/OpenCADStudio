@@ -4367,6 +4367,42 @@ impl OpenCADStudio {
         }
     }
 
+    /// Up or Down in the Plot Style list: the color above or below, picked
+    /// as a click picks it and kept in view. It stops at ACI 1 and ACI 255.
+    pub(in crate::app) fn plotstyle_list_step(
+        &mut self,
+        direction: crate::ui::messages::ArrowKey,
+    ) -> Task<Message> {
+        // The list shows ACI 1 to 255: row 0 is ACI 1.
+        const ROWS: usize = 255;
+        if !self.plotstyle_keys_active {
+            return Task::none();
+        }
+        let at = usize::from(self.plotstyle_panel_aci).checked_sub(1);
+        let Some(row) = crate::ui::list_keys::step(at, ROWS, 1, direction) else {
+            return Task::none();
+        };
+        let Ok(aci) = u8::try_from(row + 1) else {
+            return Task::none();
+        };
+        let selected = self.update(Message::Plot(PlotMsg::StylePanelSelectAci(aci)));
+        let Some(view) = self.plotstyle_list_view.as_mut() else {
+            return selected;
+        };
+        let Some(offset) = view.offset_for_row(row, ROWS) else {
+            return selected;
+        };
+        // Known at once, for the next key before the list reports back.
+        view.offset = offset;
+        Task::batch([
+            selected,
+            iced::widget::operation::scroll_to(
+                crate::ui::style::plotstyle::aci_list_id(),
+                iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+            ),
+        ])
+    }
+
     pub(in crate::app) fn on_plot_style_panel_apply(&mut self) -> Task<Message> {
         let color_text = self.ps_color_buf.trim();
         let color = if color_text.is_empty() {

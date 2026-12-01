@@ -735,6 +735,8 @@ impl OpenCADStudio {
                 | "commands"
                 | "properties"
                 | "measure"
+                | "takeoff"
+                | "check_clearances"
                 | "snap"
                 | "grips"
                 | "query"
@@ -1075,6 +1077,8 @@ impl OpenCADStudio {
             let response = match op {
                 "properties" => self.control_properties(),
                 "measure" => self.control_measure(&req),
+                "takeoff" => self.control_takeoff(&req),
+                "check_clearances" => self.control_check_clearances(&req),
                 // The object snap a cursor over `point` (world) would get;
                 // `from` is the base for perpendicular and tangent.
                 "snap" => 'snap: {
@@ -1541,6 +1545,8 @@ impl OpenCADStudio {
             "xdata_set" => self.control_xdata_set(req)?,
             "block_define" => self.control_block_define(req)?,
             "block_delete" => self.control_block_delete(req)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            "block_import" => self.control_block_import(req)?,
             "group_create" => self.control_group_create(req)?,
             "selection_set_save" => self.control_selection_set_save(req)?,
             "selection_set_load" => self.control_selection_set_load(req)?,
@@ -1550,11 +1556,14 @@ impl OpenCADStudio {
             "sysvar" => self.control_sysvar(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "plugin_call" => self.control_plugin_call(req)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            "plugin_reload" => self.control_plugin_reload(req)?,
             "layout_create" => self.control_layout_create(req)?,
             "layout_rename" => self.control_layout_rename(req)?,
             "layout_activate" => self.control_layout_activate(req)?,
             "layout_delete" => self.control_layout_delete(req)?,
             "page_setup_set" => self.control_page_setup_set(req)?,
+            "viewport_create" => self.control_viewport_create(req)?,
             "file_identity" => self.control_file_identity(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "view_focus" => self.control_view_focus(req)?,
@@ -2109,6 +2118,288 @@ impl OpenCADStudio {
             out.push(json!({"handle":format!("{:X}",handle.value()),"type":crate::entities::names::ui_name(entity),"bounds":{"min":min,"max":max},"curve":curve,"mesh":metrics.map(|m|json!({"vertices":m.metrics.vertices,"triangles":m.metrics.triangles,"surface_area":m.metrics.surface_area,"volume":m.metrics.volume,"centroid":m.metrics.centroid,"moment_of_inertia":m.metrics.moment_of_inertia,"principal_directions":m.metrics.principal_directions,"principal_moments":m.metrics.principal_moments,"product_of_inertia":m.metrics.product_of_inertia,"radii_of_gyration":m.metrics.radii_of_gyration}))}));
         }
         json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.epochs.geometry_epoch,"measurements":out})
+    }
+
+    pub(super) fn control_takeoff(&self, req: &Value) -> Value {
+        let tab = &self.tabs[self.active_tab];
+        let scene = &tab.scene;
+        let doc = &scene.session.document;
+        let layout_filter = match req.get("layout").and_then(Value::as_str) {
+            Some(s) if s.eq_ignore_ascii_case("all") => None,
+            Some(_) => match sheets::optional_layout_target(scene, req) {
+                Ok(target) => target,
+                Err(e) => return e,
+            },
+            None => Some((
+                scene.session.current_layout.clone(),
+                scene.current_layout_block_handle(),
+            )),
+        };
+        let layer_pattern = req["layer"].as_str().filter(|s| !s.is_empty());
+        let types_filter: Option<Vec<String>> = req["types"].as_array().map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.to_ascii_lowercase())
+                .collect()
+        });
+
+        #[derive(Default)]
+        struct Acc {
+            count: usize,
+            total_length: f64,
+            total_area: f64,
+        }
+        let mut groups: std::collections::BTreeMap<(String, String, Option<String>), Acc> =
+            std::collections::BTreeMap::new();
+        let mut total_count = 0usize;
+        let mut grand_length = 0.0_f64;
+        let mut grand_area = 0.0_f64;
+
+        for entity in doc.entities() {
+            if let Some((_, block_handle)) = &layout_filter {
+                if entity.common().owner_handle != *block_handle {
+                    continue;
+                }
+            }
+            let layer = &entity.common().layer;
+            if let Some(pat) = layer_pattern {
+                if !crate::io::xref_model::wildcard_match(layer, pat) {
+                    continue;
+                }
+            }
+            let type_name = crate::entities::names::ui_name(entity).to_string();
+            if let Some(ref tf) = types_filter {
+                if !tf
+                    .iter()
+                    .any(|t| crate::app::automation::entity_type_matches(entity, t))
+                {
+                    continue;
+                }
+            }
+            let block_name = match entity {
+                document::EntityType::Insert(ins) => Some(ins.block_name.clone()),
+                _ => None,
+            };
+
+            let mut length = 0.0_f64;
+            let mut area = 0.0_f64;
+            if let Some(planar) = crate::entities::curve::entity_curve(entity) {
+                let len = planar.curve.length();
+                if len.is_finite() {
+                    length = len;
+                }
+                if planar.curve.is_closed() {
+                    let a = planar.curve.chord_closed_area().unwrap_or(0.0).abs();
+                    if a.is_finite() {
+                        area = a;
+                    }
+                }
+            } else if let document::EntityType::Hatch(hatch) = entity {
+                for path in &hatch.paths {
+                    for edge in &path.edges {
+                        if let document::entities::BoundaryEdge::Polyline(poly) = edge {
+                            let n = poly.vertices.len();
+                            if n >= 3 {
+                                let mut s = 0.0_f64;
+                                for k in 0..n {
+                                    let p0 = poly.vertices[k];
+                                    let p1 = poly.vertices[(k + 1) % n];
+                                    s += p0.x * p1.y - p1.x * p0.y;
+                                }
+                                area += (s * 0.5).abs();
+                            }
+                        }
+                    }
+                }
+            }
+
+            let acc = groups
+                .entry((layer.clone(), type_name, block_name))
+                .or_default();
+            acc.count += 1;
+            acc.total_length += length;
+            acc.total_area += area;
+            total_count += 1;
+            grand_length += length;
+            grand_area += area;
+        }
+
+        let rows: Vec<Value> = groups
+            .into_iter()
+            .map(|((layer, entity_type, block), acc)| {
+                json!({
+                    "layer": layer,
+                    "type": entity_type,
+                    "block": block,
+                    "count": acc.count,
+                    "total_length": acc.total_length,
+                    "total_area": acc.total_area,
+                })
+            })
+            .collect();
+        let units = crate::app::properties::insunits_name(doc.header.insertion_units);
+        json!({
+            "ok": true,
+            "document_id": tab.id,
+            "units": units,
+            "layout": layout_filter.map(|(name, _)| name).unwrap_or_else(|| "all".to_string()),
+            "groups": rows,
+            "totals": {
+                "count": total_count,
+                "total_length": grand_length,
+                "total_area": grand_area,
+            }
+        })
+    }
+
+    pub(super) fn control_check_clearances(&self, req: &Value) -> Value {
+        let tab = &self.tabs[self.active_tab];
+        let scene = &tab.scene;
+        let doc = &scene.session.document;
+        let layout_filter = match sheets::optional_layout_target(scene, req) {
+            Ok(Some(target)) => target,
+            Ok(None) => (
+                scene.session.current_layout.clone(),
+                scene.current_layout_block_handle(),
+            ),
+            Err(e) => return e,
+        };
+        let margin = req["margin"]
+            .as_f64()
+            .filter(|m| m.is_finite() && *m >= 0.0)
+            .unwrap_or(0.0);
+        let limit = req["limit"].as_u64().unwrap_or(200).min(2000) as usize;
+
+        let explicit_handles: Option<std::collections::HashSet<u64>> =
+            req["handles"].as_array().map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .filter_map(|s| u64::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok())
+                    .collect()
+            });
+        let target_layers: Option<Vec<&str>> = req["target_layers"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect());
+        let obstacle_layers: Option<Vec<&str>> = req["obstacle_layers"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect());
+
+        struct BoxedEnt<'a> {
+            handle: document::Handle,
+            kind: &'static str,
+            layer: &'a str,
+            min: [f64; 2],
+            max: [f64; 2],
+        }
+        let mut targets = Vec::new();
+        let mut obstacles = Vec::new();
+        for entity in doc.entities() {
+            if entity.common().owner_handle != layout_filter.1 {
+                continue;
+            }
+            let (min3, max3) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
+            if !min3[0].is_finite()
+                || !min3[1].is_finite()
+                || !max3[0].is_finite()
+                || !max3[1].is_finite()
+            {
+                continue;
+            }
+            let h = entity.common().handle;
+            let layer = entity.common().layer.as_str();
+            let kind = crate::entities::names::ui_name(entity);
+            let is_target = if let Some(ref hs) = explicit_handles {
+                hs.contains(&h.value())
+            } else if let Some(ref tl) = target_layers {
+                tl.iter()
+                    .any(|pat| crate::io::xref_model::wildcard_match(layer, pat))
+            } else {
+                matches!(
+                    entity,
+                    document::EntityType::Text(_)
+                        | document::EntityType::MText(_)
+                        | document::EntityType::MultiLeader(_)
+                )
+            };
+            let is_obstacle = if let Some(ref ol) = obstacle_layers {
+                ol.iter()
+                    .any(|pat| crate::io::xref_model::wildcard_match(layer, pat))
+            } else {
+                true
+            };
+            if is_target {
+                targets.push(BoxedEnt {
+                    handle: h,
+                    kind,
+                    layer,
+                    min: [min3[0], min3[1]],
+                    max: [max3[0], max3[1]],
+                });
+            }
+            if is_obstacle {
+                obstacles.push(BoxedEnt {
+                    handle: h,
+                    kind,
+                    layer,
+                    min: [min3[0], min3[1]],
+                    max: [max3[0], max3[1]],
+                });
+            }
+        }
+
+        let mut overlaps = Vec::new();
+        let mut truncated = false;
+        'outer: for t in &targets {
+            let tmin = [t.min[0] - margin, t.min[1] - margin];
+            let tmax = [t.max[0] + margin, t.max[1] + margin];
+            for o in &obstacles {
+                if t.handle == o.handle {
+                    continue;
+                }
+                if tmax[0] < o.min[0]
+                    || tmin[0] > o.max[0]
+                    || tmax[1] < o.min[1]
+                    || tmin[1] > o.max[1]
+                {
+                    continue;
+                }
+                if overlaps.len() >= limit {
+                    truncated = true;
+                    break 'outer;
+                }
+                let ox0 = tmin[0].max(o.min[0]);
+                let oy0 = tmin[1].max(o.min[1]);
+                let ox1 = tmax[0].min(o.max[0]);
+                let oy1 = tmax[1].min(o.max[1]);
+                overlaps.push(json!({
+                    "target": {
+                        "handle": format!("{:X}", t.handle.value()),
+                        "type": t.kind,
+                        "layer": t.layer,
+                        "bounds": [t.min[0], t.min[1], t.max[0], t.max[1]],
+                    },
+                    "obstacle": {
+                        "handle": format!("{:X}", o.handle.value()),
+                        "type": o.kind,
+                        "layer": o.layer,
+                        "bounds": [o.min[0], o.min[1], o.max[0], o.max[1]],
+                    },
+                    "overlap_bounds": [ox0, oy0, ox1, oy1],
+                }));
+            }
+        }
+
+        json!({
+            "ok": true,
+            "document_id": tab.id,
+            "layout": layout_filter.0,
+            "margin": margin,
+            "checked": targets.len(),
+            "obstacle_count": obstacles.len(),
+            "overlap_count": overlaps.len(),
+            "truncated": truncated,
+            "overlaps": overlaps,
+        })
     }
 
     pub(super) fn control_screenshot(

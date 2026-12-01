@@ -753,10 +753,11 @@ impl OpenCADStudio {
     pub(crate) fn control_text_search(&self, req: &Value) -> Result<Value, Value> {
         let find = req["find"]
             .as_str()
+            .or_else(|| req["text"].as_str())
             .or_else(|| req["search"].as_str())
             .unwrap_or("");
         if find.is_empty() {
-            return Err(failure("missing_find", "Supply 'find' parameter"));
+            return Err(failure("missing_find", "Supply 'find' (or 'text') parameter"));
         }
 
         let match_case = req["match_case"].as_bool().unwrap_or(false);

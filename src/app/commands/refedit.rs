@@ -23,9 +23,8 @@ fn already_checked_out(name: &str) -> String {
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_refedit(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_refedit(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            "REFEDIT" | "-REFEDIT" => Some(self.start_refedit(i, cmd == "-REFEDIT")),
             _ => None,
         }
     }
@@ -1046,4 +1045,14 @@ fn start_refset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["REFSET", "REFSET_ADD", "REFSET_REMOVE"],
     start: start_refset,
+});
+
+fn start_refedit_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    Some(app.start_refedit(i, cmd == "-REFEDIT"))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFEDIT", "-REFEDIT"],
+    start: start_refedit_2,
 });

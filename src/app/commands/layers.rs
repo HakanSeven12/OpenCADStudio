@@ -75,18 +75,6 @@ impl OpenCADStudio {
         }
         match cmd {
 
-            // LAYWALK — the non-modal layer walk. The pallet is the whole
-            // command: a second LAYWALK closes the one it just opened, the way
-            // the ribbon button toggles it.
-            "LAYWALK" => return Some(self.toggle_layer_walk()),
-
-            // LAYTRANS — translate this drawing's layers onto a set taken from
-            // another drawing. Bare opens the mapping dialog; with a file it
-            // maps every name the two drawings share and translates at once,
-            // which is what most drawings coming from outside need. (#624)
-            "LAYTRANS" => {
-                return Some(self.open_layer_translator(None));
-            }
             // -LAYTRANS — the scriptable translator. It never opens the
             // dialog, so a script can map source layers onto a standards file
             // (or a saved mapping list) and finish in one line.
@@ -105,15 +93,6 @@ impl OpenCADStudio {
                 return Some(self.layer_translate_scripted(rest));
             }
 
-            // LAYERSTATE — save / restore named snapshots of all layer states
-            // in the drawing's native ACAD_LAYERSTATES dictionary.
-            // LAYERSTATE SAVE <name> | RESTORE <name> [filter] | RENAME <old> <new>
-            //            DELETE <name> | EXPORT <name> <file.las> | IMPORT <file.las>
-            // The `-LAYERSTATE` spelling is the scriptable one and never opens
-            // the manager dialog.
-            "LAYERSTATE" | "LAS" | "LMAN" => {
-                return Some(Task::done(Message::LayerState(LayerStateMsg::ManagerOpen)));
-            }
             cmd if cmd.eq_ignore_ascii_case("-LAYERSTATE")
                 || cmd.to_ascii_uppercase().starts_with("-LAYERSTATE ")
                 || cmd.starts_with("LAYERSTATE ")
@@ -325,13 +304,6 @@ impl OpenCADStudio {
                     }
                 }
             }
-
-            // LAYISO — isolate the layers used by the selected entities.
-            "LAYISO" => self.start_layiso(i),
-            "LAYERP" => self.layer_previous(i),
-
-            // The Groups panel's Group Selection button.
-            "TOGGLEGROUPS" => return Some(self.run_action("TOGGLEGROUPS")),
 
             _ => return None,
         }
@@ -2110,7 +2082,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_graphicattributelayer_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let name = cmd.trim_start_matches("GRAPHICATTRIBUTELAYER").trim();
-    return Some(app.create_graphic_attributes_layer(name));
+    Some(app.create_graphic_attributes_layer(name))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2144,7 +2116,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn start_laytrans_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let path = std::path::PathBuf::from(cmd.trim_start_matches("LAYTRANS").trim());
-    return Some(app.layer_translate_same(&path));
+    Some(app.layer_translate_same(&path))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -3002,4 +2974,75 @@ fn start_group(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["GROUP"],
     start: start_group,
+});
+
+/// LAYTRANS — translate this drawing's layers onto a set taken from
+/// another drawing. Bare opens the mapping dialog; with a file it
+/// maps every name the two drawings share and translates at once,
+/// which is what most drawings coming from outside need. (#624)
+fn start_laytrans(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.open_layer_translator(None));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYTRANS"],
+    start: start_laytrans,
+});
+
+/// LAYERSTATE — save / restore named snapshots of all layer states
+/// in the drawing's native ACAD_LAYERSTATES dictionary.
+/// LAYERSTATE SAVE <name> | RESTORE <name> [filter] | RENAME <old> <new>
+/// DELETE <name> | EXPORT <name> <file.las> | IMPORT <file.las>
+/// The `-LAYERSTATE` spelling is the scriptable one and never opens
+/// the manager dialog.
+fn start_layerstate(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::LayerState(LayerStateMsg::ManagerOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYERSTATE", "LAS", "LMAN"],
+    start: start_layerstate,
+});
+
+/// LAYWALK — the non-modal layer walk. The pallet is the whole
+/// command: a second LAYWALK closes the one it just opened, the way
+/// the ribbon button toggles it.
+fn start_laywalk(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.toggle_layer_walk());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYWALK"],
+    start: start_laywalk,
+});
+
+/// LAYISO — isolate the layers used by the selected entities.
+fn start_layiso_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.start_layiso(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYISO"],
+    start: start_layiso_2,
+});
+
+fn start_layerp(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.layer_previous(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYERP"],
+    start: start_layerp,
+});
+
+/// The Groups panel's Group Selection button.
+fn start_togglegroups(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.run_action("TOGGLEGROUPS"));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TOGGLEGROUPS"],
+    start: start_togglegroups,
 });

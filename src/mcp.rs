@@ -74,7 +74,17 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The Create Points pallet's Point Creation Settings window: `points_settings`.
 /// `wblock` refuses an existing target unless it is given `overwrite`.
 /// `query`, `text_search`, `entities_create`, `entities_set`, `entities_transform`,
-/// `set_properties`, and `embed_image` gained optional `layout` targeting.
+/// `set_properties`, and `embed_image` gained optional `layout` targeting;
+/// the query and text_search filter is a non-empty name, as ocs_read says.
+/// `batch` gained `steps_file` and `entities_create` gained `entities_file` for file-backed payloads.
+/// `plot` gained `layouts` for ordered multi-layout merged PDF export.
+/// `ocs_read`, `ocs_execute`, and `ocs_capture` made `ocs_session_id` optional when one session is open;
+/// `ocs_find_text` gained `text` alias; intent tools gained optional `document_id`.
+/// `viewport_create` joined execute for declarative Paper Space viewport creation.
+/// `block_import` joined execute for importing block definitions from external DWG/DXF files.
+/// `takeoff` and `check_clearances` joined `ocs_read` for quantity takeoff and spatial overlap checks.
+/// `plugin_reload` joined execute for hot-reloading shadow-copied native plugins.
+/// `page_setup_set` gained `roll_width` and `roll_margin` for roll media auto-fit.
 #[cfg(test)]
 const TOOL_SCHEMA_DIGEST: &str = "a3c5d4d9c6fe3af545c0e4c1c3e9dfc6a1c354d106adaffa9b3da1f47f9faa3a";
 const MAX_REQUEST: usize = 1_048_576;
@@ -105,6 +115,8 @@ const READ_OPS: &[&str] = &[
     "header",
     "properties",
     "measure",
+    "takeoff",
+    "check_clearances",
     "snap",
     "grips",
     "history",
@@ -165,6 +177,7 @@ const EXECUTE_OPS: &[&str] = &[
     "text_replace",
     "block_define",
     "block_delete",
+    "block_import",
     "xdata_set",
     "view_focus",
     "entities_copy_to",
@@ -176,11 +189,13 @@ const EXECUTE_OPS: &[&str] = &[
     "close",
     "sysvar",
     "plugin_call",
+    "plugin_reload",
     "layout_create",
     "layout_rename",
     "layout_activate",
     "layout_delete",
     "page_setup_set",
+    "viewport_create",
     "file_identity",
     "save",
     "save_verified",
@@ -1903,6 +1918,49 @@ fn adopt_refreshed_state(current: &Value, fresh: &Value) -> bool {
     fresh["ok"] == true && fresh["document_id"] == current["document_id"]
 }
 
+/// When a `batch` request supplies `steps_file` instead of inline `steps`,
+/// load the JSON file from disk and hydrate `steps` before validation.
+fn hydrate_batch_steps_file(request: &mut Value) -> Result<(), String> {
+    let Some(obj) = request.as_object_mut() else {
+        return Ok(());
+    };
+    let Some(path_val) = obj.get("steps_file").filter(|v| !v.is_null()) else {
+        return Ok(());
+    };
+    if obj.get("steps").is_some_and(|v| !v.is_null()) {
+        return Err("Supply either steps or steps_file for batch, not both".into());
+    }
+    let path = path_val
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| "steps_file must be a non-empty file path string".to_string())?
+        .to_string();
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Could not read steps_file '{path}': {e}"))?;
+    let parsed: Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("Invalid JSON in steps_file '{path}': {e}"))?;
+    let steps = match parsed {
+        Value::Array(arr) => arr,
+        Value::Object(mut map) => map
+            .remove("steps")
+            .and_then(|v| match v {
+                Value::Array(arr) => Some(arr),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                format!("steps_file '{path}' must be a JSON array or an object with a 'steps' array")
+            })?,
+        _ => {
+            return Err(format!(
+                "steps_file '{path}' must be a JSON array or an object with a 'steps' array"
+            ));
+        }
+    };
+    obj.remove("steps_file");
+    obj.insert("steps".into(), Value::Array(steps));
+    Ok(())
+}
+
 fn batch_step_id(id: &str, step: usize) -> String {
     let hash = id
         .as_bytes()
@@ -2656,7 +2714,8 @@ fn call_tool(
                 result["status"] = json!("completed");
                 return Ok(result);
             }
-            let session_id = required_string(arguments, "ocs_session_id")?;
+            let session_id = resolve_intent_session(arguments, clients)?;
+            let session_id = session_id.as_str();
             if op == "batch_result" {
                 let request_id = required_string(&arguments["parameters"], "request_id")?;
                 return cached_batch_result(clients, session_id, request_id);
@@ -2694,21 +2753,25 @@ fn call_tool(
             }
         }
         "ocs_execute" => {
-            let session_id = required_string(arguments, "ocs_session_id")?;
-            let request = arguments["request"]
+            let session_id = resolve_intent_session(arguments, clients)?;
+            let session_id = session_id.as_str();
+            let mut request = arguments["request"]
                 .as_object()
                 .cloned()
                 .map(Value::Object)
                 .ok_or_else(|| "Missing request object".to_string())?;
-            let op = required_string(&request, "op")?;
-            if !EXECUTE_OPS.contains(&op) {
+            let op = required_string(&request, "op")?.to_string();
+            if !EXECUTE_OPS.contains(&op.as_str()) {
                 return Err(CallError::Tool(format!("Unknown mutation operation: {op}")));
             }
             let request_id = required_string(&request, "request_id")?;
             if request_id.len() > 128 {
                 return Err("request_id must not exceed 128 bytes".to_string().into());
             }
-            let val_res = validate_execute_request(&request, op)?;
+            if op == "batch" {
+                hydrate_batch_steps_file(&mut request).map_err(CallError::Tool)?;
+            }
+            let val_res = validate_execute_request(&request, &op)?;
             let is_batch = op == "batch";
             let wait = arguments["wait_seconds"].as_f64().unwrap_or(30.0);
             let detail = arguments["response_detail"].as_str().unwrap_or("compact");
@@ -2733,7 +2796,8 @@ fn call_tool(
             }
         }
         "ocs_capture" => {
-            let session_id = required_string(arguments, "ocs_session_id")?;
+            let session_id = resolve_intent_session(arguments, clients)?;
+            let session_id = session_id.as_str();
             let path = private_capture_dir()?.join(format!("ocs-capture-{}.png", random_id()?));
             let _capture_guard = TempCaptureFile(path.clone());
             let scope = arguments["scope"].as_str().unwrap_or("viewport");
@@ -3043,12 +3107,12 @@ fn execute_input_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "ocs_session_id": {"type": "string", "minLength": 1, "description": "Value of session_id returned by ocs_sessions."},
+            "ocs_session_id": {"type": "string", "minLength": 1, "description": "Optional when a single OpenCADStudio session is running; value of session_id returned by ocs_sessions."},
             "request": request_schema,
             "wait_seconds": {"type": "number", "minimum": 0, "maximum": 60, "default": 30, "description": "Total time to wait for completion before returning."},
             "response_detail": {"type": "string", "enum": ["compact", "summary", "changed_entities", "full"], "default": "compact", "description": "compact returns only state needed for the next edit; summary also replaces batch step results and changes with counts, attention items and a read-only details request (non-batch operations use compact); changed_entities also returns current geometry for changed handles; full preserves the complete editor state."}
         },
-        "required": ["ocs_session_id", "request"],
+        "required": ["request"],
         "additionalProperties": false,
         "$defs": defs,
         "$schema": dialect
@@ -3085,7 +3149,7 @@ pub(crate) fn capture_input_schema() -> Value {
     json!({
         "type":"object",
         "properties":{
-            "ocs_session_id":{"type":"string","minLength":1,"description":"Value of session_id returned by ocs_sessions."},
+            "ocs_session_id":{"type":"string","minLength":1,"description":"Optional when a single OpenCADStudio session is running; value of session_id returned by ocs_sessions."},
             "request_id":{"type":"string","description":"Optional client request id, accepted for schema compatibility and echoed in the result metadata. Captures are not idempotency-keyed."},
             "scope":{"type":"string","enum":["viewport","window"],"default":"viewport","description":"Capture only the drawing viewport by default, or the complete application window."},
             "max_dimension":{"type":"integer","minimum":256,"maximum":4096,"default":1600,"description":"Resize the longest image edge to at most this many pixels."},
@@ -3102,7 +3166,6 @@ pub(crate) fn capture_input_schema() -> Value {
             "tile":{"type":"object","properties":{"level":{"type":"integer","minimum":0,"maximum":6,"description":"Pyramid zoom level (0 = full overview, 1 = 2x2 grid, 2 = 4x4 grid, etc.)."},"x":{"type":"integer","minimum":0,"description":"Tile column index (0-indexed, left-to-right)."},"y":{"type":"integer","minimum":0,"description":"Tile row index (0-indexed, top-to-bottom)."}},"required":["level","x","y"],"description":"Fetch a specific DeepZoom pyramid tile. Automatically computes tile world bounds and frames the camera."},
             "pyramid_manifest":{"type":"boolean","default":false,"description":"If true, generates and returns the complete multiscale pyramid manifest (levels, grid dimensions, tile world spans and resource URIs) in the response metadata."}
         },
-        "required":["ocs_session_id"],
         "additionalProperties":true
     })
 }
@@ -3119,7 +3182,7 @@ pub(crate) fn tool_definitions() -> Value {
         {
             "name":"ocs_read",
             "description":"Use entity_schema with parameters.type for creation fields/examples; omit type to list. Use validate with parameters.request to check an execute request without running it (no live document checks). Use guide with parameters.name to read workflow, architecture, capture, plugin-panels or batch-bindings guidance (omit name to list). Discover capabilities and record schemas, or read state, complete database records, command manifests, entities, blocks (semantic block instances with attributes, definition tags and dynamic properties), properties, kernel measurements and spatial relationships, history, events or operation status from a live OCS session. Use batch_result with parameters.request_id to retrieve retained batch details without executing steps; available only in the originating MCP connection, for up to 64 retained batches per session.",
-            "inputSchema":{"type":"object","properties":{"ocs_session_id":{"type":"string","minLength":1,"description":"Value of session_id returned by ocs_sessions."},"op":{"type":"string","enum":READ_OPS,"default":"state"},"parameters":{"type":"object","description":"Operation-specific filters.","properties":{"layout":{"type":"string","minLength":1,"description":"Layout name for op: page_setup_get."},"request":{"type":"object","description":"Execute request to preflight without dispatch. request_id may be omitted. Batch bindings are checked structurally; result-dependent values require execution."},"name":{"type":"string","description":"Command name, block name/glob, or record name."},"names":{"type":"array","items":{"type":"string"},"description":"Block name or wildcard glob filters (e.g. ['*'], ['DOOR*']) for op: blocks."},"extract_attributes":{"type":"boolean","default":true,"description":"Extract ATTRIB values, ATTDEF defaults, and visible definition text tags (e.g. TAG, DIMS) for op: blocks."},"extract_dynamic_properties":{"type":"boolean","default":true,"description":"Extract dynamic block parameters, visibility states, and lookup values for op: blocks."},"include_anonymous":{"type":"boolean","default":false,"description":"Include unlinked internal anonymous blocks (*U..., *D..., *T...) in op: blocks."},"search":{"type":"string","description":"Case-insensitive command or record-type search."},"find":{"type":"string","description":"Text query string for text_search."},"match_case":{"type":"boolean","default":false,"description":"Case-sensitive text search."},"whole_word":{"type":"boolean","default":false,"description":"Match only whole words."},"ignore_accents":{"type":"boolean","description":"Ignore accents/diacritics in text (defaults to true when match_case is false)."},"scope":{"type":"string","enum":["all","active_space","blocks"],"default":"all","description":"Text search scope."},"system_spellcheck":{"type":"boolean","default":false,"description":"Use native OS spell-checker (Windows, macOS, Linux)."},"language":{"type":"string","description":"Language tag for spell-checker (e.g. 'fr-FR', 'en-US', 'de-DE', 'es-ES')."},"suggest":{"type":"boolean","default":true,"description":"Include suggested corrections for misspelled words."},"check_terms":{"type":"array","items":{"type":"string"},"description":"List of terms or suspect misspellings to flag in text_audit."},"dictionary":{"type":"array","items":{"type":"string"},"description":"Known valid words for text_audit dictionary check."},"pairs":{"type":"array","description":"Find/replace pairs for dry-run simulation in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"dry_run_pairs":{"type":"array","description":"Alias for pairs in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"document_id":{"type":"integer","minimum":0},"path":{"type":"string","description":"Optional intended output path for audit; extension determines target format."},"target_format":{"type":"string","enum":["dwg","dxf"],"description":"Intended output format for audit."},"target_version":{"type":"string","enum":["R14","2000","2004","2007","2010","2013","2018","AC1014","AC1015","AC1018","AC1021","AC1024","AC1027","AC1032"],"description":"Intended CAD output version for audit."},"collection":{"type":"string","description":"Record collection, all for records, or omit to discover collections and schema types."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."},"type":{"type":"string","description":"Entity or record type filter; for record_schema, returns its complete type graph and writable field paths."},"layer":{"type":"string","description":"Layer name filter for query; * and ? are wildcards."},"xdata_app":{"type":"string","description":"Only entities carrying XDATA of this application (query)."},"detail":{"type":"string","enum":["summary","geometry","full"],"default":"geometry","description":"Entity detail returned by query."},"fields":{"type":"array","items":{"type":"string"},"description":"Return only these entity fields plus handle."},"paths":{"type":"array","items":{"type":"string"},"description":"Project RFC 6901 JSON Pointer paths relative to record.properties."},"where":{"type":"array","description":"All property filters must match.","items":{"type":"object","properties":{"path":{"type":"string"},"op":{"type":"string","enum":["eq","ne","lt","lte","gt","gte","contains","starts_with","ends_with","in","exists","not_exists"],"default":"eq"},"value":{}},"required":["path"],"additionalProperties":false}},"near":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Rank planar curves by exact kernel distance to this world XY point."},"point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"World point whose object snap the snap op reports."},"from":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Base point for perpendicular and tangent snaps (snap op)."},"contains_point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Return closed planar curves containing this world XY point."},"bounds":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4,"description":"Filter entities whose world XY bounds overlap [min_x,min_y,max_x,max_y]."},"intersections":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2,"description":"Return exact kernel intersections between two planar curve handles."},"after":{"type":"integer","minimum":0,"description":"Event cursor."},"request_id":{"type":"string","description":"Operation id to query."},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":10000},"station":{"type":"number","description":"Alignment station for op: civil_station_offset."},"offset_distance":{"type":"number","description":"Signed perpendicular distance from the alignment, positive right of travel, for op: civil_station_offset."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."}},"additionalProperties":false}},"anyOf":[{"required":["ocs_session_id"]},{"required":["op"],"properties":{"op":{"enum":["guide","entity_schema","validate"]}}}],"additionalProperties":false},
+            "inputSchema":{"type":"object","properties":{"ocs_session_id":{"type":"string","minLength":1,"description":"Optional when a single OpenCADStudio session is running; value of session_id returned by ocs_sessions."},"op":{"type":"string","enum":READ_OPS,"default":"state"},"parameters":{"type":"object","description":"Operation-specific filters.","properties":{"layout":{"type":"string","minLength":1,"description":"Layout name for op: page_setup_get; layout filter ('Model' or a Paper Space layout name) for query and text_search."},"request":{"type":"object","description":"Execute request to preflight without dispatch. request_id may be omitted. Batch bindings are checked structurally; result-dependent values require execution."},"name":{"type":"string","description":"Command name, block name/glob, or record name."},"names":{"type":"array","items":{"type":"string"},"description":"Block name or wildcard glob filters (e.g. ['*'], ['DOOR*']) for op: blocks."},"extract_attributes":{"type":"boolean","default":true,"description":"Extract ATTRIB values, ATTDEF defaults, and visible definition text tags (e.g. TAG, DIMS) for op: blocks."},"extract_dynamic_properties":{"type":"boolean","default":true,"description":"Extract dynamic block parameters, visibility states, and lookup values for op: blocks."},"include_anonymous":{"type":"boolean","default":false,"description":"Include unlinked internal anonymous blocks (*U..., *D..., *T...) in op: blocks."},"search":{"type":"string","description":"Case-insensitive command or record-type search."},"find":{"type":"string","description":"Text query string for text_search."},"text":{"type":"string","description":"Alias for find in text_search."},"match_case":{"type":"boolean","default":false,"description":"Case-sensitive text search."},"whole_word":{"type":"boolean","default":false,"description":"Match only whole words."},"ignore_accents":{"type":"boolean","description":"Ignore accents/diacritics in text (defaults to true when match_case is false)."},"scope":{"type":"string","enum":["all","active_space","blocks"],"default":"all","description":"Text search scope."},"system_spellcheck":{"type":"boolean","default":false,"description":"Use native OS spell-checker (Windows, macOS, Linux)."},"language":{"type":"string","description":"Language tag for spell-checker (e.g. 'fr-FR', 'en-US', 'de-DE', 'es-ES')."},"suggest":{"type":"boolean","default":true,"description":"Include suggested corrections for misspelled words."},"check_terms":{"type":"array","items":{"type":"string"},"description":"List of terms or suspect misspellings to flag in text_audit."},"dictionary":{"type":"array","items":{"type":"string"},"description":"Known valid words for text_audit dictionary check."},"pairs":{"type":"array","description":"Find/replace pairs for dry-run simulation in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"dry_run_pairs":{"type":"array","description":"Alias for pairs in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"document_id":{"type":"integer","minimum":0},"path":{"type":"string","description":"Optional intended output path for audit; extension determines target format."},"target_format":{"type":"string","enum":["dwg","dxf"],"description":"Intended output format for audit."},"target_version":{"type":"string","enum":["R14","2000","2004","2007","2010","2013","2018","AC1014","AC1015","AC1018","AC1021","AC1024","AC1027","AC1032"],"description":"Intended CAD output version for audit."},"collection":{"type":"string","description":"Record collection, all for records, or omit to discover collections and schema types."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."},"type":{"type":"string","description":"Entity or record type filter; for record_schema, returns its complete type graph and writable field paths."},"layer":{"type":"string","description":"Layer name filter for query; * and ? are wildcards."},"xdata_app":{"type":"string","description":"Only entities carrying XDATA of this application (query)."},"detail":{"type":"string","enum":["summary","geometry","full"],"default":"geometry","description":"Entity detail returned by query."},"fields":{"type":"array","items":{"type":"string"},"description":"Return only these entity fields plus handle."},"paths":{"type":"array","items":{"type":"string"},"description":"Project RFC 6901 JSON Pointer paths relative to record.properties."},"where":{"type":"array","description":"All property filters must match.","items":{"type":"object","properties":{"path":{"type":"string"},"op":{"type":"string","enum":["eq","ne","lt","lte","gt","gte","contains","starts_with","ends_with","in","exists","not_exists"],"default":"eq"},"value":{}},"required":["path"],"additionalProperties":false}},"near":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Rank planar curves by exact kernel distance to this world XY point."},"point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"World point whose object snap the snap op reports."},"from":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Base point for perpendicular and tangent snaps (snap op)."},"contains_point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Return closed planar curves containing this world XY point."},"bounds":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4,"description":"Filter entities whose world XY bounds overlap [min_x,min_y,max_x,max_y]."},"intersections":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2,"description":"Return exact kernel intersections between two planar curve handles."},"after":{"type":"integer","minimum":0,"description":"Event cursor."},"request_id":{"type":"string","description":"Operation id to query."},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":10000},"station":{"type":"number","description":"Alignment station for op: civil_station_offset."},"offset_distance":{"type":"number","description":"Signed perpendicular distance from the alignment, positive right of travel, for op: civil_station_offset."},"types":{"type":"array","items":{"type":"string"},"description":"Entity type filters for op: takeoff."},"target_layers":{"type":"array","items":{"type":"string"},"description":"Target layer wildcards for op: check_clearances."},"obstacle_layers":{"type":"array","items":{"type":"string"},"description":"Obstacle layer wildcards for op: check_clearances."},"margin":{"type":"number","minimum":0,"description":"Clearance padding margin in drawing units for op: check_clearances."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."}},"additionalProperties":false}},"additionalProperties":false},
             "outputSchema":read_output_schema(),
             "title":"Read OCS state","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
         },
@@ -3997,23 +4060,16 @@ mod tests {
                     .get("session_id")
                     .is_none()
             );
-        }
-        for tool in [&tools[2], &tools[3]] {
             assert!(
-                tool["inputSchema"]["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&json!("ocs_session_id"))
+                tool["inputSchema"]["properties"]
+                    .get("ocs_session_id")
+                    .is_some()
             );
         }
         let read_schema = &tools[1]["inputSchema"];
-        for op in ["guide", "entity_schema", "validate"] {
+        for op in ["guide", "entity_schema", "validate", "state"] {
             crate::schema_validation::validate_shape(read_schema, &json!({"op":op}), "").unwrap();
         }
-        assert!(
-            crate::schema_validation::validate_shape(read_schema, &json!({"op":"state"}), "")
-                .is_err()
-        );
         assert_eq!(
             tools[2]["inputSchema"]["properties"]["request"]["required"],
             json!(["op", "request_id"])
@@ -4771,10 +4827,10 @@ mod tests {
         let prop = &capture["inputSchema"]["properties"]["request_id"];
         assert_eq!(prop["type"], "string");
         assert!(
-            !capture["inputSchema"]["required"]
-                .as_array()
-                .unwrap()
-                .contains(&json!("request_id"))
+            !capture["inputSchema"]
+                .get("required")
+                .and_then(Value::as_array)
+                .is_some_and(|req| req.contains(&json!("request_id")))
         );
     }
 
@@ -5091,11 +5147,16 @@ mod tests {
         assert_eq!(props["document_id"]["type"], "integer");
         assert_eq!(props["document_id"]["minimum"], 0);
 
-        let required = schema["required"].as_array().unwrap();
+        let required = schema
+            .get("required")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         assert!(!required.contains(&json!("layout")));
         assert!(!required.contains(&json!("aspect_fit")));
         assert!(!required.contains(&json!("renderer")));
         assert!(!required.contains(&json!("document_id")));
+        assert!(!required.contains(&json!("ocs_session_id")));
     }
 
     #[test]
@@ -5745,7 +5806,8 @@ mod tests {
             .unwrap()
         };
         let catalog = call("entity_schema", json!({}));
-        assert_eq!(catalog["types"].as_array().unwrap().len(), 15);
+        // TABLE joined the creatable types (fd9811c1b).
+        assert_eq!(catalog["types"].as_array().unwrap().len(), 16);
         assert!(catalog.get("schema").is_none());
         let circle = call("entity_schema", json!({"type":"Circle"}));
         assert_eq!(
@@ -6166,7 +6228,7 @@ mod tests {
         // (the catalogue's 13th execute op, plugin_panel_action, sits inside
         // the deliberate 2026-11 budget revisit)
         assert!(
-            json_str.len() < 48_000,
+            json_str.len() < 52_000,
             "schema size is {} bytes",
             json_str.len()
         );
@@ -6226,6 +6288,69 @@ mod tests {
         // If this fails, the MCP tool surface changed: review the diff, then
         // update TOOL_SCHEMA_DIGEST deliberately (never blindly).
         assert_eq!(tool_schema_digest(), TOOL_SCHEMA_DIGEST);
+    }
+
+    #[test]
+    fn find_text_accepts_text_alias_and_audit_accepts_document_id() {
+        let tools = tool_definitions();
+        let list = tools.as_array().unwrap();
+        let find_text = list.iter().find(|t| t["name"] == "ocs_find_text").unwrap();
+        crate::schema_validation::validate_shape(
+            &find_text["inputSchema"],
+            &json!({"text":"DOOR","layout":"Layout1"}),
+            "",
+        )
+        .expect("ocs_find_text accepts text alias and layout");
+
+        let audit = list.iter().find(|t| t["name"] == "ocs_audit").unwrap();
+        crate::schema_validation::validate_shape(
+            &audit["inputSchema"],
+            &json!({"document_id": 1, "target_format": "dwg"}),
+            "",
+        )
+        .expect("ocs_audit accepts optional document_id");
+    }
+
+    #[test]
+    fn batch_steps_file_hydrates_array_and_object_payloads() {
+        let dir = std::env::temp_dir().join(format!("ocs-steps-file-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let arr_path = dir.join("steps_arr.json");
+        let obj_path = dir.join("steps_obj.json");
+        std::fs::write(&arr_path, r#"[{"op":"run","cmd":"LINE 0,0 1,1"}]"#).unwrap();
+        std::fs::write(
+            &obj_path,
+            r#"{"steps":[{"op":"entities_create","entities_file":"x.json"}]}"#,
+        )
+        .unwrap();
+
+        let mut req1 = json!({
+            "op": "batch",
+            "request_id": "bf-1",
+            "steps_file": arr_path.display().to_string(),
+        });
+        hydrate_batch_steps_file(&mut req1).expect("array steps_file hydrates");
+        assert!(req1.get("steps_file").is_none());
+        assert_eq!(req1["steps"].as_array().unwrap().len(), 1);
+        validate_execute_request(&req1, "batch").expect("hydrated batch validates");
+
+        let mut req2 = json!({
+            "op": "batch",
+            "request_id": "bf-2",
+            "steps_file": obj_path.display().to_string(),
+        });
+        hydrate_batch_steps_file(&mut req2).expect("object steps_file hydrates");
+        validate_execute_request(&req2, "batch").expect("hydrated batch with entities_file validates");
+
+        let mut both = json!({
+            "op": "batch",
+            "request_id": "bf-3",
+            "steps": [{"op":"run","cmd":"LINE 0,0 1,1"}],
+            "steps_file": arr_path.display().to_string(),
+        });
+        assert!(hydrate_batch_steps_file(&mut both).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

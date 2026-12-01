@@ -747,20 +747,54 @@ impl OpenCADStudio {
         self.stamp_plot_fields();
         let i = self.active_tab;
         let names = self.tabs[i].scene.layout_names();
-        let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
-        let targets: Vec<String> = if requested.eq_ignore_ascii_case("all") {
-            names
-        } else {
-            vec![names
-                .iter()
-                .find(|name| name.eq_ignore_ascii_case(&requested))
-                .cloned()
+        let targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
+        {
+            if req.get("layout").is_some_and(|v| !v.is_null()) {
+                return Err(failure(
+                    "invalid_request",
+                    "Supply either layout or layouts, not both",
+                ));
+            }
+            let arr = raw_list
+                .as_array()
+                .filter(|a| !a.is_empty())
                 .ok_or_else(|| {
                     failure(
-                        "layout_missing",
-                        format!("Layout '{requested}' does not exist"),
+                        "invalid_request",
+                        "layouts must be a non-empty array of layout names",
                     )
-                })?]
+                })?;
+            let mut ordered = Vec::with_capacity(arr.len());
+            for item in arr {
+                let name = item.as_str().ok_or_else(|| {
+                    failure("invalid_request", "each entry in layouts must be a string")
+                })?;
+                let canonical = names
+                    .iter()
+                    .find(|existing| existing.eq_ignore_ascii_case(name))
+                    .cloned()
+                    .ok_or_else(|| {
+                        failure("layout_missing", format!("Layout '{name}' does not exist"))
+                    })?;
+                ordered.push(canonical);
+            }
+            ordered
+        } else {
+            let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
+            if requested.eq_ignore_ascii_case("all") {
+                names
+            } else {
+                vec![names
+                    .iter()
+                    .find(|name| name.eq_ignore_ascii_case(&requested))
+                    .cloned()
+                    .ok_or_else(|| {
+                        failure(
+                            "layout_missing",
+                            format!("Layout '{requested}' does not exist"),
+                        )
+                    })?]
+            }
         };
 
         // Optional plot style table: a CTB path or a folder-discovered name.
@@ -1178,6 +1212,7 @@ impl OpenCADStudio {
         self.set_control_result(json!({
             "path": path,
             "pages": pages.len(),
+            "layouts": targets,
             "page_sizes": pages
                 .iter()
                 .map(|page| json!([page.paper_w, page.paper_h]))

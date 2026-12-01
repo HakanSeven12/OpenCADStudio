@@ -786,7 +786,12 @@ pub static PLOT: OpDef = OpDef {
         opt(
             "per_page",
             Ty::Bool,
-            "When layout='all', write one output file per layout as <stem>-<Layout>.<ext>.",
+            "When layout='all' or layouts has multiple entries, write one output file per layout as <stem>-<Layout>.<ext>.",
+        ),
+        opt(
+            "layouts",
+            Ty::ArrayOf(&Ty::Str),
+            "Ordered list of layout names to plot into a single merged multi-page PDF (mutually exclusive with layout).",
         ),
     ],
     rules: &[Rule::RequiredWhen {
@@ -800,13 +805,18 @@ pub static PLOT: OpDef = OpDef {
 
 pub static ENTITIES_CREATE: OpDef = OpDef {
     name: "entities_create",
-    doc: "Create new CAD entities from typed definitions.",
+    doc: "Create new CAD entities from typed definitions or a local JSON file.",
     batchable: true,
     params: &[
-        req(
+        opt(
             "entities",
             Ty::Entities,
             "Entity definitions. Read ocs_read op entity_schema with parameters.type for fields and examples before creating an unfamiliar type.",
+        ),
+        opt(
+            "entities_file",
+            Ty::Str,
+            "Path to a local JSON file containing an array of entity definitions (or {\"entities\":[...]}).",
         ),
         opt(
             "layout",
@@ -814,7 +824,7 @@ pub static ENTITIES_CREATE: OpDef = OpDef {
             "Target layout ('Model' or Paper Space layout name) without switching the active tab.",
         ),
     ],
-    rules: &[],
+    rules: &[Rule::AnyOf(&["entities", "entities_file"])],
     rest_envelope: true,
     example: r#"{"op":"entities_create","entities":[{"type":"Line","start":[0,0],"end":[10,10]}]}"#,
 };
@@ -1073,6 +1083,51 @@ pub static PLUGIN_CALL: OpDef = OpDef {
     example: r#"{"op":"plugin_call","plugin":"opencad.example","tool":"hello","arguments":{}}"#,
 };
 
+pub static PLUGIN_RELOAD: OpDef = OpDef {
+    name: "plugin_reload",
+    doc: "Hot-reload an installed native plugin by id using a fresh shadow-copied binary without restarting OpenCADStudio.",
+    batchable: false,
+    params: &[req(
+        "plugin",
+        Ty::Str,
+        "Plugin id to reload (as listed by op: plugins).",
+    )],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"plugin_reload","plugin":"opencad.example"}"#,
+};
+
+pub static BLOCK_IMPORT: OpDef = OpDef {
+    name: "block_import",
+    doc: "Import a named block definition (with transitive nested blocks, layers, linetypes, and styles) from an external DWG/DXF file.",
+    batchable: true,
+    params: &[
+        req(
+            "source_path",
+            Ty::Str,
+            "Path to the external .dwg/.dxf/.dwt file.",
+        ),
+        req(
+            "source_block",
+            Ty::Str,
+            "Name of the block definition to import from source_path.",
+        ),
+        opt(
+            "target_block",
+            Ty::Str,
+            "Optional destination block name in the active document (defaults to source_block).",
+        ),
+        opt(
+            "overwrite",
+            Ty::Bool,
+            "Replace an existing block definition of the same name (defaults to false).",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: true,
+    example: r#"{"op":"block_import","source_path":"library.dwg","source_block":"ALM_LOGO","target_block":"ALM_LOGO"}"#,
+};
+
 pub static VIEW_FOCUS: OpDef = OpDef {
     name: "view_focus",
     doc: "Focus the viewport camera on the bounds of specific entities.",
@@ -1287,6 +1342,16 @@ pub static PAGE_SETUP_SET: OpDef = OpDef {
         req("layout", Ty::Str, "Target layout name."),
         opt("paper", Ty::Str, "Paper size name."),
         opt(
+            "roll_width",
+            Ty::Num,
+            "Fixed plotter roll width in mm (e.g. 900 for a 90 cm roll); auto-computes sheet length from layout content extents + roll_margin.",
+        ),
+        opt(
+            "roll_margin",
+            Ty::Num,
+            "Margin in mm added around content extents when roll_width is set (defaults to 20).",
+        ),
+        opt(
             "orientation",
             Ty::EnumCi(&["Portrait", "Landscape"]),
             "Paper orientation.",
@@ -1319,6 +1384,48 @@ pub static PAGE_SETUP_SET: OpDef = OpDef {
     }],
     rest_envelope: true,
     example: r#"{"op":"page_setup_set","layout":"Sheet1","paper":"A4"}"#,
+};
+
+pub static VIEWPORT_CREATE: OpDef = OpDef {
+    name: "viewport_create",
+    doc: "Create a Paper Space viewport on a layout with paper rectangle, model center, scale, lock state, and frozen layers without switching the active tab.",
+    batchable: true,
+    params: &[
+        opt(
+            "layout",
+            Ty::Str,
+            "Target Paper Space layout name (defaults to active layout; Model is refused).",
+        ),
+        req(
+            "rect",
+            Ty::Window,
+            "Paper-space rectangle [min_x, min_y, max_x, max_y].",
+        ),
+        opt(
+            "model_center",
+            Ty::Point,
+            "Model-space target center [x, y] or [x, y, z] (defaults to [0, 0]).",
+        ),
+        opt(
+            "scale",
+            Ty::Raw(r#"{"anyOf":[{"type":"number","exclusiveMinimum":0},{"type":"string","minLength":1}]}"#),
+            "Viewport scale as a positive number (e.g. 0.01) or ratio string (e.g. \"1:100\").",
+        ),
+        opt("locked", Ty::Bool, "Lock viewport display (defaults to false)."),
+        opt(
+            "layer",
+            Ty::Str,
+            "Layer for the viewport entity (auto-created if missing).",
+        ),
+        opt(
+            "freeze_layers",
+            Ty::ArrayOf(&Ty::Raw(r#"{"anyOf":[{"type":"string"},{"type":"integer","minimum":0}]}"#)),
+            "Layer names, hex handles, or integer handles to freeze inside this viewport.",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: true,
+    example: r#"{"op":"viewport_create","layout":"Layout1","rect":[10,10,200,150],"model_center":[500,300],"scale":"1:100","locked":true}"#,
 };
 
 pub static XREF_RELOAD: OpDef = OpDef {
@@ -1490,12 +1597,19 @@ pub static BATCH: OpDef = OpDef {
     name: "batch",
     doc: "Execute sequential operations with fresh state and step idempotency keys. Stops on first error.",
     batchable: false,
-    params: &[req(
-        "steps",
-        Ty::BatchSteps,
-        "List of batch steps to execute.",
-    )],
-    rules: &[],
+    params: &[
+        opt(
+            "steps",
+            Ty::BatchSteps,
+            "List of batch steps to execute.",
+        ),
+        opt(
+            "steps_file",
+            Ty::Str,
+            "Path to a local JSON file containing an array of batch steps (or {\"steps\":[...]}).",
+        ),
+    ],
+    rules: &[Rule::AnyOf(&["steps", "steps_file"])],
     rest_envelope: false,
     example: r#"{"op":"batch","steps":[{"op":"run","cmd":"LINE 0,0 10,0"}]}"#,
 };
@@ -1522,7 +1636,7 @@ pub static QUERY: OpDef = OpDef {
         opt("layer", Ty::Str, "Layer name filter for query."),
         opt(
             "layout",
-            Ty::Str,
+            Ty::Raw(r#"{"type":"string","minLength":1}"#),
             "Layout filter ('Model' or Paper Space layout name); returns only entities owned by that layout.",
         ),
         opt(
@@ -1585,7 +1699,8 @@ pub static TEXT_SEARCH: OpDef = OpDef {
     doc: "Find drawing text, including text in block definitions.",
     batchable: false,
     params: &[
-        req("find", Ty::Str, "Text query string for text_search."),
+        opt("find", Ty::Str, "Text query string for text_search."),
+        opt("text", Ty::Str, "Alias for find."),
         opt(
             "match_case",
             Ty::Raw(r#"{"type":"boolean","default":false}"#),
@@ -1608,11 +1723,11 @@ pub static TEXT_SEARCH: OpDef = OpDef {
         ),
         opt(
             "layout",
-            Ty::Str,
+            Ty::Raw(r#"{"type":"string","minLength":1}"#),
             "Layout filter ('Model' or Paper Space layout name); searches only entities owned by that layout.",
         ),
     ],
-    rules: &[],
+    rules: &[Rule::AnyOf(&["find", "text"])],
     rest_envelope: false,
     example: r#"{"op":"text_search","find":"DOOR"}"#,
 };
@@ -1813,6 +1928,7 @@ pub static OPS: &[&OpDef] = &[
     &TEXT_REPLACE,
     &BLOCK_DEFINE,
     &BLOCK_DELETE,
+    &BLOCK_IMPORT,
     &XDATA_SET,
     &VIEW_FOCUS,
     &ENTITIES_COPY_TO,
@@ -1824,11 +1940,13 @@ pub static OPS: &[&OpDef] = &[
     &CLOSE,
     &SYSVAR,
     &PLUGIN_CALL,
+    &PLUGIN_RELOAD,
     &LAYOUT_CREATE,
     &LAYOUT_RENAME,
     &LAYOUT_ACTIVATE,
     &LAYOUT_DELETE,
     &PAGE_SETUP_SET,
+    &VIEWPORT_CREATE,
     &XREF_RELOAD,
     &XREF_UNLOAD,
     &XREF_DETACH,

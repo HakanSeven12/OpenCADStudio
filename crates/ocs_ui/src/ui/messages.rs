@@ -2176,6 +2176,8 @@ pub enum AttachFileMsg {
     PointCloudAttachPick,
     /// Result of the ATTACH file picker.
     AttachPickResult(Result<std::path::PathBuf, String>),
+    /// ATTACH's picker returned a file and the file type it was left on.
+    AttachPicked(std::path::PathBuf, u32),
 }
 
 /// The end of an import or export file pick or read: the messages it sends the application.

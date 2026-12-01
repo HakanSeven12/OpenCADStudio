@@ -924,39 +924,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("CDIMSTY ") || cmd.starts_with("DIMCURRENT ") => {
-                let name_arg = cmd.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
-                if name_arg.is_empty() {
-                    let cur = &self.tabs[i].scene.session.document.header.current_dimstyle_name;
-                    self.command_line
-                        .push_output(crate::tf!("CDIMSTY = \"{cur}\"").as_ref());
-                } else {
-                    let found = self.tabs[i]
-                        .scene
-                        .session.document
-                        .dim_styles
-                        .get(&name_arg)
-                        .map(|ds| (ds.handle, ds.name.clone()));
-                    if let Some((handle, name)) = found {
-                        // A DWG writes the current style by handle only.
-                        let header = &mut self.tabs[i].scene.session.document.header;
-                        header.current_dimstyle_handle = handle;
-                        header.current_dimstyle_name = name.clone();
-                        self.ribbon.active_dim_style = name;
-                        crate::scene::creation_style::sync_header_dim_vars(
-                            &mut self.tabs[i].scene.session.document,
-                        );
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!("Active dim style set to \"{name_arg}\"").as_ref(),
-                        );
-                    } else {
-                        self.command_line.push_error(
-                            crate::tf!("CDIMSTY: dim style '{}' not found.", name_arg).as_ref(),
-                        );
-                    }
-                }
-            }
             "LTSCALE" => {
                 use crate::command::ValuePromptCommand;
 
@@ -978,29 +945,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd == "SCRIPTCOMMANDS" || cmd.starts_with("SCRIPTCOMMANDS ") => {
-                // A user setting, deliberately outside the script's reach: it is refused by
-                // the script command runner, so only the command line can change it.
-                let arg = cmd.trim_start_matches("SCRIPTCOMMANDS").trim();
-                match arg {
-                    "" => {}
-                    "1" | "ON" | "YES" => self.prefs.script_commands = true,
-                    "0" | "OFF" | "NO" => self.prefs.script_commands = false,
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("SCRIPTCOMMANDS takes 1 (scripts may run commands) or 0 (they may not)")
-                                .as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                }
-                if !arg.is_empty() {
-                    self.persist_settings_if_changed();
-                }
-                let state = if self.prefs.script_commands { 1 } else { 0 };
-                self.command_line
-                    .push_output(crate::tf!("SCRIPTCOMMANDS = {state}").as_ref());
             }
             cmd if cmd == "DDPTYPE" || cmd == "PTYPE" => {
                 self.begin_point_style_dialog();
@@ -2212,6 +2156,88 @@ fn start_celtscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "CELTSCALE ",
     start: start_celtscale_args,
+});
+
+fn start_cdimsty_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let name_arg = cmd.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
+    if name_arg.is_empty() {
+        let cur = &app.tabs[i].scene.session.document.header.current_dimstyle_name;
+        app.command_line
+            .push_output(crate::tf!("CDIMSTY = \"{cur}\"").as_ref());
+    } else {
+        let found = app.tabs[i]
+            .scene
+            .session.document
+            .dim_styles
+            .get(&name_arg)
+            .map(|ds| (ds.handle, ds.name.clone()));
+        if let Some((handle, name)) = found {
+            // A DWG writes the current style by handle only.
+            let header = &mut app.tabs[i].scene.session.document.header;
+            header.current_dimstyle_handle = handle;
+            header.current_dimstyle_name = name.clone();
+            app.ribbon.active_dim_style = name;
+            crate::scene::creation_style::sync_header_dim_vars(
+                &mut app.tabs[i].scene.session.document,
+            );
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!("Active dim style set to \"{name_arg}\"").as_ref(),
+            );
+        } else {
+            app.command_line.push_error(
+                crate::tf!("CDIMSTY: dim style '{}' not found.", name_arg).as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CDIMSTY ",
+    start: start_cdimsty_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DIMCURRENT ",
+    start: start_cdimsty_args,
+});
+
+fn start_scriptcommands_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    // A user setting, deliberately outside the script's reach: it is refused by
+    // the script command runner, so only the command line can change it.
+    let arg = cmd.trim_start_matches("SCRIPTCOMMANDS").trim();
+    match arg {
+        "" => {}
+        "1" | "ON" | "YES" => app.prefs.script_commands = true,
+        "0" | "OFF" | "NO" => app.prefs.script_commands = false,
+        _ => {
+            app.command_line.push_error(
+                crate::t!("SCRIPTCOMMANDS takes 1 (scripts may run commands) or 0 (they may not)")
+                    .as_ref(),
+            );
+            return Some(Task::none());
+        }
+    }
+    if !arg.is_empty() {
+        app.persist_settings_if_changed();
+    }
+    let state = if app.prefs.script_commands { 1 } else { 0 };
+    app.command_line
+        .push_output(crate::tf!("SCRIPTCOMMANDS = {state}").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SCRIPTCOMMANDS"],
+    start: start_scriptcommands_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SCRIPTCOMMANDS ",
+    start: start_scriptcommands_args,
 });
 
 #[cfg(test)]

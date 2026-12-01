@@ -48,10 +48,6 @@ impl OpenCADStudio {
                 let preselected = self.tabs[i].scene.selected_handles_in_order();
                 return Some(self.open_attman(i, &preselected));
             }
-            cmd if cmd == "_ATTMAN_PICK" || cmd.starts_with("_ATTMAN_PICK ") => {
-                self.tabs[i].active_cmd = None;
-                return Some(self.attman_picked(i, cmd["_ATTMAN_PICK".len()..].trim()));
-            }
             _ => return None,
         }
         Some(self.finish_dispatch(cmd))
@@ -688,4 +684,20 @@ fn start_blockreplace_apply_args(app: &mut OpenCADStudio, command_text: &str, i:
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_BLOCKREPLACE_APPLY ",
     start: start_blockreplace_apply_args,
+});
+
+fn start_attman_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.tabs[i].active_cmd = None;
+    return Some(app.attman_picked(i, cmd["_ATTMAN_PICK".len()..].trim()));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_ATTMAN_PICK"],
+    start: start_attman_pick_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_ATTMAN_PICK ",
+    start: start_attman_pick_args,
 });

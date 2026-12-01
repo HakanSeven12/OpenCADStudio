@@ -316,99 +316,6 @@ impl OpenCADStudio {
 
     pub(super) fn dispatch_blocks(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            // ── BASE — drawing insertion base point ───────────────────────
-            // Bare BASE picks a point interactively; BASE <x> <y> [z] sets it
-            // directly. The base point is stored per active space (model/paper).
-            cmd if cmd == "BASE" || cmd.starts_with("BASE ") => {
-                let rest = cmd.strip_prefix("BASE").unwrap_or("").trim();
-                if rest.is_empty() {
-                    use crate::modules::insert::base_point::BaseCommand;
-                    let c = BaseCommand::new(self.current_insertion_base(i));
-                    self.command_line.push_info(&c.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                } else {
-                    let nums: Vec<f64> = rest
-                        .split([' ', ','])
-                        .filter(|s| !s.is_empty())
-                        .filter_map(|s| s.parse::<f64>().ok())
-                        .collect();
-                    if nums.len() >= 2 {
-                        let z = nums.get(2).copied().unwrap_or(0.0);
-                        let pt = document::types::Vector3::new(nums[0], nums[1], z);
-                        let is_paper = self.tabs[i].scene.session.current_layout != "Model";
-                        self.push_undo_snapshot(i, "BASE");
-                        if is_paper {
-                            self.tabs[i]
-                                .scene
-                                .session.document
-                                .header
-                                .paper_space_insertion_base = pt;
-                            self.tabs[i].scene.session.persist_current_layout_state();
-                        } else {
-                            self.tabs[i]
-                                .scene
-                                .session.document
-                                .header
-                                .model_space_insertion_base = pt;
-                        }
-                        self.tabs[i].dirty = true;
-                        if z != 0.0 {
-                            self.command_line
-                                .push_output("Beware, Z insertion base is not zero.");
-                        }
-                    } else {
-                        self.command_line
-                            .push_error(crate::t!("Usage: BASE <x> <y> [z]").as_ref());
-                    }
-                }
-            }
-
-            // Internal: the base point picked by COPYBASE or CUTBASE — perform
-            // the copy, or the cut.
-            cmd if cmd.starts_with("COPYBASE_AT ") || cmd.starts_with("CUTBASE_AT ") => {
-                let cut = cmd.starts_with("CUTBASE_AT ");
-                let coords: Vec<f64> = cmd
-                    .split_whitespace()
-                    .skip(1)
-                    .filter_map(|s| s.parse::<f64>().ok())
-                    .collect();
-                let handles = self.clipboard_selection(i, cut);
-                if cut && coords.len() == 3 && handles.is_empty() {
-                    // CUTBASE with nothing selected: select the objects, then
-                    // come back here with the same base point.
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let select = SelectObjectsCommand::routed("CUTBASE", cmd);
-                    self.command_line.push_info(&select.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(select));
-                } else if coords.len() == 3 && !handles.is_empty() {
-                    let base = glam::DVec3::new(coords[0], coords[1], coords[2]);
-                    if cut {
-                        let (count, svg) =
-                            self.cut_entities_to_clipboard(i, &handles, base, "CUTBASE");
-                        self.command_line.push_info(
-                            crate::tf!(
-                                "{} object(s) cut to clipboard (base {:.3},{:.3}).",
-                                count,
-                                base.x,
-                                base.y
-                            )
-                            .as_ref(),
-                        );
-                        return Some(svg);
-                    }
-                    let count = self.copy_entities_to_clipboard(i, &handles, base);
-                    self.command_line.push_info(
-                        crate::tf!(
-                            "{} object(s) copied to clipboard (base {:.3},{:.3}).",
-                            count,
-                            base.x,
-                            base.y
-                        )
-                        .as_ref(),
-                    );
-                    return Some(self.copy_svg_to_system_clipboard(i, &handles));
-                }
-            }
 
             "PASTE" | "PASTECLIP" => {
                 if self.copied.clipboard.is_empty() {
@@ -2461,6 +2368,124 @@ fn start_xopen_pick_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "XOPEN_PICK:",
     start: start_xopen_pick_args,
+});
+
+/// ── BASE — drawing insertion base point ───────────────────────
+/// Bare BASE picks a point interactively; BASE <x> <y> [z] sets it
+/// directly. The base point is stored per active space (model/paper).
+fn start_base_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.strip_prefix("BASE").unwrap_or("").trim();
+    if rest.is_empty() {
+        use crate::modules::insert::base_point::BaseCommand;
+        let c = BaseCommand::new(app.current_insertion_base(i));
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    } else {
+        let nums: Vec<f64> = rest
+            .split([' ', ','])
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+        if nums.len() >= 2 {
+            let z = nums.get(2).copied().unwrap_or(0.0);
+            let pt = document::types::Vector3::new(nums[0], nums[1], z);
+            let is_paper = app.tabs[i].scene.session.current_layout != "Model";
+            app.push_undo_snapshot(i, "BASE");
+            if is_paper {
+                app.tabs[i]
+                    .scene
+                    .session.document
+                    .header
+                    .paper_space_insertion_base = pt;
+                app.tabs[i].scene.session.persist_current_layout_state();
+            } else {
+                app.tabs[i]
+                    .scene
+                    .session.document
+                    .header
+                    .model_space_insertion_base = pt;
+            }
+            app.tabs[i].dirty = true;
+            if z != 0.0 {
+                app.command_line
+                    .push_output("Beware, Z insertion base is not zero.");
+            }
+        } else {
+            app.command_line
+                .push_error(crate::t!("Usage: BASE <x> <y> [z]").as_ref());
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BASE"],
+    start: start_base_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BASE ",
+    start: start_base_args,
+});
+
+/// Internal: the base point picked by COPYBASE or CUTBASE — perform
+/// the copy, or the cut.
+fn start_copybase_at_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let cut = cmd.starts_with("CUTBASE_AT ");
+    let coords: Vec<f64> = cmd
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|s| s.parse::<f64>().ok())
+        .collect();
+    let handles = app.clipboard_selection(i, cut);
+    if cut && coords.len() == 3 && handles.is_empty() {
+        // CUTBASE with nothing selected: select the objects, then
+        // come back here with the same base point.
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let select = SelectObjectsCommand::routed("CUTBASE", cmd);
+        app.command_line.push_info(&select.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(select));
+    } else if coords.len() == 3 && !handles.is_empty() {
+        let base = glam::DVec3::new(coords[0], coords[1], coords[2]);
+        if cut {
+            let (count, svg) =
+                app.cut_entities_to_clipboard(i, &handles, base, "CUTBASE");
+            app.command_line.push_info(
+                crate::tf!(
+                    "{} object(s) cut to clipboard (base {:.3},{:.3}).",
+                    count,
+                    base.x,
+                    base.y
+                )
+                .as_ref(),
+            );
+            return Some(svg);
+        }
+        let count = app.copy_entities_to_clipboard(i, &handles, base);
+        app.command_line.push_info(
+            crate::tf!(
+                "{} object(s) copied to clipboard (base {:.3},{:.3}).",
+                count,
+                base.x,
+                base.y
+            )
+            .as_ref(),
+        );
+        return Some(app.copy_svg_to_system_clipboard(i, &handles));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "COPYBASE_AT ",
+    start: start_copybase_at_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CUTBASE_AT ",
+    start: start_copybase_at_args,
 });
 
 #[cfg(test)]

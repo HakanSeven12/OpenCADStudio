@@ -12,25 +12,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_draw(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            cmd if cmd == "WIPEOUT" || cmd.starts_with("WIPEOUT ") => {
-                use crate::modules::draw::draw::wipeout::WipeoutCommand;
-                let args = cmd
-                    .split_once(' ')
-                    .map(|(_, r)| r.trim().to_uppercase())
-                    .unwrap_or_default();
-                let wo_cmd = match args.as_str() {
-                    "P" | "POLYLINE" => WipeoutCommand::new_polyline(),
-                    "R" | "RECTANGULAR" => WipeoutCommand::new_rectangular(),
-                    _ => WipeoutCommand::new_polygonal(
-                        crate::modules::draw::draw::wipeout::wipeout_frame_mode(
-                            &self.tabs[i].scene.session.document,
-                        ),
-                    ),
-                };
-                self.command_line.push_info(&wo_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(wo_cmd));
-            }
-
             // IMAGE / IMAGEATTACH / -IMAGEATTACH / IM [path]
             // A bare command opens the file picker. A path on the command
             // line is attached the way a dropped picture is, so a script can
@@ -1153,16 +1134,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
 
-            // SOLIDEDIT, and the ribbon's `SOLIDEDIT FACE EXTRUDE` style
-            // entries that start it at one of its options.
-            _ if cmd == "SOLIDEDIT" || cmd.starts_with("SOLIDEDIT ") => {
-                use crate::modules::model::solidedit_cmd::SolidEditCommand;
-                let new_cmd = SolidEditCommand::new()
-                    .with_options(cmd.strip_prefix("SOLIDEDIT").unwrap_or_default());
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             // REGION — convert exact closed planar profiles into regions.
             "REGION" | "REG" => {
                 if self.tabs[i].scene.selected_entities().is_empty() {
@@ -1289,23 +1260,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // PYRAMID <radius> <height> [sides] keeps the direct numeric form.
-            cmd if cmd.starts_with("PYRAMID ") || cmd.starts_with("PYR ") => {
-                let nums: Vec<f64> = cmd
-                    .split_whitespace()
-                    .skip(1)
-                    .filter_map(|s| s.parse::<f64>().ok())
-                    .collect();
-                if nums.len() >= 2 && nums[0] > 0.0 && nums[1] > 0.0 {
-                    let sides = nums.get(2).map(|s| *s as usize).unwrap_or(4);
-                    return Some(self.solid_pyramid(nums[0], nums[1], sides));
-                }
-                self.command_line.push_info(
-                    crate::t!("Usage: PYRAMID <radius> <height> [sides]   (default 4 sides)")
-                        .as_ref(),
-                );
-            }
-
             // SECTION [X|Y|Z] <value> — draw the cross-section outline of the solid.
             "SECTION" => {
                 use crate::command::SelectThenKeywordCommand;
@@ -1362,25 +1316,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("3DMIRROR ") || cmd.starts_with("MIRROR3D ") => {
-                let parts: Vec<String> = cmd
-                    .split_whitespace()
-                    .skip(1)
-                    .map(|s| s.to_uppercase())
-                    .collect();
-                let axis = match parts.first().map(String::as_str) {
-                    Some("X") => 0,
-                    Some("Y") => 1,
-                    Some("Z") => 2,
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!("Usage: 3DMIRROR [X|Y|Z]   (mirrors the selected solid across that plane)").as_ref(),
-                        );
-                        return None;
-                    }
-                };
-                return Some(self.solid_mirror3d(axis));
-            }
 
             // 3DROTATE [X|Y|Z] <angle> — rotate the selected solid about an axis.
             // 3DROTATE — any objects about an axis through a base point.
@@ -1402,26 +1337,6 @@ impl OpenCADStudio {
                     let new_cmd = RotateCommand::new_3d(handles, wires);
                     self.command_line.push_info(&new_cmd.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-            cmd if cmd.starts_with("3DROTATE ") || cmd.starts_with("ROTATE3D ") => {
-                let parts: Vec<String> = cmd
-                    .split_whitespace()
-                    .skip(1)
-                    .map(|s| s.to_uppercase())
-                    .collect();
-                let axis = match parts.first().map(String::as_str) {
-                    Some("X") => 0,
-                    Some("Y") => 1,
-                    _ => 2,
-                };
-                let angle: Option<f64> = parts.iter().find_map(|s| s.parse::<f64>().ok());
-                match angle {
-                    Some(a) => return Some(self.solid_rotate3d(axis, a)),
-                    None => self.command_line.push_info(
-                        crate::t!("Usage: 3DROTATE [X|Y|Z] <angle>   (rotates the selected solid)")
-                            .as_ref(),
-                    ),
                 }
             }
 
@@ -1491,41 +1406,6 @@ impl OpenCADStudio {
                 let c = SliceCommand::new(targets, view_normal, centre, radius);
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("SLICE ") || cmd.starts_with("SL ") => {
-                let parts: Vec<String> = cmd
-                    .split_whitespace()
-                    .skip(1)
-                    .map(|s| s.to_uppercase())
-                    .collect();
-                let (axis, val_idx) = match parts.first().map(String::as_str) {
-                    Some("X") => (0, 1),
-                    Some("Y") => (1, 1),
-                    Some("Z") => (2, 1),
-                    _ => (2, 0), // default Z plane
-                };
-                let value: Option<f64> = parts.get(val_idx).and_then(|s| s.parse().ok());
-                let keep_low = !parts.iter().any(|s| s == "TOP");
-                match value {
-                    Some(v) => {
-                        let (origin, x, normal) = match axis {
-                            0 => ([v, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
-                            1 => ([0.0, v, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
-                            _ => ([0.0, 0.0, v], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
-                        };
-                        let plane = ocs_geom::space::Plane::orthonormal(origin, x, normal)
-                            .expect("fixed world axes define a plane");
-                        let side = glam::DVec3::from_array(origin)
-                            + glam::DVec3::from_array(normal) * if keep_low { -1.0 } else { 1.0 };
-                        return Some(self.slice_selected(plane, Some(side)));
-                    }
-                    None => self.command_line.push_info(
-                        crate::t!(
-                            "Usage: SLICE [X|Y|Z] <value> [TOP|BOTTOM]   (cuts the selected solid)"
-                        )
-                        .as_ref(),
-                    ),
-                }
             }
 
             "TEXTEDITMODE" => {
@@ -4335,4 +4215,198 @@ fn start_section_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "SECTION ",
     start: start_section_args,
+});
+
+fn start_wipeout_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::draw::draw::wipeout::WipeoutCommand;
+    let args = cmd
+        .split_once(' ')
+        .map(|(_, r)| r.trim().to_uppercase())
+        .unwrap_or_default();
+    let wo_cmd = match args.as_str() {
+        "P" | "POLYLINE" => WipeoutCommand::new_polyline(),
+        "R" | "RECTANGULAR" => WipeoutCommand::new_rectangular(),
+        _ => WipeoutCommand::new_polygonal(
+            crate::modules::draw::draw::wipeout::wipeout_frame_mode(
+                &app.tabs[i].scene.session.document,
+            ),
+        ),
+    };
+    app.command_line.push_info(&wo_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(wo_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["WIPEOUT"],
+    start: start_wipeout_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WIPEOUT ",
+    start: start_wipeout_args,
+});
+
+/// SOLIDEDIT, and the ribbon's `SOLIDEDIT FACE EXTRUDE` style
+/// entries that start it at one of its options.
+fn start_solidedit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::model::solidedit_cmd::SolidEditCommand;
+    let new_cmd = SolidEditCommand::new()
+        .with_options(cmd.strip_prefix("SOLIDEDIT").unwrap_or_default());
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SOLIDEDIT"],
+    start: start_solidedit_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SOLIDEDIT ",
+    start: start_solidedit_args,
+});
+
+/// PYRAMID <radius> <height> [sides] keeps the direct numeric form.
+fn start_pyramid_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let nums: Vec<f64> = cmd
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|s| s.parse::<f64>().ok())
+        .collect();
+    if nums.len() >= 2 && nums[0] > 0.0 && nums[1] > 0.0 {
+        let sides = nums.get(2).map(|s| *s as usize).unwrap_or(4);
+        return Some(app.solid_pyramid(nums[0], nums[1], sides));
+    }
+    app.command_line.push_info(
+        crate::t!("Usage: PYRAMID <radius> <height> [sides]   (default 4 sides)")
+            .as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PYRAMID ",
+    start: start_pyramid_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PYR ",
+    start: start_pyramid_args,
+});
+
+fn start_3dmirror_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let parts: Vec<String> = cmd
+        .split_whitespace()
+        .skip(1)
+        .map(|s| s.to_uppercase())
+        .collect();
+    let axis = match parts.first().map(String::as_str) {
+        Some("X") => 0,
+        Some("Y") => 1,
+        Some("Z") => 2,
+        _ => {
+            app.command_line.push_info(
+                crate::t!("Usage: 3DMIRROR [X|Y|Z]   (mirrors the selected solid across that plane)").as_ref(),
+            );
+            return None;
+        }
+    };
+    return Some(app.solid_mirror3d(axis));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "3DMIRROR ",
+    start: start_3dmirror_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "MIRROR3D ",
+    start: start_3dmirror_args,
+});
+
+fn start_3drotate_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let parts: Vec<String> = cmd
+        .split_whitespace()
+        .skip(1)
+        .map(|s| s.to_uppercase())
+        .collect();
+    let axis = match parts.first().map(String::as_str) {
+        Some("X") => 0,
+        Some("Y") => 1,
+        _ => 2,
+    };
+    let angle: Option<f64> = parts.iter().find_map(|s| s.parse::<f64>().ok());
+    match angle {
+        Some(a) => return Some(app.solid_rotate3d(axis, a)),
+        None => app.command_line.push_info(
+            crate::t!("Usage: 3DROTATE [X|Y|Z] <angle>   (rotates the selected solid)")
+                .as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "3DROTATE ",
+    start: start_3drotate_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ROTATE3D ",
+    start: start_3drotate_args,
+});
+
+fn start_slice_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let parts: Vec<String> = cmd
+        .split_whitespace()
+        .skip(1)
+        .map(|s| s.to_uppercase())
+        .collect();
+    let (axis, val_idx) = match parts.first().map(String::as_str) {
+        Some("X") => (0, 1),
+        Some("Y") => (1, 1),
+        Some("Z") => (2, 1),
+        _ => (2, 0), // default Z plane
+    };
+    let value: Option<f64> = parts.get(val_idx).and_then(|s| s.parse().ok());
+    let keep_low = !parts.iter().any(|s| s == "TOP");
+    match value {
+        Some(v) => {
+            let (origin, x, normal) = match axis {
+                0 => ([v, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+                1 => ([0.0, v, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+                _ => ([0.0, 0.0, v], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            };
+            let plane = ocs_geom::space::Plane::orthonormal(origin, x, normal)
+                .expect("fixed world axes define a plane");
+            let side = glam::DVec3::from_array(origin)
+                + glam::DVec3::from_array(normal) * if keep_low { -1.0 } else { 1.0 };
+            return Some(app.slice_selected(plane, Some(side)));
+        }
+        None => app.command_line.push_info(
+            crate::t!(
+                "Usage: SLICE [X|Y|Z] <value> [TOP|BOTTOM]   (cuts the selected solid)"
+            )
+            .as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SLICE ",
+    start: start_slice_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SL ",
+    start: start_slice_args,
 });

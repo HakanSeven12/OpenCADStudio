@@ -531,33 +531,6 @@ impl OpenCADStudio {
                 }
                 return Some(Task::none());
             }
-            // ── WSCURRENT — the workspace: Classic (menu bar and toolbars, no
-            // ribbon) or Ribbon. Classic shows the Draw, Modify, Layers and
-            // Properties toolbars when no toolbar is shown yet.
-            cmd if cmd == "WSCURRENT" || cmd.starts_with("WSCURRENT ") => {
-                let value = cmd
-                    .trim_start_matches("WSCURRENT")
-                    .trim()
-                    .to_ascii_uppercase();
-                match value.as_str() {
-                    // The Toolbar and Ribbon layouts of Interface Settings.
-                    "CLASSIC" | "C" => self.set_interface_layout(true),
-                    "RIBBON" | "R" => self.set_interface_layout(false),
-                    _ => {
-                        let current = if self.prefs.ribbon_closed {
-                            "Classic"
-                        } else {
-                            "Ribbon"
-                        };
-                        self.command_line.push_output(&crate::tr!(
-                            "toolbar",
-                            "workspace",
-                            current = current
-                        ));
-                    }
-                }
-                return Some(Task::none());
-            }
             // ── RIBBON / RIBBONCLOSE — show or hide the ribbon ───────────────────
             "RIBBON" | "RIBBONCLOSE" => {
                 self.prefs.ribbon_closed = cmd == "RIBBONCLOSE";
@@ -769,38 +742,6 @@ impl OpenCADStudio {
                 }
                 return Some(Task::none());
             }
-            cmd if cmd.starts_with("EXPORTPDF ") || cmd.starts_with("EXPORT ") => {
-                let rest = cmd
-                    .split_once(' ')
-                    .map(|(_, rest)| rest.trim())
-                    .unwrap_or("");
-                let (path_text, all_layouts) = match rest.rsplit_once(char::is_whitespace) {
-                    Some((head, tail)) if tail.eq_ignore_ascii_case("ALL") => (head.trim(), true),
-                    _ => (rest, false),
-                };
-                let path_text = path_text.trim().trim_matches('"');
-                if path_text.is_empty() {
-                    self.command_line
-                        .push_info(crate::t!("Usage: EXPORTPDF <file.pdf> [ALL]").as_ref());
-                    return Some(Task::none());
-                }
-                let path = std::path::PathBuf::from(path_text);
-                match self.export_pdf_direct(&path, all_layouts) {
-                    Ok((pages, bytes, (width, height))) => {
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "Exported: {}  {pages} page(s), {bytes} bytes, {width:.1}×{height:.1} mm",
-                                path.display()
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    Err(error) => {
-                        self.command_line.push_error(&error);
-                    }
-                }
-                return Some(Task::none());
-            }
             "EXPORTPDF" => {
                 self.plot_ui.plot_dialog.file_svg = false;
                 self.plot_ui.plot_dialog.file_dwf = false;
@@ -812,49 +753,6 @@ impl OpenCADStudio {
             "EXPORTDWF" => {
                 self.plot_ui.plot_dialog.to_file = true;
                 return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
-            }
-            // PLOTSTYLE — load or clear CTB/STB plot style table
-            cmd if cmd == "PLOTSTYLE" || cmd.starts_with("PLOTSTYLE ") => {
-                let sub = cmd
-                    .split_once(' ')
-                    .map(|(_, r)| r.trim().to_uppercase())
-                    .unwrap_or_default();
-                match sub.as_str() {
-                    "CLEAR" | "NONE" => {
-                        return Some(Task::done(Message::Plot(PlotMsg::StyleClear)));
-                    }
-                    "" | "LOAD" => {
-                        let active = self
-                            .plot_style_panel.active_plot_style
-                            .as_ref()
-                            .map(|t| crate::tf!("Active: {}", t.name).into_owned())
-                            .unwrap_or_else(|| crate::t!("No plot style loaded.").into_owned());
-                        self.command_line.push_info(&active);
-                        return Some(Task::done(Message::Plot(PlotMsg::StyleLoad)));
-                    }
-                    "?" | "STATUS" => {
-                        let msg = self
-                            .plot_style_panel.active_plot_style
-                            .as_ref()
-                            .map(|t| {
-                                crate::tf!(
-                                    "Plot style: {}  ({} color overrides)",
-                                    t.name,
-                                    t.aci_entries.iter().filter(|e| e.color.is_some()).count()
-                                )
-                                .into_owned()
-                            })
-                            .unwrap_or_else(|| {
-                                crate::t!("No plot style table loaded.").into_owned()
-                            });
-                        self.command_line.push_output(&msg);
-                    }
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("Usage: PLOTSTYLE [LOAD | CLEAR | STATUS]").as_ref(),
-                        );
-                    }
-                }
             }
             // TRANSPARENCY — raster images show transparent pixels (ON) or
             // draw every pixel in its colour (OFF).
@@ -1318,43 +1216,6 @@ impl OpenCADStudio {
                 self.apply_annoupdate(i, handles);
                 return Some(Task::none());
             }
-            cmd if cmd.starts_with("ANNOSCALE ") || cmd.starts_with("CANNOSCALE ") => {
-                let arg = cmd
-                    .split_whitespace()
-                    .nth(1)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                if arg.is_empty() {
-                    let name = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_annotation_scale
-                        .clone();
-                    self.command_line
-                        .push_output(crate::tf!("Current annotation scale: {name}").as_ref());
-                    return Some(Task::none());
-                }
-                let previous = self.tabs[i].scene.displayed_annotation_scale_handle();
-                match self.tabs[i].scene.set_annotation_scale_named(&arg) {
-                    Some(handle) => {
-                        if self.annotation_auto_scale > 0 {
-                            self.tabs[i].scene.add_annotation_scale_to_objects(
-                                handle,
-                                previous,
-                                self.annotation_auto_scale as u8,
-                            );
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::tf!("Annotation scale: {arg}").as_ref());
-                    }
-                    None => self.command_line.push_error(
-                        crate::t!("Usage: ANNOSCALE <ratio>  e.g. 1:50, 2:1, or a factor").as_ref(),
-                    ),
-                }
-            }
 
             // SCALELISTEDIT — list / add / delete the drawing's annotation scales.
             //   SCALELISTEDIT              prompt (Add / Delete)
@@ -1384,106 +1245,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("SCALELISTEDIT ") || cmd.starts_with("-SCALELISTEDIT ") => {
-                let rest = cmd
-                    .trim_start_matches('-')
-                    .trim_start_matches("SCALELISTEDIT")
-                    .trim();
-                let mut parts = rest.splitn(2, char::is_whitespace);
-                let sub = parts.next().unwrap_or("").to_uppercase();
-                let arg = parts.next().unwrap_or("").trim();
-                match sub.as_str() {
-                    "ADD" => {
-                        // The ratio is the last word; words before it name
-                        // the scale. A ratio alone names the scale itself.
-                        let (arg, ratio) = match arg.rsplit_once(char::is_whitespace) {
-                            Some((name, ratio)) => (name.trim(), ratio),
-                            None => (arg, arg),
-                        };
-                        match ratio.split_once(':') {
-                            Some((p, d)) => {
-                                match (p.trim().parse::<f64>(), d.trim().parse::<f64>()) {
-                                    (Ok(paper), Ok(drawing)) if paper > 0.0 && drawing > 0.0 => {
-                                        self.push_undo_snapshot(i, "SCALELISTEDIT");
-                                        if self.tabs[i].scene.add_scale(arg, paper, drawing) {
-                                            self.tabs[i].dirty = true;
-                                            self.command_line.push_output(
-                                                crate::tf!("Added annotation scale {arg}.")
-                                                    .as_ref(),
-                                            );
-                                        } else {
-                                            self.command_line.push_info(
-                                                crate::tf!("Scale {arg} already exists.").as_ref(),
-                                            );
-                                        }
-                                    }
-                                    _ => self.command_line.push_error(
-                                        crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.")
-                                            .as_ref(),
-                                    ),
-                                }
-                            }
-                            None => self.command_line.push_error(
-                                crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.").as_ref(),
-                            ),
-                        }
-                    }
-                    "DELETE" | "REMOVE" => {
-                        let current = self.tabs[i]
-                            .scene
-                            .session.document
-                            .header
-                            .current_annotation_scale
-                            .clone();
-                        let (force, name) = match arg
-                            .split_once(char::is_whitespace)
-                            .map(|(first, rest)| (first, rest.trim()))
-                        {
-                            Some((first, rest)) if first.eq_ignore_ascii_case("FORCE") => {
-                                (true, rest)
-                            }
-                            _ => (false, arg),
-                        };
-                        if name.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!("Usage: SCALELISTEDIT DELETE [FORCE] <name>").as_ref(),
-                            );
-                        } else if name.eq_ignore_ascii_case(&current) {
-                            self.command_line.push_error(
-                                crate::tf!("Cannot delete the current annotation scale ({name}).")
-                                    .as_ref(),
-                            );
-                        } else {
-                            let in_use = self.tabs[i].scene.scale_in_use_count(name);
-                            if in_use > 0 && !force {
-                                self.command_line.push_error(
-                                    crate::tf!(
-                                        "Cannot delete {name}: {in_use} annotative object(s) use it. Use SCALELISTEDIT DELETE FORCE {name} to remove it anyway."
-                                    )
-                                    .as_ref(),
-                                );
-                            } else {
-                                self.push_undo_snapshot(i, "SCALELISTEDIT");
-                                if self.tabs[i].scene.remove_scale(name) {
-                                    self.tabs[i].dirty = true;
-                                    self.command_line.push_output(
-                                        crate::tf!("Removed annotation scale {name}.").as_ref(),
-                                    );
-                                } else {
-                                    self.command_line.push_info(
-                                        crate::tf!("No annotation scale named {name}.").as_ref(),
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    "LIST" | "?" | "" => self.print_scale_list(i),
-                    _ => self.command_line.push_error(
-                        crate::t!("SCALELISTEDIT: use LIST, ADD <ratio> or DELETE <ratio>.")
-                            .as_ref(),
-                    ),
-                }
             }
 
             // OBJECTSCALE — open the Annotation Object Scale dialog for the
@@ -3722,6 +3483,308 @@ fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "LANDXMLIMPORT ",
     start: start_landxmlimport_args,
+});
+
+/// ── WSCURRENT — the workspace: Classic (menu bar and toolbars, no
+/// ribbon) or Ribbon. Classic shows the Draw, Modify, Layers and
+/// Properties toolbars when no toolbar is shown yet.
+fn start_wscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let value = cmd
+        .trim_start_matches("WSCURRENT")
+        .trim()
+        .to_ascii_uppercase();
+    match value.as_str() {
+        // The Toolbar and Ribbon layouts of Interface Settings.
+        "CLASSIC" | "C" => app.set_interface_layout(true),
+        "RIBBON" | "R" => app.set_interface_layout(false),
+        _ => {
+            let current = if app.prefs.ribbon_closed {
+                "Classic"
+            } else {
+                "Ribbon"
+            };
+            app.command_line.push_output(&crate::tr!(
+                "toolbar",
+                "workspace",
+                current = current
+            ));
+        }
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["WSCURRENT"],
+    start: start_wscurrent_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WSCURRENT ",
+    start: start_wscurrent_args,
+});
+
+fn start_exportpdf_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .split_once(' ')
+        .map(|(_, rest)| rest.trim())
+        .unwrap_or("");
+    let (path_text, all_layouts) = match rest.rsplit_once(char::is_whitespace) {
+        Some((head, tail)) if tail.eq_ignore_ascii_case("ALL") => (head.trim(), true),
+        _ => (rest, false),
+    };
+    let path_text = path_text.trim().trim_matches('"');
+    if path_text.is_empty() {
+        app.command_line
+            .push_info(crate::t!("Usage: EXPORTPDF <file.pdf> [ALL]").as_ref());
+        return Some(Task::none());
+    }
+    let path = std::path::PathBuf::from(path_text);
+    match app.export_pdf_direct(&path, all_layouts) {
+        Ok((pages, bytes, (width, height))) => {
+            app.command_line.push_output(
+                crate::tf!(
+                    "Exported: {}  {pages} page(s), {bytes} bytes, {width:.1}×{height:.1} mm",
+                    path.display()
+                )
+                .as_ref(),
+            );
+        }
+        Err(error) => {
+            app.command_line.push_error(&error);
+        }
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "EXPORTPDF ",
+    start: start_exportpdf_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "EXPORT ",
+    start: start_exportpdf_args,
+});
+
+/// PLOTSTYLE — load or clear CTB/STB plot style table
+fn start_plotstyle_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let sub = cmd
+        .split_once(' ')
+        .map(|(_, r)| r.trim().to_uppercase())
+        .unwrap_or_default();
+    match sub.as_str() {
+        "CLEAR" | "NONE" => {
+            return Some(Task::done(Message::Plot(PlotMsg::StyleClear)));
+        }
+        "" | "LOAD" => {
+            let active = app
+                .plot_style_panel.active_plot_style
+                .as_ref()
+                .map(|t| crate::tf!("Active: {}", t.name).into_owned())
+                .unwrap_or_else(|| crate::t!("No plot style loaded.").into_owned());
+            app.command_line.push_info(&active);
+            return Some(Task::done(Message::Plot(PlotMsg::StyleLoad)));
+        }
+        "?" | "STATUS" => {
+            let msg = app
+                .plot_style_panel.active_plot_style
+                .as_ref()
+                .map(|t| {
+                    crate::tf!(
+                        "Plot style: {}  ({} color overrides)",
+                        t.name,
+                        t.aci_entries.iter().filter(|e| e.color.is_some()).count()
+                    )
+                    .into_owned()
+                })
+                .unwrap_or_else(|| {
+                    crate::t!("No plot style table loaded.").into_owned()
+                });
+            app.command_line.push_output(&msg);
+        }
+        _ => {
+            app.command_line.push_error(
+                crate::t!("Usage: PLOTSTYLE [LOAD | CLEAR | STATUS]").as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PLOTSTYLE"],
+    start: start_plotstyle_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PLOTSTYLE ",
+    start: start_plotstyle_args,
+});
+
+fn start_annoscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let arg = cmd
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if arg.is_empty() {
+        let name = app.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_annotation_scale
+            .clone();
+        app.command_line
+            .push_output(crate::tf!("Current annotation scale: {name}").as_ref());
+        return Some(Task::none());
+    }
+    let previous = app.tabs[i].scene.displayed_annotation_scale_handle();
+    match app.tabs[i].scene.set_annotation_scale_named(&arg) {
+        Some(handle) => {
+            if app.annotation_auto_scale > 0 {
+                app.tabs[i].scene.add_annotation_scale_to_objects(
+                    handle,
+                    previous,
+                    app.annotation_auto_scale as u8,
+                );
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::tf!("Annotation scale: {arg}").as_ref());
+        }
+        None => app.command_line.push_error(
+            crate::t!("Usage: ANNOSCALE <ratio>  e.g. 1:50, 2:1, or a factor").as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ANNOSCALE ",
+    start: start_annoscale_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CANNOSCALE ",
+    start: start_annoscale_args,
+});
+
+fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .trim_start_matches('-')
+        .trim_start_matches("SCALELISTEDIT")
+        .trim();
+    let mut parts = rest.splitn(2, char::is_whitespace);
+    let sub = parts.next().unwrap_or("").to_uppercase();
+    let arg = parts.next().unwrap_or("").trim();
+    match sub.as_str() {
+        "ADD" => {
+            // The ratio is the last word; words before it name
+            // the scale. A ratio alone names the scale itself.
+            let (arg, ratio) = match arg.rsplit_once(char::is_whitespace) {
+                Some((name, ratio)) => (name.trim(), ratio),
+                None => (arg, arg),
+            };
+            match ratio.split_once(':') {
+                Some((p, d)) => {
+                    match (p.trim().parse::<f64>(), d.trim().parse::<f64>()) {
+                        (Ok(paper), Ok(drawing)) if paper > 0.0 && drawing > 0.0 => {
+                            app.push_undo_snapshot(i, "SCALELISTEDIT");
+                            if app.tabs[i].scene.add_scale(arg, paper, drawing) {
+                                app.tabs[i].dirty = true;
+                                app.command_line.push_output(
+                                    crate::tf!("Added annotation scale {arg}.")
+                                        .as_ref(),
+                                );
+                            } else {
+                                app.command_line.push_info(
+                                    crate::tf!("Scale {arg} already exists.").as_ref(),
+                                );
+                            }
+                        }
+                        _ => app.command_line.push_error(
+                            crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.")
+                                .as_ref(),
+                        ),
+                    }
+                }
+                None => app.command_line.push_error(
+                    crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.").as_ref(),
+                ),
+            }
+        }
+        "DELETE" | "REMOVE" => {
+            let current = app.tabs[i]
+                .scene
+                .session.document
+                .header
+                .current_annotation_scale
+                .clone();
+            let (force, name) = match arg
+                .split_once(char::is_whitespace)
+                .map(|(first, rest)| (first, rest.trim()))
+            {
+                Some((first, rest)) if first.eq_ignore_ascii_case("FORCE") => {
+                    (true, rest)
+                }
+                _ => (false, arg),
+            };
+            if name.is_empty() {
+                app.command_line.push_info(
+                    crate::t!("Usage: SCALELISTEDIT DELETE [FORCE] <name>").as_ref(),
+                );
+            } else if name.eq_ignore_ascii_case(&current) {
+                app.command_line.push_error(
+                    crate::tf!("Cannot delete the current annotation scale ({name}).")
+                        .as_ref(),
+                );
+            } else {
+                let in_use = app.tabs[i].scene.scale_in_use_count(name);
+                if in_use > 0 && !force {
+                    app.command_line.push_error(
+                        crate::tf!(
+                            "Cannot delete {name}: {in_use} annotative object(s) use it. Use SCALELISTEDIT DELETE FORCE {name} to remove it anyway."
+                        )
+                        .as_ref(),
+                    );
+                } else {
+                    app.push_undo_snapshot(i, "SCALELISTEDIT");
+                    if app.tabs[i].scene.remove_scale(name) {
+                        app.tabs[i].dirty = true;
+                        app.command_line.push_output(
+                            crate::tf!("Removed annotation scale {name}.").as_ref(),
+                        );
+                    } else {
+                        app.command_line.push_info(
+                            crate::tf!("No annotation scale named {name}.").as_ref(),
+                        );
+                    }
+                }
+            }
+        }
+        "LIST" | "?" | "" => app.print_scale_list(i),
+        _ => app.command_line.push_error(
+            crate::t!("SCALELISTEDIT: use LIST, ADD <ratio> or DELETE <ratio>.")
+                .as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SCALELISTEDIT ",
+    start: start_scalelistedit_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-SCALELISTEDIT ",
+    start: start_scalelistedit_args,
 });
 
 #[cfg(test)]

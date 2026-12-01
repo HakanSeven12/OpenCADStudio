@@ -176,87 +176,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("TEXTMASK ") || cmd.starts_with("-TEXTMASK ") => {
-                let rest = cmd
-                    .trim_start_matches('-')
-                    .trim_start_matches("TEXTMASK")
-                    .trim();
-                let mut tokens = rest.split_whitespace();
-                let first = tokens.next().unwrap_or("");
-                if first.eq_ignore_ascii_case("OFF") || first.eq_ignore_ascii_case("REMOVE") {
-                    let handles: Vec<document::Handle> = self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .iter()
-                        .filter(|(_, e)| {
-                            matches!(
-                                e,
-                                document::EntityType::Text(_) | document::EntityType::MText(_)
-                            )
-                        })
-                        .map(|(h, _)| *h)
-                        .collect();
-                    let scope = (!handles.is_empty()).then_some(handles);
-                    let removed = self.remove_textmasks(i, scope);
-                    self.command_line
-                        .push_output(crate::tf!("TEXTMASK: removed {removed} mask(s).").as_ref());
-                    return Some(Task::none());
-                }
-                if first.eq_ignore_ascii_case("OFFSET") {
-                    match tokens.next().and_then(|v| v.parse::<f64>().ok()) {
-                        Some(value) if value >= 0.0 && value.is_finite() => {
-                            crate::io::set_drawing_variable(
-                                &mut self.tabs[i].scene.session.document,
-                                TEXTMASK_OFFSET_VAR,
-                                &value.to_string(),
-                            );
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::tf!("TEXTMASK offset = {value}").as_ref());
-                        }
-                        Some(_) => self.command_line.push_error(
-                            crate::t!("TEXTMASK OFFSET: use a positive distance.").as_ref(),
-                        ),
-                        None => {
-                            let current = self
-                                .textmask_offset(i)
-                                .map(|v| v.to_string())
-                                .unwrap_or_else(|| "auto".to_string());
-                            self.command_line
-                                .push_output(crate::tf!("TEXTMASK offset = {current}").as_ref());
-                        }
-                    }
-                    return Some(Task::none());
-                }
-
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| {
-                        matches!(
-                            e,
-                            document::EntityType::Text(_) | document::EntityType::MText(_)
-                        )
-                    })
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TEXTMASK: select text objects first.").as_ref());
-                    return Some(Task::none());
-                }
-                self.push_undo_snapshot(i, "TEXTMASK");
-                let n = self.apply_textmasks(i, &handles);
-                self.tabs[i]
-                    .scene
-                    .replace_selection(handles.iter().cloned().collect());
-                self.tabs[i].dirty = true;
-                self.command_line
-                    .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
-                return self.dispatch_view("DRAWORDER FRONT", i);
-            }
 
             // TCIRCLE — enclose the selected text with circles, slots or
             // rectangles. Options in any order on one line:
@@ -673,76 +592,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            // Apply the current dimension style to the selected dimensions.
-            // Overrides are cleared by default, as the reference asks; KEEP
-            // leaves them in place.
-            cmd if cmd == "DIMUPDATE" || cmd.starts_with("DIMUPDATE ") => {
-                let argument = cmd
-                    .strip_prefix("DIMUPDATE")
-                    .unwrap_or("")
-                    .trim()
-                    .to_ascii_uppercase();
-                let keep = matches!(argument.as_str(), "KEEP" | "YES" | "Y");
-                let handles = self.selected_editable_dimensions(i);
-                if self.tabs[i].scene.selected_handles_in_order().is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let sel = SelectObjectsCommand::routed("DIMUPDATE", cmd);
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else if handles.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("DIMUPDATE: no editable dimensions were selected.").as_ref(),
-                    );
-                } else {
-                    use crate::entities::dim_override as dov;
-                    let style = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_dimstyle_name
-                        .clone();
-                    self.push_undo_snapshot(i, "DIMUPDATE");
-                    let mut updated = 0usize;
-                    let mut current = 0usize;
-                    for handle in &handles {
-                        if !keep {
-                            dov::replace(&mut self.tabs[i].scene.session.document, *handle, Vec::new());
-                        }
-                        let already = matches!(
-                            self.tabs[i].scene.session.document.get_entity(*handle),
-                            Some(document::EntityType::Dimension(dimension))
-                                if dimension.base().style_name.eq_ignore_ascii_case(&style)
-                        );
-                        if let Some(document::EntityType::Dimension(dimension)) =
-                            self.tabs[i].scene.session.document.get_entity_mut(*handle)
-                        {
-                            dimension.base_mut().style_name = style.clone();
-                            crate::entities::dimension::reset_automatic_text_position(
-                                dimension.base_mut(),
-                            );
-                        }
-                        self.tabs[i].scene.invalidate_dim_block_recorded(*handle);
-                        if already {
-                            current += 1;
-                        } else {
-                            updated += 1;
-                        }
-                    }
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                    self.command_line.push_output(
-                        crate::tf!(
-                            "DIMUPDATE: applied '{}' to {} dimension(s), {} already current; overrides {}.",
-                            style,
-                            updated,
-                            current,
-                            if keep { "kept" } else { "cleared" }
-                        )
-                        .as_ref(),
-                    );
-                }
             }
 
             // DIMOVERRIDELIST: print every dimension variable that the
@@ -2791,4 +2640,179 @@ fn start_dimoverride_apply_args(app: &mut OpenCADStudio, command_text: &str, i: 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "DIMOVERRIDE_APPLY ",
     start: start_dimoverride_apply_args,
+});
+
+fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .trim_start_matches('-')
+        .trim_start_matches("TEXTMASK")
+        .trim();
+    let mut tokens = rest.split_whitespace();
+    let first = tokens.next().unwrap_or("");
+    if first.eq_ignore_ascii_case("OFF") || first.eq_ignore_ascii_case("REMOVE") {
+        let handles: Vec<document::Handle> = app.tabs[i]
+            .scene
+            .selected_entities()
+            .iter()
+            .filter(|(_, e)| {
+                matches!(
+                    e,
+                    document::EntityType::Text(_) | document::EntityType::MText(_)
+                )
+            })
+            .map(|(h, _)| *h)
+            .collect();
+        let scope = (!handles.is_empty()).then_some(handles);
+        let removed = app.remove_textmasks(i, scope);
+        app.command_line
+            .push_output(crate::tf!("TEXTMASK: removed {removed} mask(s).").as_ref());
+        return Some(Task::none());
+    }
+    if first.eq_ignore_ascii_case("OFFSET") {
+        match tokens.next().and_then(|v| v.parse::<f64>().ok()) {
+            Some(value) if value >= 0.0 && value.is_finite() => {
+                crate::io::set_drawing_variable(
+                    &mut app.tabs[i].scene.session.document,
+                    TEXTMASK_OFFSET_VAR,
+                    &value.to_string(),
+                );
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::tf!("TEXTMASK offset = {value}").as_ref());
+            }
+            Some(_) => app.command_line.push_error(
+                crate::t!("TEXTMASK OFFSET: use a positive distance.").as_ref(),
+            ),
+            None => {
+                let current = app
+                    .textmask_offset(i)
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "auto".to_string());
+                app.command_line
+                    .push_output(crate::tf!("TEXTMASK offset = {current}").as_ref());
+            }
+        }
+        return Some(Task::none());
+    }
+
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| {
+            matches!(
+                e,
+                document::EntityType::Text(_) | document::EntityType::MText(_)
+            )
+        })
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TEXTMASK: select text objects first.").as_ref());
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "TEXTMASK");
+    let n = app.apply_textmasks(i, &handles);
+    app.tabs[i]
+        .scene
+        .replace_selection(handles.iter().cloned().collect());
+    app.tabs[i].dirty = true;
+    app.command_line
+        .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
+    return app.dispatch_view("DRAWORDER FRONT", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTMASK ",
+    start: start_textmask_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-TEXTMASK ",
+    start: start_textmask_args,
+});
+
+/// Apply the current dimension style to the selected dimensions.
+/// Overrides are cleared by default, as the reference asks; KEEP
+/// leaves them in place.
+fn start_dimupdate_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let argument = cmd
+        .strip_prefix("DIMUPDATE")
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    let keep = matches!(argument.as_str(), "KEEP" | "YES" | "Y");
+    let handles = app.selected_editable_dimensions(i);
+    if app.tabs[i].scene.selected_handles_in_order().is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let sel = SelectObjectsCommand::routed("DIMUPDATE", cmd);
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else if handles.is_empty() {
+        app.command_line.push_error(
+            crate::t!("DIMUPDATE: no editable dimensions were selected.").as_ref(),
+        );
+    } else {
+        use crate::entities::dim_override as dov;
+        let style = app.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_dimstyle_name
+            .clone();
+        app.push_undo_snapshot(i, "DIMUPDATE");
+        let mut updated = 0usize;
+        let mut current = 0usize;
+        for handle in &handles {
+            if !keep {
+                dov::replace(&mut app.tabs[i].scene.session.document, *handle, Vec::new());
+            }
+            let already = matches!(
+                app.tabs[i].scene.session.document.get_entity(*handle),
+                Some(document::EntityType::Dimension(dimension))
+                    if dimension.base().style_name.eq_ignore_ascii_case(&style)
+            );
+            if let Some(document::EntityType::Dimension(dimension)) =
+                app.tabs[i].scene.session.document.get_entity_mut(*handle)
+            {
+                dimension.base_mut().style_name = style.clone();
+                crate::entities::dimension::reset_automatic_text_position(
+                    dimension.base_mut(),
+                );
+            }
+            app.tabs[i].scene.invalidate_dim_block_recorded(*handle);
+            if already {
+                current += 1;
+            } else {
+                updated += 1;
+            }
+        }
+        app.tabs[i].dirty = true;
+        app.refresh_properties();
+        app.command_line.push_output(
+            crate::tf!(
+                "DIMUPDATE: applied '{}' to {} dimension(s), {} already current; overrides {}.",
+                style,
+                updated,
+                current,
+                if keep { "kept" } else { "cleared" }
+            )
+            .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMUPDATE"],
+    start: start_dimupdate_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DIMUPDATE ",
+    start: start_dimupdate_args,
 });

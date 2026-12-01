@@ -86,13 +86,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
             "OPEN" => return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenFile))),
-            cmd if cmd.starts_with("OPEN ") => {
-                let path = cmd["OPEN ".len()..].trim().trim_matches('"');
-                if path.is_empty() {
-                    return Some(Task::none());
-                }
-                return Some(self.open_from_command_line(std::path::PathBuf::from(path)));
-            }
             "SAVE" | "QSAVE" => return Some(Task::done(Message::Save(SaveMsg::File))),
             // SAVEALL — write every open drawing that already has a file path.
             // Tabs without a path (never saved) are skipped with a note.
@@ -351,42 +344,6 @@ impl OpenCADStudio {
                     let c = ValuePromptCommand::new("SCRIPT", "SCRIPT  path to the .scr file:");
                     self.command_line.push_info(&c.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(c));
-                }
-            }
-            cmd if cmd.starts_with("SCRIPT ") || cmd.starts_with("SCR ") => {
-                let path = cmd.split_once(' ').map(|(_, r)| r.trim().to_string());
-                match path {
-                    Some(p) if !p.is_empty() => {
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            let clean_path = p.trim().trim_matches(|c| c == '"' || c == '\'');
-                            match std::fs::read_to_string(clean_path) {
-                                Ok(text) => return Some(self.run_script(clean_path, &text)),
-                                Err(e) => {
-                                    self.command_line.push_error(
-                                        crate::tf!("SCRIPT: cannot read {clean_path}: {e}")
-                                            .as_ref(),
-                                    );
-                                }
-                            }
-                        }
-                        // Web: nothing is behind a typed path — pick the
-                        // script through the browser and read its bytes at
-                        // pick time (the `pick_and_load_web` pattern); the
-                        // picked text is fed to the same runner.
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            let _ = &p;
-                            return Some(Task::perform(
-                                crate::io::pick_script_web(),
-                                |v0| Message::Script(ScriptMsg::FilePicked(v0)),
-                            ));
-                        }
-                    }
-                    _ => {
-                        self.command_line
-                            .push_info(crate::t!("Usage: SCRIPT <path to .scr file>").as_ref());
-                    }
                 }
             }
 
@@ -1368,6 +1325,69 @@ fn start_background_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BACKGROUND ",
     start: start_background_args,
+});
+
+fn start_open_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = cmd["OPEN ".len()..].trim().trim_matches('"');
+    if path.is_empty() {
+        return Some(Task::none());
+    }
+    return Some(app.open_from_command_line(std::path::PathBuf::from(path)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "OPEN ",
+    start: start_open_args,
+});
+
+fn start_script_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = cmd.split_once(' ').map(|(_, r)| r.trim().to_string());
+    match path {
+        Some(p) if !p.is_empty() => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let clean_path = p.trim().trim_matches(|c| c == '"' || c == '\'');
+                match std::fs::read_to_string(clean_path) {
+                    Ok(text) => return Some(app.run_script(clean_path, &text)),
+                    Err(e) => {
+                        app.command_line.push_error(
+                            crate::tf!("SCRIPT: cannot read {clean_path}: {e}")
+                                .as_ref(),
+                        );
+                    }
+                }
+            }
+            // Web: nothing is behind a typed path — pick the
+            // script through the browser and read its bytes at
+            // pick time (the `pick_and_load_web` pattern); the
+            // picked text is fed to the same runner.
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = &p;
+                return Some(Task::perform(
+                    crate::io::pick_script_web(),
+                    |v0| Message::Script(ScriptMsg::FilePicked(v0)),
+                ));
+            }
+        }
+        _ => {
+            app.command_line
+                .push_info(crate::t!("Usage: SCRIPT <path to .scr file>").as_ref());
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SCRIPT ",
+    start: start_script_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SCR ",
+    start: start_script_args,
 });
 
 #[cfg(test)]

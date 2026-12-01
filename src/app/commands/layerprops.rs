@@ -7,214 +7,6 @@ use crate::ui::style::mleaderstyle::MLeaderMsg;
 impl OpenCADStudio {
     pub(super) fn dispatch_layerprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            // ── LAYER management ─────────────────────────────────────────
-            cmd if cmd == "LAYER" || cmd.starts_with("LAYER ") || cmd.starts_with("LA ") => {
-                use document::tables::Layer;
-                let raw_rest = if cmd.starts_with("LAYER ") {
-                    cmd.trim_start_matches("LAYER ").trim()
-                } else if cmd.starts_with("LA ") {
-                    cmd.trim_start_matches("LA ").trim()
-                } else {
-                    ""
-                };
-                let parts: Vec<&str> = raw_rest.split_whitespace().collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "LIST" | "?" => {
-                        let info: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .layers
-                            .iter()
-                            .map(|l| {
-                                let state = if l.flags.frozen {
-                                    "frozen"
-                                } else if l.flags.off {
-                                    "off"
-                                } else if l.flags.locked {
-                                    "locked"
-                                } else {
-                                    "on"
-                                };
-                                format!("{}({})", l.name, state)
-                            })
-                            .collect();
-                        self.command_line
-                            .push_output(crate::tf!("Layers: {}", info.join(", ")).as_ref());
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: LAYER NEW <name>").as_ref());
-                        } else if self.tabs[i].scene.session.document.layers.contains(&name) {
-                            self.command_line.push_error(
-                                crate::tf!("LAYER: '{}' already exists.", name).as_ref(),
-                            );
-                        } else {
-                            // The snapshot records the state before the
-                            // change, so every option takes it first.
-                            self.push_undo_snapshot(i, "LAYER NEW");
-                            let mut layer = Layer::new(&name);
-                            // Allocate a unique handle so the layer survives a
-                            // DWG save (handle-based format; issue #67).
-                            layer.handle = self.tabs[i].scene.session.document.allocate_handle();
-                            let _ = self.tabs[i].scene.session.document.layers.add(layer);
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::tf!("LAYER: '{}' created.", name).as_ref());
-                        }
-                    }
-                    "ON" => {
-                        self.push_undo_snapshot(i, "LAYER ON");
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.off = false;
-                                l.flags.frozen = false;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers turned on.").as_ref());
-                    }
-                    "OFF" => {
-                        self.push_undo_snapshot(i, "LAYER OFF");
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.off = true;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers turned off.").as_ref());
-                    }
-                    "FREEZE" | "FR" => {
-                        self.push_undo_snapshot(i, "LAYER FREEZE");
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.frozen = true;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers frozen.").as_ref());
-                    }
-                    "THAW" | "TH" => {
-                        self.push_undo_snapshot(i, "LAYER THAW");
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.frozen = false;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers thawed.").as_ref());
-                    }
-                    "LOCK" | "LO" => {
-                        self.push_undo_snapshot(i, "LAYER LOCK");
-                        let names: Vec<String> =
-                            parts[1..].iter().map(|name| (*name).to_string()).collect();
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.locked = true;
-                            }
-                        }
-                        self.tabs[i].scene.invalidate_layer_dependencies(&names);
-                        self.tabs[i].dirty = true;
-                        self.refresh_properties();
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers locked.").as_ref());
-                    }
-                    "UNLOCK" | "UL" => {
-                        self.push_undo_snapshot(i, "LAYER UNLOCK");
-                        let names: Vec<String> =
-                            parts[1..].iter().map(|name| (*name).to_string()).collect();
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.locked = false;
-                            }
-                        }
-                        self.tabs[i].scene.invalidate_layer_dependencies(&names);
-                        self.tabs[i].dirty = true;
-                        self.refresh_properties();
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers unlocked.").as_ref());
-                    }
-                    "COLOR" | "C" => {
-                        use document::types::Color;
-                        // LAYER COLOR <name> <colour>  |  LAYER COLOR <colour> <name>
-                        // The colour is an ACI index or one of the names the
-                        // layer manager offers (RED, BYLAYER, ...), the same
-                        // values `-LAYER COLOR` takes.
-                        let first = parts.get(1).map(|s| s.trim()).unwrap_or("");
-                        let second = parts.get(2).map(|s| s.trim()).unwrap_or("");
-                        let exists = |name: &str| {
-                            self.tabs[i].scene.session.document.layers.contains(name)
-                        };
-                        let parsed = if !first.is_empty() && exists(first) {
-                            crate::ui::window::attman_dialog::parse_color(second)
-                                .map(|color| (first.to_string(), color))
-                        } else {
-                            crate::ui::window::attman_dialog::parse_color(first)
-                                .filter(|_| !second.is_empty() && exists(second))
-                                .map(|color| (second.to_string(), color))
-                        };
-                        let Some((layer_name, color)) = parsed else {
-                            self.command_line.push_error(
-                                crate::t!("Usage: LAYER COLOR <name> <color>").as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        self.push_undo_snapshot(i, "LAYER COLOR");
-                        let Some(layer) =
-                            self.tabs[i].scene.session.document.layers.get_mut(&layer_name)
-                        else {
-                            self.command_line.push_error(
-                                crate::tf!("LAYER: '{}' not found.", layer_name).as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        layer.color = color;
-                        layer.color_name = None;
-                        layer.book_name = None;
-                        self.tabs[i].dirty = true;
-                        // By-layer colour is baked into every wire on this
-                        // layer. The dependency index maps block children back
-                        // to their top-level INSERTs, so unrelated entities
-                        // stay warm.
-                        self.tabs[i]
-                            .scene
-                            .invalidate_layer_dependencies(std::slice::from_ref(&layer_name));
-                        let shown = match color {
-                            Color::Index(idx) => crate::tf!("ACI {idx}"),
-                            Color::ByLayer => crate::tf!("ByLayer"),
-                            Color::ByBlock => crate::tf!("ByBlock"),
-                            Color::None => crate::tf!("None"),
-                            Color::Rgb { r, g, b } => crate::tf!("RGB {r},{g},{b}"),
-                        };
-                        self.command_line.push_output(
-                            crate::tf!("LAYER: '{}' color set to {}.", layer_name, shown).as_ref(),
-                        );
-                    }
-                    "SET" | "S" | "CURRENT" => {
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        if self.tabs[i].scene.session.document.layers.contains(&name) {
-                            self.tabs[i].layers.current_layer = name.clone();
-                            self.command_line.push_output(
-                                crate::tf!("LAYER: current layer set to '{}'.", name).as_ref(),
-                            );
-                        } else {
-                            self.command_line
-                                .push_error(crate::tf!("LAYER: '{}' not found.", name).as_ref());
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!("Usage: LAYER LIST | NEW <name> | ON/OFF/FREEZE/THAW/LOCK/UNLOCK <name> | COLOR <name> <color> | SET <name>").as_ref()
-                        );
-                    }
-                }
-            }
 
             // Bare UCS → interactive front-end (option then value as steps), so
             // `UCS Z 90` is typable in the command line and works headlessly.
@@ -703,45 +495,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── Named Views (VIEW command) ────────────────────────────────
-            // PLAN — plan view of a UCS (#326). Shows its options right on
-            // activation instead of flipping the view like a cube click; the
-            // view only changes once an option (or the Current default) runs.
-            // ── Sketch mode ──────────────────────────────────────────────
-            // Fusion's sketch loop, assembled from pieces that already exist:
-            // a UCS for the plane, PLAN for the square-on view, the snapper
-            // for the drafting aids. A sketch is a mode, not a document
-            // object, so what it produces is ordinary model-space geometry
-            // and the file stays a DWG every other program can still open.
-            cmd if cmd == "CREATESKETCH" || cmd.starts_with("CREATESKETCH ") => {
-                if self.tabs[i].sketch_session.is_some() {
-                    self.command_line.push_error(
-                        crate::t!("A sketch is already open — FINISHSKETCH closes it.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let arg = cmd["CREATESKETCH".len()..].trim().to_uppercase();
-                // The three origin planes. Without them the first sketch in
-                // an empty drawing would have no face to land on.
-                let origin_plane = match arg.as_str() {
-                    "XY" => Some(glam::DVec3::Z),
-                    "XZ" => Some(glam::DVec3::NEG_Y),
-                    "YZ" => Some(glam::DVec3::X),
-                    _ => None,
-                };
-                if let Some(normal) = origin_plane {
-                    self.tabs[i].active_ucs =
-                        super::super::helpers::ucs_from_normal(glam::DVec3::ZERO, normal);
-                    self.commit_active_ucs_change(i, "CREATESKETCH");
-                } else if !arg.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("Usage: CREATESKETCH [XY|XZ|YZ]; bare uses the current UCS.")
-                            .as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                self.open_sketch(i);
-            }
             "PLAN" => {
                 use crate::command::KeywordCommand;
                 let c = KeywordCommand::new(
@@ -778,395 +531,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            // ── DimStyle management ───────────────────────────────────────
-            // TABLESTYLE — Table Style Manager.
-            cmd if cmd == "TABLESTYLE" || cmd == "TS" || cmd.starts_with("TABLESTYLE ") => {
-                use document::objects::{ObjectType, TableStyle};
-                let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-                let parts: Vec<&str> = raw_rest.split_whitespace().collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::TableStyle(TableStyleMsg::DialogOpen)));
-                    }
-                    "LIST" | "?" => {
-                        let doc = &self.tabs[i].scene.session.document;
-                        let styles: Vec<String> = doc
-                            .objects
-                            .values()
-                            .filter_map(|o| {
-                                if let ObjectType::TableStyle(s) = o {
-                                    Some(s)
-                                } else {
-                                    None
-                                }
-                            })
-                            .map(|s| {
-                                crate::tf!(
-                                    "{}  (h_margin:{:.2} v_margin:{:.2})",
-                                    s.name,
-                                    s.horizontal_margin,
-                                    s.vertical_margin
-                                )
-                                .into_owned()
-                            })
-                            .collect();
-                        if styles.is_empty() {
-                            self.command_line
-                                .push_output(crate::t!("No table styles.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("TableStyles:\n  {}", styles.join("\n  ")).as_ref(),
-                            );
-                        }
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: TABLESTYLE NEW <name>").as_ref());
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let exists = doc.objects.values().any(|o| {
-                                matches!(o, ObjectType::TableStyle(s) if s.name.eq_ignore_ascii_case(&name))
-                            });
-                            if exists {
-                                self.command_line.push_error(
-                                    crate::tf!("TABLESTYLE: '{}' already exists.", name).as_ref(),
-                                );
-                            } else {
-                                self.push_undo_snapshot(i, "TABLESTYLE NEW");
-                                let mut style = TableStyle::standard();
-                                style.name = name.clone();
-                                let nh = document::Handle::new(
-                                    self.tabs[i].scene.session.document.next_handle(),
-                                );
-                                style.handle = nh;
-                                self.tabs[i]
-                                    .scene
-                                    .session.document
-                                    .objects
-                                    .insert(nh, ObjectType::TableStyle(style));
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("TABLESTYLE: '{}' created.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "SET" | "S" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line.push_error(
-                                crate::t!(
-                                    "Usage: TABLESTYLE SET <name> [<property> <value>]"
-                                )
-                                .as_ref(),
-                            );
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let handle = doc.objects.iter().find_map(|(handle, object)| {
-                                match object {
-                                    ObjectType::TableStyle(s)
-                                        if s.name.eq_ignore_ascii_case(&name) =>
-                                    {
-                                        Some(*handle)
-                                    }
-                                    _ => None,
-                                }
-                            });
-                            let Some(handle) = handle else {
-                                self.command_line.push_error(
-                                    crate::tf!("TABLESTYLE: no table style named '{name}'.")
-                                        .as_ref(),
-                                );
-                                return Some(Task::none());
-                            };
-                            if parts.len() < 4 {
-                                self.push_undo_snapshot(i, "TABLESTYLE SET");
-                                let doc = &mut self.tabs[i].scene.session.document;
-                                let style_name = match doc.objects.get(&handle) {
-                                    Some(ObjectType::TableStyle(s)) => s.name.clone(),
-                                    _ => name.clone(),
-                                };
-                                doc.header.current_table_style_name = style_name.clone();
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("Table style set to '{style_name}'.").as_ref(),
-                                );
-                                return Some(Task::none());
-                            }
-                            // `SET <name> <property> <value>` authors the
-                            // style itself: margins, text, row visibility and
-                            // the annotative flag, the properties the style
-                            // manager edits.
-                            enum Change {
-                                HorizontalMargin(f64),
-                                VerticalMargin(f64),
-                                BothMargins(f64),
-                                TextHeight(f64),
-                                TextStyle(String, Option<document::Handle>),
-                                Title(bool),
-                                Header(bool),
-                                Annotative(bool),
-                            }
-                            let property = parts[2].to_ascii_lowercase().replace(['_', '-'], "");
-                            let value = parts[3];
-                            let number = |minimum: f64| {
-                                value
-                                    .parse::<f64>()
-                                    .ok()
-                                    .filter(|v| v.is_finite() && *v >= minimum)
-                            };
-                            let flag = |value: &str| {
-                                match value.to_ascii_uppercase().as_str() {
-                                    "1" | "YES" | "TRUE" | "ON" => Some(true),
-                                    "0" | "NO" | "FALSE" | "OFF" => Some(false),
-                                    _ => None,
-                                }
-                            };
-                            let change = match property.as_str() {
-                                "hmargin" | "horizontalmargin" => {
-                                    number(0.0).map(Change::HorizontalMargin)
-                                }
-                                "vmargin" | "verticalmargin" => {
-                                    number(0.0).map(Change::VerticalMargin)
-                                }
-                                "margin" | "cellmargin" => number(0.0).map(Change::BothMargins),
-                                "textheight" | "height" => number(0.0).map(Change::TextHeight),
-                                "textstyle" | "style" => {
-                                    self.tabs[i].scene.session.document.text_styles.get(value).map(
-                                        |text_style| {
-                                            Change::TextStyle(
-                                                text_style.name.clone(),
-                                                Some(text_style.handle),
-                                            )
-                                        },
-                                    )
-                                }
-                                "title" | "titlerow" => flag(value).map(Change::Title),
-                                "header" | "headerrow" => flag(value).map(Change::Header),
-                                "annotative" => flag(value).map(Change::Annotative),
-                                _ => {
-                                    self.command_line.push_error(
-                                        crate::tf!(
-                                            "TABLESTYLE: unknown property '{property}'. Try: hmargin vmargin margin textheight textstyle title header annotative"
-                                        )
-                                        .as_ref(),
-                                    );
-                                    return Some(Task::none());
-                                }
-                            };
-                            let Some(change) = change else {
-                                self.command_line.push_error(
-                                    crate::tf!(
-                                        "TABLESTYLE: '{value}' is not a valid value for {property}."
-                                    )
-                                    .as_ref(),
-                                );
-                                return Some(Task::none());
-                            };
-                            self.push_undo_snapshot(i, "TABLESTYLE SET");
-                            let doc = &mut self.tabs[i].scene.session.document;
-                            let Some(ObjectType::TableStyle(style)) = doc.objects.get_mut(&handle)
-                            else {
-                                return Some(Task::none());
-                            };
-                            let summary = match change {
-                                Change::HorizontalMargin(margin) => {
-                                    style.horizontal_margin = margin;
-                                    crate::tf!("horizontal margin = {margin:.3}")
-                                }
-                                Change::VerticalMargin(margin) => {
-                                    style.vertical_margin = margin;
-                                    crate::tf!("vertical margin = {margin:.3}")
-                                }
-                                Change::BothMargins(margin) => {
-                                    style.set_margins(margin);
-                                    crate::tf!("cell margin = {margin:.3}")
-                                }
-                                Change::TextHeight(height) => {
-                                    style.set_all_text_heights(height);
-                                    crate::tf!("text height = {height:.3}")
-                                }
-                                Change::TextStyle(text_style, text_handle) => {
-                                    style.set_all_text_styles(&text_style, text_handle);
-                                    crate::tf!("text style = {text_style}")
-                                }
-                                Change::Title(visible) => {
-                                    style.set_title_visible(visible);
-                                    crate::tf!("title row = {}", if visible { "shown" } else { "hidden" })
-                                }
-                                Change::Header(visible) => {
-                                    style.set_header_visible(visible);
-                                    crate::tf!("header row = {}", if visible { "shown" } else { "hidden" })
-                                }
-                                Change::Annotative(annotative) => {
-                                    style.annotative = annotative;
-                                    crate::tf!("annotative = {}", u8::from(annotative))
-                                }
-                            };
-                            self.tabs[i]
-                                .scene
-                                .invalidate_object_style_dependencies(&[handle]);
-                            self.tabs[i].dirty = true;
-                            self.command_line.push_output(
-                                crate::tf!("TABLESTYLE: '{name}': {summary}.").as_ref(),
-                            );
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("Usage: TABLESTYLE [LIST|NEW <name>|SET <name>]").as_ref(),
-                        );
-                    }
-                }
-            }
-
-            // MLSTYLE — Multiline Style Manager.
-            // Usage:
-            //   MLSTYLE                — open dialog
-            //   MLSTYLE LIST / ?       — list all multiline styles
-            //   MLSTYLE NEW <name>     — create a new style
-            //   MLSTYLE SET <name>     — set current multiline style
-            //   MLSTYLE DEL <name>     — delete a style (not Standard)
-            cmd if cmd == "MLSTYLE" || cmd.starts_with("MLSTYLE ") => {
-                use document::objects::{MLineStyle, ObjectType};
-                let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-                let parts: Vec<&str> = raw_rest.split_whitespace().collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::Ml(MlMsg::StyleDialogOpen)));
-                    }
-                    "LIST" | "?" => {
-                        let doc = &self.tabs[i].scene.session.document;
-                        let current = &doc.header.multiline_style;
-                        let styles: Vec<String> = doc
-                            .objects
-                            .values()
-                            .filter_map(|o| {
-                                if let ObjectType::MLineStyle(s) = o {
-                                    Some(s)
-                                } else {
-                                    None
-                                }
-                            })
-                            .map(|s| {
-                                let cur = if &s.name == current { " (current)" } else { "" };
-                                format!("{}  [{}]{}", s.name, s.elements.len(), cur)
-                            })
-                            .collect();
-                        if styles.is_empty() {
-                            self.command_line
-                                .push_output(crate::t!("No multiline styles.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("MLineStyles:\n  {}", styles.join("\n  ")).as_ref(),
-                            );
-                        }
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: MLSTYLE NEW <name>").as_ref());
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let exists = doc.objects.values().any(|o| {
-                                matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
-                            });
-                            if exists {
-                                self.command_line.push_error(
-                                    crate::tf!("MLSTYLE: '{}' already exists.", name).as_ref(),
-                                );
-                            } else {
-                                self.push_undo_snapshot(i, "MLSTYLE NEW");
-                                let mut style = MLineStyle::standard();
-                                style.name = name.clone();
-                                let nh = document::Handle::new(
-                                    self.tabs[i].scene.session.document.next_handle(),
-                                );
-                                style.handle = nh;
-                                self.tabs[i]
-                                    .scene
-                                    .session.document
-                                    .objects
-                                    .insert(nh, ObjectType::MLineStyle(style));
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("MLSTYLE: '{}' created.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "SET" | "S" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: MLSTYLE SET <name>").as_ref());
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let exists = doc.objects.values().any(|o| {
-                                matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
-                            });
-                            if exists {
-                                self.push_undo_snapshot(i, "MLSTYLE SET");
-                                self.tabs[i].scene.session.document.header.multiline_style = name.clone();
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("MLSTYLE: current style set to '{}'.", name)
-                                        .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("MLSTYLE: '{}' not found.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "DEL" | "DELETE" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() || name.eq_ignore_ascii_case("Standard") {
-                            self.command_line.push_error(
-                                crate::t!("Cannot delete the Standard style.").as_ref(),
-                            );
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let handle = doc.objects.iter().find_map(|(&h, o)| {
-                                if let ObjectType::MLineStyle(s) = o {
-                                    if s.name.eq_ignore_ascii_case(&name) {
-                                        Some(h)
-                                    } else {
-                                        None
-                                    }
-                                } else {
-                                    None
-                                }
-                            });
-                            if let Some(h) = handle {
-                                self.push_undo_snapshot(i, "MLSTYLE DEL");
-                                self.tabs[i].scene.session.document.objects.remove(&h);
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("MLSTYLE: '{}' deleted.", name).as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("MLSTYLE: '{}' not found.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("Usage: MLSTYLE [LIST|NEW <name>|SET <name>|DEL <name>]")
-                                .as_ref(),
-                        );
-                    }
-                }
             }
 
             cmd if cmd == "DIMSTYLE"
@@ -2455,6 +1819,697 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "VIEW ",
     start: start_view_args,
+});
+
+/// ── LAYER management ─────────────────────────────────────────
+fn start_layer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::tables::Layer;
+    let raw_rest = if cmd.starts_with("LAYER ") {
+        cmd.trim_start_matches("LAYER ").trim()
+    } else if cmd.starts_with("LA ") {
+        cmd.trim_start_matches("LA ").trim()
+    } else {
+        ""
+    };
+    let parts: Vec<&str> = raw_rest.split_whitespace().collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "LIST" | "?" => {
+            let info: Vec<String> = app.tabs[i]
+                .scene
+                .session.document
+                .layers
+                .iter()
+                .map(|l| {
+                    let state = if l.flags.frozen {
+                        "frozen"
+                    } else if l.flags.off {
+                        "off"
+                    } else if l.flags.locked {
+                        "locked"
+                    } else {
+                        "on"
+                    };
+                    format!("{}({})", l.name, state)
+                })
+                .collect();
+            app.command_line
+                .push_output(crate::tf!("Layers: {}", info.join(", ")).as_ref());
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: LAYER NEW <name>").as_ref());
+            } else if app.tabs[i].scene.session.document.layers.contains(&name) {
+                app.command_line.push_error(
+                    crate::tf!("LAYER: '{}' already exists.", name).as_ref(),
+                );
+            } else {
+                // The snapshot records the state before the
+                // change, so every option takes it first.
+                app.push_undo_snapshot(i, "LAYER NEW");
+                let mut layer = Layer::new(&name);
+                // Allocate a unique handle so the layer survives a
+                // DWG save (handle-based format; issue #67).
+                layer.handle = app.tabs[i].scene.session.document.allocate_handle();
+                let _ = app.tabs[i].scene.session.document.layers.add(layer);
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::tf!("LAYER: '{}' created.", name).as_ref());
+            }
+        }
+        "ON" => {
+            app.push_undo_snapshot(i, "LAYER ON");
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.off = false;
+                    l.flags.frozen = false;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::t!("LAYER: layers turned on.").as_ref());
+        }
+        "OFF" => {
+            app.push_undo_snapshot(i, "LAYER OFF");
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.off = true;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::t!("LAYER: layers turned off.").as_ref());
+        }
+        "FREEZE" | "FR" => {
+            app.push_undo_snapshot(i, "LAYER FREEZE");
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.frozen = true;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::t!("LAYER: layers frozen.").as_ref());
+        }
+        "THAW" | "TH" => {
+            app.push_undo_snapshot(i, "LAYER THAW");
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.frozen = false;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::t!("LAYER: layers thawed.").as_ref());
+        }
+        "LOCK" | "LO" => {
+            app.push_undo_snapshot(i, "LAYER LOCK");
+            let names: Vec<String> =
+                parts[1..].iter().map(|name| (*name).to_string()).collect();
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.locked = true;
+                }
+            }
+            app.tabs[i].scene.invalidate_layer_dependencies(&names);
+            app.tabs[i].dirty = true;
+            app.refresh_properties();
+            app.command_line
+                .push_output(crate::t!("LAYER: layers locked.").as_ref());
+        }
+        "UNLOCK" | "UL" => {
+            app.push_undo_snapshot(i, "LAYER UNLOCK");
+            let names: Vec<String> =
+                parts[1..].iter().map(|name| (*name).to_string()).collect();
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.locked = false;
+                }
+            }
+            app.tabs[i].scene.invalidate_layer_dependencies(&names);
+            app.tabs[i].dirty = true;
+            app.refresh_properties();
+            app.command_line
+                .push_output(crate::t!("LAYER: layers unlocked.").as_ref());
+        }
+        "COLOR" | "C" => {
+            use document::types::Color;
+            // LAYER COLOR <name> <colour>  |  LAYER COLOR <colour> <name>
+            // The colour is an ACI index or one of the names the
+            // layer manager offers (RED, BYLAYER, ...), the same
+            // values `-LAYER COLOR` takes.
+            let first = parts.get(1).map(|s| s.trim()).unwrap_or("");
+            let second = parts.get(2).map(|s| s.trim()).unwrap_or("");
+            let exists = |name: &str| {
+                app.tabs[i].scene.session.document.layers.contains(name)
+            };
+            let parsed = if !first.is_empty() && exists(first) {
+                crate::ui::window::attman_dialog::parse_color(second)
+                    .map(|color| (first.to_string(), color))
+            } else {
+                crate::ui::window::attman_dialog::parse_color(first)
+                    .filter(|_| !second.is_empty() && exists(second))
+                    .map(|color| (second.to_string(), color))
+            };
+            let Some((layer_name, color)) = parsed else {
+                app.command_line.push_error(
+                    crate::t!("Usage: LAYER COLOR <name> <color>").as_ref(),
+                );
+                return Some(Task::none());
+            };
+            app.push_undo_snapshot(i, "LAYER COLOR");
+            let Some(layer) =
+                app.tabs[i].scene.session.document.layers.get_mut(&layer_name)
+            else {
+                app.command_line.push_error(
+                    crate::tf!("LAYER: '{}' not found.", layer_name).as_ref(),
+                );
+                return Some(Task::none());
+            };
+            layer.color = color;
+            layer.color_name = None;
+            layer.book_name = None;
+            app.tabs[i].dirty = true;
+            // By-layer colour is baked into every wire on this
+            // layer. The dependency index maps block children back
+            // to their top-level INSERTs, so unrelated entities
+            // stay warm.
+            app.tabs[i]
+                .scene
+                .invalidate_layer_dependencies(std::slice::from_ref(&layer_name));
+            let shown = match color {
+                Color::Index(idx) => crate::tf!("ACI {idx}"),
+                Color::ByLayer => crate::tf!("ByLayer"),
+                Color::ByBlock => crate::tf!("ByBlock"),
+                Color::None => crate::tf!("None"),
+                Color::Rgb { r, g, b } => crate::tf!("RGB {r},{g},{b}"),
+            };
+            app.command_line.push_output(
+                crate::tf!("LAYER: '{}' color set to {}.", layer_name, shown).as_ref(),
+            );
+        }
+        "SET" | "S" | "CURRENT" => {
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            if app.tabs[i].scene.session.document.layers.contains(&name) {
+                app.tabs[i].layers.current_layer = name.clone();
+                app.command_line.push_output(
+                    crate::tf!("LAYER: current layer set to '{}'.", name).as_ref(),
+                );
+            } else {
+                app.command_line
+                    .push_error(crate::tf!("LAYER: '{}' not found.", name).as_ref());
+            }
+        }
+        _ => {
+            app.command_line.push_info(
+                crate::t!("Usage: LAYER LIST | NEW <name> | ON/OFF/FREEZE/THAW/LOCK/UNLOCK <name> | COLOR <name> <color> | SET <name>").as_ref()
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYER"],
+    start: start_layer_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYER ",
+    start: start_layer_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LA ",
+    start: start_layer_args,
+});
+
+/// ── Named Views (VIEW command) ────────────────────────────────
+/// PLAN — plan view of a UCS (#326). Shows its options right on
+/// activation instead of flipping the view like a cube click; the
+/// view only changes once an option (or the Current default) runs.
+/// ── Sketch mode ──────────────────────────────────────────────
+/// Fusion's sketch loop, assembled from pieces that already exist:
+/// a UCS for the plane, PLAN for the square-on view, the snapper
+/// for the drafting aids. A sketch is a mode, not a document
+/// object, so what it produces is ordinary model-space geometry
+/// and the file stays a DWG every other program can still open.
+fn start_createsketch_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.tabs[i].sketch_session.is_some() {
+        app.command_line.push_error(
+            crate::t!("A sketch is already open — FINISHSKETCH closes it.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let arg = cmd["CREATESKETCH".len()..].trim().to_uppercase();
+    // The three origin planes. Without them the first sketch in
+    // an empty drawing would have no face to land on.
+    let origin_plane = match arg.as_str() {
+        "XY" => Some(glam::DVec3::Z),
+        "XZ" => Some(glam::DVec3::NEG_Y),
+        "YZ" => Some(glam::DVec3::X),
+        _ => None,
+    };
+    if let Some(normal) = origin_plane {
+        app.tabs[i].active_ucs =
+            super::super::helpers::ucs_from_normal(glam::DVec3::ZERO, normal);
+        app.commit_active_ucs_change(i, "CREATESKETCH");
+    } else if !arg.is_empty() {
+        app.command_line.push_error(
+            crate::t!("Usage: CREATESKETCH [XY|XZ|YZ]; bare uses the current UCS.")
+                .as_ref(),
+        );
+        return Some(Task::none());
+    }
+    app.open_sketch(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATESKETCH"],
+    start: start_createsketch_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CREATESKETCH ",
+    start: start_createsketch_args,
+});
+
+/// ── DimStyle management ───────────────────────────────────────
+/// TABLESTYLE — Table Style Manager.
+fn start_tablestyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::objects::{ObjectType, TableStyle};
+    let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+    let parts: Vec<&str> = raw_rest.split_whitespace().collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "DIALOG" | "UI" => {
+            return Some(Task::done(Message::TableStyle(TableStyleMsg::DialogOpen)));
+        }
+        "LIST" | "?" => {
+            let doc = &app.tabs[i].scene.session.document;
+            let styles: Vec<String> = doc
+                .objects
+                .values()
+                .filter_map(|o| {
+                    if let ObjectType::TableStyle(s) = o {
+                        Some(s)
+                    } else {
+                        None
+                    }
+                })
+                .map(|s| {
+                    crate::tf!(
+                        "{}  (h_margin:{:.2} v_margin:{:.2})",
+                        s.name,
+                        s.horizontal_margin,
+                        s.vertical_margin
+                    )
+                    .into_owned()
+                })
+                .collect();
+            if styles.is_empty() {
+                app.command_line
+                    .push_output(crate::t!("No table styles.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("TableStyles:\n  {}", styles.join("\n  ")).as_ref(),
+                );
+            }
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: TABLESTYLE NEW <name>").as_ref());
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let exists = doc.objects.values().any(|o| {
+                    matches!(o, ObjectType::TableStyle(s) if s.name.eq_ignore_ascii_case(&name))
+                });
+                if exists {
+                    app.command_line.push_error(
+                        crate::tf!("TABLESTYLE: '{}' already exists.", name).as_ref(),
+                    );
+                } else {
+                    app.push_undo_snapshot(i, "TABLESTYLE NEW");
+                    let mut style = TableStyle::standard();
+                    style.name = name.clone();
+                    let nh = document::Handle::new(
+                        app.tabs[i].scene.session.document.next_handle(),
+                    );
+                    style.handle = nh;
+                    app.tabs[i]
+                        .scene
+                        .session.document
+                        .objects
+                        .insert(nh, ObjectType::TableStyle(style));
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("TABLESTYLE: '{}' created.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        "SET" | "S" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line.push_error(
+                    crate::t!(
+                        "Usage: TABLESTYLE SET <name> [<property> <value>]"
+                    )
+                    .as_ref(),
+                );
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let handle = doc.objects.iter().find_map(|(handle, object)| {
+                    match object {
+                        ObjectType::TableStyle(s)
+                            if s.name.eq_ignore_ascii_case(&name) =>
+                        {
+                            Some(*handle)
+                        }
+                        _ => None,
+                    }
+                });
+                let Some(handle) = handle else {
+                    app.command_line.push_error(
+                        crate::tf!("TABLESTYLE: no table style named '{name}'.")
+                            .as_ref(),
+                    );
+                    return Some(Task::none());
+                };
+                if parts.len() < 4 {
+                    app.push_undo_snapshot(i, "TABLESTYLE SET");
+                    let doc = &mut app.tabs[i].scene.session.document;
+                    let style_name = match doc.objects.get(&handle) {
+                        Some(ObjectType::TableStyle(s)) => s.name.clone(),
+                        _ => name.clone(),
+                    };
+                    doc.header.current_table_style_name = style_name.clone();
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("Table style set to '{style_name}'.").as_ref(),
+                    );
+                    return Some(Task::none());
+                }
+                // `SET <name> <property> <value>` authors the
+                // style itself: margins, text, row visibility and
+                // the annotative flag, the properties the style
+                // manager edits.
+                enum Change {
+                    HorizontalMargin(f64),
+                    VerticalMargin(f64),
+                    BothMargins(f64),
+                    TextHeight(f64),
+                    TextStyle(String, Option<document::Handle>),
+                    Title(bool),
+                    Header(bool),
+                    Annotative(bool),
+                }
+                let property = parts[2].to_ascii_lowercase().replace(['_', '-'], "");
+                let value = parts[3];
+                let number = |minimum: f64| {
+                    value
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite() && *v >= minimum)
+                };
+                let flag = |value: &str| {
+                    match value.to_ascii_uppercase().as_str() {
+                        "1" | "YES" | "TRUE" | "ON" => Some(true),
+                        "0" | "NO" | "FALSE" | "OFF" => Some(false),
+                        _ => None,
+                    }
+                };
+                let change = match property.as_str() {
+                    "hmargin" | "horizontalmargin" => {
+                        number(0.0).map(Change::HorizontalMargin)
+                    }
+                    "vmargin" | "verticalmargin" => {
+                        number(0.0).map(Change::VerticalMargin)
+                    }
+                    "margin" | "cellmargin" => number(0.0).map(Change::BothMargins),
+                    "textheight" | "height" => number(0.0).map(Change::TextHeight),
+                    "textstyle" | "style" => {
+                        app.tabs[i].scene.session.document.text_styles.get(value).map(
+                            |text_style| {
+                                Change::TextStyle(
+                                    text_style.name.clone(),
+                                    Some(text_style.handle),
+                                )
+                            },
+                        )
+                    }
+                    "title" | "titlerow" => flag(value).map(Change::Title),
+                    "header" | "headerrow" => flag(value).map(Change::Header),
+                    "annotative" => flag(value).map(Change::Annotative),
+                    _ => {
+                        app.command_line.push_error(
+                            crate::tf!(
+                                "TABLESTYLE: unknown property '{property}'. Try: hmargin vmargin margin textheight textstyle title header annotative"
+                            )
+                            .as_ref(),
+                        );
+                        return Some(Task::none());
+                    }
+                };
+                let Some(change) = change else {
+                    app.command_line.push_error(
+                        crate::tf!(
+                            "TABLESTYLE: '{value}' is not a valid value for {property}."
+                        )
+                        .as_ref(),
+                    );
+                    return Some(Task::none());
+                };
+                app.push_undo_snapshot(i, "TABLESTYLE SET");
+                let doc = &mut app.tabs[i].scene.session.document;
+                let Some(ObjectType::TableStyle(style)) = doc.objects.get_mut(&handle)
+                else {
+                    return Some(Task::none());
+                };
+                let summary = match change {
+                    Change::HorizontalMargin(margin) => {
+                        style.horizontal_margin = margin;
+                        crate::tf!("horizontal margin = {margin:.3}")
+                    }
+                    Change::VerticalMargin(margin) => {
+                        style.vertical_margin = margin;
+                        crate::tf!("vertical margin = {margin:.3}")
+                    }
+                    Change::BothMargins(margin) => {
+                        style.set_margins(margin);
+                        crate::tf!("cell margin = {margin:.3}")
+                    }
+                    Change::TextHeight(height) => {
+                        style.set_all_text_heights(height);
+                        crate::tf!("text height = {height:.3}")
+                    }
+                    Change::TextStyle(text_style, text_handle) => {
+                        style.set_all_text_styles(&text_style, text_handle);
+                        crate::tf!("text style = {text_style}")
+                    }
+                    Change::Title(visible) => {
+                        style.set_title_visible(visible);
+                        crate::tf!("title row = {}", if visible { "shown" } else { "hidden" })
+                    }
+                    Change::Header(visible) => {
+                        style.set_header_visible(visible);
+                        crate::tf!("header row = {}", if visible { "shown" } else { "hidden" })
+                    }
+                    Change::Annotative(annotative) => {
+                        style.annotative = annotative;
+                        crate::tf!("annotative = {}", u8::from(annotative))
+                    }
+                };
+                app.tabs[i]
+                    .scene
+                    .invalidate_object_style_dependencies(&[handle]);
+                app.tabs[i].dirty = true;
+                app.command_line.push_output(
+                    crate::tf!("TABLESTYLE: '{name}': {summary}.").as_ref(),
+                );
+            }
+        }
+        _ => {
+            app.command_line.push_error(
+                crate::t!("Usage: TABLESTYLE [LIST|NEW <name>|SET <name>]").as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TABLESTYLE", "TS"],
+    start: start_tablestyle_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TABLESTYLE ",
+    start: start_tablestyle_args,
+});
+
+/// MLSTYLE — Multiline Style Manager.
+/// Usage:
+/// MLSTYLE                — open dialog
+/// MLSTYLE LIST / ?       — list all multiline styles
+/// MLSTYLE NEW <name>     — create a new style
+/// MLSTYLE SET <name>     — set current multiline style
+/// MLSTYLE DEL <name>     — delete a style (not Standard)
+fn start_mlstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::objects::{MLineStyle, ObjectType};
+    let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+    let parts: Vec<&str> = raw_rest.split_whitespace().collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "DIALOG" | "UI" => {
+            return Some(Task::done(Message::Ml(MlMsg::StyleDialogOpen)));
+        }
+        "LIST" | "?" => {
+            let doc = &app.tabs[i].scene.session.document;
+            let current = &doc.header.multiline_style;
+            let styles: Vec<String> = doc
+                .objects
+                .values()
+                .filter_map(|o| {
+                    if let ObjectType::MLineStyle(s) = o {
+                        Some(s)
+                    } else {
+                        None
+                    }
+                })
+                .map(|s| {
+                    let cur = if &s.name == current { " (current)" } else { "" };
+                    format!("{}  [{}]{}", s.name, s.elements.len(), cur)
+                })
+                .collect();
+            if styles.is_empty() {
+                app.command_line
+                    .push_output(crate::t!("No multiline styles.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("MLineStyles:\n  {}", styles.join("\n  ")).as_ref(),
+                );
+            }
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: MLSTYLE NEW <name>").as_ref());
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let exists = doc.objects.values().any(|o| {
+                    matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
+                });
+                if exists {
+                    app.command_line.push_error(
+                        crate::tf!("MLSTYLE: '{}' already exists.", name).as_ref(),
+                    );
+                } else {
+                    app.push_undo_snapshot(i, "MLSTYLE NEW");
+                    let mut style = MLineStyle::standard();
+                    style.name = name.clone();
+                    let nh = document::Handle::new(
+                        app.tabs[i].scene.session.document.next_handle(),
+                    );
+                    style.handle = nh;
+                    app.tabs[i]
+                        .scene
+                        .session.document
+                        .objects
+                        .insert(nh, ObjectType::MLineStyle(style));
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("MLSTYLE: '{}' created.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        "SET" | "S" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: MLSTYLE SET <name>").as_ref());
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let exists = doc.objects.values().any(|o| {
+                    matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
+                });
+                if exists {
+                    app.push_undo_snapshot(i, "MLSTYLE SET");
+                    app.tabs[i].scene.session.document.header.multiline_style = name.clone();
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("MLSTYLE: current style set to '{}'.", name)
+                            .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("MLSTYLE: '{}' not found.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        "DEL" | "DELETE" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() || name.eq_ignore_ascii_case("Standard") {
+                app.command_line.push_error(
+                    crate::t!("Cannot delete the Standard style.").as_ref(),
+                );
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let handle = doc.objects.iter().find_map(|(&h, o)| {
+                    if let ObjectType::MLineStyle(s) = o {
+                        if s.name.eq_ignore_ascii_case(&name) {
+                            Some(h)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                });
+                if let Some(h) = handle {
+                    app.push_undo_snapshot(i, "MLSTYLE DEL");
+                    app.tabs[i].scene.session.document.objects.remove(&h);
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("MLSTYLE: '{}' deleted.", name).as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("MLSTYLE: '{}' not found.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        _ => {
+            app.command_line.push_error(
+                crate::t!("Usage: MLSTYLE [LIST|NEW <name>|SET <name>|DEL <name>]")
+                    .as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MLSTYLE"],
+    start: start_mlstyle_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "MLSTYLE ",
+    start: start_mlstyle_args,
 });
 
 #[cfg(test)]

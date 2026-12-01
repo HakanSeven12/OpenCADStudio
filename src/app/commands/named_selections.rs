@@ -143,7 +143,9 @@ impl OpenCADStudio {
         for handle in matches {
             let _ = write!(text, " {:X}", handle.value());
         }
-        self.dispatch_command(&text)
+        // Not in Repeat or the recall: the user ran Quick Select or FILTER,
+        // not this line with every handle.
+        self.dispatch_unrecorded(&text)
     }
 
     /// Save a set in one undo step. Returns whether a set was replaced and

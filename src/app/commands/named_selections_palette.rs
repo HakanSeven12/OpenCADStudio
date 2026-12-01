@@ -235,7 +235,8 @@ impl OpenCADStudio {
                 if !self.named_selection_name_is_valid(&new) {
                     return Task::none();
                 }
-                let task = self.dispatch_command(&format!("NAMEDSEL RENAME {old} {new}"));
+                // Not in Repeat or the recall: the user clicked a button.
+                let task = self.dispatch_unrecorded(&format!("NAMEDSEL RENAME {old} {new}"));
                 // Renamed when the new name is a set and the old one is not
                 // (or only the case changed).
                 let scene = &self.tabs[i].scene;
@@ -253,7 +254,8 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 self.named_selections.rename = None;
-                self.dispatch_command(&format!("NAMEDSEL DELETE {name}"))
+                // Not in Repeat or the recall: the user clicked a button.
+                self.dispatch_unrecorded(&format!("NAMEDSEL DELETE {name}"))
             }
             Msg::Scrolled { offset, height } => {
                 self.named_selections.scroll = (offset, height);
@@ -286,6 +288,7 @@ impl OpenCADStudio {
                 self.update_picked_visibility();
                 Task::none()
             }
+            // A command the user could type, so Repeat keeps it, as typed.
             Msg::Unisolate => self.dispatch_command("UNISOLATEOBJECTS"),
             Msg::Hide | Msg::Isolate => {
                 let Some(name) = self.named_selections.picked.clone() else {
@@ -300,6 +303,7 @@ impl OpenCADStudio {
                 } else {
                     "ISOLATEOBJECTS"
                 };
+                // A command the user could type, so Repeat keeps it, as typed.
                 self.dispatch_command(command)
             }
         }
@@ -355,14 +359,17 @@ impl OpenCADStudio {
         let selection = self.tabs[i].scene.selected_handles_in_order();
         if selection.is_empty() {
             // Through the dispatcher, so that the command that runs ends
-            // first, as for a command typed at the command line.
-            return self.dispatch_command(&format!("NAMEDSEL _GATHER {sub} {name}"));
+            // first, as for a command typed at the command line; not in
+            // Repeat or the recall, as the user clicked a button.
+            return self.dispatch_unrecorded(&format!("NAMEDSEL _GATHER {sub} {name}"));
         }
         let mut text = format!("NAMEDSEL {sub} {name}");
         for handle in &selection {
             use std::fmt::Write;
             let _ = write!(text, " {:X}", handle.value());
         }
-        self.dispatch_command(&text)
+        // Not in Repeat or the recall: the user clicked a button, and a line
+        // with every handle is not a command to run again.
+        self.dispatch_unrecorded(&text)
     }
 }

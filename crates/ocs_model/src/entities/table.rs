@@ -7974,13 +7974,6 @@ pub fn entered_value_type(text: &str) -> (i32, i32, String) {
     (data_type, unit_type, picture.to_string())
 }
 
-/// The data type and picture a cell takes when text is typed into it
-/// (measured): a General cell takes the typed value's own (`12` Whole,
-/// `abc` Text); a Currency, Decimal, Percentage or Whole cell without a
-/// picture takes its type's default picture when the value comes with
-/// another unit (`$12` in a Decimal cell shows `%lu6`, `12` in a Currency
-/// cell the currency picture), and keeps its picture otherwise. `None`
-/// leaves the cell's type as it is.
 /// A formula with one colour over its whole text, as the cell editor writes
 /// it when a colour is picked for all of it: `{\C1;=A1*2}`, `\C1;=A1*2` or
 /// the true-colour `\c<rgb>;` form. Returns the formula and the colour; a
@@ -8012,6 +8005,13 @@ pub fn whole_text_formula_color(text: &str) -> Option<(&str, document::types::Co
     Some((formula, color))
 }
 
+/// The data type and picture a cell takes when text is typed into it
+/// (measured): a General cell takes the typed value's own (`12` Whole,
+/// `abc` Text); a Currency, Decimal, Percentage or Whole cell without a
+/// picture takes its type's default picture when the value comes with
+/// another unit (`$12` in a Decimal cell shows `%lu6`, `12` in a Currency
+/// cell the currency picture), and keeps its picture otherwise. `None`
+/// leaves the cell's type as it is.
 pub fn typed_entry_type(
     table: &Table,
     row: usize,

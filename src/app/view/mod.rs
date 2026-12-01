@@ -318,7 +318,8 @@ mod viewcube;
 use controls::{dyn_component_value, viewport_controls, VP_INSET};
 use overlay::{
     mtext_editor_overlay, position_canvas_overlay, position_canvas_overlay_near_cursor,
-    qselect_overlay, text_inline_overlay, viewport_context_menu_overlay, viewport_quad_overlay,
+    qselect_tool_content, qselect_tool_title, text_inline_overlay, viewport_context_menu_overlay,
+    viewport_quad_overlay,
 };
 use viewcube::{viewcube_nav_controls, viewcube_ucs_picker, UCS_PICKER_W};
 use crate::ui::window::shortcuts::ShortcutMsg;
@@ -4183,18 +4184,6 @@ bg={bg_ms:.1}ms n={view_count}"
             iced::widget::Space::new().width(0).height(0).into()
         };
 
-        let filter_layer: Element<'_, Message> = match &self.dialogs.filter_dialog {
-            Some(state) => self.filter_overlay(state),
-            None => iced::widget::Space::new().width(0).height(0).into(),
-        };
-        let layer_import_layer: Element<'_, Message> = match &self.layer_manager.layer_import {
-            Some(state) => self.layer_import_overlay(state),
-            None => iced::widget::Space::new().width(0).height(0).into(),
-        };
-        let qselect_layer: Element<'_, Message> = self
-            .qselect_dialog()
-            .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into());
-
         let open_progress_layer: Element<'_, Message> = if let Some(p) = self
             .file_jobs.opening
             .as_ref()
@@ -4271,9 +4260,6 @@ bg={bg_ms:.1}ms n={view_count}"
             dropdown_layer,
             search_layer,
             ribbon_menu_layer,
-            qselect_layer,
-            filter_layer,
-            layer_import_layer,
             snap_override_layer,
             open_progress_layer,
             keytip_layer,
@@ -6961,14 +6947,15 @@ pub fn set_keypad_decimal_point(on: bool) {
 }
 
 impl OpenCADStudio {
-    /// The Quick Select dialog, when it is open.
+    /// The Quick Select dialog's content, when it is open (tests render it
+    /// headless; the app shows it in its tool window).
+    #[cfg(test)]
     pub(in crate::app) fn qselect_dialog(&self) -> Option<Element<'_, Message>> {
         let state = self.dialogs.qselect.as_ref()?;
-        Some(qselect_overlay(
+        Some(qselect_tool_content(
             state,
             self.transparent_select.as_deref(),
             self.set_target_row(state.target, state.result, &state.set_name),
-            self.modal_frame.modal_offset,
             self.modal_frame.modal_resize,
         ))
     }

@@ -308,6 +308,20 @@ impl OpenCADStudio {
         if self.active_modal == Some(IfcPlan) {
             self.dialogs.import_dialogs.ifc_plan = None;
         }
+        // The floating FILTER, Quick Select and Import layers windows close
+        // with their drawing (their ✕ and Esc go through their own Cancel).
+        if self.active_modal == Some(Filter) && self.dialogs.filter_dialog.take().is_some() {
+            self.filter_refresh_live();
+        }
+        if self.active_modal == Some(QuickSelect) {
+            self.qselect_clear_preview();
+            if let Some(state) = self.dialogs.qselect.take() {
+                self.dialogs.qselect_settings = Some((&state).into());
+            }
+        }
+        if self.active_modal == Some(LayerImport) {
+            self.layer_manager.layer_import = None;
+        }
         if self.active_modal == Some(BlockEditorSettings) {
             self.block_dialogs.block_editor_settings = None;
         }

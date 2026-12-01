@@ -87,7 +87,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `page_setup_set` gained `roll_width` and `roll_margin` for roll media auto-fit.
 /// `compare_captures` joined `ocs_read` for stateless visual diffing of cached captures.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "8b39f8edc6b7ed09e668d5890ec5af27452f645cccd3fb4a546db1b019e99c63";
+const TOOL_SCHEMA_DIGEST: &str = "547314e3898cb5016519f4cfc2156ea102753156f0466f4150ad5c43cda068a5";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

@@ -341,6 +341,10 @@ impl CadCommand for AreaCommand {
         self.objects_gathering
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.selected_entities = entities;
         self.selection_preview = self.selection_measurement().map(|(value, _)| value);

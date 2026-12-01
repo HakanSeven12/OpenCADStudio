@@ -145,6 +145,10 @@ impl CadCommand for SubtractCommand {
         !matches!(self.step, SubtractStep::ConvertMeshes)
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.selected_has_mesh = entities.iter().any(|entity| {
             matches!(

@@ -10,8 +10,8 @@ enum GeometryReplay {
 impl GeometryReplay {
     fn changes(self, delta: &GeometryDelta) -> impl Iterator<Item = (Handle, ChangeKind)> + '_ {
         let handles = match self {
-            Self::Spatial if delta.layer_visibility_only => Some(&[][..]),
-            Self::Interaction => delta.layer_hide_block_users.as_deref(),
+            Self::Spatial if delta.visibility_only => Some(&[][..]),
+            Self::Interaction => delta.hide_pick_replacements.as_deref(),
             _ => None,
         };
         let changes = if handles.is_some() {
@@ -59,8 +59,8 @@ impl Scene {
             changes,
             removed_categories,
             full,
-            layer_visibility_only: false,
-            layer_hide_block_users: None,
+            visibility_only: false,
+            hide_pick_replacements: None,
         });
         while ring.len() > GEOMETRY_JOURNAL_CAP {
             if let Some(ev) = ring.pop_front() {
@@ -92,23 +92,30 @@ impl Scene {
         self.replay_changes_since(last_epoch, GeometryReplay::Interaction)
     }
 
-    pub(super) fn layer_visibility_changes_only_since(&self, last_epoch: u64) -> bool {
+    pub(super) fn visibility_changes_only_since(&self, last_epoch: u64) -> bool {
         last_epoch >= self.tessellation.geometry_journal_floor.get()
             && self.tessellation.geometry_deltas
                 .borrow()
                 .iter()
                 .filter(|delta| delta.epoch > last_epoch)
-                .all(|delta| !delta.full && delta.layer_visibility_only)
+                .all(|delta| !delta.full && delta.visibility_only)
     }
 
-    pub(super) fn direct_layer_hides_only_since(&self, last_epoch: u64) -> bool {
+    pub(super) fn view_masks_only_since(&self, last_epoch: u64) -> bool {
+        last_epoch >= self.tessellation.geometry_journal_floor.get()
+            && self.tessellation.geometry_deltas.borrow().iter()
+                .filter(|delta| delta.epoch > last_epoch)
+                .all(|delta| !delta.full && delta.visibility_only && delta.changes.is_empty())
+    }
+
+    pub(super) fn direct_visibility_hides_only_since(&self, last_epoch: u64) -> bool {
         last_epoch >= self.tessellation.geometry_journal_floor.get()
             && self.tessellation.geometry_deltas
                 .borrow()
                 .iter()
                 .filter(|delta| delta.epoch > last_epoch)
                 .all(|delta| {
-                    delta.layer_hide_block_users.as_ref().is_some_and(Vec::is_empty)
+                    delta.hide_pick_replacements.as_ref().is_some_and(Vec::is_empty)
                 })
     }
 
@@ -125,7 +132,7 @@ impl Scene {
         let mut state: HashMap<Handle, ChangeKind> = HashMap::default();
         let mut deltas = ring.iter().filter(|d| d.epoch > last_epoch).peekable();
         if let Some(d) = deltas.peek() {
-            if d.layer_visibility_only && !d.full && d.epoch == self.epochs.geometry_epoch {
+            if d.visibility_only && !d.full && d.epoch == self.epochs.geometry_epoch {
                 // Visibility records already contain unique handles.
                 return Some(mode.changes(d).collect());
             }

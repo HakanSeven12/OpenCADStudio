@@ -435,20 +435,34 @@ impl Scene {
         let context = std::cell::OnceCell::new();
         let wires = handles
             .iter()
-            .flat_map(|h| {
-                match self.session.document.get_entity(*h) {
-                    // Hatches carry no outline in the normal wire set, but an
-                    // edit preview (move / copy / array / grip-drag) needs to
-                    // show the shape following the cursor. Build a live boundary
-                    // from the current HatchModel — `apply_grip` keeps it in
-                    // step, so the preview tracks a dragged grip in real time.
-                    Some(EntityType::Hatch(_)) => self.hatch_outline_wire(*h).into_iter().collect(),
-                    Some(e) => self.tessellate_one_in(&context, e),
-                    None => Vec::new(),
-                }
-            })
+            .flat_map(|&handle| self.preview_wires_for_entity(&context, handle))
             .collect();
         transform_preview_wires(wires)
+    }
+
+    /// Generate each entity's preview with one shared tessellation context
+    /// while keeping the owner available for per-entity grip checks.
+    pub fn wire_models_with_handles<'a>(
+        &'a self,
+        handles: &'a [Handle],
+    ) -> impl Iterator<Item = (Handle, Vec<WireModel>)> + 'a {
+        let context = std::cell::OnceCell::new();
+        handles.iter().map(move |&handle| {
+            (handle, transform_preview_wires(self.preview_wires_for_entity(&context, handle)))
+        })
+    }
+
+    fn preview_wires_for_entity(
+        &self,
+        context: &std::cell::OnceCell<TessellationContext>,
+        handle: Handle,
+    ) -> Vec<WireModel> {
+        match self.session.document.get_entity(handle) {
+            // An edit preview follows the live hatch boundary updated by grip edits.
+            Some(EntityType::Hatch(_)) => self.hatch_outline_wire(handle).into_iter().collect(),
+            Some(entity) => self.tessellate_one_in(context, entity),
+            None => Vec::new(),
+        }
     }
 
     /// Current candidate geometry for a hot grip. Solid-history candidates

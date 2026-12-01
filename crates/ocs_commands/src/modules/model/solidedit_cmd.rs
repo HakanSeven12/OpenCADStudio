@@ -606,6 +606,10 @@ impl CadCommand for ExtractEdgesCommand {
         true
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.handles = entities
             .into_iter()

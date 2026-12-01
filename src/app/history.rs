@@ -1713,9 +1713,7 @@ impl OpenCADStudio {
             (&snapshot.after, &snapshot.selected_after)
         };
         let scene = &mut self.tabs[i].scene;
-        let mut affected = scene.session.visibility.object_isolation.hidden.clone();
-        affected.extend(state.hidden.iter().copied());
-        scene.session.visibility.object_isolation = state.clone();
+        scene.restore_object_isolation(state);
         scene.replace_selection(
             selected
                 .iter()
@@ -1723,13 +1721,6 @@ impl OpenCADStudio {
                 .filter(|handle| scene.session.document.get_entity(*handle).is_some())
                 .collect(),
         );
-        let changes: Vec<_> = affected
-            .into_iter()
-            .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-            .collect();
-        if !changes.is_empty() {
-            scene.bump_entities(&changes);
-        }
     }
 
     fn refresh_reference_session_history(&mut self, i: usize) {

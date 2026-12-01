@@ -764,13 +764,31 @@ pub fn match_annotation_onto_mleader(
         out.property_override_flags.insert(Flag::TEXT_STYLE);
     }
     if let Some((size, block)) = arrow {
+        use document::entities::LeaderLinePropertyOverrideFlags as LineFlag;
+        // No block is the default closed filled arrow, as for a dimension.
+        let block = Some(block).filter(|handle| !handle.is_null());
         if size > 0.0 {
             out.arrowhead_size = size / scale;
+            // The arrow is drawn from the context size, in drawing units.
+            out.context.arrowhead_size = size;
             out.property_override_flags.insert(Flag::ARROWHEAD_SIZE);
         }
-        // No block is the default closed filled arrow, as for a dimension.
-        out.arrowhead_handle = Some(block).filter(|handle| !handle.is_null());
+        out.arrowhead_handle = block;
         out.property_override_flags.insert(Flag::ARROWHEAD);
+        // Each leader line carries its own arrow too.
+        for line in out
+            .context
+            .leader_roots
+            .iter_mut()
+            .flat_map(|root| root.lines.iter_mut())
+        {
+            if size > 0.0 {
+                line.arrowhead_size = size / scale;
+                line.override_flags.insert(LineFlag::ARROWHEAD_SIZE);
+            }
+            line.arrowhead_handle = block;
+            line.override_flags.insert(LineFlag::ARROWHEAD);
+        }
     }
     let out = E::MultiLeader(out);
     // Equality of the parts that changed is what matters; a clone compare of
@@ -780,6 +798,7 @@ pub fn match_annotation_onto_mleader(
         (E::MultiLeader(a), E::MultiLeader(b))
             if a.text_height == b.text_height
                 && a.arrowhead_size == b.arrowhead_size
+                && a.context.arrowhead_size == b.context.arrowhead_size
                 && a.text_style_handle == b.text_style_handle
                 && a.arrowhead_handle == b.arrowhead_handle
                 && a.property_override_flags == b.property_override_flags
@@ -1033,6 +1052,52 @@ mod match_annotation_onto_mleader_tests {
                 | MultiLeaderPropertyOverrideFlags::ARROWHEAD
                 | MultiLeaderPropertyOverrideFlags::ARROWHEAD_SIZE
         ));
+    }
+
+    /// The arrow is drawn from the context size (drawing units) and each
+    /// leader line keeps its own size and block: all of them follow the
+    /// dimension, not only the value the property list shows.
+    #[test]
+    fn a_dimension_sets_the_drawn_arrow_and_every_leader_line() {
+        let (doc, _, block) = drawing();
+        let mut d =
+            DimensionLinear::horizontal(Vector3::new(0.0, 0.0, 0.0), Vector3::new(100.0, 0.0, 0.0));
+        d.base.style_name = "Plan".to_string();
+        let src = EntityType::Dimension(Box::new(document::entities::Dimension::Linear(d)));
+        let mut ml = MultiLeader::new();
+        ml.scale_factor = 2.0;
+        ml.context.scale_factor = 2.0;
+        ml.arrowhead_size = 0.18;
+        ml.context.arrowhead_size = 0.36;
+        let root = ml.context.add_leader_root();
+        let line = root.create_line(vec![Vector3::new(0.0, 0.0, 0.0)]);
+        line.arrowhead_size = 0.18;
+        let dst = EntityType::MultiLeader(Box::new(ml));
+        let out = match_annotation_onto_mleader(&src, &dst, &doc, &MatchOpts::all())
+            .expect("the multileader changes");
+        let EntityType::MultiLeader(ml) = out else {
+            panic!("still a multileader")
+        };
+        // DIMASZ 1.8 x DIMSCALE 2 = 3.6 drawn; the leader's own size is that
+        // over its scale factor 2.
+        assert!(
+            (ml.arrowhead_size - 1.8).abs() < 1e-9,
+            "{}",
+            ml.arrowhead_size
+        );
+        assert!(
+            (ml.context.arrowhead_size - 3.6).abs() < 1e-9,
+            "drawn arrow {}",
+            ml.context.arrowhead_size
+        );
+        for line in ml.context.leader_roots.iter().flat_map(|root| &root.lines) {
+            assert!(
+                (line.arrowhead_size - 1.8).abs() < 1e-9,
+                "line {}",
+                line.arrowhead_size
+            );
+            assert_eq!(line.arrowhead_handle, Some(block));
+        }
     }
 
     /// A text gives the multileader its height and text style, and leaves the

@@ -873,6 +873,17 @@ impl OpenCADStudio {
 
             #[cfg(target_arch = "wasm32")]
             Message::Web(WebMsg::FileDropped(name, bytes, restore_key, cache_recent)) => {
+                // A dropped IFC supplies or replaces a reference source.
+                // It is not an editable CAD drawing to open in another tab.
+                if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&name)) {
+                    crate::io::xref::register_source(&name, std::sync::Arc::new(bytes));
+                    self.command_line.push_info(&crate::tr!(
+                        "ifc2plan",
+                        "web-source-registered",
+                        name = name
+                    ));
+                    return Task::none();
+                }
                 // Bytes are already in hand (no picker round-trip), so this is
                 // `on_open_file`'s web branch with the real name and size on
                 // the overlay from the start. An open already in flight must
@@ -3002,8 +3013,13 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerReloadAll) => {
-                self.xref_manager_reload_all();
-                Task::none()
+                #[cfg(target_arch = "wasm32")]
+                return self.dispatch_command("XRELOAD");
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.xref_manager_reload_all();
+                    Task::none()
+                }
             }
             Message::Xref(XrefMsg::ManagerToggleExpand(key)) => {
                 self.xref_ui.xref_manager.toggle_expand(key);

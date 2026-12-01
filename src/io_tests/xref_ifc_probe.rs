@@ -47,6 +47,15 @@ const OPENING: &[u8] = include_bytes!(concat!(
 ));
 
 fn attach(scene: &mut Scene, dir: &Path, view: &View) -> (Handle, Handle) {
+    let (block, insert) = add_reference(scene, IFC_NAME, view);
+    assert!(matches!(
+        reload(scene, dir, block).status,
+        XrefStatus::Loaded
+    ));
+    (block, insert)
+}
+
+fn add_reference(scene: &mut Scene, source_name: &str, view: &View) -> (Handle, Handle) {
     let doc = &mut scene.session.document;
     doc.header.insertion_units = 4;
     ifc_slice::ensure_app(doc);
@@ -54,22 +63,30 @@ fn attach(scene: &mut Scene, dir: &Path, view: &View) -> (Handle, Handle) {
     block.handle = doc.allocate_handle();
     block.units = 4;
     block.flags.is_xref = true;
-    block.xref_path = IFC_NAME.to_owned();
+    block.xref_path = source_name.to_owned();
     let block_handle = block.handle;
     doc.block_records.add(block).unwrap();
     let mut insert = Insert::new(BLOCK, Vector3::new(2000.0, 3000.0, 0.0));
     view.set_on_insert(&mut insert);
     let insert_handle = doc.add_entity(EntityType::Insert(insert)).unwrap();
-    assert!(matches!(
-        reload(scene, dir, block_handle).status,
-        XrefStatus::Loaded
-    ));
     (block_handle, insert_handle)
 }
 
 fn reload(scene: &mut Scene, dir: &Path, block: Handle) -> XrefInfo {
-    let mut infos =
-        resolve_xrefs_for_keys(&mut scene.session.document, dir, &[block].into_iter().collect());
+    let infos = resolve_xrefs_for_keys(
+        &mut scene.session.document,
+        dir,
+        &[block].into_iter().collect(),
+    );
+    finish_reload(scene, block, infos)
+}
+
+fn reload_registered(scene: &mut Scene, block: Handle) -> XrefInfo {
+    let infos = resolve_xrefs_from_registered_ifc(&mut scene.session.document);
+    finish_reload(scene, block, infos)
+}
+
+fn finish_reload(scene: &mut Scene, block: Handle, mut infos: Vec<XrefInfo>) -> XrefInfo {
     assert_eq!(infos.len(), 1);
     let mut observed = HashSet::default();
     let changes: Vec<_> = associations(&scene.session.document)
@@ -293,6 +310,99 @@ fn direct_ifc_xref_moves_wall() {
 #[test]
 fn direct_ifc_xref_reports_split_at_opening() {
     probe_case("opening", OPENING, 250.0);
+}
+
+#[test]
+fn browser_ifc_xref_reloads_registered_source_and_preserves_dimensions() {
+    use std::sync::Arc;
+
+    let source = "Browser-IFC-XREF-Model.ifc";
+    let revised_name = "browser-ifc-xref-model.IFC";
+    let model = ifc_plan::load_model(ORIGINAL).unwrap();
+    let view = View::new(&model, 0, 1.2, 1.5).unwrap();
+    let mut scene = Scene::new();
+    for _ in 0..68_000 {
+        scene.session.document.allocate_handle();
+    }
+    let (block, insert) = add_reference(&mut scene, source, &view);
+    assert_eq!(
+        reload_registered(&mut scene, block).status,
+        XrefStatus::NotFound
+    );
+
+    register_source(source, Arc::new(ORIGINAL.to_vec()));
+    assert_eq!(
+        reload_registered(&mut scene, block).status,
+        XrefStatus::Loaded
+    );
+    let dimension = add_dimension(&mut scene.session.document, block, insert, -1300.0);
+    assert!(close(measure(&scene.session.document, dimension), 6000.0));
+
+    register_source(revised_name, Arc::new(MOVED.to_vec()));
+    assert_eq!(
+        reload_registered(&mut scene, block).status,
+        XrefStatus::Loaded
+    );
+    assert!(close(measure(&scene.session.document, dimension), 7000.0));
+    assert!(targets(&scene.session.document, dimension)
+        .iter()
+        .all(Option::is_some));
+
+    let unchanged = targets(&scene.session.document, dimension);
+    let wrong_project = std::str::from_utf8(MOVED)
+        .unwrap()
+        .replace("0000000000000000000001'", "1000000000000000000001'");
+    for bytes in [b"not an IFC file".as_slice(), wrong_project.as_bytes()] {
+        register_source(source, Arc::new(bytes.to_vec()));
+        let failed = reload_registered(&mut scene, block);
+        assert_eq!(failed.status, XrefStatus::Failed);
+        assert_eq!(targets(&scene.session.document, dimension), unchanged);
+        assert!(close(measure(&scene.session.document, dimension), 7000.0));
+    }
+    register_source(source, Arc::new(MOVED.to_vec()));
+
+    let mut saved = scene.session.document.clone();
+    strip_resolved_xref_content(&mut saved);
+    for format in ["dwg", "dxf"] {
+        let bytes = crate::io::save_to_bytes(&saved, format, saved.version).unwrap();
+        merged_copies().lock().unwrap().remove(&block);
+        let mut reopened = Scene::new();
+        reopened.session.document =
+            crate::io::load_bytes_finalized(Path::new(&format!("browser.{format}")), bytes)
+                .unwrap();
+        let block = reopened
+            .session
+            .document
+            .block_records
+            .get(BLOCK)
+            .unwrap()
+            .handle;
+        assert_eq!(
+            ifc_slice::views(&reopened.session.document).get(&block),
+            Some(&view)
+        );
+        register_source(source, Arc::new(MOVED.to_vec()));
+        assert_eq!(
+            reload_registered(&mut reopened, block).status,
+            XrefStatus::Loaded
+        );
+        assert!(close(
+            measure(&reopened.session.document, dimension),
+            7000.0
+        ));
+        register_source(source, Arc::new(ORIGINAL.to_vec()));
+        assert_eq!(
+            reload_registered(&mut reopened, block).status,
+            XrefStatus::Loaded
+        );
+        assert!(close(
+            measure(&reopened.session.document, dimension),
+            6000.0
+        ));
+        assert!(targets(&reopened.session.document, dimension)
+            .iter()
+            .all(Option::is_some));
+    }
 }
 
 #[test]

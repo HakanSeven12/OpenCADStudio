@@ -430,11 +430,12 @@ pub async fn pick_and_register_xref_web() -> Result<PathBuf, String> {
     let Some(handle) = crate::sys::file_dialog()
         .set_title(crate::t!("Select External Reference File").as_ref())
         .add_filter(
-            crate::t!("CAD Files").as_ref(),
-            &["dwg", "dxf", "bak", "DWG", "DXF", "BAK"],
+            crate::tr!("ifc2plan", "reference-files"),
+            &["dwg", "dxf", "bak", "ifc", "DWG", "DXF", "BAK", "IFC"],
         )
         .add_filter(crate::t!("DWG Files").as_ref(), &["dwg", "DWG"])
         .add_filter(crate::t!("DXF Files").as_ref(), &["dxf", "DXF"])
+        .add_filter("IFC (*.ifc)", &["ifc", "IFC"])
         .add_filter(crate::t!("Backup Files").as_ref(), &["bak", "BAK"])
         .pick_file()
         .await
@@ -442,10 +443,13 @@ pub async fn pick_and_register_xref_web() -> Result<PathBuf, String> {
         return Err("Cancelled".to_string());
     };
     let name = handle.file_name();
-    let bytes = handle.read().await;
-    crate::io::xref::register_source(&name, Arc::new(bytes.clone()));
-    if let Ok((outcome, _)) = web_worker::parse_document(&name, &bytes, false, "").await {
-        crate::io::xref::register_parsed(&name, outcome);
+    let bytes = Arc::new(handle.read().await);
+    crate::io::xref::register_source(&name, Arc::clone(&bytes));
+    // An IFC is decoded by the IFC plan dialog, not the CAD reader.
+    if !xref::ifc_slice::is_ifc(Path::new(&name)) {
+        if let Ok((outcome, _)) = web_worker::parse_document(&name, &bytes, false, "").await {
+            crate::io::xref::register_parsed(&name, outcome);
+        }
     }
     Ok(PathBuf::from(name))
 }

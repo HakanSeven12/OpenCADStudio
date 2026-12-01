@@ -5,6 +5,7 @@ use iced::{
     Element, Fill,
     widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input},
 };
+use crate::ui::messages::BlockWindowsMsg;
 
 #[derive(Debug, Clone)]
 pub enum Action {
@@ -98,7 +99,7 @@ impl State {
 }
 
 pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
-    let send = |a| Message::BlockPropertiesTable(a);
+    let send = |a| Message::BlockWindows(BlockWindowsMsg::PropertiesTable(a));
     let cols = state.columns.len();
     let rows = state.rows.len();
     let mut headings = row![text(" ").width(28)].spacing(6);
@@ -197,7 +198,7 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     }
     crate::ui::modal::discard_guard(
         main,
-        Message::BlockPropertiesTable(Action::DiscardClose),
-        Message::BlockPropertiesTable(Action::KeepEditing),
+        Message::BlockWindows(BlockWindowsMsg::PropertiesTable(Action::DiscardClose)),
+        Message::BlockWindows(BlockWindowsMsg::PropertiesTable(Action::KeepEditing)),
     )
 }

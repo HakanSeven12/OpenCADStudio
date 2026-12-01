@@ -236,6 +236,30 @@ impl OpenCADStudio {
                 self.drafting_settings.drafting_settings_close_confirm = false;
                 Task::none()
             }
+            DraftingMsg::ResetDraftingRotation => {
+                self.snap_ui.snap_angle_deg = 0.0;
+                let i = self.active_tab;
+                if self.tabs[i].active_ucs.is_some() {
+                    self.tabs[i].active_ucs = None;
+                    self.commit_active_ucs_change(i, "UCS");
+                    self.tabs[i].scene.epochs.camera_generation += 1;
+                }
+                self.command_line
+                    .push_output(crate::t!("Drafting rotation reset to World at 0°.").as_ref());
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            DraftingMsg::OpenDraftingSettings(tab) => {
+                let task = if self.focus_dialog(super::super::ModalKind::DraftingSettings) {
+                    Task::none()
+                } else {
+                    self.update(Message::StatusBar(StatusBarMsg::ToggleSnapPopup))
+                };
+                if let Some(state) = &mut self.drafting_settings.drafting_settings_state {
+                    state.active_tab = tab;
+                }
+                task
+            }
         }
     }
 }

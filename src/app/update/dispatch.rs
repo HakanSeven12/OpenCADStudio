@@ -87,13 +87,19 @@ use crate::ui::messages::ShortcutsPanelMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::messages::BlockStatePickMsg;
 use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::GestureMsg;
+use crate::ui::messages::BlockWindowsMsg;
+use crate::ui::messages::SelectionEditMsg;
+use crate::ui::messages::DocumentFileMsg;
+use crate::ui::messages::ChromeMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
         match msg {
             Message::SpaceMouse(SpaceMouseMsg::Wake) => self.on_spacemouse_wake(),
-            Message::TrackpadPinch(magnification) => self.on_pinch_zoom(magnification),
-            Message::Touch(event) => self.on_touch(event),
+            Message::Gesture(GestureMsg::TrackpadPinch(magnification)) => self.on_pinch_zoom(magnification),
+            Message::Gesture(GestureMsg::Touch(event)) => self.on_touch(event),
             Message::SpaceMouse(SpaceMouseMsg::Frame(time)) => {
                 self.spacemouse
                     .frame(time.saturating_duration_since(self.start).as_secs_f64() * 1000.);
@@ -473,7 +479,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ScrollLayoutTabs(dx) => iced::widget::operation::scroll_by(
+            Message::Chrome(ChromeMsg::ScrollLayoutTabs(dx)) => iced::widget::operation::scroll_by(
                 iced::advanced::widget::Id::new(crate::ui::statusbar::LAYOUT_TABS_SCROLL_ID),
                 iced::widget::scrollable::AbsoluteOffset { x: dx, y: 0.0 },
             ),
@@ -703,7 +709,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::FileDropped(path) => {
+            Message::DocumentFile(DocumentFileMsg::FileDropped(path)) => {
                 // Desktop drag & drop (#344): accept the formats the Open
                 // dialog accepts — a drop has no picker filter, so anything
                 // else reports instead of failing silently in the parser.
@@ -833,7 +839,7 @@ impl OpenCADStudio {
                     sdi_close,
                     Task::perform(
                         crate::loader::open_path_with_phase(path, progress, model_bg),
-                        move |result| Message::FileOpened(open_id, result),
+                        move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
                     ),
                 ])
             }
@@ -969,7 +975,7 @@ impl OpenCADStudio {
                 } else {
                     Task::none()
                 };
-                let opened_task = self.update(Message::FileOpened(open_id, outcome.result));
+                let opened_task = self.update(Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, outcome.result)));
                 Task::batch([recent_task, opened_task])
             }
 
@@ -990,11 +996,11 @@ impl OpenCADStudio {
                         Task::none()
                     }
                 };
-                let opened_task = self.update(Message::FileOpened(open_id, outcome.result));
+                let opened_task = self.update(Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, outcome.result)));
                 Task::batch([recent_task, opened_task])
             }
 
-            Message::FileOpened(open_id, Ok((name, path, doc, caches, ifccad_session))) => {
+            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, Ok((name, path, doc, caches, ifccad_session)))) => {
                 if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
                     return Task::none();
                 }
@@ -1038,7 +1044,7 @@ impl OpenCADStudio {
                 task
             }
 
-            Message::FileOpened(open_id, Err(e)) => {
+            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, Err(e))) => {
                 if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
                     return Task::none();
                 }
@@ -1792,7 +1798,7 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             Message::Save(SaveMsg::DialogPathPicked(_)) => Task::none(),
 
-            Message::ClearScene => {
+            Message::DocumentFile(DocumentFileMsg::ClearScene) => {
                 let i = self.active_tab;
                 if self.tabs[i]
                     .ifccad_session
@@ -1833,20 +1839,20 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::DismissRenderModeMenu => {
+            Message::RenderMenu(RenderMenuMsg::DismissRenderModeMenu) => {
                 self.render_menu.render_mode_menu_open = false;
                 self.render_menu.render_mode_preview = None;
                 Task::none()
             }
 
-            Message::PreviewRenderMode(mode) => {
+            Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(mode)) => {
                 if self.render_menu.render_mode_menu_open {
                     self.render_menu.render_mode_preview = Some(mode);
                 }
                 Task::none()
             }
 
-            Message::SetProjection(ortho) => {
+            Message::RenderMenu(RenderMenuMsg::SetProjection(ortho)) => {
                 use crate::scene::Projection;
                 let proj = if ortho {
                     Projection::Orthographic
@@ -2216,7 +2222,7 @@ impl OpenCADStudio {
                 Task::batch([switch, layout])
             }
 
-            Message::DocTabsAboveDocks(on) => {
+            Message::Chrome(ChromeMsg::DocTabsAboveDocks(on)) => {
                 self.doc_tabs_ui.doc_tab_menu = false;
                 self.doc_tabs_ui.file_tabs_above_docks = on;
                 self.save_config();
@@ -4063,19 +4069,6 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::ResetDraftingRotation => {
-                self.snap_ui.snap_angle_deg = 0.0;
-                let i = self.active_tab;
-                if self.tabs[i].active_ucs.is_some() {
-                    self.tabs[i].active_ucs = None;
-                    self.commit_active_ucs_change(i, "UCS");
-                    self.tabs[i].scene.epochs.camera_generation += 1;
-                }
-                self.command_line
-                    .push_output(crate::t!("Drafting rotation reset to World at 0°.").as_ref());
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             Message::StatusBar(StatusBarMsg::ToggleGrid) => {
                 self.panels_shown.show_grid ^= true;
                 self.sync_vport_display(self.active_tab);
@@ -5048,19 +5041,8 @@ impl OpenCADStudio {
             }
 
             // ── Drafting Settings Dialog ──────────────────────────────────
-            Message::OpenDraftingSettings(tab) => {
-                let task = if self.focus_dialog(super::super::ModalKind::DraftingSettings) {
-                    Task::none()
-                } else {
-                    self.update(Message::StatusBar(StatusBarMsg::ToggleSnapPopup))
-                };
-                if let Some(state) = &mut self.drafting_settings.drafting_settings_state {
-                    state.active_tab = tab;
-                }
-                task
-            }
             Message::Drafting(msg) => self.update_drafting(msg),
-            Message::QuickPropertiesGrab => {
+            Message::Chrome(ChromeMsg::QuickPropertiesGrab) => {
                 if !self.prefs.quick_properties_float {
                     // Lift the panel from the cursor where it was drawn.
                     self.prefs.quick_properties_float = true;
@@ -5265,7 +5247,7 @@ impl OpenCADStudio {
                 self.dispatch_ribbon_command(cmd)
             }
 
-            Message::DeleteSelected => {
+            Message::SelectionEdit(SelectionEditMsg::DeleteSelected) => {
                 // In the MText preview, Delete removes text at the caret.
                 if self.mtext_editor.as_ref().is_some_and(|e| e.show_preview) {
                     self.mtext_delete();
@@ -5972,7 +5954,7 @@ impl OpenCADStudio {
                 }
             },
 
-            Message::SelectAllShortcut => {
+            Message::SelectionEdit(SelectionEditMsg::SelectAllShortcut) => {
                 let i = self.active_tab;
                 if self.mtext_editor.as_ref().is_some_and(|e| e.show_preview) {
                     // Ctrl+A in the MText editor selects all of its text.
@@ -6052,7 +6034,7 @@ impl OpenCADStudio {
             Message::Quad(quad) => self.on_quad_msg(quad),
             Message::QuadOption(option) => self.on_quad_option(option),
 
-            Message::DrawOrderPickRef(above) => {
+            Message::SelectionEdit(SelectionEditMsg::DrawOrderPickRef(above)) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.selection.borrow_mut().menu.close();
                 let to_move: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().cloned().collect();
@@ -6068,7 +6050,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SelectSimilar => {
+            Message::SelectionEdit(SelectionEditMsg::SelectSimilar) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.selection.borrow_mut().menu.close();
                 let added = self.tabs[i].scene.select_similar(self.select_similar_mode);
@@ -6078,7 +6060,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::InvertSelection => {
+            Message::SelectionEdit(SelectionEditMsg::InvertSelection) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.selection.borrow_mut().menu.close();
                 let count = self.tabs[i].scene.invert_selection();
@@ -6202,7 +6184,7 @@ impl OpenCADStudio {
             // ── Layout Manager Panel ──────────────────────────────────────────
             Message::LayoutManager(msg) => self.update_layout_manager(msg),
 
-            Message::SetTheme(theme) => {
+            Message::Chrome(ChromeMsg::SetTheme(theme)) => {
                 if self.theme.ui_theme.name == "Custom" {
                     self.theme.saved_custom_palette = Some(self.theme.ui_theme.palette);
                 }
@@ -6478,7 +6460,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::NewFromTemplate(Some(path)) => {
+            Message::DocumentFile(DocumentFileMsg::NewFromTemplate(Some(path))) => {
                 self.start_page.start_templates = None;
                 let task = self.update(Message::Tab(TabMsg::New));
                 let idx = self.active_tab;
@@ -6494,7 +6476,7 @@ impl OpenCADStudio {
                 }
                 task
             }
-            Message::NewFromTemplate(None) => Task::none(),
+            Message::DocumentFile(DocumentFileMsg::NewFromTemplate(None)) => Task::none(),
             Message::Snap(SnapMsg::MarkerColorChanged(value)) => {
                 self.snap_ui.snap_marker_color_input = value.clone();
                 if value.trim().is_empty() {
@@ -7008,7 +6990,7 @@ impl OpenCADStudio {
                         self.close_active_modal();
                         return Task::perform(
                             crate::loader::open_path_with_phase(path, progress, model_bg),
-                            move |result| Message::FileOpened(open_id, result),
+                            move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
                         );
                     }
                 }
@@ -7046,7 +7028,7 @@ impl OpenCADStudio {
                             initial_error,
                             initial_stats,
                         ),
-                        move |result| Message::FileOpened(open_id, result),
+                        move |result| Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result)),
                     )
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -8084,7 +8066,7 @@ impl OpenCADStudio {
             }
 
             Message::Noop => Task::none(),
-            Message::StatusMenuTooltipHidden(hidden) => {
+            Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(hidden)) => {
                 self.status_ui.status_menu_tooltip_hidden = hidden;
                 if hidden {
                     self.status_ui.polar_custom_input.clear();
@@ -8113,9 +8095,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockSaveAs(BlockSaveAsMsg::Apply) => self.apply_block_save_as_dialog(),
-            Message::BlockVisibility(action) => self.handle_block_visibility(action),
-            Message::BlockLookup(action) => self.handle_block_lookup(action),
-            Message::BlockPropertiesTable(action) => self.handle_block_properties_table(action),
+            Message::BlockWindows(BlockWindowsMsg::Visibility(action)) => self.handle_block_visibility(action),
+            Message::BlockWindows(BlockWindowsMsg::Lookup(action)) => self.handle_block_lookup(action),
+            Message::BlockWindows(BlockWindowsMsg::PropertiesTable(action)) => self.handle_block_properties_table(action),
             Message::Parameters(msg) => self.update_parameters(msg),
             // The two fields narrow the list and the footer's count; they write
             // no parameter.

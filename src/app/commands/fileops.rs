@@ -7,6 +7,8 @@ use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::WindowMsg;
+use crate::ui::messages::DocumentFileMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -71,7 +73,7 @@ impl OpenCADStudio {
                             .await
                             .map(|handle| crate::sys::handle_path(&handle))
                     },
-                    Message::NewFromTemplate,
+                    |v0| Message::DocumentFile(DocumentFileMsg::NewFromTemplate(v0)),
                 ));
             }
             // With FILEDIA 0, or while a script runs, OPEN and SAVEAS ask on
@@ -217,7 +219,7 @@ impl OpenCADStudio {
                 return Some(self.dispatch_command(&name));
             }
             "REDO" => return Some(Task::done(Message::History(HistoryMsg::Redo))),
-            "CLEAR" | "CLR" => return Some(Task::done(Message::ClearScene)),
+            "CLEAR" | "CLR" => return Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene))),
             // Visual-style commands. OCS renders either a wireframe or a shaded
             // view; the named styles map onto the closest of the two and the
             // chosen style is reported so the mapping is explicit. (`SOLID` is
@@ -428,8 +430,8 @@ impl OpenCADStudio {
             // projection is a separate concern: PARALLEL / PERSP, driven by the
             // Projection ribbon group.
             "ORTHO" => return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleOrtho))),
-            "PARALLEL" => return Some(Task::done(Message::SetProjection(true))),
-            "PERSP" => return Some(Task::done(Message::SetProjection(false))),
+            "PARALLEL" => return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(true)))),
+            "PERSP" => return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(false)))),
             // LAYERS opens the Layer Manager pallet (its close button or
             // the toggle message close it).
             "LAYERS" => {

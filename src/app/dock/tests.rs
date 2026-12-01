@@ -1294,8 +1294,8 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
             app.active_modal,
             Some(crate::app::ModalKind::BlockVisibility)
         );
-        let _ = app.update(Message::BlockVisibility(A::Name("Alternate".into())));
-        let _ = app.update(Message::BlockVisibility(A::New));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Visibility(A::Name("Alternate".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Visibility(A::New)));
         authoring_capture(&app, "visibility-states-dialog");
         let point = find_in_view(&app, "OK");
         authoring_click(&mut app, point);
@@ -1899,11 +1899,11 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
             app.block_dialogs.block_properties_table.is_some(),
             "the dialog is open before the refusal"
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::Property(0)));
-        let _ = app.update(Message::BlockPropertiesTable(A::AddProperty));
-        let _ = app.update(Message::BlockPropertiesTable(A::AddRow));
-        let _ = app.update(Message::BlockPropertiesTable(A::Cell(0, 0, "wide".into())));
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Property(0))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddProperty)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddRow)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Cell(0, 0, "wide".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         let state = app
             .block_dialogs.block_properties_table
             .as_ref()
@@ -1918,7 +1918,7 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
             try_find_in_view(&app, "Discard & close").is_some(),
             "the offer is on screen, not only in the state"
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::KeepEditing));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::KeepEditing)));
         let state = app
             .block_dialogs.block_properties_table
             .as_ref()
@@ -1933,14 +1933,14 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
             try_find_in_view(&app, "Discard & close").is_none(),
             "and the screen agrees"
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         assert!(
             app.block_dialogs.block_properties_table
                 .as_ref()
                 .expect("the refusal offers the way out again")
                 .confirm_close
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::DiscardClose));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::DiscardClose)));
         assert!(app.block_dialogs.block_properties_table.is_none());
         assert!(app.active_modal.is_none(), "the dialog actually leaves");
         assert!(app.tabs[i].scene.session.document == before, "nothing was applied");
@@ -1990,7 +1990,7 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
         let _ = app.update(Message::CommandInput(name));
         let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::BlockLookup));
-        let _ = app.update(Message::BlockLookup(A::Property(0)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Property(0))));
         let point = find_in_view(&app, "Add Property");
         authoring_click(&mut app, point);
         let point = find_in_view(&app, "Add Row");
@@ -2003,8 +2003,8 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
         );
         find_in_view(&app, "<Unmatched>");
         find_in_view(&app, "Custom");
-        let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "20".into())));
-        let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Small".into())));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 0, "20".into()))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, "Small".into()))));
         let point = find_in_view(&app, "Audit");
         authoring_click(&mut app, point);
         assert!(
@@ -2045,13 +2045,13 @@ fn block_properties_table_palette_dialog_authors_rows() {
             app.active_modal,
             Some(crate::app::ModalKind::BlockPropertiesTable)
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::Property(0)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Property(0))));
         let point = find_in_view(&app, "Add Property");
         authoring_click(&mut app, point);
         let point = find_in_view(&app, "Add Row");
         authoring_click(&mut app, point);
         assert_eq!(app.block_dialogs.block_properties_table.as_ref().unwrap().rows.len(), 1);
-        let _ = app.update(Message::BlockPropertiesTable(A::Cell(0, 0, "2.5".into())));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Cell(0, 0, "2.5".into()))));
         let point = find_in_view(&app, "OK");
         authoring_click(&mut app, point);
         assert!(app.block_dialogs.block_properties_table.is_none());
@@ -2081,21 +2081,21 @@ fn block_properties_table_apply_writes_undo_once_and_stale_edits_stay_open() {
             app.active_modal,
             Some(crate::app::ModalKind::BlockPropertiesTable)
         );
-        let _ = app.update(Message::BlockPropertiesTable(A::Property(0)));
-        let _ = app.update(Message::BlockPropertiesTable(A::AddProperty));
-        let _ = app.update(Message::BlockPropertiesTable(A::AddRow));
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Property(0))));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddProperty)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddRow)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         assert!(app.block_dialogs.block_properties_table.is_none());
         assert_eq!(app.tabs[i].history.undo_stack.len(), history + 1);
         let _ = app.dispatch_command("BPROPERTIESTABLE");
         assert!(app.block_dialogs.block_properties_table.is_some());
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         assert!(app.block_dialogs.block_properties_table.is_none());
         assert_eq!(app.tabs[i].history.undo_stack.len(), history + 1);
         let _ = app.dispatch_command("BPROPERTIESTABLE");
         app.tabs[i].scene.bump_geometry();
-        let _ = app.update(Message::BlockPropertiesTable(A::AddRow));
-        let _ = app.update(Message::BlockPropertiesTable(A::Apply));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::AddRow)));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::PropertiesTable(A::Apply)));
         assert!(app.block_dialogs.block_properties_table.is_some());
         assert!(app.block_dialogs.block_properties_table.as_ref().unwrap().error.is_some());
         let _ = app.update(Message::CloseModal);
@@ -3002,7 +3002,7 @@ fn the_docks_run_up_to_the_ribbon_beside_the_drawing_tabs() {
         let title = find_in_view(&app, "PROPERTIES");
         assert!(title.y < tab.y + km::TAB_BAR_H, "{title:?} beside {tab:?}");
         // Above the palettes: the bar runs across the window, over the docks.
-        let _ = app.update(Message::DocTabsAboveDocks(true));
+        let _ = app.update(Message::Chrome(ChromeMsg::DocTabsAboveDocks(true)));
         assert!(app.doc_tabs_ui.file_tabs_above_docks);
         assert_eq!(app.dock_workspace_size().1, vp_h(&app));
         let tab_above = find_tab_in_view(&app, &name);
@@ -3285,6 +3285,8 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::WindowMsg;
+use crate::ui::messages::BlockWindowsMsg;
+use crate::ui::messages::ChromeMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical

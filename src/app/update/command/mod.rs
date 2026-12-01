@@ -46,6 +46,7 @@ pub(crate) use self::properties::*;
 use crate::app::update::qselect::QSelectMsg;
 use crate::ui::messages::GripMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 impl OpenCADStudio {
     pub(super) fn on_command_append_char(&mut self, s: String) -> Task<Message> {
@@ -208,7 +209,7 @@ impl OpenCADStudio {
             && self.tabs[i].active_cmd.is_none()
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()
         {
-            return Task::done(Message::DeleteSelected);
+            return Task::done(Message::SelectionEdit(SelectionEditMsg::DeleteSelected));
         }
         // Backspace edits the focused dynamic-input field first;
         // emptying it unlocks the field (back to cursor tracking).

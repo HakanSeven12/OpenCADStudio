@@ -1772,7 +1772,7 @@ mod import_window_tests {
     fn a_dropped_pdf_opens_the_import_window_with_its_pages() {
         let mut app = new_app();
         let path = two_sizes("dropped drawing.PDF");
-        let task = app.update_root(Message::FileDropped(path.clone().into()));
+        let task = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped(path.clone().into())));
         app.drive_headless_task(task).expect("read dropped PDF");
         assert!(app.dialog_open(ModalKind::PdfImportFile));
         let state = app.pdf_dialogs.pdf_import_file.as_ref().unwrap();

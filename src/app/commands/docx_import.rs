@@ -168,8 +168,8 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.update_root(Message::Command("LINE".into()));
         assert!(app.tabs[app.active_tab].active_cmd.is_some());
-        let _ = app.update_root(Message::FileDropped("first.docx".into()));
-        let _ = app.update_root(Message::FileDropped("second.docx".into()));
+        let _ = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped("first.docx".into())));
+        let _ = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped("second.docx".into())));
         assert!(!app.dialog_open(crate::app::ModalKind::DocxDrop));
 
         let escape = Message::CommandLine(CommandLineMsg::Escape);
@@ -219,7 +219,7 @@ mod tests {
         write_test_docx(&docx);
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let _ = app.update_root(Message::FileDropped(docx.clone()));
+        let _ = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped(docx.clone())));
         assert!(app.dialog_open(crate::app::ModalKind::DocxDrop));
         let task = app.update_root(Message::FileImport(FileImportMsg::DocxDropImport));
         app.drive_headless_task(task)
@@ -246,7 +246,7 @@ mod tests {
         write_test_docx(&docx);
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let _ = app.update_root(Message::FileDropped(docx.clone()));
+        let _ = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped(docx.clone())));
         let task = app.update_root(Message::CommandLine(
             crate::ui::command_line::CommandLineMsg::Finalize,
         ));

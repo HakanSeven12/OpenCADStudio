@@ -3056,7 +3056,7 @@ mod tests {
         let document = crate::io::load_bytes_finalized(&path, bytes).expect("reparse the fixture");
         let caches = crate::scene::build_derived_caches_with_progress(&document, &|_| {}, None);
         let _ = plugin_dispatch_log();
-        let _ = app.update(crate::app::Message::FileOpened(
+        let _ = app.update(crate::app::Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(
             7,
             Ok((
                 "ocs_opened_dispatch.dxf".to_string(),
@@ -3065,7 +3065,7 @@ mod tests {
                 caches,
                 None,
             )),
-        ));
+        )));
 
         let tab_id = app.tabs[app.active_tab].id;
         let log = plugin_dispatch_log();
@@ -7021,18 +7021,18 @@ DEAD
             doc.source_path = Some(path.to_string_lossy().into_owned());
             let doc: document::Document = doc.into();
             let caches = crate::scene::build_derived_caches_with_progress(&doc, &|_| {}, None);
-            app.update_root(Message::FileOpened(
+            app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(
                 id,
                 Ok(("x".into(), path.to_path_buf(), doc, caches, None)),
-            ))
+            )))
         };
         let prompt_open = |app: &OpenCADStudio| {
             app.active_modal == Some(crate::app::ModalKind::MissingFonts)
                 || app.tool_open(crate::app::ModalKind::MissingFonts)
         };
 
-        let _ = app.update_root(Message::FileDropped(a.clone()));
-        let _ = app.update_root(Message::FileDropped(b.clone()));
+        let _ = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped(a.clone())));
+        let _ = app.update_root(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileDropped(b.clone())));
         assert_eq!(app.pending.pending_opens.front(), Some(&b), "the second drop waits");
 
         let _ = finish(&mut app, &a);
@@ -7086,7 +7086,7 @@ DEAD
 
         // A failed drawing pauses the queue while its recovery report is shown.
         let open_id = app.file_jobs.opening.as_ref().map(|opening| opening.id).unwrap();
-        let _ = app.update(Message::FileOpened(open_id, Err("boom".into())));
+        let _ = app.update(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(open_id, Err("boom".into()))));
         assert!(
             app.active_modal == Some(crate::app::ModalKind::Recovery),
             "failed open should show its recovery report"

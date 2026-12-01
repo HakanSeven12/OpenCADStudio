@@ -8,6 +8,7 @@ use crate::ui::messages::PaneMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 fn viewport_tooltip<'a>(
     control: impl Into<Element<'a, Message>>,
@@ -285,7 +286,7 @@ pub(super) fn viewport_controls<'a>(
         choices = choices.push(
             mouse_area(option)
                 .interaction(iced::mouse::Interaction::Pointer)
-                .on_enter(Message::PreviewRenderMode(choice.0))
+                .on_enter(Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(choice.0)))
                 .on_press(Message::SetRenderMode(choice.0)),
         );
     }
@@ -304,13 +305,13 @@ pub(super) fn viewport_controls<'a>(
         });
     // Leaving the list drops the hover preview: the drawing shows its own
     // style again while the menu stays open (#3135).
-    let popup = mouse_area(popup).on_exit(Message::PreviewRenderMode(render_mode));
+    let popup = mouse_area(popup).on_exit(Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(render_mode)));
     let picker: Element<'a, Message> =
         iced_aw::DropDown::new(picker_head, popup, render_mode_menu_open)
             .width(Length::Fixed(dropdown_w))
             .alignment(iced_aw::drop_down::Alignment::Bottom)
             .offset(VP_MENU_OFFSET)
-            .on_dismiss(Message::DismissRenderModeMenu)
+            .on_dismiss(Message::RenderMenu(RenderMenuMsg::DismissRenderModeMenu))
             .into();
 
     // No separators: the gap alone parts the items.

@@ -23,6 +23,7 @@ pub struct RibbonContext {
 }
 
 pub use crate::scene::block_visibility::NewStateVisibility as NewVisibility;
+use crate::ui::messages::BlockWindowsMsg;
 
 #[derive(Debug, Clone)]
 pub enum Action {
@@ -82,7 +83,7 @@ impl State {
 }
 
 pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
-    let send = |action| Message::BlockVisibility(action);
+    let send = |action| Message::BlockWindows(BlockWindowsMsg::Visibility(action));
     let mut states = column![].spacing(2);
     for (index, item) in state.edited.states.iter().enumerate() {
         let label = if index == state.current {

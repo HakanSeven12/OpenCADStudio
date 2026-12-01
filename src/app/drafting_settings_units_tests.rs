@@ -19,9 +19,9 @@ fn app_with_units(lunits: i16, luprec: i16) -> OpenCADStudio {
 }
 
 fn open_dialog(app: &mut OpenCADStudio) -> DraftingSettingsState {
-    let _ = app.update(Message::OpenDraftingSettings(
+    let _ = app.update(Message::Drafting(DraftingMsg::OpenDraftingSettings(
         DraftingSettingsTab::SnapAndGrid,
-    ));
+    )));
     app.drafting_settings.drafting_settings_state
         .clone()
         .expect("the dialog is open")

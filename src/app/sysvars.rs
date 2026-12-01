@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 /// What SETVAR says about a variable, and whether the value changed (or the
 /// refusal to show).
@@ -3817,7 +3818,7 @@ fn setvar_view_grid(
     };
     match (name.as_str(), value) {
         ("PERSPECTIVE", "0" | "1") => {
-            return Some(Task::done(Message::SetProjection(value == "0")));
+            return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(value == "0"))));
         }
         ("GRIDMODE", "0" | "1") => {
             if (value == "1") != app.panels_shown.show_grid {

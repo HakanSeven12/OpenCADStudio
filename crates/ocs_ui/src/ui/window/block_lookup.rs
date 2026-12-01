@@ -10,6 +10,7 @@ use iced::{
         Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
     },
 };
+use crate::ui::messages::BlockWindowsMsg;
 
 #[derive(Debug, Clone)]
 pub enum Action {
@@ -197,7 +198,7 @@ impl State {
 }
 
 pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
-    let send = |a| Message::BlockLookup(a);
+    let send = |a| Message::BlockWindows(BlockWindowsMsg::Lookup(a));
     let draft = &state.drafts[state.selected];
     let table = &draft.edited;
     let cols = table.columns.len();
@@ -384,7 +385,7 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     }
     crate::ui::modal::discard_guard(
         main,
-        Message::BlockLookup(Action::DiscardClose),
-        Message::BlockLookup(Action::KeepEditing),
+        Message::BlockWindows(BlockWindowsMsg::Lookup(Action::DiscardClose)),
+        Message::BlockWindows(BlockWindowsMsg::Lookup(Action::KeepEditing)),
     )
 }

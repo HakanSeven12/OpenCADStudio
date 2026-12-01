@@ -10,6 +10,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::ui::dock::PanelId;
 use crate::ui::window::block_palette::Item;
 use crate::ui::window::files_palette::{is_drawing, FileAction, FilesMsg};
+use crate::ui::messages::DocumentFileMsg;
 
 impl OpenCADStudio {
     /// Open or close the palette. Opened, it shows the folder it was left on.
@@ -69,7 +70,7 @@ impl OpenCADStudio {
             self.files_palette_go(path);
             Task::none()
         } else {
-            self.update(Message::FileDropped(path))
+            self.update(Message::DocumentFile(DocumentFileMsg::FileDropped(path)))
         }
     }
 

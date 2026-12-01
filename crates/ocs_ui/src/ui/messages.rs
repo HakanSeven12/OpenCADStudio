@@ -2373,3 +2373,83 @@ pub enum SpaceMsg {
     /// PS command: exit MSPACE (PSPACE).
     PspaceCommand,
 }
+
+/// Touch and trackpad gestures: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum GestureMsg {
+    /// A touch screen finger event, for multi-finger gestures.
+    Touch(iced::touch::Event),
+    /// One magnification delta from a trackpad pinch, positive zooming in.
+    TrackpadPinch(f32),
+}
+
+/// The dynamic block windows: visibility states, lookup and the properties table: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockWindowsMsg {
+    Visibility(crate::ui::window::block_visibility::Action),
+    Lookup(crate::ui::window::block_lookup::Action),
+    PropertiesTable(crate::ui::window::block_properties_table::Action),
+}
+
+/// Changing the selection from the keyboard and menus: select all, similar, invert, delete, draw order: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SelectionEditMsg {
+    /// Ctrl/Cmd+A — select all layer rows when the Layer Manager is open, or all
+    /// drawing objects otherwise (#236).
+    SelectAllShortcut,
+    /// Delete key — erase all currently selected entities.
+    DeleteSelected,
+    // ── Quick Select / Select Similar ───────────────────────────────────
+    /// Extend the current selection with every entity in the active
+    /// layout that matches a selected entity by (type, layer).
+    SelectSimilar,
+    /// Replace the current selection with every other selectable object in
+    /// the active layout (the complement of what's selected now).
+    InvertSelection,
+    /// Begin an interactive reference-object pick to move the current
+    /// selection above (`true`) or below (`false`) the picked object.
+    DrawOrderPickRef(bool),
+}
+
+/// A drawing opened, dropped, made from a template or cleared: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum DocumentFileMsg {
+    /// A file was dragged from the desktop and dropped on the window (#344).
+    FileDropped(std::path::PathBuf),
+    FileOpened(
+        u64,
+        Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
+    ),
+    /// NEW: the picked template a new drawing starts from (`None` = cancelled).
+    NewFromTemplate(Option<std::path::PathBuf>),
+    /// Drop every entity from the active drawing.
+    ClearScene,
+}
+
+/// The application's chrome: theme, drawing tabs, status menus, layout tabs and Quick Properties: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ChromeMsg {
+    /// Scroll the status-bar layout-tab strip horizontally by `delta` px
+    /// (negative = left). Driven by the ‹ › arrows next to the tabs.
+    ScrollLayoutTabs(f32),
+    /// Run the drawing tabs across the window above the palettes (`true`)
+    /// or between the palettes, over the drawing.
+    DocTabsAboveDocks(bool),
+    /// The Quick Properties title bar was pressed: start moving the panel.
+    QuickPropertiesGrab,
+    /// Switch the UI color scheme.
+    SetTheme(iced::Theme),
+    /// Suppress menu-root tooltips between clicking the root and leaving it.
+    StatusMenuTooltipHidden(bool),
+}
+
+/// The visual style flyout's preview and dismissal, and the projection switch: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum RenderMenuMsg {
+    /// Close the visual-style flyout after Escape or an outside click.
+    DismissRenderModeMenu,
+    /// Change only the sample shown beside the visual-style list.
+    PreviewRenderMode(document::entities::ViewportRenderMode),
+    /// Switch camera projection: true = Orthographic, false = Perspective.
+    SetProjection(bool),
+}

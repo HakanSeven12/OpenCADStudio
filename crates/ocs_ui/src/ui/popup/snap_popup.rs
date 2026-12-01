@@ -10,6 +10,7 @@ use crate::t;
 use crate::ui::statusbar::status_menu::Entry;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::StatusBarMsg;
+use crate::ui::window::drafting_settings::DraftingMsg;
 
 pub fn menu_entries<'a>(
     snapper: &'a Snapper,
@@ -86,9 +87,9 @@ pub fn menu_entries<'a>(
     entries.push(Entry::close(crate::ui::kit::menu::entry(
         crate::ui::kit::menu::Item::new(
             t!("Osnap Settings..."),
-            Message::OpenDraftingSettings(
+            Message::Drafting(DraftingMsg::OpenDraftingSettings(
                 crate::ui::window::drafting_settings::DraftingSettingsTab::ObjectSnap,
-            ),
+            )),
         ),
     )));
     entries

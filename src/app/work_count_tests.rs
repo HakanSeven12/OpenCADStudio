@@ -12,6 +12,7 @@ use document::{EntityType, Handle};
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 /// The size of the made drawing. The limits do not change with it: that is
 /// what the tests show.
@@ -582,7 +583,7 @@ fn a_rotation_of_all_lines_is_one_pass() {
 fn a_selection_of_all_lines_does_no_work() {
     let mut app = large_drawing();
     within_limit(&mut app, "select all lines", |app| {
-        let _ = app.update(Message::SelectAllShortcut);
+        let _ = app.update(Message::SelectionEdit(SelectionEditMsg::SelectAllShortcut));
     });
     assert_eq!(
         app.tabs[app.active_tab].scene.selected_entities().len(),

@@ -17,6 +17,7 @@ use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::ClipboardMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -629,7 +630,7 @@ impl OpenCADStudio {
             "FINALIZE" => Message::CommandLine(CommandLineMsg::Finalize),
             "COMMANDSPACE" => Message::CommandLine(CommandLineMsg::Space),
             "CANCEL" => Message::CommandLine(CommandLineMsg::Escape),
-            "DELETESELECTED" => Message::DeleteSelected,
+            "DELETESELECTED" => Message::SelectionEdit(SelectionEditMsg::DeleteSelected),
             "BACKSPACE" => Message::CommandLine(CommandLineMsg::Backspace),
             "DYNTAB" => Message::CommandLine(CommandLineMsg::DynTabNext),
             "DYNTABPREV" => Message::CommandLine(CommandLineMsg::DynTabPrev),
@@ -678,7 +679,7 @@ impl OpenCADStudio {
                 Some(name) => Message::Layout(LayoutMsg::Switch(name)),
                 None => return Task::none(),
             },
-            "SELECTALL" => Message::SelectAllShortcut,
+            "SELECTALL" => Message::SelectionEdit(SelectionEditMsg::SelectAllShortcut),
             "PASTECLIP" => Message::Clipboard(ClipboardMsg::PasteShortcut),
 
             // The multiline text editor keeps its own history.

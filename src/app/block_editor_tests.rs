@@ -9,6 +9,7 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::BlockActionBarMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::BlockWindowsMsg;
 
 mod construction_visibility;
 mod dxf_reference_integrity;
@@ -1322,11 +1323,11 @@ fn lookup_editor_fixture() -> (OpenCADStudio, Handle, Handle) {
 }
 fn edit_lookup(app: &mut OpenCADStudio) {
     use crate::ui::window::block_lookup::Action as A;
-    let _ = app.update(Message::BlockLookup(A::Property(0)));
-    let _ = app.update(Message::BlockLookup(A::AddProperty));
-    let _ = app.update(Message::BlockLookup(A::AddRow));
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "20".into())));
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Small".into())));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Property(0))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::AddProperty)));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::AddRow)));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 0, "20".into()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, "Small".into()))));
 }
 
 mod lookup_editor;
@@ -1351,7 +1352,7 @@ fn visibility_editor() -> (OpenCADStudio, crate::ui::window::block_visibility::T
 }
 
 fn visibility_action(app: &mut OpenCADStudio, action: crate::ui::window::block_visibility::Action) {
-    let _ = app.update(Message::BlockVisibility(action));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Visibility(action)));
 }
 
 #[test]

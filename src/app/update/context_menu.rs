@@ -23,6 +23,7 @@ pub use crate::ui::messages::QuadOptionMsg;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.
@@ -338,9 +339,9 @@ impl OpenCADStudio {
             MenuAction::From => self.update(Message::Snap(SnapMsg::OverrideFrom)),
             MenuAction::SnapOverride(t) => self.update(Message::Snap(SnapMsg::OverridePick(t))),
             MenuAction::SnapOverrideNone => self.update(Message::Snap(SnapMsg::OverrideNone)),
-            MenuAction::DeleteSelected => self.update(Message::DeleteSelected),
-            MenuAction::SelectSimilar => self.update(Message::SelectSimilar),
-            MenuAction::InvertSelection => self.update(Message::InvertSelection),
+            MenuAction::DeleteSelected => self.update(Message::SelectionEdit(SelectionEditMsg::DeleteSelected)),
+            MenuAction::SelectSimilar => self.update(Message::SelectionEdit(SelectionEditMsg::SelectSimilar)),
+            MenuAction::InvertSelection => self.update(Message::SelectionEdit(SelectionEditMsg::InvertSelection)),
             MenuAction::DeselectAll => {
                 self.tabs[i].scene.session.deselect_all();
                 self.refresh_properties();
@@ -351,7 +352,7 @@ impl OpenCADStudio {
             MenuAction::Options => self.update(Message::Options(OptionsMsg::Open)),
             MenuAction::Undo => self.update(Message::History(HistoryMsg::Undo)),
             MenuAction::Redo => self.update(Message::History(HistoryMsg::Redo)),
-            MenuAction::DrawOrderPickRef(above) => self.update(Message::DrawOrderPickRef(above)),
+            MenuAction::DrawOrderPickRef(above) => self.update(Message::SelectionEdit(SelectionEditMsg::DrawOrderPickRef(above))),
             MenuAction::ConstraintDelete(id) => self.update(Message::Prop(PropMsg::ConstraintDelete(id))),
             MenuAction::Grip(cmd) => self.on_grip_context_pick(cmd),
             MenuAction::ToggleSubmenu(_) | MenuAction::Customize => Task::none(),

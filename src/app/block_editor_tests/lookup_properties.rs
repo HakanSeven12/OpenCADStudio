@@ -3,6 +3,7 @@ use crate::scene::block_lookup as lookup;
 use crate::scene::model::object::{BlockParameterKey, PropValue};
 use crate::ui::window::block_lookup::Action as A;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::BlockWindowsMsg;
 
 #[test]
 fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
@@ -24,10 +25,10 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
         .iter()
         .position(|p| p.label == name)
         .unwrap();
-    let _ = app.update(Message::BlockLookup(A::Property(output)));
-    let _ = app.update(Message::BlockLookup(A::AddProperty));
-    let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Alternate".into())));
-    let _ = app.update(Message::BlockLookup(A::Apply));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Property(output))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::AddProperty)));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Cell(0, 1, "Alternate".into()))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Apply)));
     assert!(app.block_dialogs.block_lookup.is_none());
     let shared = app.tabs[i].scene.session.document.clone();
     assert_eq!(
@@ -41,7 +42,7 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
     assert_eq!(app.tabs[i].scene.session.document, shared);
     let _ = app.dispatch_command(&format!("BLOOKUPTABLE {name}"));
     assert_eq!(app.block_dialogs.block_lookup.as_ref().unwrap().drafts.len(), 1);
-    let _ = app.update(Message::BlockLookup(A::RemoveProperty(2)));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::RemoveProperty(2))));
     assert_eq!(
         app.block_dialogs.block_lookup.as_ref().unwrap().drafts[0]
             .edited
@@ -50,8 +51,8 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
         3,
         "primary protected"
     );
-    let _ = app.update(Message::BlockLookup(A::RemoveProperty(1)));
-    let _ = app.update(Message::BlockLookup(A::Apply));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::RemoveProperty(1))));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::Lookup(A::Apply)));
     assert!(lookup::table(&app.tabs[i].scene.session.document, def, second)
         .unwrap()
         .is_none());

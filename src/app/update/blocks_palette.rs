@@ -14,6 +14,7 @@ use crate::ui::window::block_palette::{
 };
 use glam::DVec3;
 use iced::Task;
+use crate::ui::messages::DocumentFileMsg;
 
 /// A one-line prompt for a palette block's new name. The answer runs
 /// through the shared `RENAME` dispatcher, so the palette, the command
@@ -621,7 +622,7 @@ impl OpenCADStudio {
             // showing it comes to the front.
             MenuAction::OpenDrawing => {
                 if let Some(path) = item.drawing() {
-                    return self.update(Message::FileDropped(path));
+                    return self.update(Message::DocumentFile(DocumentFileMsg::FileDropped(path)));
                 }
             }
             MenuAction::ShowBlocks => {

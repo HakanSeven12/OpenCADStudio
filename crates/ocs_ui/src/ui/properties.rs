@@ -37,6 +37,7 @@ use crate::scene::model::object::{PropSection, PropValue};
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 use crate::ui::window::options::OptionsMsg;
 use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::ChromeMsg;
 
 const VARIES_LABEL: &str = "*VARIES*";
 
@@ -931,7 +932,7 @@ impl PropertiesPanel {
         ]);
         // The title bar moves the panel.
         let title = iced::widget::mouse_area(title)
-            .on_press(Message::QuickPropertiesGrab)
+            .on_press(Message::Chrome(ChromeMsg::QuickPropertiesGrab))
             .interaction(iced::mouse::Interaction::Grab);
 
         let mut sections = column![].spacing(0);

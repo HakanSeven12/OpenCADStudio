@@ -16,9 +16,9 @@ fn app_with_open_dialog() -> OpenCADStudio {
     app.automation_op(r#"{"op":"new"}"#);
     app.snapper.grid_snap_on = false;
     app.panels_shown.show_grid = false;
-    let _ = app.update_root(Message::OpenDraftingSettings(
+    let _ = app.update_root(Message::Drafting(DraftingMsg::OpenDraftingSettings(
         DraftingSettingsTab::SnapAndGrid,
-    ));
+    )));
     assert!(app.tool_open(ModalKind::DraftingSettings));
     assert_eq!(app.windows.keyboard_tool, Some(ModalKind::DraftingSettings));
     app

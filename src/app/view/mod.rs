@@ -355,6 +355,9 @@ use crate::ui::messages::BackgroundMsg;
 use crate::ui::messages::PlatformMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::messages::BlockStatePickMsg;
+use crate::ui::messages::GestureMsg;
+use crate::ui::messages::DocumentFileMsg;
+use crate::ui::messages::ChromeMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -665,7 +668,7 @@ pub(crate) fn window_event_with_context(
             crate::ui::icons::set_scale_factor(scale_factor);
             None
         }
-        iced::Event::Window(window::Event::FileDropped(path)) => Some(Message::FileDropped(path)),
+        iced::Event::Window(window::Event::FileDropped(path)) => Some(Message::DocumentFile(DocumentFileMsg::FileDropped(path))),
         iced::Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => {
             crate::ui::ribbon::keytip_key_released(&key).or_else(|| {
                 matches!(key, keyboard::Key::Character(_)).then_some(Message::CommandLine(CommandLineMsg::HeldOverrideRelease))
@@ -4777,9 +4780,9 @@ impl OpenCADStudio {
             self.spacemouse
                 .subscription()
                 .map(|_| Message::SpaceMouse(SpaceMouseMsg::Wake)),
-            crate::input::trackpad::subscription().map(Message::TrackpadPinch),
+            crate::input::trackpad::subscription().map(|v0| Message::Gesture(GestureMsg::TrackpadPinch(v0))),
             event::listen_with(|event, _, id| match event {
-                iced::Event::Touch(touch) => Some(Message::Touch(touch)),
+                iced::Event::Touch(touch) => Some(Message::Gesture(GestureMsg::Touch(touch))),
                 iced::Event::Window(window::Event::Focused) => {
                     Some(Message::SpaceMouse(SpaceMouseMsg::Focus(id, true)))
                 }
@@ -4949,7 +4952,7 @@ fn doc_tab_menu_items(
     items.push(
         Item::new(
             crate::tr!("doc-tabs", "above-palettes"),
-            Message::DocTabsAboveDocks(!above_docks),
+            Message::Chrome(ChromeMsg::DocTabsAboveDocks(!above_docks)),
         )
         .mark(Mark::Check(above_docks)),
     );
@@ -5470,7 +5473,7 @@ fn start_page_content<'a>(
                             .unwrap_or_default();
                         list = list.push(
                             button(text(name).size(crate::ui::style::text::UI_TITLE))
-                                .on_press(Message::NewFromTemplate(Some(path.clone())))
+                                .on_press(Message::DocumentFile(DocumentFileMsg::NewFromTemplate(Some(path.clone()))))
                                 .style(crate::ui::kit::dropdown_row_style)
                                 .padding(crate::ui::style::start_metrics::ROW_PAD)
                                 .width(Fill),

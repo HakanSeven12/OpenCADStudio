@@ -1673,7 +1673,7 @@ mod import_tests {
         let i = app.active_tab;
         let tab_id = app.tabs[i].id;
         let generation = app.tabs[i].document_generation;
-        let _ = app.update(crate::app::Message::ClearScene);
+        let _ = app.update(crate::app::Message::DocumentFile(crate::ui::messages::DocumentFileMsg::ClearScene));
         let imported = model_import::Imported {
             blocks: Vec::new(),
             entities: vec![line(0.0)],

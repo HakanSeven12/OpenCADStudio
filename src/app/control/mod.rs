@@ -4828,7 +4828,7 @@ mod tests {
             recovery_read_stats: None,
             fingerprint: None,
         });
-        let _ = app.update(Message::FileOpened(
+        let _ = app.update(Message::DocumentFile(crate::ui::messages::DocumentFileMsg::FileOpened(
             7,
             Err(crate::io::OpenLoadError {
                 message: "Invalid record at handle 0x5B87, type_code=37".to_string(),
@@ -4836,7 +4836,7 @@ mod tests {
                 read_stats: None,
                 recovery_available: true,
             }),
-        ));
+        )));
     }
 
     /// A request that fails after it returned settles with that failure

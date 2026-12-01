@@ -13,6 +13,7 @@ use crate::ui::messages::TabMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 pub(super) fn fixture(raw: &str) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -161,7 +162,7 @@ fn empty_cell_commit_and_escape_have_different_effects() {
     let (mut app, handle) = fixture("keep");
     start(&mut app, handle);
     app.mtext_select_all();
-    let _ = app.update(Message::DeleteSelected);
+    let _ = app.update(Message::SelectionEdit(SelectionEditMsg::DeleteSelected));
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), "");
     assert!(app.commit_table_cell_editor());
     assert_eq!(source(&app, handle), "");

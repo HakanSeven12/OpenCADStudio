@@ -2,6 +2,7 @@ use super::*;
 use crate::ui::messages::ImageMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::messages::ShortcutsPanelMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -3170,7 +3171,7 @@ fn start_erase(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     if app.tabs[i].selected_authoring.is_some()
         && app.tabs[i].scene.session.selection_set.selected.is_empty()
     {
-        return Some(app.update(Message::DeleteSelected));
+        return Some(app.update(Message::SelectionEdit(SelectionEditMsg::DeleteSelected)));
     }
     let handles: Vec<_> = app.tabs[i]
         .scene

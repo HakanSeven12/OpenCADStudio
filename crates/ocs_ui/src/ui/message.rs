@@ -24,10 +24,8 @@ pub enum Message {
     GraphicAttributes(crate::ui::window::graphic_attributes::GraphicAttributesMsg),
     /// The 3D mouse: its events and its settings.
     SpaceMouse(crate::ui::messages::SpaceMouseMsg),
-    /// A touch screen finger event, for multi-finger gestures.
-    Touch(iced::touch::Event),
-    /// One magnification delta from a trackpad pinch, positive zooming in.
-    TrackpadPinch(f32),
+    /// Touch and trackpad gestures.
+    Gesture(crate::ui::messages::GestureMsg),
     /// The automation bridge: requests, steps, captures and its setup.
     Control(crate::ui::messages::ControlMsg),
     /// Polls and reports from the platform: the web host, fonts, plugin requests.
@@ -43,9 +41,8 @@ pub enum Message {
     Web(crate::ui::messages::WebMsg),
     /// Pasting: the Ctrl+V routing and the system clipboard reads PASTECLIP, PASTESPEC and PASTEASHYPERLINK start.
     Clipboard(crate::ui::messages::ClipboardMsg),
-    /// Ctrl/Cmd+A — select all layer rows when the Layer Manager is open, or all
-    /// drawing objects otherwise (#236).
-    SelectAllShortcut,
+    /// Changing the selection from the keyboard and menus: select all, similar, invert, delete, draw order.
+    SelectionEdit(crate::ui::messages::SelectionEditMsg),
     /// Open the shared Find and Replace dialog (Ctrl/Cmd+F).
     FindReplaceOpen,
     Find(crate::ui::window::find_replace::FindMsg),
@@ -57,29 +54,22 @@ pub enum Message {
     TextInline(crate::ui::messages::TextInlineMsg),
     /// Opening drawings: the file dialog, recent files, links and folders.
     FileOpen(crate::ui::messages::FileOpenMsg),
-    /// A file was dragged from the desktop and dropped on the window (#344).
-    FileDropped(PathBuf),
+    /// A drawing opened, dropped, made from a template or cleared.
+    DocumentFile(crate::ui::messages::DocumentFileMsg),
     /// Object snaps: the override menu, the marker and angle options and the snap list.
     Snap(crate::ui::messages::SnapMsg),
     /// The Start page: its sections, templates and what it fetched at boot.
     StartPage(crate::ui::messages::StartPageMsg),
-    /// Scroll the status-bar layout-tab strip horizontally by `delta` px
-    /// (negative = left). Driven by the ‹ › arrows next to the tabs.
-    ScrollLayoutTabs(f32),
+    /// The application's chrome: theme, drawing tabs, status menus, layout tabs and Quick Properties.
+    Chrome(crate::ui::messages::ChromeMsg),
     /// The recent drawings list on the Start page.
     Recent(crate::ui::messages::RecentMsg),
-    FileOpened(
-        u64,
-        Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
-    ),
     /// The recovery prompt for a damaged drawing.
     Recovery(crate::ui::messages::RecoveryMsg),
     /// Saving: the save dialog, the outcome and a file in use.
     Save(crate::ui::messages::SaveMsg),
     /// The Options dialog.
     Options(crate::ui::window::options::OptionsMsg),
-    /// NEW: the picked template a new drawing starts from (`None` = cancelled).
-    NewFromTemplate(Option<std::path::PathBuf>),
     /// The selection options: highlight, preview, cycling and the filter list.
     Selection(crate::ui::messages::SelectionMsg),
     /// The grip options and the grip menu.
@@ -96,8 +86,6 @@ pub enum Message {
     Ribbon(crate::ui::ribbon::RibbonMsg),
     /// Which panels, tabs and bars the window shows.
     Panels(crate::ui::messages::PanelsMsg),
-    /// Drop every entity from the active drawing.
-    ClearScene,
     /// The Layer Translator.
     LayerTranslator(crate::ui::window::layer_translator::LayerTranslatorMsg),
     /// The Layer Properties Manager and the layer controls.
@@ -107,12 +95,8 @@ pub enum Message {
     /// Set the active tab's render mode — one of the seven visual styles, and
     /// the only way a style is ever set.
     SetRenderMode(document::entities::ViewportRenderMode),
-    /// Close the visual-style flyout after Escape or an outside click.
-    DismissRenderModeMenu,
-    /// Change only the sample shown beside the visual-style list.
-    PreviewRenderMode(document::entities::ViewportRenderMode),
-    /// Switch camera projection: true = Orthographic, false = Perspective.
-    SetProjection(bool),
+    /// The visual style flyout's preview and dismissal, and the projection switch.
+    RenderMenu(crate::ui::messages::RenderMenuMsg),
     /// The ribbon's right-click menu.
     RibbonMenu(crate::ui::ribbon::RibbonMenuMsg),
     /// A menu-bar entry: its command line, run like a ribbon button's. A
@@ -139,9 +123,6 @@ pub enum Message {
     Tab(crate::ui::messages::TabMsg),
     /// The drawing tabs and their context menu.
     DocTab(crate::ui::messages::DocTabMsg),
-    /// Run the drawing tabs across the window above the palettes (`true`)
-    /// or between the palettes, over the drawing.
-    DocTabsAboveDocks(bool),
     /// The application's windows: opened, resized, asked to close, drawn again.
     Window(crate::ui::messages::WindowMsg),
     /// The unsaved-changes dialog.
@@ -150,9 +131,8 @@ pub enum Message {
     BlockEdit(crate::ui::messages::BlockEditMsg),
     /// Saving the Block Editor's block under another name.
     BlockSaveAs(crate::ui::messages::BlockSaveAsMsg),
-    BlockVisibility(crate::ui::window::block_visibility::Action),
-    BlockLookup(crate::ui::window::block_lookup::Action),
-    BlockPropertiesTable(crate::ui::window::block_properties_table::Action),
+    /// The dynamic block windows: visibility states, lookup and the properties table.
+    BlockWindows(crate::ui::messages::BlockWindowsMsg),
     /// The Parameters Manager.
     Parameters(crate::ui::window::parameters_manager::ParametersMsg),
     Rename(crate::ui::window::rename::RenameMsg),
@@ -220,8 +200,6 @@ pub enum Message {
     Layout(crate::ui::messages::LayoutMsg),
     /// Frame and timer pulses while deferred pointer, hover and Properties work is owed.
     FramePulse(crate::ui::messages::FramePulseMsg),
-    /// Reset SNAPANG and return the active drafting coordinate system to World.
-    ResetDraftingRotation,
     /// The polar picker's custom angle.
     PolarCustom(crate::ui::messages::PolarCustomMsg),
     SyncViewportAnnotationScale,
@@ -249,11 +227,6 @@ pub enum Message {
     ToleranceDialog(crate::ui::messages::ToleranceDialogMsg),
     /// The Drafting Settings dialog.
     Drafting(crate::ui::window::drafting_settings::DraftingMsg),
-    /// Open Drafting Settings (or bring it up) on `tab`: a status pill's
-    /// "… Settings..." entry.
-    OpenDraftingSettings(crate::ui::window::drafting_settings::DraftingSettingsTab),
-    /// The Quick Properties title bar was pressed: start moving the panel.
-    QuickPropertiesGrab,
     /// The AutoConstrain settings.
     AutoConstrain(crate::ui::window::auto_constrain_settings::AutoConstrainMsg),
     /// User selected a specific item from a ribbon dropdown.
@@ -261,16 +234,12 @@ pub enum Message {
         dropdown_id: &'static str,
         cmd: &'static str,
     },
-    /// Delete key — erase all currently selected entities.
-    DeleteSelected,
     /// Undo and redo.
     History(crate::ui::messages::HistoryMsg),
 
 
     /// The Layout Manager.
     LayoutManager(crate::ui::window::layout_manager::LayoutManagerMsg),
-    /// Switch the UI color scheme.
-    SetTheme(Theme),
     /// The keyboard shortcut editor.
     Shortcut(crate::ui::window::shortcuts::ShortcutMsg),
     /// The command alias editor.
@@ -303,13 +272,6 @@ pub enum Message {
     SetPluginEnabled(String, bool),
     /// The point style dialog.
     PointStyle(crate::ui::messages::PointStyleMsg),
-    // ── Quick Select / Select Similar ───────────────────────────────────
-    /// Extend the current selection with every entity in the active
-    /// layout that matches a selected entity by (type, layer).
-    SelectSimilar,
-    /// Replace the current selection with every other selectable object in
-    /// the active layout (the complement of what's selected now).
-    InvertSelection,
     /// Keyboard modifier state changed — tracks whether Shift is held so the
     /// pick path can do subtractive (Shift+click) selection.
     SetModifiers {
@@ -333,9 +295,6 @@ pub enum Message {
     /// A Quad display-option change (Options window, the status-bar popup,
     /// or `SETVAR`'s mapping). Carries the new value.
     QuadOption(crate::ui::messages::QuadOptionMsg),
-    /// Begin an interactive reference-object pick to move the current
-    /// selection above (`true`) or below (`false`) the picked object.
-    DrawOrderPickRef(bool),
     /// The Quick Select dialog.
     QSelect(crate::ui::messages::QSelectMsg),
     /// The FILTER dialog.
@@ -354,8 +313,6 @@ pub enum Message {
     ToolWindowTask(ModalKind, Box<Message>),
     /// Moving, resizing and raising a tool dialog's frame.
     ToolWindowFrame(crate::ui::messages::ToolWindowFrameMsg),
-    /// Suppress menu-root tooltips between clicking the root and leaving it.
-    StatusMenuTooltipHidden(bool),
     /// The update check and its notice.
     Update(crate::ui::messages::UpdateMsg),
     /// The process was asked to stop (SIGTERM).

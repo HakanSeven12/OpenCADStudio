@@ -3,7 +3,7 @@
 # Remove a name when its handler gets an undo step. A new name needs a reason.
 
 # By design: the drawing is made, opened or saved. These are not edits.
-FileOpened
+DocumentFile(FileOpened)
 Save(Finished)
 UnsavedDialog(Save)
 ScriptLine during EXIT

@@ -28,6 +28,7 @@ use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::BackgroundMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -55,7 +56,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::CommandLine(CommandLineMsg::DynTabNext)
             | Message::CommandLine(CommandLineMsg::DynTabPrev)
             | Message::MText(MTextMsg::CaretMove(_))
-            | Message::DeleteSelected
+            | Message::SelectionEdit(SelectionEditMsg::DeleteSelected)
             | Message::StatusBar(StatusBarMsg::ToggleSnapEnabled)
             | Message::StatusBar(StatusBarMsg::ToggleSnap3dEnabled)
             | Message::StatusBar(StatusBarMsg::ToggleOrtho)
@@ -112,7 +113,7 @@ fn perf_message_label(msg: &Message) -> &'static str {
         Message::CommandLine(CommandLineMsg::Escape) => "command-escape",
         Message::History(HistoryMsg::Undo) | Message::History(HistoryMsg::UndoMany(_)) => "undo",
         Message::History(HistoryMsg::Redo) | Message::History(HistoryMsg::RedoMany(_)) => "redo",
-        Message::DeleteSelected => "delete",
+        Message::SelectionEdit(SelectionEditMsg::DeleteSelected) => "delete",
         Message::FramePulse(FramePulseMsg::HoverDwellTick) => "hover-dwell",
         Message::Snap(SnapMsg::DwellTick) => "snap-dwell",
         Message::FramePulse(FramePulseMsg::MoveCoalesceTick) => "move-coalesce",

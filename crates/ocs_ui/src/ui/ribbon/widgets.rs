@@ -30,6 +30,7 @@ use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::DocumentFileMsg;
 
 /// Live on/off state of every ribbon toggle button. Passed as a single value
 /// through the render path so adding a new toggle only touches `is_active_tool`
@@ -1841,7 +1842,7 @@ pub fn module_event_to_message(event: ModuleEvent) -> Message {
     match event {
         ModuleEvent::Command(cmd) => Message::Command(cmd),
         ModuleEvent::OpenFileDialog => Message::FileOpen(FileOpenMsg::OpenFile),
-        ModuleEvent::ClearModels => Message::ClearScene,
+        ModuleEvent::ClearModels => Message::DocumentFile(DocumentFileMsg::ClearScene),
         ModuleEvent::SetVisualStyle(name) => {
             match crate::modules::view::visual_style::mode_for_keyword(&name) {
                 Some(mode) => Message::SetRenderMode(mode),

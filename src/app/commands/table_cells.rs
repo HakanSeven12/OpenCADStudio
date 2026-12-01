@@ -2058,7 +2058,7 @@ mod tests {
                 anchor: (1, 0),
                 end: (2, 1),
             });
-        let _ = app.update(Message::DeleteSelected);
+        let _ = app.update(Message::SelectionEdit(crate::ui::messages::SelectionEditMsg::DeleteSelected));
         let Some(document::EntityType::Table(t)) = app.tabs[i].scene.session.document.get_entity(handle)
         else {
             panic!("Delete on picked cells must keep the table");

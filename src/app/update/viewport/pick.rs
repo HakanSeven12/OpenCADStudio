@@ -102,7 +102,7 @@ impl OpenCADStudio {
     ) -> Option<(glam::DVec3, bool)> {
         // Holding Shift turns ortho off for as long as it is held; with
         // ortho off it is the axis lock instead (`active_axis_lock`).
-        let ortho = self.ortho_mode && !self.keys.shift_down;
+        let ortho = self.effective_ortho_mode() && !self.keys.shift_down;
         if !ortho && !self.prefs.polar {
             return None;
         }
@@ -194,7 +194,7 @@ impl OpenCADStudio {
             self.keys.axis_lock_dir = Some(direction);
             return self.keys.axis_lock_dir;
         }
-        if self.keys.shift_down && allowed && !self.ortho_mode {
+        if self.keys.shift_down && allowed && !self.effective_ortho_mode() {
             if self.keys.axis_lock_dir.is_none() {
                 // Right after a point is placed the cursor still sits on it
                 // and its direction is noise: wait until it has moved away,
@@ -276,7 +276,7 @@ impl OpenCADStudio {
             step,
             base,
             required_crossing_ray,
-            self.ortho_mode && !self.keys.shift_down && drafting,
+            self.effective_ortho_mode() && !self.keys.shift_down && drafting,
             ucs_x.as_dvec3(),
             ucs_y.as_dvec3(),
             self.otrack.otrack_active,

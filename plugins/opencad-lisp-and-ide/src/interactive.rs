@@ -1438,4 +1438,5 @@ mod tests {
                 "INSERT {top:x} must hold the highest handle of its attributes and SEQEND"
             );
         }
-    }}
+    }
+}

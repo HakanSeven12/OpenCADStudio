@@ -3232,11 +3232,6 @@ impl CadBridge for OpenCadRustBridge {
             if let Some(dxf) = result {
                 return Ok(dxf);
             }
-            if let Ok(guard) = bridge.doc_snapshot.lock() {
-                if let Some(dxf) = guard.as_ref().and_then(|doc| insert_child_to_dxf(doc, handle)) {
-                    return Ok(dxf);
-                }
-            }
             return Err(format!("Entity <{:X}> not found in snapshot", handle));
         }
 
@@ -5229,7 +5224,6 @@ fn dimension_dxf_name(d: &CadDimension) -> &'static str {
     }
 }
 
-/// Convert an `EntityType` back to DXF records
 /// Handle space for the SEQEND that closes an INSERT's attribute chain when the
 /// drawing did not carry a handle for it (the DXF reader never does).
 const SEQEND_HANDLE_PREFIX: u64 = 0xFA00_0000_0000_0000;
@@ -5350,6 +5344,15 @@ fn find_insert_child(doc: &CadDocument, handle: u64) -> Option<(&Insert, InsertC
     if handle == 0 {
         return None;
     }
+    // Only an ATTRIB or a SEQEND can be a child: any other entity skips the
+    // walk over the whole drawing, which entget and entmod would otherwise
+    // pay on every call.
+    if doc
+        .get_entity(Handle::new(handle))
+        .is_some_and(|e| !matches!(e, EntityType::AttributeEntity(_) | EntityType::Seqend(_)))
+    {
+        return None;
+    }
     for chain in attrib_chains(doc) {
         let child = if chain.seqend == handle {
             Some(InsertChild::Seqend)
@@ -5409,6 +5412,7 @@ fn insert_child_owner(handle: u64) -> Option<(Handle, Option<usize>, bool)> {
     with_host(|h| pick(h.document())).ok().flatten()
 }
 
+/// Convert an `EntityType` back to DXF records
 fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
     let mut list = Vec::new();
     list.push((5, DxfValue::Handle(ent.common().handle.value())));

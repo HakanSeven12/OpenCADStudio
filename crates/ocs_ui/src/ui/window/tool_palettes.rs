@@ -499,3 +499,113 @@ pub fn view<'a>(
         width,
     )
 }
+
+/// What a tool palettes message asks of the application around the pallet.
+#[derive(Debug, Clone)]
+pub enum ToolPalettesEffect {
+    None,
+    /// The profile keeps the palettes.
+    Save,
+    /// Put the drawing's block of this name on the active palette.
+    AddDrawingBlock(String),
+    /// Put the selected block references' blocks on the active palette.
+    AddFromSelection,
+    /// Insert tool `idx` of the active palette, dropped at the point when
+    /// there is one.
+    Insert(usize, Option<glam::DVec3>),
+}
+
+impl ToolPalettesState {
+    /// Apply `msg` to the palettes; returns what the application has to do
+    /// around them.
+    pub fn update(&mut self, msg: ToolPalettesMsg) -> ToolPalettesEffect {
+        use ToolPalettesEffect as Effect;
+        match msg {
+            ToolPalettesMsg::SelectPalette(idx) => {
+                if idx < self.palettes.len() {
+                    self.active_palette = idx;
+                    return Effect::Save;
+                }
+                Effect::None
+            }
+            ToolPalettesMsg::NewPaletteNameChanged(name) => {
+                self.new_palette_name = name;
+                Effect::None
+            }
+            ToolPalettesMsg::NewPalette => {
+                let raw = self.new_palette_name.trim().to_string();
+                let name = if raw.is_empty() {
+                    let mut n = self.palettes.len() + 1;
+                    loop {
+                        let candidate = crate::tr!("tool-palettes", "new-tab-name", number = n);
+                        if !self.palettes.iter().any(|p| p.name.eq_ignore_ascii_case(&candidate)) {
+                            break candidate;
+                        }
+                        n += 1;
+                    }
+                } else {
+                    raw
+                };
+                self.new_palette_name.clear();
+                self.palettes.push(ToolPaletteTab { name, tools: Vec::new() });
+                self.active_palette = self.palettes.len() - 1;
+                Effect::Save
+            }
+            ToolPalettesMsg::DeletePalette(idx) => {
+                if self.palettes.len() > 1 && idx < self.palettes.len() {
+                    self.palettes.remove(idx);
+                    if idx < self.active_palette {
+                        self.active_palette -= 1;
+                    }
+                    self.ensure_non_empty();
+                    return Effect::Save;
+                }
+                Effect::None
+            }
+            ToolPalettesMsg::SearchChanged(search) => {
+                self.search = search;
+                Effect::None
+            }
+            ToolPalettesMsg::SelectDrawingBlock(name) => {
+                self.selected_drawing_block = Some(name);
+                Effect::None
+            }
+            ToolPalettesMsg::AddDrawingBlock(name) => Effect::AddDrawingBlock(name),
+            ToolPalettesMsg::AddFromSelection => Effect::AddFromSelection,
+            ToolPalettesMsg::InsertTool(idx) => Effect::Insert(idx, None),
+            ToolPalettesMsg::DropTool(idx, pt) => Effect::Insert(idx, Some(pt)),
+            ToolPalettesMsg::RemoveTool(idx) => {
+                let active = self.active_tab_mut();
+                if idx < active.tools.len() {
+                    active.tools.remove(idx);
+                    return Effect::Save;
+                }
+                Effect::None
+            }
+            ToolPalettesMsg::MoveToolUp(idx) => {
+                let active = self.active_tab_mut();
+                if idx > 0 && idx < active.tools.len() {
+                    active.tools.swap(idx - 1, idx);
+                    return Effect::Save;
+                }
+                Effect::None
+            }
+            ToolPalettesMsg::MoveToolDown(idx) => {
+                let active = self.active_tab_mut();
+                if idx + 1 < active.tools.len() {
+                    active.tools.swap(idx, idx + 1);
+                    return Effect::Save;
+                }
+                Effect::None
+            }
+            ToolPalettesMsg::TogglePromptInsertionPoint(on) => {
+                self.options.insertion_point = on;
+                Effect::Save
+            }
+            ToolPalettesMsg::ToggleExplode(on) => {
+                self.options.explode = on;
+                Effect::Save
+            }
+        }
+    }
+}

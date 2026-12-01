@@ -6,7 +6,7 @@ use crate::command::CadCommand;
 use crate::modules::insert::insert_block::InsertBlockCommand;
 use crate::ui::window::block_palette::BlockPreview;
 use crate::ui::window::tool_palettes::{
-    user_block_names, BlockTool, ToolPaletteTab, ToolPalettesMsg,
+    user_block_names, BlockTool, ToolPalettesMsg,
 };
 use document::entities::Insert;
 use document::types::Vector3;
@@ -513,110 +513,22 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_tool_palettes(&mut self, msg: ToolPalettesMsg) -> Task<Message> {
-        match msg {
-            ToolPalettesMsg::SelectPalette(idx) => {
-                if idx < self.tool_ui.tool_palettes.palettes.len() {
-                    self.tool_ui.tool_palettes.active_palette = idx;
-                    self.save_config();
-                }
-                Task::none()
-            }
-            ToolPalettesMsg::NewPaletteNameChanged(name) => {
-                self.tool_ui.tool_palettes.new_palette_name = name;
-                Task::none()
-            }
-            ToolPalettesMsg::NewPalette => {
-                let raw = self.tool_ui.tool_palettes.new_palette_name.trim().to_string();
-                let name = if raw.is_empty() {
-                    let mut n = self.tool_ui.tool_palettes.palettes.len() + 1;
-                    loop {
-                        let candidate = crate::tr!("tool-palettes", "new-tab-name", number = n);
-                        if !self
-                            .tool_ui.tool_palettes
-                            .palettes
-                            .iter()
-                            .any(|p| p.name.eq_ignore_ascii_case(&candidate))
-                        {
-                            break candidate;
-                        }
-                        n += 1;
-                    }
-                } else {
-                    raw
-                };
-                self.tool_ui.tool_palettes.new_palette_name.clear();
-                self.tool_ui.tool_palettes.palettes.push(ToolPaletteTab {
-                    name,
-                    tools: Vec::new(),
-                });
-                self.tool_ui.tool_palettes.active_palette = self.tool_ui.tool_palettes.palettes.len() - 1;
+        use crate::ui::window::tool_palettes::ToolPalettesEffect as Effect;
+        match self.tool_ui.tool_palettes.update(msg) {
+            Effect::None => Task::none(),
+            Effect::Save => {
                 self.save_config();
                 Task::none()
             }
-            ToolPalettesMsg::DeletePalette(idx) => {
-                if self.tool_ui.tool_palettes.palettes.len() > 1 && idx < self.tool_ui.tool_palettes.palettes.len()
-                {
-                    self.tool_ui.tool_palettes.palettes.remove(idx);
-                    if idx < self.tool_ui.tool_palettes.active_palette {
-                        self.tool_ui.tool_palettes.active_palette -= 1;
-                    }
-                    self.tool_ui.tool_palettes.ensure_non_empty();
-                    self.save_config();
-                }
-                Task::none()
-            }
-            ToolPalettesMsg::SearchChanged(search) => {
-                self.tool_ui.tool_palettes.search = search;
-                Task::none()
-            }
-            ToolPalettesMsg::SelectDrawingBlock(name) => {
-                self.tool_ui.tool_palettes.selected_drawing_block = Some(name);
-                Task::none()
-            }
-            ToolPalettesMsg::AddDrawingBlock(name) => {
+            Effect::AddDrawingBlock(name) => {
                 self.add_block_to_tool_palette(&name);
                 Task::none()
             }
-            ToolPalettesMsg::AddFromSelection => {
+            Effect::AddFromSelection => {
                 self.add_selected_blocks_to_tool_palette();
                 Task::none()
             }
-            ToolPalettesMsg::InsertTool(idx) => self.insert_from_tool_palette(idx, None),
-            ToolPalettesMsg::DropTool(idx, pt) => self.insert_from_tool_palette(idx, Some(pt)),
-            ToolPalettesMsg::RemoveTool(idx) => {
-                let active = self.tool_ui.tool_palettes.active_tab_mut();
-                if idx < active.tools.len() {
-                    active.tools.remove(idx);
-                    self.save_config();
-                }
-                Task::none()
-            }
-            ToolPalettesMsg::MoveToolUp(idx) => {
-                let active = self.tool_ui.tool_palettes.active_tab_mut();
-                if idx > 0 && idx < active.tools.len() {
-                    active.tools.swap(idx - 1, idx);
-                    self.save_config();
-                }
-                Task::none()
-            }
-            ToolPalettesMsg::MoveToolDown(idx) => {
-                let active = self.tool_ui.tool_palettes.active_tab_mut();
-                if idx + 1 < active.tools.len() {
-                    active.tools.swap(idx, idx + 1);
-                    self.save_config();
-                }
-                Task::none()
-            }
-            ToolPalettesMsg::TogglePromptInsertionPoint(on) => {
-                self.tool_ui.tool_palettes.options.insertion_point = on;
-                self.save_config();
-                Task::none()
-            }
-            ToolPalettesMsg::ToggleExplode(on) => {
-                self.tool_ui.tool_palettes.options.explode = on;
-                self.save_config();
-                Task::none()
-            }
+            Effect::Insert(idx, point) => self.insert_from_tool_palette(idx, point),
         }
     }
 }

@@ -337,7 +337,7 @@ impl super::OpenCADStudio {
         let picks = tab
             .active_cmd
             .as_ref()
-            .and_then(|command| command.picked_faces());
+            .and_then(|command| command.host_display().and_then(|c| c.picked_faces()));
         let key = picks.map_or(0, |(handle, picks)| {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             handle.value().hash(&mut hasher);

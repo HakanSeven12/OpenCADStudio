@@ -15,7 +15,7 @@ impl OpenCADStudio {
             return;
         }
         let i = self.active_tab;
-        let Some((names, picked)) = self.tabs[i].active_cmd.as_ref().and_then(|c| c.surface_list()) else {
+        let Some((names, picked)) = self.tabs[i].active_cmd.as_ref().and_then(|c| c.host_display().and_then(|c| c.surface_list())) else {
             return;
         };
         self.surface_list = Some(SurfaceList { names, picked });

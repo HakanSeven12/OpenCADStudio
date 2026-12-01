@@ -64,10 +64,6 @@ impl CadCommand for CalcPickCommand {
         }
     }
 
-    fn quick_calc_step(&self) -> Option<u8> {
-        Some(if self.first.is_some() { 2 } else { 1 })
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         let value = match (self.kind, self.first) {
             (PickKind::Point, _) => Value::Point(self.plane.to_local(pt)),
@@ -95,6 +91,16 @@ impl CadCommand for CalcPickCommand {
     fn live_readout(&self) -> Option<&dyn crate::command::MeasurementReadout> {
         Some(self)
     }
+
+    fn host_display(&self) -> Option<&dyn crate::command::HostDisplay> {
+        Some(self)
+    }
+}
+
+impl crate::command::HostDisplay for CalcPickCommand {
+    fn quick_calc_step(&self) -> Option<u8> {
+        Some(if self.first.is_some() { 2 } else { 1 })
+    }
 }
 
 impl crate::command::MeasurementReadout for CalcPickCommand {
@@ -118,7 +124,7 @@ mod tests {
         let (last, rest) = points.split_last().unwrap();
         for p in rest {
             assert!(matches!(cmd.on_point(*p), CmdResult::NeedPoint));
-            assert_eq!(cmd.quick_calc_step(), Some(2));
+            assert_eq!(cmd.host_display().and_then(|c| c.quick_calc_step()), Some(2));
         }
         match cmd.on_point(*last) {
             CmdResult::Request(HostRequest::QuickCalcPick(v)) => v,

@@ -332,10 +332,6 @@ impl CadCommand for RevCloudCommand {
         "REVCLOUD"
     }
 
-    fn set_world_per_pixel(&mut self, world_per_pixel: f64) {
-        self.world_per_pixel = world_per_pixel;
-    }
-
     fn prompt(&self) -> String {
         let prompt = match &self.stage {
             Stage::Create => match self.creation {
@@ -779,14 +775,6 @@ impl CadCommand for RevCloudCommand {
         })
     }
 
-    fn samples_motion(&self) -> bool {
-        // The freehand trace appends a point every quarter arc-length; the
-        // rectangular and object modes read only the current corner.
-        matches!(self.stage, Stage::Create)
-            && self.creation == CreationMode::Freehand
-            && self.tracing
-    }
-
     fn on_mouse_move(&mut self, point: DVec3) -> Option<WireModel> {
         match &mut self.stage {
             Stage::Create if self.creation == CreationMode::Freehand && self.tracing => {
@@ -839,6 +827,27 @@ impl CadCommand for RevCloudCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn pointer_path(&self) -> Option<&dyn crate::command::PointerPath> {
+        Some(self)
+    }
+
+    fn pointer_path_mut(&mut self) -> Option<&mut dyn crate::command::PointerPath> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointerPath for RevCloudCommand {
+    fn set_world_per_pixel(&mut self, world_per_pixel: f64) {
+        self.world_per_pixel = world_per_pixel;
+    }
+    fn samples_motion(&self) -> bool {
+        // The freehand trace appends a point every quarter arc-length; the
+        // rectangular and object modes read only the current corner.
+        matches!(self.stage, Stage::Create)
+            && self.creation == CreationMode::Freehand
+            && self.tracing
     }
 }
 

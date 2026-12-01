@@ -326,7 +326,7 @@ fn scripted_table_edit_keeps_the_free_text_command_path() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .table_cell()
+        .host_display().and_then(|c| c.table_cell())
         .is_some());
     assert!(app.mtext_editor.is_none());
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));

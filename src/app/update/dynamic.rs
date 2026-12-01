@@ -981,7 +981,7 @@ impl OpenCADStudio {
                 .as_mut()
                 .map(|c| {
                     if let Some(world_per_pixel) = tab.scene.world_per_pixel() {
-                        c.set_world_per_pixel(f64::from(world_per_pixel));
+                        c.pointer_path_mut().map(|c| c.set_world_per_pixel(f64::from(world_per_pixel)));
                     }
                     let mut wires = c.on_preview_wires(cur);
                     wires.extend(c.preview_extras().map_or(vec![], |c| c.persistent_preview_wires()));

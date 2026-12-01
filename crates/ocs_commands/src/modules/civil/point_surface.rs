@@ -464,10 +464,6 @@ impl CadCommand for SurfacePointCommand {
         self.picked = Some(entity);
     }
 
-    fn surface_list(&self) -> Option<(Vec<String>, usize)> {
-        (self.step == Step::SurfaceName).then(|| (self.surfaces.iter().map(|s| s.name.clone()).collect(), self.list_pick))
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pick: DVec3) -> CmdResult {
         let picked = self.picked.take();
         match self.step {
@@ -706,6 +702,16 @@ impl CadCommand for SurfacePointCommand {
 
     fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
         Some(self)
+    }
+
+    fn host_display(&self) -> Option<&dyn crate::command::HostDisplay> {
+        Some(self)
+    }
+}
+
+impl crate::command::HostDisplay for SurfacePointCommand {
+    fn surface_list(&self) -> Option<(Vec<String>, usize)> {
+        (self.step == Step::SurfaceName).then(|| (self.surfaces.iter().map(|s| s.name.clone()).collect(), self.list_pick))
     }
 }
 

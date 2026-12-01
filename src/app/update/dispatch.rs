@@ -2490,8 +2490,8 @@ impl OpenCADStudio {
                     // borrowing command_line to satisfy borrow checker.
                     let (should_update, opts, prompt, suggestions) =
                         if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                            let changed = cmd.on_live_input(&live_input);
-                            let suggestions = cmd.text_suggestions(&live_input);
+                            let changed = cmd.command_line_assist_mut().is_some_and(|c| c.on_live_input(&live_input));
+                            let suggestions = cmd.command_line_assist().map_or(Vec::new(), |c| c.text_suggestions(&live_input));
                             if changed {
                                 (true, cmd.options(), cmd.prompt(), suggestions)
                             } else {

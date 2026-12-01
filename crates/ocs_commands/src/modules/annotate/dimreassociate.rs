@@ -110,10 +110,6 @@ impl CadCommand for DimReassociateCommand {
         true
     }
 
-    fn set_world_per_pixel(&mut self, world_per_pixel: f64) {
-        self.world_per_pixel = world_per_pixel;
-    }
-
     fn on_preview_wires(&mut self, _pt: DVec3) -> Vec<WireModel> {
         self.preview_extras().map_or(vec![], |c| c.persistent_preview_wires())
     }
@@ -255,6 +251,20 @@ impl CadCommand for DimReassociateCommand {
 
     fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
+    }
+
+    fn pointer_path(&self) -> Option<&dyn crate::command::PointerPath> {
+        Some(self)
+    }
+
+    fn pointer_path_mut(&mut self) -> Option<&mut dyn crate::command::PointerPath> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointerPath for DimReassociateCommand {
+    fn set_world_per_pixel(&mut self, world_per_pixel: f64) {
+        self.world_per_pixel = world_per_pixel;
     }
 }
 

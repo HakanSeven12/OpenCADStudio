@@ -63,7 +63,7 @@ impl OpenCADStudio {
         let regions = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.area_preview_regions());
+            .and_then(|command| command.host_display().and_then(|c| c.area_preview_regions()));
         if let Some(regions) = regions {
             self.tabs[i].scene.set_area_preview_regions(&regions);
         }

@@ -425,6 +425,24 @@ impl CadCommand for AreaCommand {
         ))
     }
 
+    fn live_readout(&self) -> Option<&dyn crate::command::MeasurementReadout> {
+        Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn host_display(&self) -> Option<&dyn crate::command::HostDisplay> {
+        Some(self)
+    }
+}
+
+impl crate::command::HostDisplay for AreaCommand {
     fn area_preview_regions(&self) -> Option<Vec<AreaPreviewRegion>> {
         let mut regions = self.preview_regions.clone();
         if self.objects_gathering {
@@ -448,18 +466,6 @@ impl CadCommand for AreaCommand {
             });
         }
         Some(regions)
-    }
-
-    fn live_readout(&self) -> Option<&dyn crate::command::MeasurementReadout> {
-        Some(self)
-    }
-
-    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
-        Some(self)
-    }
-
-    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
-        Some(self)
     }
 }
 

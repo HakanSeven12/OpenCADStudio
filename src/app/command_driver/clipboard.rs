@@ -132,7 +132,7 @@ impl OpenCADStudio {
         let table_cell = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|c| c.table_cell());
+            .and_then(|c| c.host_display().and_then(|c| c.table_cell()));
         self.push_undo_snapshot(i, label);
         for (handle, entities) in replacements {
             self.replace_command_entity(i, handle, entities);

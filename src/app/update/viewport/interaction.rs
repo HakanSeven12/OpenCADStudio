@@ -287,7 +287,7 @@ impl OpenCADStudio {
             || self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.samples_motion())
+                .is_some_and(|command| command.pointer_path().is_some_and(|c| c.samples_motion()))
         {
             return false;
         }

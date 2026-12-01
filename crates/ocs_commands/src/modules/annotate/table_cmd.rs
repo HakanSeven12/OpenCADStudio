@@ -1485,9 +1485,6 @@ impl TableCellEditCommand {
 }
 
 impl CadCommand for TableCellEditCommand {
-    fn table_cell(&self) -> Option<(document::Handle, usize, usize)> {
-        Some((self.handle, self.row, self.column))
-    }
 
     fn name(&self) -> &'static str {
         "TABLE CELL"
@@ -1580,6 +1577,16 @@ impl CadCommand for TableCellEditCommand {
     // pressing Enter on an untouched cell keeps its current content.
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Done
+    }
+
+    fn host_display(&self) -> Option<&dyn crate::command::HostDisplay> {
+        Some(self)
+    }
+}
+
+impl crate::command::HostDisplay for TableCellEditCommand {
+    fn table_cell(&self) -> Option<(document::Handle, usize, usize)> {
+        Some((self.handle, self.row, self.column))
     }
 }
 

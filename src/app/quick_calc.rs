@@ -124,7 +124,7 @@ impl OpenCADStudio {
         width: f32,
         chrome: crate::ui::dock::Chrome,
     ) -> Element<'a, Message> {
-        let pick_step = tab.active_cmd.as_ref().and_then(|c| c.quick_calc_step());
+        let pick_step = tab.active_cmd.as_ref().and_then(|c| c.host_display().and_then(|c| c.quick_calc_step()));
         crate::ui::window::quick_calc::view(
             &self.palettes.quick_calc,
             crate::ui::window::quick_calc::Inputs {
@@ -289,7 +289,7 @@ impl OpenCADStudio {
                 if self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|c| c.quick_calc_step().is_some())
+                    .is_some_and(|c| c.host_display().and_then(|c| c.quick_calc_step()).is_some())
                 {
                     return self.update(Message::CommandLine(CommandLineMsg::Escape));
                 }
@@ -601,7 +601,7 @@ mod tests {
             ],
         );
         let cmd = app.tabs[i].active_cmd.as_mut().unwrap();
-        assert_eq!(cmd.quick_calc_step(), Some(1));
+        assert_eq!(cmd.host_display().and_then(|c| c.quick_calc_step()), Some(1));
         cmd.on_point(DVec3::ZERO);
         let done = cmd.on_point(DVec3::new(0.0, 3600.0, 0.0));
         let _ = app.apply_cmd_result(done);

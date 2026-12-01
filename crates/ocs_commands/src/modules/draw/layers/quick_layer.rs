@@ -184,24 +184,6 @@ impl CadCommand for QuickLayerCommand {
         InputKind::FreeText
     }
 
-    fn text_suggestions(&self, input: &str) -> Vec<CommandSuggestion> {
-        self.matches(input)
-            .into_iter()
-            .filter_map(|name| {
-                self.layers
-                    .iter()
-                    .find(|layer| layer.name == name)
-                    .map(|layer| CommandSuggestion {
-                        value: layer.name.clone(),
-                        color: layer.color,
-                        visible: Some(layer.visible),
-                        frozen: Some(layer.frozen),
-                        locked: Some(layer.locked),
-                    })
-            })
-            .collect()
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let Some(layer) = self.canonical_layer(text) else {
             return Some(CmdResult::ReportError(format!(
@@ -222,6 +204,34 @@ impl CadCommand for QuickLayerCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::NeedPoint
+    }
+
+    fn command_line_assist(&self) -> Option<&dyn crate::command::CommandLineAssist> {
+        Some(self)
+    }
+
+    fn command_line_assist_mut(&mut self) -> Option<&mut dyn crate::command::CommandLineAssist> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommandLineAssist for QuickLayerCommand {
+    fn text_suggestions(&self, input: &str) -> Vec<CommandSuggestion> {
+        self.matches(input)
+            .into_iter()
+            .filter_map(|name| {
+                self.layers
+                    .iter()
+                    .find(|layer| layer.name == name)
+                    .map(|layer| CommandSuggestion {
+                        value: layer.name.clone(),
+                        color: layer.color,
+                        visible: Some(layer.visible),
+                        frozen: Some(layer.frozen),
+                        locked: Some(layer.locked),
+                    })
+            })
+            .collect()
     }
 }
 

@@ -2198,11 +2198,11 @@ pub struct SelectionPath {
 }
 
 pub trait CadCommand: Send {
-    /// The table cell this command edits (table, row, column): Tab and
-    /// Shift+Tab move its editor to the next or previous cell.
-    fn table_cell(&self) -> Option<(Handle, usize, usize)> {
+    /// What a command shows in the host's panels while it runs: the table cell it edits, the surface list, Quick Calc's pick step, the picked faces and the area preview.
+    fn host_display(&self) -> Option<&dyn HostDisplay> {
         None
     }
+
     /// Whether what a command commits keeps its own style or layer instead of the current ones.
     fn commit_preferences(&self) -> Option<&dyn CommitPreferences> {
         None
@@ -2218,11 +2218,6 @@ pub trait CadCommand: Send {
     fn has_first_point(&self) -> bool {
         false
     }
-    /// The surfaces the command asks to pick from in the surface list
-    /// window (its answer comes back as the typed name).
-    fn surface_list(&self) -> Option<(Vec<String>, usize)> {
-        None
-    }
     /// Short name shown in the command line prompt, e.g. `"LINE"`.
     #[allow(dead_code)]
     fn name(&self) -> &'static str;
@@ -2237,23 +2232,14 @@ pub trait CadCommand: Send {
         Vec::new()
     }
 
-    /// Live search: called on each keystroke in the command line while the
-    /// command is active. Return true if the input updated internal filter
-    /// and the UI should refresh (prompt/options). Used for INSERT/MINSERT
-    /// incremental block name search without requiring Enter. Performance
-    /// critical — implementations must use precomputed caches and partial
-    /// sorting.
-    fn on_live_input(&mut self, _input: &str) -> bool {
-        false
+    /// A command that searches or suggests as the command line is typed into: the live filter and its suggestions.
+    fn command_line_assist(&self) -> Option<&dyn CommandLineAssist> {
+        None
     }
 
-    /// Context-sensitive autocomplete entries for the command line while this
-    /// command is active. Unlike normal command-name completion these entries
-    /// may be drawing data such as layer, block or style names.
-    ///
-    /// Commands that do not provide contextual completion leave this empty.
-    fn text_suggestions(&self, _input: &str) -> Vec<CommandSuggestion> {
-        Vec::new()
+    /// [`Self::command_line_assist`], for the steps that change the command.
+    fn command_line_assist_mut(&mut self) -> Option<&mut dyn CommandLineAssist> {
+        None
     }
 
     /// Push the active coordinate frame in full precision. Geometry commands
@@ -2368,12 +2354,6 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// A solid edit's solid and the face picks made so far: the picked
-    /// faces stay outlined until the command ends.
-    fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
-        None
-    }
-
     /// PRESSPULL: the face or region pulled, the deferred hover and the result of an apply.
     fn presspull(&self) -> Option<&dyn Presspull> {
         None
@@ -2460,11 +2440,6 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// The step a QuickCalc pick is on (1-based), for the pallet's banner.
-    fn quick_calc_step(&self) -> Option<u8> {
-        None
-    }
-
     /// Previews beyond the rubber band: wires kept between steps, entities drawn as they would commit, and handles hidden meanwhile.
     fn preview_extras(&self) -> Option<&dyn PreviewExtras> {
         None
@@ -2502,9 +2477,15 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// The view's world units per screen pixel, given before the preview
-    /// wires are asked for, for markers drawn at a fixed screen size.
-    fn set_world_per_pixel(&mut self, _world_per_pixel: f64) {}
+    /// A command built from the pointer's path: every move it receives, and the view scale its fixed-size markers need.
+    fn pointer_path(&self) -> Option<&dyn PointerPath> {
+        None
+    }
+
+    /// [`Self::pointer_path`], for the steps that change the command.
+    fn pointer_path_mut(&mut self) -> Option<&mut dyn PointerPath> {
+        None
+    }
 
     /// Called on every mouse-move; return all preview wires to show (object ghosts + rubber-band).
     /// Default: forwards to `on_mouse_move` for backwards compatibility.
@@ -2644,10 +2625,6 @@ pub trait CadCommand: Send {
         false
     }
 
-    fn area_preview_regions(&self) -> Option<Vec<AreaPreviewRegion>> {
-        None
-    }
-
     /// The Hatch panel: the settings and previews a command shows in it while it runs (HATCH, HATCHEDIT).
     fn hatch_panel(&self) -> Option<&dyn HatchPanel> {
         None
@@ -2664,18 +2641,6 @@ pub trait CadCommand: Send {
     /// neighbouring area, so the host skips them all for this step. Default
     /// `false`. (#2009)
     fn wants_raw_point(&self) -> bool {
-        false
-    }
-
-    /// The command builds its result from the pointer's *path*, not from
-    /// where the pointer is now: every move it receives appends to a stroke.
-    ///
-    /// The host coalesces pointer moves — a position the cursor has already
-    /// left is dropped rather than answered, because the answer would be
-    /// overwritten before any frame showed it. That reasoning fails here: a
-    /// dropped move is a vertex the drawing never gets, so SKETCH and
-    /// freehand REVCLOUD take every one. Default `false`.
-    fn samples_motion(&self) -> bool {
         false
     }
 
@@ -2778,6 +2743,74 @@ pub trait CadCommand: Send {
         None
     }
 
+}
+
+/// A command built from the pointer's path: every move it receives, and the view scale its fixed-size markers need.
+/// A command without it answers `None` from [`CadCommand::pointer_path`].
+pub trait PointerPath {
+    /// The view's world units per screen pixel, given before the preview
+    /// wires are asked for, for markers drawn at a fixed screen size.
+    fn set_world_per_pixel(&mut self, _world_per_pixel: f64) {}
+    /// The command builds its result from the pointer's *path*, not from
+    /// where the pointer is now: every move it receives appends to a stroke.
+    ///
+    /// The host coalesces pointer moves — a position the cursor has already
+    /// left is dropped rather than answered, because the answer would be
+    /// overwritten before any frame showed it. That reasoning fails here: a
+    /// dropped move is a vertex the drawing never gets, so SKETCH and
+    /// freehand REVCLOUD take every one. Default `false`.
+    fn samples_motion(&self) -> bool {
+        false
+    }
+}
+
+/// What a command shows in the host's panels while it runs: the table cell it edits, the surface list, Quick Calc's pick step, the picked faces and the area preview.
+/// A command without it answers `None` from [`CadCommand::host_display`].
+pub trait HostDisplay {
+    /// The table cell this command edits (table, row, column): Tab and
+    /// Shift+Tab move its editor to the next or previous cell.
+    fn table_cell(&self) -> Option<(Handle, usize, usize)> {
+        None
+    }
+    /// The surfaces the command asks to pick from in the surface list
+    /// window (its answer comes back as the typed name).
+    fn surface_list(&self) -> Option<(Vec<String>, usize)> {
+        None
+    }
+    /// A solid edit's solid and the face picks made so far: the picked
+    /// faces stay outlined until the command ends.
+    fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
+        None
+    }
+    /// The step a QuickCalc pick is on (1-based), for the pallet's banner.
+    fn quick_calc_step(&self) -> Option<u8> {
+        None
+    }
+    fn area_preview_regions(&self) -> Option<Vec<AreaPreviewRegion>> {
+        None
+    }
+}
+
+/// A command that searches or suggests as the command line is typed into: the live filter and its suggestions.
+/// A command without it answers `None` from [`CadCommand::command_line_assist`].
+pub trait CommandLineAssist {
+    /// Live search: called on each keystroke in the command line while the
+    /// command is active. Return true if the input updated internal filter
+    /// and the UI should refresh (prompt/options). Used for INSERT/MINSERT
+    /// incremental block name search without requiring Enter. Performance
+    /// critical — implementations must use precomputed caches and partial
+    /// sorting.
+    fn on_live_input(&mut self, _input: &str) -> bool {
+        false
+    }
+    /// Context-sensitive autocomplete entries for the command line while this
+    /// command is active. Unlike normal command-name completion these entries
+    /// may be drawing data such as layer, block or style names.
+    ///
+    /// Commands that do not provide contextual completion leave this empty.
+    fn text_suggestions(&self, _input: &str) -> Vec<CommandSuggestion> {
+        Vec::new()
+    }
 }
 
 /// Previews beyond the rubber band: wires kept between steps, entities drawn as they would commit, and handles hidden meanwhile.

@@ -452,7 +452,7 @@ impl OpenCADStudio {
     fn table_cell_step(&mut self, step: CellStep) -> Option<Task<Message>> {
         let forward = step == CellStep::Next;
         let i = self.active_tab;
-        let (handle, row, column) = self.tabs[i].active_cmd.as_ref()?.table_cell()?;
+        let (handle, row, column) = self.tabs[i].active_cmd.as_ref()?.host_display().and_then(|c| c.table_cell())?;
         // A trailing Space is not content (Space types a literal space).
         let text = std::mem::take(&mut self.command_line.input)
             .trim_end()

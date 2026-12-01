@@ -659,18 +659,6 @@ impl CadCommand for InsertBlockCommand {
         }
     }
 
-    fn on_live_input(&mut self, input: &str) -> bool {
-        if !matches!(self.step, Step::Name) {
-            return false;
-        }
-        let needle = input.trim();
-        if needle == self.picker.needle() || needle == "?" {
-            return false;
-        }
-        self.picker.set_needle(needle.to_string());
-        true
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         match self.step {
             Step::Name => {
@@ -996,6 +984,28 @@ impl CadCommand for InsertBlockCommand {
 
     fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
         Some(self)
+    }
+
+    fn command_line_assist(&self) -> Option<&dyn crate::command::CommandLineAssist> {
+        Some(self)
+    }
+
+    fn command_line_assist_mut(&mut self) -> Option<&mut dyn crate::command::CommandLineAssist> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommandLineAssist for InsertBlockCommand {
+    fn on_live_input(&mut self, input: &str) -> bool {
+        if !matches!(self.step, Step::Name) {
+            return false;
+        }
+        let needle = input.trim();
+        if needle == self.picker.needle() || needle == "?" {
+            return false;
+        }
+        self.picker.set_needle(needle.to_string());
+        true
     }
 }
 

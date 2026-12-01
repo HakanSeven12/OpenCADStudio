@@ -164,8 +164,8 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 let (should_update, opts, prompt, suggestions) =
                     if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                        let changed = cmd.on_live_input(&live);
-                        let suggestions = cmd.text_suggestions(&live);
+                        let changed = cmd.command_line_assist_mut().is_some_and(|c| c.on_live_input(&live));
+                        let suggestions = cmd.command_line_assist().map_or(Vec::new(), |c| c.text_suggestions(&live));
                         if changed {
                             (true, cmd.options(), cmd.prompt(), suggestions)
                         } else {
@@ -237,7 +237,7 @@ impl OpenCADStudio {
             let i = self.active_tab;
             let (should_update, opts, prompt) = if let Some(cmd) = self.tabs[i].active_cmd.as_mut()
             {
-                if cmd.on_live_input(&live) {
+                if cmd.command_line_assist_mut().is_some_and(|c| c.on_live_input(&live)) {
                     (true, cmd.options(), cmd.prompt())
                 } else {
                     (false, Vec::new(), String::new())

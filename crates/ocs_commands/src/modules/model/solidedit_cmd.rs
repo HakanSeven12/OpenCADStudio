@@ -264,11 +264,6 @@ impl CadCommand for SolidEditCommand {
         )
     }
 
-    fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
-        let target = self.target.filter(|_| !self.edges() && !self.picks.is_empty())?;
-        Some((target, &self.picks))
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -528,6 +523,17 @@ impl CadCommand for SolidEditCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn host_display(&self) -> Option<&dyn crate::command::HostDisplay> {
+        Some(self)
+    }
+}
+
+impl crate::command::HostDisplay for SolidEditCommand {
+    fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
+        let target = self.target.filter(|_| !self.edges() && !self.picks.is_empty())?;
+        Some((target, &self.picks))
     }
 }
 

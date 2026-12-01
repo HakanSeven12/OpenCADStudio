@@ -93,15 +93,20 @@ impl OpenCADStudio {
         let new_handles = self.tabs[i].scene.copy_entities(&handles, &transform);
         self.tabs[i].dirty = true;
         self.tabs[i].scene.session.deselect_all();
-        for h in new_handles {
-            self.tabs[i].scene.select_entity(h, false);
-        }
+        let scene = &mut self.tabs[i].scene;
+        let mut seen = rustc_hash::FxHashSet::default();
+        let selection: Vec<_> = new_handles
+            .into_iter()
+            .flat_map(|handle| scene.handles_expanded_for_leader_annotations(&[handle]))
+            .filter(|handle| seen.insert(*handle))
+            .collect();
+        scene.replace_selection_exact(&selection);
         self.tabs[i].scene.clear_preview_wire();
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
         if let Some(p) = prompt {
             self.command_line.push_info(&p);
         }
-        self.refresh_properties();
+        self.queue_properties_refresh(i);
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }

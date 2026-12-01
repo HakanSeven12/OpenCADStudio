@@ -3415,6 +3415,8 @@ impl Previews {
 /// the paper-space renders, the interaction indexes and the name lists.
 /// None of it is saved; every entry is keyed by the epochs it was built for.
 pub struct RenderCaches {
+    selection_types: RefCell<Option<selection::SelectionTypes>>,
+    similar_matches: RefCell<Option<selection::SimilarMatches>>,
     /// Extra scale representations for highlighted annotative entities. These
     /// stay outside the resident wire set so rollover and selection never
     /// invalidate normal geometry, picking, or snapping caches.
@@ -3725,6 +3727,8 @@ struct ViewportFrozenWires {
 impl RenderCaches {
     fn new() -> Self {
         Self {
+            selection_types: RefCell::new(None),
+            similar_matches: RefCell::new(None),
             annotation_highlight_cache: RefCell::new(HashMap::default()),
             annotation_selected_cache: RefCell::new(HashMap::default()),
             object_data_cache: crate::entities::object_data::ObjectDataCache::default(),
@@ -8055,6 +8059,30 @@ impl Scene {
         let Some(entity) = self.session.document.get_entity(handle) else {
             return false;
         };
+        let frozen = self.interaction_viewport_frozen_layers().unwrap_or_default();
+        self.entity_pickable_in_view(
+            handle,
+            entity,
+            |handle| frozen.contains(&handle),
+            || (self.pick_annotation_scale(), self.annotation_all_visible()),
+        )
+    }
+
+    fn pick_annotation_scale(&self) -> Option<Handle> {
+        if self.session.current_layout == "Model" {
+            self.displayed_annotation_scale_handle()
+        } else {
+            self.session.paper_annotation_scale_handle()
+        }
+    }
+
+    fn entity_pickable_in_view(
+        &self,
+        handle: Handle,
+        entity: &EntityType,
+        frozen: impl Fn(Handle) -> bool,
+        annotation: impl FnOnce() -> (Option<Handle>, bool),
+    ) -> bool {
         let c = entity.common();
         if matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_)) {
             return false;
@@ -8071,21 +8099,15 @@ impl Scene {
         {
             return false;
         }
-        if let Some(frozen) = self.interaction_viewport_frozen_layers() {
-            if frozen.contains(&c.handle) || layer.is_some_and(|l| frozen.contains(&l.handle)) {
-                return false;
-            }
+        if frozen(c.handle) || layer.is_some_and(|layer| frozen(layer.handle)) {
+            return false;
         }
-        let scale = if self.session.current_layout == "Model" {
-            self.displayed_annotation_scale_handle()
-        } else {
-            self.session.paper_annotation_scale_handle()
-        };
+        let (scale, all_visible) = annotation();
         !crate::scene::annotative::annotative_offscale_for(
             &self.session.document,
             c,
             scale,
-            self.annotation_all_visible(),
+            all_visible,
         )
     }
 

@@ -332,30 +332,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "BLOCK" | "BMAKE" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                let existing_names = self.tabs[i].scene.custom_block_names();
-                let default_unit = self.tabs[i].scene.session.document.header.insertion_units;
-                let precision = self.tabs[i].scene.session.document.header.linear_unit_precision;
-                self.block_dialogs.block_definition = Some(
-                    crate::ui::window::block_definition::BlockDefinitionState::new(
-                        existing_names,
-                        handles,
-                        default_unit,
-                        precision,
-                    ),
-                );
-                self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
-                self.refresh_block_definition_preview();
-                // The Name field takes the keyboard when the dialog opens (232).
-                return Some(crate::ui::window::block_definition::focus_name());
-            }
-
             // ADCENTER / CONTENTBROWSER — browse another drawing's named
             // content and add it to this one.
             "ADCENTER" | "CONTENTBROWSER" => self.open_design_center(),
@@ -367,9 +343,6 @@ impl OpenCADStudio {
             cmd if self.dispatch_pdf_shx_text(cmd, i) => {}
             #[cfg(not(target_arch = "wasm32"))]
             "DOCXIMPORT" => return Some(self.pick_docx_import()),
-            "_PDFIMPORTFILE" => {
-                return Some(Task::done(Message::Pdf(PdfMsg::ImportPick)));
-            }
             "PDFCLIP" | "DWFCLIP" | "DGNCLIP" => {
                 use crate::command::CadCommand;
                 let kind = match cmd {
@@ -378,12 +351,6 @@ impl OpenCADStudio {
                     _ => document::entities::UnderlayType::Pdf,
                 };
                 let command = crate::modules::insert::pdf_clip::PdfClipCommand::for_kind(kind);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "CLIP" => {
-                use crate::command::CadCommand;
-                let command = crate::modules::insert::xclip::ClipCommand::new();
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
@@ -1342,81 +1309,6 @@ impl OpenCADStudio {
                         "XREF: unknown option '{}'. Options: ? Reload Unload Detach Path Pathtype Bind Overlay Attach",
                         op
                     ).as_ref());
-                }
-            }
-
-            "XRELOAD" => {
-                // Reload all xrefs for the current drawing. Every direct key
-                // leaves the session-unloaded set (reloaded content is live
-                // again) with fresh stat baselines on the next refresh. Web:
-                // xrefs re-read from the in-session bytes registry, so an
-                // unsaved drawing reloads too; native needs the drawing's own
-                // folder for relative xref paths.
-                #[cfg(target_arch = "wasm32")]
-                let base_dir: Option<std::path::PathBuf> = Some(std::path::PathBuf::new());
-                #[cfg(not(target_arch = "wasm32"))]
-                let base_dir: Option<std::path::PathBuf> = self.tabs[i]
-                    .current_path
-                    .as_ref()
-                    .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
-                if let Some(base_dir) = base_dir {
-                    {
-                        let base_dir: &std::path::Path = &base_dir;
-                        let reload_keys: Vec<u64> = crate::io::xref::collect_entries_with_prev(
-                            &self.tabs[i].scene.session.document,
-                            base_dir,
-                            self.tabs[i].xref_unloaded.as_set(),
-                            &self.tabs[i].xref_stat_cache.0,
-                        )
-                        .iter()
-                        .map(|e| e.key)
-                        .collect();
-                        self.push_undo_snapshot(i, "XREF-RELOAD");
-                        for key in &reload_keys {
-                            self.tabs[i].xref_unloaded.remove(key);
-                            self.tabs[i].xref_stat_cache.remove(key);
-                        }
-                        let infos = crate::io::xref::resolve_xrefs(
-                            &mut self.tabs[i].scene.session.document,
-                            base_dir,
-                        );
-                        // `resolve_xrefs` re-merges ALL references — refresh stat
-                        // baselines for every currently-Loaded entry so no row
-                        // reports false Stale.
-                        {
-                            let fresh = crate::io::xref::collect_entries_with_prev(
-                                &self.tabs[i].scene.session.document,
-                                base_dir,
-                                self.tabs[i].xref_unloaded.as_set(),
-                                &self.tabs[i].xref_stat_cache.0,
-                            );
-                            for e in &fresh {
-                                if e.status == crate::io::xref_model::RefStatus::Loaded {
-                                    if let Some(m) = e.modified {
-                                        self.tabs[i].xref_stat_cache.insert(e.key, m);
-                                    }
-                                }
-                            }
-                        }
-                        for info in &infos {
-                            // Web: unresolved references surface once below,
-                            // with the drop hint, instead of a filesystem path
-                            // no browser can open.
-                            #[cfg(target_arch = "wasm32")]
-                            if info.status == crate::io::xref::XrefStatus::NotFound {
-                                continue;
-                            }
-                            self.report_xref_status(info);
-                        }
-                        #[cfg(target_arch = "wasm32")]
-                        self.warn_unresolved_xrefs(&infos);
-                        self.post_ref_op(i);
-                    }
-                } else {
-                    self.command_line.push_error(
-                        crate::t!("XREF  Save the drawing first to resolve relative XREF paths.")
-                            .as_ref(),
-                    );
                 }
             }
 
@@ -2486,6 +2378,138 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "CUTBASE_AT ",
     start: start_copybase_at_args,
+});
+
+fn start_block(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    let existing_names = app.tabs[i].scene.custom_block_names();
+    let default_unit = app.tabs[i].scene.session.document.header.insertion_units;
+    let precision = app.tabs[i].scene.session.document.header.linear_unit_precision;
+    app.block_dialogs.block_definition = Some(
+        crate::ui::window::block_definition::BlockDefinitionState::new(
+            existing_names,
+            handles,
+            default_unit,
+            precision,
+        ),
+    );
+    app.active_modal = Some(crate::app::ModalKind::BlockDefinition);
+    app.refresh_block_definition_preview();
+    // The Name field takes the keyboard when the dialog opens (232).
+    return Some(crate::ui::window::block_definition::focus_name());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BLOCK", "BMAKE"],
+    start: start_block,
+});
+
+fn start_pdfimportfile(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Pdf(PdfMsg::ImportPick)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PDFIMPORTFILE"],
+    start: start_pdfimportfile,
+});
+
+fn start_clip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let command = crate::modules::insert::xclip::ClipCommand::new();
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLIP"],
+    start: start_clip,
+});
+
+fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Reload all xrefs for the current drawing. Every direct key
+    // leaves the session-unloaded set (reloaded content is live
+    // again) with fresh stat baselines on the next refresh. Web:
+    // xrefs re-read from the in-session bytes registry, so an
+    // unsaved drawing reloads too; native needs the drawing's own
+    // folder for relative xref paths.
+    #[cfg(target_arch = "wasm32")]
+    let base_dir: Option<std::path::PathBuf> = Some(std::path::PathBuf::new());
+    #[cfg(not(target_arch = "wasm32"))]
+    let base_dir: Option<std::path::PathBuf> = app.tabs[i]
+        .current_path
+        .as_ref()
+        .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
+    if let Some(base_dir) = base_dir {
+        {
+            let base_dir: &std::path::Path = &base_dir;
+            let reload_keys: Vec<u64> = crate::io::xref::collect_entries_with_prev(
+                &app.tabs[i].scene.session.document,
+                base_dir,
+                app.tabs[i].xref_unloaded.as_set(),
+                &app.tabs[i].xref_stat_cache.0,
+            )
+            .iter()
+            .map(|e| e.key)
+            .collect();
+            app.push_undo_snapshot(i, "XREF-RELOAD");
+            for key in &reload_keys {
+                app.tabs[i].xref_unloaded.remove(key);
+                app.tabs[i].xref_stat_cache.remove(key);
+            }
+            let infos = crate::io::xref::resolve_xrefs(
+                &mut app.tabs[i].scene.session.document,
+                base_dir,
+            );
+            // `resolve_xrefs` re-merges ALL references — refresh stat
+            // baselines for every currently-Loaded entry so no row
+            // reports false Stale.
+            {
+                let fresh = crate::io::xref::collect_entries_with_prev(
+                    &app.tabs[i].scene.session.document,
+                    base_dir,
+                    app.tabs[i].xref_unloaded.as_set(),
+                    &app.tabs[i].xref_stat_cache.0,
+                );
+                for e in &fresh {
+                    if e.status == crate::io::xref_model::RefStatus::Loaded {
+                        if let Some(m) = e.modified {
+                            app.tabs[i].xref_stat_cache.insert(e.key, m);
+                        }
+                    }
+                }
+            }
+            for info in &infos {
+                // Web: unresolved references surface once below,
+                // with the drop hint, instead of a filesystem path
+                // no browser can open.
+                #[cfg(target_arch = "wasm32")]
+                if info.status == crate::io::xref::XrefStatus::NotFound {
+                    continue;
+                }
+                app.report_xref_status(info);
+            }
+            #[cfg(target_arch = "wasm32")]
+            app.warn_unresolved_xrefs(&infos);
+            app.post_ref_op(i);
+        }
+    } else {
+        app.command_line.push_error(
+            crate::t!("XREF  Save the drawing first to resolve relative XREF paths.")
+                .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["XRELOAD"],
+    start: start_xreload,
 });
 
 #[cfg(test)]

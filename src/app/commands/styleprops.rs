@@ -96,17 +96,6 @@ impl OpenCADStudio {
             "FRAMES3" => return Some(Task::none()),
             "UOSNAP0" => return self.dispatch_styleprops("SETVAR UOSNAP 0", i),
             "UOSNAP1" => return self.dispatch_styleprops("SETVAR UOSNAP 1", i),
-            // COLOR <ByLayer|ByBlock|1-255|name> — the colour applied to new
-            // objects (CECOLOR). Bare COLOR reports the current value.
-            "COLOR" | "COLOUR" | "CECOLOR" | "DDCOLOR" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "COLOR",
-                    "COLOR  new object colour  [ByLayer / ByBlock / 1-255 / red / yellow / green / cyan / blue / magenta / white]:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             // BYLAYER is an immediate shortcut (sets ByLayer without prompting);
             // the `<name> <value>` forms and the bare-Enter getter route here too.
             cmd if cmd == "BYLAYER"
@@ -165,153 +154,11 @@ impl OpenCADStudio {
                     self.on_linetype_message(crate::ui::style::linetype::LinetypeMsg::Open),
                 );
             }
-            // A bare LINETYPE in a script keeps its prompts.
-            "LINETYPE PROMPT" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "LINETYPE",
-                    "LINETYPE  [List / Set / Load]:",
-                    vec![
-                        ("List", "LIST", None),
-                        ("Load", "LOAD", None),
-                        (
-                            "Set",
-                            "SET",
-                            Some("LINETYPE SET  linetype name (ByLayer / ByBlock / …):"),
-                        ),
-                    ],
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("LINETYPE ") || cmd.starts_with("LT ") => {
-                let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-                let parts = dash::split_quoted(raw_rest);
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "DIALOG" | "UI" => {
-                        return Some(
-                            self.on_linetype_message(crate::ui::style::linetype::LinetypeMsg::Open),
-                        );
-                    }
-                    // Load the definitions of a `.lin` file (#1588).
-                    "LOAD" | "L" => {
-                        return Some(Task::perform(
-                            crate::io::pick_linetype_file(),
-                            Message::LinetypeLoaded,
-                        ));
-                    }
-                    "" | "LIST" | "?" => {
-                        let ltypes: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .line_types
-                            .iter()
-                            .map(|lt| format!("{} ({})", lt.name, lt.description))
-                            .collect();
-                        if ltypes.is_empty() {
-                            self.command_line
-                                .push_output(crate::t!("No linetypes defined.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("Linetypes: {}", ltypes.join(", ")).as_ref(),
-                            );
-                        }
-                    }
-                    // Set the current linetype applied to newly drawn entities.
-                    "SET" | "CURRENT" | "S" => {
-                        let name = parts.get(1).map(String::as_str).unwrap_or("");
-                        if name.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!("Usage: LINETYPE SET <name | ByLayer | ByBlock>")
-                                    .as_ref(),
-                            );
-                        } else {
-                            let canon = if name.eq_ignore_ascii_case("BYLAYER") {
-                                Some(("ByLayer".to_string(), document::types::Handle::NULL))
-                            } else if name.eq_ignore_ascii_case("BYBLOCK") {
-                                Some(("ByBlock".to_string(), document::types::Handle::NULL))
-                            } else {
-                                // A catalog linetype loads on first use.
-                                crate::io::linetypes::ensure_catalog_linetype(
-                                    &mut self.tabs[i].scene.session.document,
-                                    name,
-                                );
-                                self.tabs[i]
-                                    .scene
-                                    .session.document
-                                    .line_types
-                                    .iter()
-                                    .find(|lt| lt.name.eq_ignore_ascii_case(name))
-                                    .map(|lt| (lt.name.clone(), lt.handle))
-                            };
-                            match canon {
-                                Some((nm, handle)) => {
-                                    let h = &mut self.tabs[i].scene.session.document.header;
-                                    h.current_linetype_name = nm.clone();
-                                    h.current_linetype_handle = handle;
-                                    self.tabs[i].dirty = true;
-                                    // New objects take the ribbon's linetype.
-                                    self.sync_ribbon_from_selection();
-                                    self.command_line.push_output(
-                                        crate::tf!("Current linetype set to {nm}.").as_ref(),
-                                    );
-                                }
-                                None => {
-                                    self.command_line.push_error(crate::tf!(
-                                        "LINETYPE: \"{name}\" is not loaded. Use LINETYPE LIST to see available linetypes."
-                                    ).as_ref());
-                                }
-                            }
-                        }
-                    }
-                    _ => {
-                        self.command_line
-                            .push_info(crate::t!("Usage: LINETYPE LIST | SET <name>").as_ref());
-                    }
-                }
-            }
 
             // ── PURGE unused definitions ──────────────────────────────────
             // Bare PURGE opens the Purge dialog (-PURGE asks on the command
             // line); PURGE <sub> (typed or scripted) runs directly.
             "PURGE" => self.open_purge_dialog(),
-
-            // ── CHPROP — change entity properties from command line ───────
-            "CHPROP" => {
-                use crate::command::SelectThenKeywordCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenKeywordCommand::new(
-                    "CHPROP",
-                    "CHPROP  property  [Layer / Color / Linetype / LtScale / Transparency]:",
-                    vec![
-                        ("Layer", "LAYER", Some("CHPROP  new layer name:")),
-                        (
-                            "Color",
-                            "COLOR",
-                            Some("CHPROP  new colour (name / 1-255 / ByLayer):"),
-                        ),
-                        ("Linetype", "LINETYPE", Some("CHPROP  new linetype name:")),
-                        ("LtScale", "LTSCALE", Some("CHPROP  new linetype scale:")),
-                        (
-                            "Transparency",
-                            "TRANSPARENCY",
-                            Some("CHPROP  transparency 0-90:"),
-                        ),
-                    ],
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            "SETBYLAYER" => {
-                let command = crate::modules::draw::modify::setbylayer::SetByLayerCommand::new(
-                    self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
 
             // ── SETVAR — read / write system variables ───────────────────
             // SETVAR <name>          → report the value
@@ -504,150 +351,12 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── FINDNONPURGEABLE — list named objects still in use ───────
-            // Every named item PURGE would not offer, by kind, so it is clear
-            // why PURGE leaves them behind. Read-only; PURGE's own pass
-            // decides, so the two always agree.
-            "FINDNONPURGEABLE" => {
-                use super::purge::{self as pk, KINDS};
-                let doc = &self.tabs[i].scene.session.document;
-                let open_edits: Vec<document::Handle> = self.tabs[i]
-                    .block_edits
-                    .iter()
-                    .map(|s| s.br_handle)
-                    .collect();
-                let mut kinds = [false; KINDS];
-                kinds[..pk::ZERO_LENGTH].fill(true);
-                let purgeable =
-                    pk::purge_pass(doc, &open_edits, kinds, &self.tabs[i].active_mleader_style);
-                let objects = |pick: fn(&document::objects::ObjectType) -> Option<&str>| {
-                    doc.objects
-                        .values()
-                        .filter_map(pick)
-                        .map(str::to_owned)
-                        .collect::<Vec<_>>()
-                };
-                use document::objects::ObjectType as O;
-                let mut lines = Vec::new();
-                for kind in crate::ui::window::purge::ORDER {
-                    let names: Vec<String> = match kind {
-                        pk::LAYERS => doc.layers.iter().map(|l| l.name.clone()).collect(),
-                        pk::TEXT_STYLES => doc
-                            .text_styles
-                            .iter()
-                            .filter(|s| !s.name.is_empty() && !s.is_shape_file)
-                            .map(|s| s.name.clone())
-                            .collect(),
-                        pk::LINETYPES => doc.line_types.iter().map(|l| l.name.clone()).collect(),
-                        pk::BLOCKS => doc
-                            .block_records
-                            .iter()
-                            .filter(|b| !b.name.starts_with('*'))
-                            .map(|b| b.name.clone())
-                            .collect(),
-                        pk::DIM_STYLES => doc.dim_styles.iter().map(|d| d.name.clone()).collect(),
-                        pk::MLEADER_STYLES => objects(|o| match o {
-                            O::MultiLeaderStyle(s) => Some(&s.name),
-                            _ => None,
-                        }),
-                        pk::TABLE_STYLES => objects(|o| match o {
-                            O::TableStyle(s) => Some(&s.name),
-                            _ => None,
-                        }),
-                        pk::MLINE_STYLES => objects(|o| match o {
-                            O::MLineStyle(s) => Some(&s.name),
-                            _ => None,
-                        }),
-                        pk::MATERIALS => objects(|o| match o {
-                            O::Material(m) => Some(&m.name),
-                            _ => None,
-                        }),
-                        // Groups with members are not purge candidates at all.
-                        _ => continue,
-                    };
-                    let mut kept: Vec<String> = names
-                        .into_iter()
-                        .filter(|n| !purgeable[kind].contains(n))
-                        .collect();
-                    kept.sort_by_key(|n| n.to_lowercase());
-                    if !kept.is_empty() {
-                        lines.push(format!(
-                            "  {}: {}",
-                            crate::ui::window::purge::kind_label(kind),
-                            kept.join(", ")
-                        ));
-                    }
-                }
-                self.command_line.push_output(
-                    crate::t!("FINDNONPURGEABLE: named objects in use (not purgeable):").as_ref(),
-                );
-                for line in lines {
-                    self.command_line.push_output(&line);
-                }
-            }
-
-            // ── AUDIT — report drawing-database integrity issues ─────────
-            // Read-only scan: flags entities on undefined layers and block
-            // references to undefined block definitions. Reports only; it does
-            // not auto-repair (so it can never make the drawing worse).
-            // COMPARE — overlay what differs from another drawing. Bare picks
-            // the drawing; with a path it compares at once.
-            "COMPARE" => {
-                return Some(Task::perform(
-                    async {
-                        crate::sys::file_dialog()
-                            .set_title(crate::t!("Compare with drawing").as_ref())
-                            .add_filter(crate::t!("Drawing").as_ref(), &["dwg", "dxf"])
-                            .pick_file()
-                            .await
-                            .map(|handle| crate::sys::handle_path(&handle))
-                    },
-                    |path| match path {
-                        Some(path) => Message::Command(format!("COMPARE {}", path.display())),
-                        None => Message::Noop,
-                    },
-                ));
-            }
-
             // ── RENAME table entries ──────────────────────────────────────
             // Bare RENAME prompts step by step (type → old → new); the argument
             // form below both handles a fully-typed line and is the target the
             // stepped front-end dispatches to.
             "RENAME" => self.open_rename_dialog(),
 
-            // ── System variable getters/setters ──────────────────────────────────
-            // CLAYER [name]    — get or set current layer
-            // TEXTSTYLE [name] — already handled above under STYLE SET
-            // DIMSTYLE [name]  — get or set active dim style
-            // LTSCALE [val]    — global linetype scale
-            "CLAYER" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new("CLAYER", "CLAYER  new current layer name:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            "LTSCALE" => {
-                use crate::command::ValuePromptCommand;
-
-                let current = self.tabs[i].scene.session.document.header.linetype_scale;
-
-                self.command_line
-                    .push_output(crate::tf!("LTSCALE = {current:.4}").as_ref());
-
-                let c = ValuePromptCommand::new("LTSCALE", "LTSCALE  new global line-type scale:");
-
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            "PDMODE" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "PDMODE",
-                    "PDMODE  new value [0=dot 1=none 2=+ 3=x 4=tick; +32 circle +64 square]:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd == "DDPTYPE" || cmd == "PTYPE" => {
                 self.begin_point_style_dialog();
             }
@@ -2253,6 +1962,368 @@ fn start_overkill_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usi
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "OVERKILL_APPLY ",
     start: start_overkill_apply_args,
+});
+
+/// COLOR <ByLayer|ByBlock|1-255|name> — the colour applied to new
+/// objects (CECOLOR). Bare COLOR reports the current value.
+fn start_color(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c = ValuePromptCommand::new(
+        "COLOR",
+        "COLOR  new object colour  [ByLayer / ByBlock / 1-255 / red / yellow / green / cyan / blue / magenta / white]:",
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["COLOR", "COLOUR", "CECOLOR", "DDCOLOR"],
+    start: start_color,
+});
+
+/// A bare LINETYPE in a script keeps its prompts.
+fn start_linetype_prompt(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    let c = KeywordCommand::new(
+        "LINETYPE",
+        "LINETYPE  [List / Set / Load]:",
+        vec![
+            ("List", "LIST", None),
+            ("Load", "LOAD", None),
+            (
+                "Set",
+                "SET",
+                Some("LINETYPE SET  linetype name (ByLayer / ByBlock / …):"),
+            ),
+        ],
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LINETYPE PROMPT"],
+    start: start_linetype_prompt,
+});
+
+/// ── CHPROP — change entity properties from command line ───────
+fn start_chprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenKeywordCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenKeywordCommand::new(
+        "CHPROP",
+        "CHPROP  property  [Layer / Color / Linetype / LtScale / Transparency]:",
+        vec![
+            ("Layer", "LAYER", Some("CHPROP  new layer name:")),
+            (
+                "Color",
+                "COLOR",
+                Some("CHPROP  new colour (name / 1-255 / ByLayer):"),
+            ),
+            ("Linetype", "LINETYPE", Some("CHPROP  new linetype name:")),
+            ("LtScale", "LTSCALE", Some("CHPROP  new linetype scale:")),
+            (
+                "Transparency",
+                "TRANSPARENCY",
+                Some("CHPROP  transparency 0-90:"),
+            ),
+        ],
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CHPROP"],
+    start: start_chprop,
+});
+
+fn start_setbylayer_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let command = crate::modules::draw::modify::setbylayer::SetByLayerCommand::new(
+        app.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
+    );
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SETBYLAYER"],
+    start: start_setbylayer_2,
+});
+
+/// ── FINDNONPURGEABLE — list named objects still in use ───────
+/// Every named item PURGE would not offer, by kind, so it is clear
+/// why PURGE leaves them behind. Read-only; PURGE's own pass
+/// decides, so the two always agree.
+fn start_findnonpurgeable(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use super::purge::{self as pk, KINDS};
+    let doc = &app.tabs[i].scene.session.document;
+    let open_edits: Vec<document::Handle> = app.tabs[i]
+        .block_edits
+        .iter()
+        .map(|s| s.br_handle)
+        .collect();
+    let mut kinds = [false; KINDS];
+    kinds[..pk::ZERO_LENGTH].fill(true);
+    let purgeable =
+        pk::purge_pass(doc, &open_edits, kinds, &app.tabs[i].active_mleader_style);
+    let objects = |pick: fn(&document::objects::ObjectType) -> Option<&str>| {
+        doc.objects
+            .values()
+            .filter_map(pick)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    use document::objects::ObjectType as O;
+    let mut lines = Vec::new();
+    for kind in crate::ui::window::purge::ORDER {
+        let names: Vec<String> = match kind {
+            pk::LAYERS => doc.layers.iter().map(|l| l.name.clone()).collect(),
+            pk::TEXT_STYLES => doc
+                .text_styles
+                .iter()
+                .filter(|s| !s.name.is_empty() && !s.is_shape_file)
+                .map(|s| s.name.clone())
+                .collect(),
+            pk::LINETYPES => doc.line_types.iter().map(|l| l.name.clone()).collect(),
+            pk::BLOCKS => doc
+                .block_records
+                .iter()
+                .filter(|b| !b.name.starts_with('*'))
+                .map(|b| b.name.clone())
+                .collect(),
+            pk::DIM_STYLES => doc.dim_styles.iter().map(|d| d.name.clone()).collect(),
+            pk::MLEADER_STYLES => objects(|o| match o {
+                O::MultiLeaderStyle(s) => Some(&s.name),
+                _ => None,
+            }),
+            pk::TABLE_STYLES => objects(|o| match o {
+                O::TableStyle(s) => Some(&s.name),
+                _ => None,
+            }),
+            pk::MLINE_STYLES => objects(|o| match o {
+                O::MLineStyle(s) => Some(&s.name),
+                _ => None,
+            }),
+            pk::MATERIALS => objects(|o| match o {
+                O::Material(m) => Some(&m.name),
+                _ => None,
+            }),
+            // Groups with members are not purge candidates at all.
+            _ => continue,
+        };
+        let mut kept: Vec<String> = names
+            .into_iter()
+            .filter(|n| !purgeable[kind].contains(n))
+            .collect();
+        kept.sort_by_key(|n| n.to_lowercase());
+        if !kept.is_empty() {
+            lines.push(format!(
+                "  {}: {}",
+                crate::ui::window::purge::kind_label(kind),
+                kept.join(", ")
+            ));
+        }
+    }
+    app.command_line.push_output(
+        crate::t!("FINDNONPURGEABLE: named objects in use (not purgeable):").as_ref(),
+    );
+    for line in lines {
+        app.command_line.push_output(&line);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FINDNONPURGEABLE"],
+    start: start_findnonpurgeable,
+});
+
+/// ── AUDIT — report drawing-database integrity issues ─────────
+/// Read-only scan: flags entities on undefined layers and block
+/// references to undefined block definitions. Reports only; it does
+/// not auto-repair (so it can never make the drawing worse).
+/// COMPARE — overlay what differs from another drawing. Bare picks
+/// the drawing; with a path it compares at once.
+fn start_compare(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::perform(
+        async {
+            crate::sys::file_dialog()
+                .set_title(crate::t!("Compare with drawing").as_ref())
+                .add_filter(crate::t!("Drawing").as_ref(), &["dwg", "dxf"])
+                .pick_file()
+                .await
+                .map(|handle| crate::sys::handle_path(&handle))
+        },
+        |path| match path {
+            Some(path) => Message::Command(format!("COMPARE {}", path.display())),
+            None => Message::Noop,
+        },
+    ));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["COMPARE"],
+    start: start_compare,
+});
+
+/// ── System variable getters/setters ──────────────────────────────────
+/// CLAYER [name]    — get or set current layer
+/// TEXTSTYLE [name] — already handled above under STYLE SET
+/// DIMSTYLE [name]  — get or set active dim style
+/// LTSCALE [val]    — global linetype scale
+fn start_clayer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c = ValuePromptCommand::new("CLAYER", "CLAYER  new current layer name:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLAYER"],
+    start: start_clayer,
+});
+
+fn start_ltscale(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+
+    let current = app.tabs[i].scene.session.document.header.linetype_scale;
+
+    app.command_line
+        .push_output(crate::tf!("LTSCALE = {current:.4}").as_ref());
+
+    let c = ValuePromptCommand::new("LTSCALE", "LTSCALE  new global line-type scale:");
+
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LTSCALE"],
+    start: start_ltscale,
+});
+
+fn start_pdmode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c = ValuePromptCommand::new(
+        "PDMODE",
+        "PDMODE  new value [0=dot 1=none 2=+ 3=x 4=tick; +32 circle +64 square]:",
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PDMODE"],
+    start: start_pdmode,
+});
+
+fn start_linetype_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+    let parts = dash::split_quoted(raw_rest);
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "DIALOG" | "UI" => {
+            return Some(
+                app.on_linetype_message(crate::ui::style::linetype::LinetypeMsg::Open),
+            );
+        }
+        // Load the definitions of a `.lin` file (#1588).
+        "LOAD" | "L" => {
+            return Some(Task::perform(
+                crate::io::pick_linetype_file(),
+                Message::LinetypeLoaded,
+            ));
+        }
+        "" | "LIST" | "?" => {
+            let ltypes: Vec<String> = app.tabs[i]
+                .scene
+                .session.document
+                .line_types
+                .iter()
+                .map(|lt| format!("{} ({})", lt.name, lt.description))
+                .collect();
+            if ltypes.is_empty() {
+                app.command_line
+                    .push_output(crate::t!("No linetypes defined.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("Linetypes: {}", ltypes.join(", ")).as_ref(),
+                );
+            }
+        }
+        // Set the current linetype applied to newly drawn entities.
+        "SET" | "CURRENT" | "S" => {
+            let name = parts.get(1).map(String::as_str).unwrap_or("");
+            if name.is_empty() {
+                app.command_line.push_info(
+                    crate::t!("Usage: LINETYPE SET <name | ByLayer | ByBlock>")
+                        .as_ref(),
+                );
+            } else {
+                let canon = if name.eq_ignore_ascii_case("BYLAYER") {
+                    Some(("ByLayer".to_string(), document::types::Handle::NULL))
+                } else if name.eq_ignore_ascii_case("BYBLOCK") {
+                    Some(("ByBlock".to_string(), document::types::Handle::NULL))
+                } else {
+                    // A catalog linetype loads on first use.
+                    crate::io::linetypes::ensure_catalog_linetype(
+                        &mut app.tabs[i].scene.session.document,
+                        name,
+                    );
+                    app.tabs[i]
+                        .scene
+                        .session.document
+                        .line_types
+                        .iter()
+                        .find(|lt| lt.name.eq_ignore_ascii_case(name))
+                        .map(|lt| (lt.name.clone(), lt.handle))
+                };
+                match canon {
+                    Some((nm, handle)) => {
+                        let h = &mut app.tabs[i].scene.session.document.header;
+                        h.current_linetype_name = nm.clone();
+                        h.current_linetype_handle = handle;
+                        app.tabs[i].dirty = true;
+                        // New objects take the ribbon's linetype.
+                        app.sync_ribbon_from_selection();
+                        app.command_line.push_output(
+                            crate::tf!("Current linetype set to {nm}.").as_ref(),
+                        );
+                    }
+                    None => {
+                        app.command_line.push_error(crate::tf!(
+                            "LINETYPE: \"{name}\" is not loaded. Use LINETYPE LIST to see available linetypes."
+                        ).as_ref());
+                    }
+                }
+            }
+        }
+        _ => {
+            app.command_line
+                .push_info(crate::t!("Usage: LINETYPE LIST | SET <name>").as_ref());
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LINETYPE ",
+    start: start_linetype_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LT ",
+    start: start_linetype_args,
 });
 
 #[cfg(test)]

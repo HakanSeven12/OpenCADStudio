@@ -32,43 +32,6 @@ impl OpenCADStudio {
                 self.pan_active_view(i, dx, dy, iced::time::Instant::now());
             }
 
-            // ── LIMITS — drawing/grid boundary for the active space ─────────────
-            "LIMITS" => {
-                use crate::modules::view::limits::LimitsCommand;
-                let (min, max) = self.tabs[i]
-                    .scene
-                    .current_drawing_limits()
-                    .unwrap_or((glam::DVec2::ZERO, glam::DVec2::new(12.0, 9.0)));
-                let command = LimitsCommand::new(min, max);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "LIMITS ON" | "LIMITS OFF" => {
-                let enabled = cmd.ends_with("ON");
-                if self.tabs[i].scene.session.drawing_limit_check_enabled() != enabled {
-                    self.push_undo_snapshot(i, "LIMITS");
-                    self.tabs[i].scene.session.set_drawing_limit_check(enabled);
-                    self.tabs[i].dirty = true;
-                }
-                self.command_line.push_output(
-                    crate::t!(if enabled {
-                        "Limits checking ON."
-                    } else {
-                        "Limits checking OFF."
-                    })
-                    .as_ref(),
-                );
-            }
-
-            // ISOPLANE — cycle the isometric drafting axis pair (F5).
-            "ISOPLANE" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::CycleIsoPlane)));
-            }
-            // ISODRAFT — enable or disable isometric drafting.
-            "ISODRAFT" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
-            }
-
             // ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
             "CLEANSCREEN" | "CLEANSCREENON" | "CLEANSCREENOFF" => {
                 let want = match cmd {
@@ -163,11 +126,6 @@ impl OpenCADStudio {
                 }
                 return Some(Task::none());
             }
-            // ── RIBBON / RIBBONCLOSE — show or hide the ribbon ───────────────────
-            "RIBBON" | "RIBBONCLOSE" => {
-                self.prefs.ribbon_closed = cmd == "RIBBONCLOSE";
-                self.persist_settings_if_changed();
-            }
             // ── COMMANDLINE / COMMANDLINEHIDE — show or hide the command line ──
             // Hidden, it still takes the typing; Dynamic Input shows the
             // prompt and what is typed at the cursor.
@@ -179,24 +137,6 @@ impl OpenCADStudio {
                     _ => !self.prefs.command_line_hidden,
                 };
                 self.persist_settings_if_changed();
-            }
-
-            // ── XDATA — read/write extended entity data ──────────────────────────
-            // XDATA LIST             — show all xdata records on selected entities
-            // XDATA SET <app> <str>  — append a string xdata value for <app>
-            // XDATA CLEAR            — remove all xdata from selected entities
-            // XDATA CLEAR <app>      — remove xdata for a specific application
-            "XDATA" => {
-                use crate::command::SelectThenKeywordCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenKeywordCommand::new(
-                    "XDATA",
-                    "XDATA  [List / Clear]  (SET <app> <value> by typing):",
-                    vec![("List", "LIST", None), ("Clear", "CLEAR", None)],
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
             }
 
             // STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
@@ -221,24 +161,10 @@ impl OpenCADStudio {
                 return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)));
             }
 
-            // PUBLISH: the layouts of the drawing, each with its own page
-            // setup, into one multi-page PDF or to the printer.
-            "PRINTALL" | "PUBLISH" => {
-                return Some(Task::done(Message::Print(PrintMsg::AllOpen)));
-            }
             // A sheet list PUBLISH's step between two drawings.
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::sheet_publish::NEXT_STEP => {
                 return Some(self.sheet_publish_step());
-            }
-            // PRINTERS — what the system reports about printing, on the
-            // command line: the default printer, every printer it lists (or
-            // why it could not), and how a plot will reach them. The report
-            // a user pastes into a bug report instead of a screenshot.
-            "PRINTERS" => {
-                for line in crate::output::print_to_printer::printer_report() {
-                    self.command_line.push_output(&line);
-                }
             }
             "EXPORT" => {
                 // An image device left in the Plot dialog is not an export
@@ -277,97 +203,6 @@ impl OpenCADStudio {
                     Err(error) => self.command_line.push_error(&error),
                 }
                 return Some(Task::none());
-            }
-            "EXPORTPDF" => {
-                self.plot_ui.plot_dialog.file_svg = false;
-                self.plot_ui.plot_dialog.file_dwf = false;
-                self.plot_ui.plot_dialog.file_image = false;
-                return Some(Task::done(Message::Plot(PlotMsg::Export)));
-            }
-            // EXPORTDWF — the same direct export, with the save dialog
-            // proposing `stem.dwf`.
-            "EXPORTDWF" => {
-                self.plot_ui.plot_dialog.to_file = true;
-                return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
-            }
-            // TRANSPARENCY — raster images show transparent pixels (ON) or
-            // draw every pixel in its colour (OFF).
-            "TRANSPARENCY" => {
-                let c = crate::modules::insert::image_transparency::TransparencyCommand::new();
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            "TRANSPARENCY MODE" | "TRANSPARENCY ON" | "TRANSPARENCY OFF" => {
-                use document::entities::ImageDisplayFlags;
-                let images: Vec<(document::Handle, bool)> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(handle, _)| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .filter_map(|(handle, _)| {
-                        match self.tabs[i].scene.session.document.get_entity(*handle) {
-                            Some(document::EntityType::RasterImage(image)) => Some((
-                                *handle,
-                                image.flags.contains(ImageDisplayFlags::TRANSPARENCY_ON),
-                            )),
-                            _ => None,
-                        }
-                    })
-                    .collect();
-                let Some(&(_, first_on)) = images.first() else {
-                    return Some(Task::none());
-                };
-                let handles: Vec<document::Handle> =
-                    images.iter().map(|(handle, _)| *handle).collect();
-                if cmd == "TRANSPARENCY MODE" {
-                    let c = crate::modules::insert::image_transparency::TransparencyCommand::mode(
-                        handles, first_on,
-                    );
-                    self.command_line.push_info(&c.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                } else {
-                    let on = cmd == "TRANSPARENCY ON";
-                    self.push_undo_snapshot(i, "TRANSPARENCY");
-                    for handle in &handles {
-                        if let Some(document::EntityType::RasterImage(image)) =
-                            self.tabs[i].scene.session.document.get_entity_mut(*handle)
-                        {
-                            image.flags.set(ImageDisplayFlags::TRANSPARENCY_ON, on);
-                        }
-                    }
-                    let changes: Vec<_> = handles
-                        .iter()
-                        .map(|handle| (*handle, crate::scene::ChangeKind::Modified))
-                        .collect();
-                    self.tabs[i].scene.bump_entities(&changes);
-                    self.tabs[i].dirty = true;
-                }
-            }
-            // UNDERLAY — edit properties of selected PDF/DWF/DGN underlay entities.
-            // Usage:
-            //   UNDERLAY FADE <0-80>
-            //   UNDERLAY CONTRAST <0-100>
-            //   UNDERLAY ON | OFF
-            //   UNDERLAY CLIP ON | OFF
-            //   UNDERLAY MONO ON | OFF
-            "UNDERLAY" => {
-                use crate::command::SelectThenKeywordCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenKeywordCommand::new(
-                    "UNDERLAY",
-                    "UNDERLAY  [Fade / Contrast / On / Off / Mono / Clip]:",
-                    vec![
-                        ("Fade", "FADE", Some("UNDERLAY  fade 0-100:")),
-                        ("Contrast", "CONTRAST", Some("UNDERLAY  contrast 0-100:")),
-                        ("On", "ON", None),
-                        ("Off", "OFF", None),
-                        ("Mono", "MONO", Some("UNDERLAY MONO  [On / Off]:")),
-                        ("Clip", "CLIP", Some("UNDERLAY CLIP  [On / Off]:")),
-                    ],
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
             }
 
             // Add or remove a scale on the selected annotative objects. With
@@ -531,23 +366,6 @@ impl OpenCADStudio {
                 self.start_adjust_selection(i, cmd, mode);
             }
 
-            // ANNOSCALE / CANNOSCALE <ratio> — set the current annotation scale
-            // (e.g. 1:50, 2:1, or a plain factor). Drives annotative-object size
-            // in model space and is written to the drawing header.
-            "ANNOALLVISIBLE" => {
-                use crate::command::ValuePromptCommand;
-                let c =
-                    ValuePromptCommand::new("ANNOALLVISIBLE", "ANNOALLVISIBLE  new value [0/1]:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            "ANNOAUTOSCALE" => {
-                use crate::command::ValuePromptCommand;
-                let c =
-                    ValuePromptCommand::new("ANNOAUTOSCALE", "ANNOAUTOSCALE  new value [-4..4]:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             "ANNOUPDATE" => {
                 let handles: Vec<_> = self.tabs[i]
                     .scene
@@ -709,23 +527,6 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
 
-            // DATALINK <path.csv> — create a persistent linked table.
-            "DATALINK" => {
-                self.open_data_link_manager(false);
-            }
-
-            "DATALINKUPDATE" => {
-                let names =
-                    crate::app::annotation_data::data_link_entries(&self.tabs[i].scene.session.document)
-                        .into_iter()
-                        .map(|(name, _)| name)
-                        .collect();
-                let command =
-                    crate::modules::annotate::data_link::DataLinkUpdateCommand::new(names);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
             "ULAYERS" => self.open_underlay_layers_dialog(i),
             crate::ui::points_menu::OPEN_COMMAND => self.palettes.points_menu.open = !self.palettes.points_menu.open,
             "CREATEPOINTGROUP" => self.open_point_group_window(),
@@ -807,20 +608,6 @@ impl OpenCADStudio {
                 let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind);
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            // Import from File reads the station/offset file first.
-            "CREATEPOINTIMPORTFROMFILE" => {
-                return Some(Task::perform(
-                    async {
-                        let handle = crate::sys::file_dialog()
-                            .set_title(crate::t!("Import Alignment Station and Offset File").as_ref())
-                            .add_filter(crate::t!("Text/Template/Extract File (*.txt)").as_ref(), &["txt"])
-                            .pick_file()
-                            .await?;
-                        Some(String::from_utf8_lossy(&handle.read().await).into_owned())
-                    },
-                    |v0| Message::FileImport(FileImportMsg::AlignmentPointFilePicked(v0)),
-                ));
             }
             cmd if crate::modules::civil::point_slope::Kind::of(cmd).is_some() => {
                 let kind = crate::modules::civil::point_slope::Kind::of(cmd).unwrap();
@@ -3823,6 +3610,337 @@ fn start_datalinkupdate_run_args(app: &mut OpenCADStudio, command_text: &str, i:
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "DATALINKUPDATE _RUN",
     start: start_datalinkupdate_run_args,
+});
+
+/// ── LIMITS — drawing/grid boundary for the active space ─────────────
+fn start_limits(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::limits::LimitsCommand;
+    let (min, max) = app.tabs[i]
+        .scene
+        .current_drawing_limits()
+        .unwrap_or((glam::DVec2::ZERO, glam::DVec2::new(12.0, 9.0)));
+    let command = LimitsCommand::new(min, max);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LIMITS"],
+    start: start_limits,
+});
+
+fn start_limits_on(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let enabled = cmd.ends_with("ON");
+    if app.tabs[i].scene.session.drawing_limit_check_enabled() != enabled {
+        app.push_undo_snapshot(i, "LIMITS");
+        app.tabs[i].scene.session.set_drawing_limit_check(enabled);
+        app.tabs[i].dirty = true;
+    }
+    app.command_line.push_output(
+        crate::t!(if enabled {
+            "Limits checking ON."
+        } else {
+            "Limits checking OFF."
+        })
+        .as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LIMITS ON", "LIMITS OFF"],
+    start: start_limits_on,
+});
+
+/// ISOPLANE — cycle the isometric drafting axis pair (F5).
+fn start_isoplane(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::CycleIsoPlane)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ISOPLANE"],
+    start: start_isoplane,
+});
+
+/// ISODRAFT — enable or disable isometric drafting.
+fn start_isodraft(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ISODRAFT"],
+    start: start_isodraft,
+});
+
+/// ── RIBBON / RIBBONCLOSE — show or hide the ribbon ───────────────────
+fn start_ribbon(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.prefs.ribbon_closed = cmd == "RIBBONCLOSE";
+    app.persist_settings_if_changed();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["RIBBON", "RIBBONCLOSE"],
+    start: start_ribbon,
+});
+
+/// ── XDATA — read/write extended entity data ──────────────────────────
+/// XDATA LIST             — show all xdata records on selected entities
+/// XDATA SET <app> <str>  — append a string xdata value for <app>
+/// XDATA CLEAR            — remove all xdata from selected entities
+/// XDATA CLEAR <app>      — remove xdata for a specific application
+fn start_xdata(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenKeywordCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenKeywordCommand::new(
+        "XDATA",
+        "XDATA  [List / Clear]  (SET <app_name> <value> by typing):",
+        vec![("List", "LIST", None), ("Clear", "CLEAR", None)],
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["XDATA"],
+    start: start_xdata,
+});
+
+/// PUBLISH: the layouts of the drawing, each with its own page
+/// setup, into one multi-page PDF or to the printer.
+fn start_printall(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Print(PrintMsg::AllOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PRINTALL", "PUBLISH"],
+    start: start_printall,
+});
+
+/// PRINTERS — what the system reports about printing, on the
+/// command line: the default printer, every printer it lists (or
+/// why it could not), and how a plot will reach them. The report
+/// a user pastes into a bug report instead of a screenshot.
+fn start_printers(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    for line in crate::output::print_to_printer::printer_report() {
+        app.command_line.push_output(&line);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PRINTERS"],
+    start: start_printers,
+});
+
+fn start_exportpdf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.plot_ui.plot_dialog.file_svg = false;
+    app.plot_ui.plot_dialog.file_dwf = false;
+    app.plot_ui.plot_dialog.file_image = false;
+    return Some(Task::done(Message::Plot(PlotMsg::Export)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXPORTPDF"],
+    start: start_exportpdf,
+});
+
+/// EXPORTDWF — the same direct export, with the save dialog
+/// proposing `stem.dwf`.
+fn start_exportdwf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.plot_ui.plot_dialog.to_file = true;
+    return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXPORTDWF"],
+    start: start_exportdwf,
+});
+
+/// TRANSPARENCY — raster images show transparent pixels (ON) or
+/// draw every pixel in its colour (OFF).
+fn start_transparency(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::modules::insert::image_transparency::TransparencyCommand::new();
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TRANSPARENCY"],
+    start: start_transparency,
+});
+
+fn start_transparency_mode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::entities::ImageDisplayFlags;
+    let images: Vec<(document::Handle, bool)> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(handle, _)| !app.tabs[i].scene.is_layer_locked(*handle))
+        .filter_map(|(handle, _)| {
+            match app.tabs[i].scene.session.document.get_entity(*handle) {
+                Some(document::EntityType::RasterImage(image)) => Some((
+                    *handle,
+                    image.flags.contains(ImageDisplayFlags::TRANSPARENCY_ON),
+                )),
+                _ => None,
+            }
+        })
+        .collect();
+    let Some(&(_, first_on)) = images.first() else {
+        return Some(Task::none());
+    };
+    let handles: Vec<document::Handle> =
+        images.iter().map(|(handle, _)| *handle).collect();
+    if cmd == "TRANSPARENCY MODE" {
+        let c = crate::modules::insert::image_transparency::TransparencyCommand::mode(
+            handles, first_on,
+        );
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    } else {
+        let on = cmd == "TRANSPARENCY ON";
+        app.push_undo_snapshot(i, "TRANSPARENCY");
+        for handle in &handles {
+            if let Some(document::EntityType::RasterImage(image)) =
+                app.tabs[i].scene.session.document.get_entity_mut(*handle)
+            {
+                image.flags.set(ImageDisplayFlags::TRANSPARENCY_ON, on);
+            }
+        }
+        let changes: Vec<_> = handles
+            .iter()
+            .map(|handle| (*handle, crate::scene::ChangeKind::Modified))
+            .collect();
+        app.tabs[i].scene.bump_entities(&changes);
+        app.tabs[i].dirty = true;
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TRANSPARENCY MODE", "TRANSPARENCY ON", "TRANSPARENCY OFF"],
+    start: start_transparency_mode,
+});
+
+/// UNDERLAY — edit properties of selected PDF/DWF/DGN underlay entities.
+/// Usage:
+/// UNDERLAY FADE <0-80>
+/// UNDERLAY CONTRAST <0-100>
+/// UNDERLAY ON | OFF
+/// UNDERLAY CLIP ON | OFF
+/// UNDERLAY MONO ON | OFF
+fn start_underlay(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenKeywordCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenKeywordCommand::new(
+        "UNDERLAY",
+        "UNDERLAY  [Fade / Contrast / On / Off / Mono / Clip]:",
+        vec![
+            ("Fade", "FADE", Some("UNDERLAY  fade 0-100:")),
+            ("Contrast", "CONTRAST", Some("UNDERLAY  contrast 0-100:")),
+            ("On", "ON", None),
+            ("Off", "OFF", None),
+            ("Mono", "MONO", Some("UNDERLAY MONO  [On / Off]:")),
+            ("Clip", "CLIP", Some("UNDERLAY CLIP  [On / Off]:")),
+        ],
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UNDERLAY"],
+    start: start_underlay,
+});
+
+/// ANNOSCALE / CANNOSCALE <ratio> — set the current annotation scale
+/// (e.g. 1:50, 2:1, or a plain factor). Drives annotative-object size
+/// in model space and is written to the drawing header.
+fn start_annoallvisible(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c =
+        ValuePromptCommand::new("ANNOALLVISIBLE", "ANNOALLVISIBLE  new value [0/1]:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ANNOALLVISIBLE"],
+    start: start_annoallvisible,
+});
+
+fn start_annoautoscale(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c =
+        ValuePromptCommand::new("ANNOAUTOSCALE", "ANNOAUTOSCALE  new value [-4..4]:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ANNOAUTOSCALE"],
+    start: start_annoautoscale,
+});
+
+/// DATALINK <path.csv> — create a persistent linked table.
+fn start_datalink(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_data_link_manager(false);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DATALINK"],
+    start: start_datalink,
+});
+
+fn start_datalinkupdate(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let names =
+        crate::app::annotation_data::data_link_entries(&app.tabs[i].scene.session.document)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+    let command =
+        crate::modules::annotate::data_link::DataLinkUpdateCommand::new(names);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DATALINKUPDATE"],
+    start: start_datalinkupdate,
+});
+
+/// Import from File reads the station/offset file first.
+fn start_createpointimportfromfile(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::perform(
+        async {
+            let handle = crate::sys::file_dialog()
+                .set_title(crate::t!("Import Alignment Station and Offset File").as_ref())
+                .add_filter(crate::t!("Text/Template/Extract File (*.txt)").as_ref(), &["txt"])
+                .pick_file()
+                .await?;
+            Some(String::from_utf8_lossy(&handle.read().await).into_owned())
+        },
+        |v0| Message::FileImport(FileImportMsg::AlignmentPointFilePicked(v0)),
+    ));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEPOINTIMPORTFROMFILE"],
+    start: start_createpointimportfromfile,
 });
 
 #[cfg(test)]

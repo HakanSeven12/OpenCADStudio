@@ -18,20 +18,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_block_cmdline(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         use crate::command::CadCommand;
         match cmd {
-            "ATTSYNC" => {
-                let doc = &self.tabs[i].scene.session.document;
-                let table = BlockTable::of(doc);
-                let references = doc
-                    .entities()
-                    .filter_map(|entity| match entity {
-                        document::EntityType::Insert(insert) => {
-                            Some((insert.common.handle, insert.block_name.clone()))
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                self.start_block_cmdline(i, Box::new(AttsyncCommand::new(table, references)));
-            }
             cmd if cmd == "ATTMAN"
                 || cmd == "BATTMAN"
                 || cmd.starts_with("ATTMAN ")
@@ -50,7 +36,6 @@ impl OpenCADStudio {
             }
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 
     fn start_block_cmdline(&mut self, i: usize, command: Box<dyn crate::command::CadCommand>) {
@@ -700,4 +685,25 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_ATTMAN_PICK ",
     start: start_attman_pick_args,
+});
+
+fn start_attsync(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let doc = &app.tabs[i].scene.session.document;
+    let table = BlockTable::of(doc);
+    let references = doc
+        .entities()
+        .filter_map(|entity| match entity {
+            document::EntityType::Insert(insert) => {
+                Some((insert.common.handle, insert.block_name.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    app.start_block_cmdline(i, Box::new(AttsyncCommand::new(table, references)));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTSYNC"],
+    start: start_attsync,
 });

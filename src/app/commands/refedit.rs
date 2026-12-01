@@ -49,26 +49,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(command));
                 Some(Task::none())
             }
-            "REFCLOSE" => {
-                if self.tabs[i].refedit_session.is_none() {
-                    self.command_line
-                        .push_error(crate::t!(NOT_CHECKED_OUT).as_ref());
-                    return Some(Task::none());
-                }
-                let command = RefCloseCommand::new();
-                use crate::command::CadCommand;
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-                Some(Task::none())
-            }
-            "REFCLOSE_SAVE" => {
-                self.close_refedit(i, true);
-                Some(Task::none())
-            }
-            "REFCLOSE_DISCARD" => {
-                self.close_refedit(i, false);
-                Some(Task::none())
-            }
             _ => None,
         }
     }
@@ -1021,4 +1001,42 @@ fn start_refset_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usize
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "REFSET_APPLY:",
     start: start_refset_apply_args,
+});
+
+fn start_refclose(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].refedit_session.is_none() {
+        app.command_line
+            .push_error(crate::t!(NOT_CHECKED_OUT).as_ref());
+        return Some(Task::none());
+    }
+    let command = RefCloseCommand::new();
+    use crate::command::CadCommand;
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFCLOSE"],
+    start: start_refclose,
+});
+
+fn start_refclose_save(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.close_refedit(i, true);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFCLOSE_SAVE"],
+    start: start_refclose_save,
+});
+
+fn start_refclose_discard(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.close_refedit(i, false);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REFCLOSE_DISCARD"],
+    start: start_refclose_discard,
 });

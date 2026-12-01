@@ -8,38 +8,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_layerprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            // Bare UCS → interactive front-end (option then value as steps), so
-            // `UCS Z 90` is typable in the command line and works headlessly.
-            // The front-end delegates back to the inline handler below. (#169)
-            "UCS" => {
-                use crate::modules::view::ucs_cmd::UcsCommand;
-                let cmd_obj = UcsCommand::new();
-                self.command_line.push_info(&cmd_obj.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd_obj));
-            }
-
-            "PLAN" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "PLAN",
-                    "PLAN  [Current ucs / Ucs / World] <Current>:",
-                    vec![
-                        ("Current ucs", "CURRENT", None),
-                        ("Ucs", "UCS", Some("PLAN UCS  ucs name:")),
-                        ("World", "WORLD", None),
-                    ],
-                )
-                .with_default("CURRENT");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            cmd if cmd.starts_with("-VIEW >") => {
-                return Some(self.run_dash_view(&cmd["-VIEW >".len()..], i));
-            }
-            cmd if cmd.starts_with("-VIEW ") => {
-                return Some(self.run_command_line(cmd));
-            }
             "VIEW" => {
                 use crate::command::KeywordCommand;
                 let c = KeywordCommand::new(
@@ -2529,6 +2497,64 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "MLEADERSTYLE ",
     start: start_mleaderstyle_args,
+});
+
+/// Bare UCS → interactive front-end (option then value as steps), so
+/// `UCS Z 90` is typable in the command line and works headlessly.
+/// The front-end delegates back to the inline handler below. (#169)
+fn start_ucs(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::ucs_cmd::UcsCommand;
+    let cmd_obj = UcsCommand::new();
+    app.command_line.push_info(&cmd_obj.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd_obj));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UCS"],
+    start: start_ucs,
+});
+
+fn start_plan(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    let c = KeywordCommand::new(
+        "PLAN",
+        "PLAN  [Current ucs / Ucs / World] <Current>:",
+        vec![
+            ("Current ucs", "CURRENT", None),
+            ("Ucs", "UCS", Some("PLAN UCS  ucs name:")),
+            ("World", "WORLD", None),
+        ],
+    )
+    .with_default("CURRENT");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PLAN"],
+    start: start_plan,
+});
+
+fn start_view_args_3(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    return Some(app.run_dash_view(&cmd["-VIEW >".len()..], i));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-VIEW >",
+    start: start_view_args_3,
+});
+
+fn start_view_args_2(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    return Some(app.run_command_line(cmd));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-VIEW ",
+    start: start_view_args_2,
 });
 
 #[cfg(test)]

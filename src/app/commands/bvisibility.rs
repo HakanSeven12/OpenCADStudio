@@ -700,20 +700,6 @@ impl OpenCADStudio {
             {
                 Some(self.open_block_properties_table())
             }
-            "RESETBLOCK" | "RESETBLOCK APPLY" => {
-                Some(self.reset_selected_block_references(cmd == "RESETBLOCK APPLY"))
-            }
-            "BVSTATE DIALOG" => {
-                if let Some(context) = self.block_visibility_context() {
-                    return Some(self.handle_block_visibility(
-                        crate::ui::window::block_visibility::Action::Open(context.target),
-                    ));
-                }
-                self.command_line.push_error(
-                    crate::t!("Place a Visibility parameter in the Block Editor first.").as_ref(),
-                );
-                Some(Task::none())
-            }
             "BVSTATE" => {
                 let block = self.visibility_block(i, "BVSTATE")?;
                 let document = &self.tabs[i].scene.session.document;
@@ -1103,4 +1089,31 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BPARAMETER ",
     start: start_bparameter_args,
+});
+
+fn start_resetblock(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    Some(app.reset_selected_block_references(cmd == "RESETBLOCK APPLY"))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["RESETBLOCK", "RESETBLOCK APPLY"],
+    start: start_resetblock,
+});
+
+fn start_bvstate_dialog(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    if let Some(context) = app.block_visibility_context() {
+        return Some(app.handle_block_visibility(
+            crate::ui::window::block_visibility::Action::Open(context.target),
+        ));
+    }
+    app.command_line.push_error(
+        crate::t!("Place a Visibility parameter in the Block Editor first.").as_ref(),
+    );
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BVSTATE DIALOG"],
+    start: start_bvstate_dialog,
 });

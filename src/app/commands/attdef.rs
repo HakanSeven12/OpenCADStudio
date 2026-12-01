@@ -58,17 +58,6 @@ impl OpenCADStudio {
             "ATTMODE0" => self.dispatch_draw("ATTDISP OFF", i),
             "ATTMODE1" => self.dispatch_draw("ATTDISP NORMAL", i),
             "ATTMODE2" => self.dispatch_draw("ATTDISP ON", i),
-            "_ATTDEF_VALUE" => {
-                let value = attdef::session().editor_value.take();
-                if let Some(state) = self.attribute_dialogs.attdef_dialog.as_mut() {
-                    if let Some(value) = value {
-                        state.default = value;
-                        state.field = None;
-                    }
-                    self.active_modal = Some(crate::app::ModalKind::AttDef);
-                }
-                Some(Task::none())
-            }
             _ => self.dispatch_aflags(cmd),
         }
     }
@@ -421,6 +410,23 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_ATTDEF_PICKED ",
     start: start_attdef_picked_args,
+});
+
+fn start_attdef_value(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let value = attdef::session().editor_value.take();
+    if let Some(state) = app.attribute_dialogs.attdef_dialog.as_mut() {
+        if let Some(value) = value {
+            state.default = value;
+            state.field = None;
+        }
+        app.active_modal = Some(crate::app::ModalKind::AttDef);
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_ATTDEF_VALUE"],
+    start: start_attdef_value,
 });
 
 #[cfg(test)]

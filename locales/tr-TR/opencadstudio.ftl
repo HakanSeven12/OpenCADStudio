@@ -8051,6 +8051,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC kaynağı "{ $name }" sağlandı. Referanslarını güncellemek için XRELOAD komutunu çalıştırın.
     .title = IFC Kat Planı
     .choose-file = Başka bir IFC dosyası seç…
     .choose-storey = Bir kat seçin

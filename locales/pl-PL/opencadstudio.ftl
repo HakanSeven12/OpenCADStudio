@@ -8127,6 +8127,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = Dostarczono źródło IFC "{ $name }". Uruchom XRELOAD, aby zaktualizować jego odniesienia.
     .title = Rzut kondygnacji z IFC
     .choose-file = Wybierz inny plik IFC…
     .choose-storey = Wybierz kondygnację

@@ -8129,6 +8129,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = "{ $name }" IFC manbasi taqdim etildi. Uning havolalarini yangilash uchun XRELOAD ni ishga tushiring.
     .title = IFC qavat rejasi
     .choose-file = Boşqa IFC tanlaş…
     .choose-storey = Qavatni tanlang

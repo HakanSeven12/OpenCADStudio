@@ -8128,6 +8128,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = Η πηγή IFC "{ $name }" παρέχεται. Εκτελέστε XRELOAD για να ενημερώσετε τις αναφορές της.
     .title = Κάτοψη IFC
     .choose-file = Επιλογή άλλου αρχείου IFC…
     .choose-storey = Επιλέξτε όροφο

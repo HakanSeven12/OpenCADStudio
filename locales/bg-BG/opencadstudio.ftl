@@ -8128,6 +8128,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC източникът "{ $name }" е предоставен. Изпълнете XRELOAD, за да обновите препратките му.
     .title = Етажен план от IFC
     .choose-file = Изберете друг IFC файл…
     .choose-storey = Изберете етаж

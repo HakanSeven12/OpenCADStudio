@@ -8129,6 +8129,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = Источник IFC "{ $name }" предоставлен. Выполните XRELOAD, чтобы обновить его ссылки.
     .title = План этажа из IFC
     .choose-file = Выбрать другой файл IFC…
     .choose-storey = Выберите этаж

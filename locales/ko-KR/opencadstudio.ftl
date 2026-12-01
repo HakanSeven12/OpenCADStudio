@@ -8127,6 +8127,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC 원본 "{ $name }"이(가) 제공되었습니다. 참조를 업데이트하려면 XRELOAD를 실행하십시오.
     .title = IFC 평면도
     .choose-file = 다른 IFC 파일 선택…
     .choose-storey = 층을 선택하세요

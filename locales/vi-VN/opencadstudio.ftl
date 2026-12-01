@@ -8135,6 +8135,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = Đã cung cấp nguồn IFC "{ $name }". Chạy XRELOAD để cập nhật các tham chiếu của nó.
     .title = Mặt bằng IFC
     .choose-file = Chọn tệp IFC khác…
     .choose-storey = Chọn một tầng

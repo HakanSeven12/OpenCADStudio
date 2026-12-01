@@ -8140,6 +8140,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = تم توفير مصدر IFC "{ $name }". شغّل XRELOAD لتحديث مراجعه.
     .title = مخطط طابق IFC
     .choose-file = اختيار ملف IFC آخر…
     .choose-storey = اختر طابقًا

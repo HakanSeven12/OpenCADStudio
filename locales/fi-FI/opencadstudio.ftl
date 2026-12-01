@@ -8125,6 +8125,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC-lähde "{ $name }" annettu. Päivitä sen viittaukset suorittamalla XRELOAD.
     .title = IFC-pohjapiirros
     .choose-file = Valitse toinen IFC-tiedosto…
     .choose-storey = Valitse kerros

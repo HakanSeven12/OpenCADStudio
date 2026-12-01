@@ -8116,6 +8116,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC ソース "{ $name }" を読み込みました。参照を更新するには XRELOAD を実行してください。
     .title = IFC 平面図
     .choose-file = 別の IFC ファイルを選択…
     .choose-storey = 階を選択してください

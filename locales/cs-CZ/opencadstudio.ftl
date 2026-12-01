@@ -8130,6 +8130,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = Zdroj IFC "{ $name }" byl dodán. Spusťte XRELOAD pro aktualizaci jeho referencí.
     .title = Půdorys z IFC
     .choose-file = Vybrat jiný soubor IFC…
     .choose-storey = Vyberte podlaží

@@ -8106,6 +8106,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD- és IFC-fájlok
+    .web-source-registered = A(z) "{ $name }" IFC-forrás megadva. A hivatkozásai frissítéséhez futtassa az XRELOAD parancsot.
     .title = IFC-alaprajz
     .choose-file = Másik IFC-fájl kiválasztása…
     .choose-storey = Válasszon szintet

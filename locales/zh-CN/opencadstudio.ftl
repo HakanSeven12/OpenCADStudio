@@ -8104,6 +8104,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD 和 IFC 文件
+    .web-source-registered = 已提供 IFC 源“{ $name }”。运行 XRELOAD 以更新其参照。
     .title = IFC 楼层平面图
     .choose-file = 选择其他 IFC 文件…
     .choose-storey = 请选择楼层

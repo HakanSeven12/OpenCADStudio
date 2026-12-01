@@ -8129,6 +8129,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = ໄດ້ສະໜອງແຫຼ່ງ IFC "{ $name }" ແລ້ວ. ເອີ້ນໃຊ້ XRELOAD ເພື່ອອັບເດດການອ້າງອີງຂອງມັນ.
     .title = ແຜນຜັງຊັ້ນ IFC
     .choose-file = ເລືອກໄຟລ໌ IFC ອື່ນ…
     .choose-storey = ເລືອກຊັ້ນ

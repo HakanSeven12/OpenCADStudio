@@ -796,7 +796,7 @@ impl OpenCADStudio {
         match id {
             PanelId::BlockPalette => {
                 self.panels_shown.show_block_palette = false;
-                self.block_palette.placing = None;
+                self.block_dialogs.block_palette.placing = None;
             }
             PanelId::AuthoringPalettes => {
                 self.clean_screen_saved.clean_screen_authoring_palettes = false;

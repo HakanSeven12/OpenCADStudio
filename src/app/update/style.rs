@@ -1041,7 +1041,7 @@ impl OpenCADStudio {
             Some(crate::app::ColorPickTarget::MTextMask) => {
                 // Picked from the Background Mask window: its draft takes it.
                 if let Some(crate::ui::window::mtext_dialogs::MTextDialog::Mask(draft)) =
-                    self.mtext_dialog.as_mut()
+                    self.mtext_ui.mtext_dialog.as_mut()
                 {
                     draft.color = color;
                     None

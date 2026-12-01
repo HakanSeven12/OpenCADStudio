@@ -382,7 +382,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn open_bedit_dialog(&mut self, i: usize) {
-        if self.block_editor_preferences.locked {
+        if self.block_dialogs.block_editor_preferences.locked {
             self.command_line
                 .push_error(crate::t!("The Block Editor is locked by BLOCKEDITLOCK.").as_ref());
             return;
@@ -431,7 +431,7 @@ impl OpenCADStudio {
                 .map(|e| e.to_string())
         };
 
-        self.block_edit_picker = Some(crate::ui::window::block_edit_picker::State {
+        self.block_dialogs.block_edit_picker = Some(crate::ui::window::block_edit_picker::State {
             document_id: self.tabs[i].id,
             name: initial_name,
             existing_names,
@@ -444,7 +444,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn apply_bedit_dialog(&mut self) -> Task<Message> {
-        let Some(state) = self.block_edit_picker.as_ref() else {
+        let Some(state) = self.block_dialogs.block_edit_picker.as_ref() else {
             return Task::none();
         };
         let id = state.document_id;
@@ -454,7 +454,7 @@ impl OpenCADStudio {
             if name.is_empty() {
                 // `OK` is reachable with an empty field, and silence is not an
                 // answer: say what the field is short of.
-                let state = self.block_edit_picker.as_mut().unwrap();
+                let state = self.block_dialogs.block_edit_picker.as_mut().unwrap();
                 state.error =
                     Some(crate::t!("The name must be at least one character long.").into_owned());
             }
@@ -464,7 +464,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         self.active_tab = i;
-        self.block_edit_picker = None;
+        self.block_dialogs.block_edit_picker = None;
         self.active_modal = None;
         self.reset_modal_geometry();
 
@@ -486,7 +486,7 @@ impl OpenCADStudio {
         let name = session.block_name.clone();
         let mut existing_names = self.tabs[i].scene.custom_block_names();
         existing_names.sort_by_key(|name| name.to_ascii_lowercase());
-        self.block_save_as = Some(crate::ui::window::block_save_as::State {
+        self.block_dialogs.block_save_as = Some(crate::ui::window::block_save_as::State {
             document_id: self.tabs[i].id,
             source,
             name: String::new(),
@@ -499,7 +499,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn apply_block_save_as_dialog(&mut self) -> Task<Message> {
-        let Some(state) = self.block_save_as.as_ref() else {
+        let Some(state) = self.block_dialogs.block_save_as.as_ref() else {
             return Task::none();
         };
         let id = state.document_id;
@@ -512,7 +512,7 @@ impl OpenCADStudio {
             .active_block_edit_session()
             .is_none_or(|session| session.br_handle != source)
         {
-            if let Some(state) = self.block_save_as.as_mut() {
+            if let Some(state) = self.block_dialogs.block_save_as.as_mut() {
                 state.error = Some(
                     crate::t!("The block editor has changed; reopen Save Block As.").into_owned(),
                 );
@@ -521,10 +521,10 @@ impl OpenCADStudio {
         }
         self.active_tab = i;
         if self.save_block_edit_as(i, &name) {
-            self.block_save_as = None;
+            self.block_dialogs.block_save_as = None;
             self.active_modal = None;
             self.reset_modal_geometry();
-        } else if let Some(state) = self.block_save_as.as_mut() {
+        } else if let Some(state) = self.block_dialogs.block_save_as.as_mut() {
             state.error = self.command_line.last_error.clone();
         }
         Task::none()

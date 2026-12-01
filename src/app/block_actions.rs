@@ -1731,7 +1731,7 @@ impl BlockBenchHarness {
         let _ = self.0.open_block_cycle_order();
         assert!(self
             .0
-            .block_cycle_order
+            .block_dialogs.block_cycle_order
             .as_ref()
             .is_some_and(|s| s.rows.len() >= 2));
         let _ = self.0.update(Message::BlockCycle(BlockCycleMsg::Enable(0, true)));

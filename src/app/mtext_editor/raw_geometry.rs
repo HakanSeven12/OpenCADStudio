@@ -53,7 +53,7 @@ impl crate::app::OpenCADStudio {
         let Some(ed) = self.mtext_editor.as_mut() else {
             return;
         };
-        if self.command_mtext_input || !ed.rotation_supported() {
+        if self.command_line_ui.command_mtext_input || !ed.rotation_supported() {
             self.command_line
                 .push_error(&crate::tr!("mtext-source-errors", "rotation-unsupported"));
             return;

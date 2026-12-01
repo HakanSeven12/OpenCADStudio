@@ -26,7 +26,7 @@ fn lookup_set_row_opens_the_table_editor_without_the_action_bar_refusal() {
             .map(|command| command.prompt().to_string())
     );
     assert!(
-        app.block_lookup.is_some(),
+        app.block_dialogs.block_lookup.is_some(),
         "the table editor opens for the parameter the row just placed"
     );
     assert_eq!(app.active_modal, Some(crate::app::ModalKind::BlockLookup));
@@ -63,7 +63,7 @@ fn lookup_set_row_opens_the_table_of_the_parameter_it_placed() {
     let all = handles(&app);
     assert_eq!(all.len(), 2, "the row authored the second parameter");
     let placed = *all.iter().find(|handle| **handle != first).unwrap();
-    let state = app.block_lookup.as_ref().expect("the table editor opens");
+    let state = app.block_dialogs.block_lookup.as_ref().expect("the table editor opens");
     assert_eq!(state.drafts.len(), 2, "both tables are listed");
     assert_eq!(
         state.drafts[state.selected].parameter, placed,
@@ -91,7 +91,7 @@ fn action_bar_lookup_rows_open_the_table_of_the_row_clicked() {
         let _ = app.update(Message::CloseModal);
         let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(clicked)));
         let state = app
-            .block_lookup
+            .block_dialogs.block_lookup
             .as_ref()
             .expect("the lookup row opens the table editor");
         assert_eq!(

@@ -186,7 +186,7 @@ impl OpenCADStudio {
             dgn_import: crate::modules::insert::dgn_import::settings(),
             crosshair_color: self.crosshair_color,
             snap_marker_color: self.snap_ui.snap_marker_color,
-            command_text_color: self.command_text_color,
+            command_text_color: self.command_line_ui.command_text_color,
             lineweight_display_scale: self.lineweight_display_scale,
             snap_angle_deg: self.snap_ui.snap_angle_deg,
             otrack: self.snapper.otrack_enabled,
@@ -233,19 +233,19 @@ impl OpenCADStudio {
             grid_spacing_x: self.grid_spacing_x,
             grid_spacing_y: self.grid_spacing_y,
             grid_major_every: self.grid_major_every,
-            block_mru: self.block_mru.clone(),
-            block_freq: self.block_freq.clone(),
-            block_recent: self.block_palette.recent.clone(),
-            block_favorites: self.block_palette.favorites.clone(),
-            block_libraries: self.block_palette.libraries.clone(),
-            block_palette_view: self.block_palette.view as u8,
-            block_palette_tab: self.block_palette.tab.index(),
+            block_mru: self.block_dialogs.block_mru.clone(),
+            block_freq: self.block_dialogs.block_freq.clone(),
+            block_recent: self.block_dialogs.block_palette.recent.clone(),
+            block_favorites: self.block_dialogs.block_palette.favorites.clone(),
+            block_libraries: self.block_dialogs.block_palette.libraries.clone(),
+            block_palette_view: self.block_dialogs.block_palette.view as u8,
+            block_palette_tab: self.block_dialogs.block_palette.tab.index(),
             block_library_folder: self
-                .block_palette
+                .block_dialogs.block_palette
                 .library_dir
                 .as_ref()
                 .filter(|dir| dir.is_dir())
-                .or(self.block_palette.library_resume.as_ref())
+                .or(self.block_dialogs.block_palette.library_resume.as_ref())
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_default(),
             files_palette_folder: self
@@ -254,10 +254,10 @@ impl OpenCADStudio {
                 .as_ref()
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_default(),
-            block_insert: self.block_palette.options.clone(),
-            block_mru_list: self.block_mru_list,
-            block_redefine_mode: self.block_redefine_mode,
-            block_editor: self.block_editor_preferences.clone(),
+            block_insert: self.block_dialogs.block_palette.options.clone(),
+            block_mru_list: self.block_dialogs.block_mru_list,
+            block_redefine_mode: self.block_dialogs.block_redefine_mode,
+            block_editor: self.block_dialogs.block_editor_preferences.clone(),
             refedit: self.refedit_options.clone(),
             xfadectl: self.fades.refedit as u8,
             count_color: self.count_palette.color,
@@ -403,8 +403,8 @@ impl OpenCADStudio {
             .snap_marker_color
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
-        self.command_text_color = s.command_text_color;
-        self.command_text_color_input = s
+        self.command_line_ui.command_text_color = s.command_text_color;
+        self.command_line_ui.command_text_color_input = s
             .command_text_color
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
@@ -488,16 +488,16 @@ impl OpenCADStudio {
         self.grid_spacing_y = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_y);
         self.grid_major_every = crate::app::settings::sanitize_grid_major(s.grid_major_every);
         // Block usage: clone but cap to sane sizes (MRU 20, freq map 200)
-        self.block_mru = s.block_mru.iter().take(20).cloned().collect();
-        self.block_freq = s
+        self.block_dialogs.block_mru = s.block_mru.iter().take(20).cloned().collect();
+        self.block_dialogs.block_freq = s
             .block_freq
             .iter()
             .take(200)
             .map(|(k, v)| (k.clone(), *v))
             .collect();
-        self.block_mru_list = s.block_mru_list.min(100);
-        self.block_redefine_mode = s.block_redefine_mode.min(2);
-        self.block_editor_preferences = s.block_editor.clone();
+        self.block_dialogs.block_mru_list = s.block_mru_list.min(100);
+        self.block_dialogs.block_redefine_mode = s.block_redefine_mode.min(2);
+        self.block_dialogs.block_editor_preferences = s.block_editor.clone();
         self.fades.refedit = i32::from(s.xfadectl.min(90));
         self.sync_fades();
         self.refedit_options = s.refedit.clone();
@@ -510,19 +510,19 @@ impl OpenCADStudio {
         self.quick_calc.apply_settings(&s.quick_calc);
         self.tool_ui.tool_palettes.apply_persisted(s.tool_palettes.clone());
         self.refresh_tool_palettes();
-        self.block_palette.recent = s.block_recent.clone();
-        self.block_palette.favorites = s.block_favorites.clone();
-        self.block_palette.libraries = s.block_libraries.clone();
-        self.block_palette.view =
+        self.block_dialogs.block_palette.recent = s.block_recent.clone();
+        self.block_dialogs.block_palette.favorites = s.block_favorites.clone();
+        self.block_dialogs.block_palette.libraries = s.block_libraries.clone();
+        self.block_dialogs.block_palette.view =
             crate::ui::window::block_palette::ViewMode::from_u8(s.block_palette_view);
-        self.block_palette.tab =
+        self.block_dialogs.block_palette.tab =
             crate::ui::window::block_palette::Tab::from_u8(s.block_palette_tab);
-        self.block_palette.library_resume = Some(std::path::PathBuf::from(&s.block_library_folder))
+        self.block_dialogs.block_palette.library_resume = Some(std::path::PathBuf::from(&s.block_library_folder))
             .filter(|dir| !s.block_library_folder.is_empty() && dir.is_dir());
         self.files_palette.folder = Some(std::path::PathBuf::from(&s.files_palette_folder))
             .filter(|dir| !s.files_palette_folder.is_empty() && dir.is_dir());
         self.files_palette_restore();
-        self.block_palette.set_options(s.block_insert.clone());
+        self.block_dialogs.block_palette.set_options(s.block_insert.clone());
         self.trim_recent_blocks();
         // Push restored display defaults onto every drawing tab that exists now.
         // Tabs created later pick them up at their construction site.
@@ -536,22 +536,22 @@ impl OpenCADStudio {
         self.tabs[self.active_tab].insname = name.to_string();
         self.note_recent_block(name);
         let key = name.to_ascii_uppercase();
-        *self.block_freq.entry(key).or_insert(0) += 1;
-        self.block_mru.retain(|n| !n.eq_ignore_ascii_case(name));
-        self.block_mru.insert(0, name.to_string());
-        if self.block_mru.len() > 20 {
-            self.block_mru.truncate(20);
+        *self.block_dialogs.block_freq.entry(key).or_insert(0) += 1;
+        self.block_dialogs.block_mru.retain(|n| !n.eq_ignore_ascii_case(name));
+        self.block_dialogs.block_mru.insert(0, name.to_string());
+        if self.block_dialogs.block_mru.len() > 20 {
+            self.block_dialogs.block_mru.truncate(20);
         }
         // Cap freq map to 200 most frequent to bound persistence size.
-        if self.block_freq.len() > 200 {
+        if self.block_dialogs.block_freq.len() > 200 {
             let mut items: Vec<(String, u32)> = self
-                .block_freq
+                .block_dialogs.block_freq
                 .iter()
                 .map(|(k, v)| (k.clone(), *v))
                 .collect();
             items.sort_by(|a, b| b.1.cmp(&a.1));
             items.truncate(200);
-            self.block_freq = items.into_iter().collect();
+            self.block_dialogs.block_freq = items.into_iter().collect();
         }
         // Debounce disk writes: at most once per second (2.4) to avoid thrash
         // during rapid scripting/batch inserts. Immediate first write ensures
@@ -560,12 +560,12 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let now = std::time::Instant::now();
-            let should_persist = match self.block_usage_last_persist {
+            let should_persist = match self.block_dialogs.block_usage_last_persist {
                 None => true,
                 Some(t) => now.duration_since(t).as_secs_f32() >= 1.0,
             };
             if should_persist {
-                self.block_usage_last_persist = Some(now);
+                self.block_dialogs.block_usage_last_persist = Some(now);
                 self.persist_settings_if_changed();
             }
         }
@@ -577,13 +577,13 @@ impl OpenCADStudio {
 
     pub(crate) fn block_usage_snapshot(&self) -> rustc_hash::FxHashMap<String, (u32, usize)> {
         let mut out = rustc_hash::FxHashMap::default();
-        for (idx, name) in self.block_mru.iter().enumerate() {
+        for (idx, name) in self.block_dialogs.block_mru.iter().enumerate() {
             let up = name.to_ascii_uppercase();
-            let freq = self.block_freq.get(&up).copied().unwrap_or(0);
+            let freq = self.block_dialogs.block_freq.get(&up).copied().unwrap_or(0);
             out.insert(up, (freq, idx));
         }
         // Ensure every freq entry has at least an entry (for blocks not in MRU)
-        for (up, freq) in &self.block_freq {
+        for (up, freq) in &self.block_dialogs.block_freq {
             out.entry(up.clone()).or_insert((*freq, usize::MAX));
         }
         out
@@ -594,9 +594,9 @@ impl OpenCADStudio {
             .iter()
             .map(|n| {
                 let up = n.to_ascii_uppercase();
-                let f = self.block_freq.get(&up).copied().unwrap_or(0);
+                let f = self.block_dialogs.block_freq.get(&up).copied().unwrap_or(0);
                 let m = self
-                    .block_mru
+                    .block_dialogs.block_mru
                     .iter()
                     .position(|x| x.eq_ignore_ascii_case(n))
                     .unwrap_or(usize::MAX);
@@ -906,7 +906,7 @@ impl OpenCADStudio {
                 view: self.recent.recent_view,
             },
             start: crate::app::config::StartConfig {
-                section: self.start_section,
+                section: self.start_page.start_section,
             },
             statusbar: self.statusbar_config.clone(),
             dock: {
@@ -997,7 +997,7 @@ impl OpenCADStudio {
         self.recent.recent_view = cfg.recent.view;
         // Thumbnails are decoded by a background task queued at boot
         // (`refresh_recent_thumbs`) — never here on the boot path.
-        self.start_section = cfg.start.section;
+        self.start_page.start_section = cfg.start.section;
         self.statusbar_config = cfg.statusbar;
         let mut dock = cfg.dock;
         dock.ensure_settings();
@@ -1080,7 +1080,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn persist_settings_if_changed(&mut self) {
         // Keep resize feedback live without writing settings on every pointer
         // move. The release message saves the final height once.
-        if !self.command_history_resizing {
+        if !self.command_line_ui.command_history_resizing {
             self.save_config();
         }
     }

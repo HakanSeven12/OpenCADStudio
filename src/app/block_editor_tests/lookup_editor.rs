@@ -10,7 +10,7 @@ fn add_row_opens_a_blank_row_and_typing_a_value_keeps_a_blank_one_after_it() {
     let _ = app.update(Message::BlockLookup(A::Property(0)));
     let _ = app.update(Message::BlockLookup(A::AddProperty));
     let _ = app.update(Message::BlockLookup(A::AddRow));
-    let draft = &app.block_lookup.as_ref().unwrap().drafts[0];
+    let draft = &app.block_dialogs.block_lookup.as_ref().unwrap().drafts[0];
     assert_eq!(draft.edited.row_count, 1, "the button adds one row");
     assert_eq!(
         draft.edited.expressions,
@@ -18,7 +18,7 @@ fn add_row_opens_a_blank_row_and_typing_a_value_keeps_a_blank_one_after_it() {
         "the new row is blank rather than carrying the current value and a generated label"
     );
     let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "20".into())));
-    let draft = &app.block_lookup.as_ref().unwrap().drafts[0];
+    let draft = &app.block_dialogs.block_lookup.as_ref().unwrap().drafts[0];
     assert_eq!(
         draft.edited.row_count, 2,
         "a row that takes a value keeps a blank one below it for the next entry"
@@ -26,14 +26,14 @@ fn add_row_opens_a_blank_row_and_typing_a_value_keeps_a_blank_one_after_it() {
     assert_eq!(draft.edited.expressions[2..], ["", ""]);
     let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Small".into())));
     assert_eq!(
-        app.block_lookup.as_ref().unwrap().drafts[0]
+        app.block_dialogs.block_lookup.as_ref().unwrap().drafts[0]
             .edited
             .row_count,
         2,
         "editing a row that is not last adds no further row"
     );
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.is_none());
+    assert!(app.block_dialogs.block_lookup.is_none());
     let (_, stored) =
         crate::scene::block_lookup::table(&app.tabs[i].scene.session.document, definition, parameter)
             .unwrap()
@@ -57,7 +57,7 @@ fn a_partly_filled_row_is_refused_though_the_blank_one_is_dropped() {
     let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "20".into())));
     let before = app.tabs[i].scene.session.document.clone();
     let _ = app.update(Message::BlockLookup(A::Apply));
-    let state = app.block_lookup.as_ref().expect("the dialog stays open");
+    let state = app.block_dialogs.block_lookup.as_ref().expect("the dialog stays open");
     assert_eq!(
         state.error.as_deref(),
         Some("Each cell must be a finite number."),
@@ -83,7 +83,7 @@ fn a_blank_entry_row_alone_leaves_the_table_as_it_was() {
     let _ = app.dispatch_command("BLOOKUPTABLE");
     let _ = app.update(Message::BlockLookup(A::AddRow));
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.is_none(), "the dialog still closes");
+    assert!(app.block_dialogs.block_lookup.is_none(), "the dialog still closes");
     assert_eq!(
         app.tabs[i].history.undo_stack.len(),
         depth,
@@ -113,7 +113,7 @@ fn lookup_editor_cancel_apply_one_undo_and_stale_guard() {
         edit_lookup(&mut app);
         assert_eq!(app.tabs[i].scene.session.document, before, "draft is isolated");
         let _ = app.update(cancel);
-        assert!(app.block_lookup.is_none());
+        assert!(app.block_dialogs.block_lookup.is_none());
         assert_eq!(app.tabs[i].scene.session.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     }
@@ -127,9 +127,9 @@ fn lookup_editor_cancel_apply_one_undo_and_stale_guard() {
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
     let _ = app.update(Message::BlockLookup(A::Audit));
-    assert!(app.block_lookup.as_ref().unwrap().error.is_none());
+    assert!(app.block_dialogs.block_lookup.as_ref().unwrap().error.is_none());
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.is_none());
+    assert!(app.block_dialogs.block_lookup.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     assert_eq!(
         block_lookup::table(&app.tabs[i].scene.session.document, definition, parameter)
@@ -149,7 +149,7 @@ fn lookup_editor_cancel_apply_one_undo_and_stale_guard() {
     app.tabs[i].scene.bump_geometry();
     let _ = app.update(Message::BlockLookup(A::Apply));
     assert!(app
-        .block_lookup
+        .block_dialogs.block_lookup
         .as_ref()
         .unwrap()
         .error
@@ -180,11 +180,11 @@ fn lookup_editor_multiple_tables_apply_atomically_and_parameter_cancel_is_clean(
     edit_lookup(&mut app);
     let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "NaN".into())));
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.as_ref().unwrap().error.is_some());
+    assert!(app.block_dialogs.block_lookup.as_ref().unwrap().error.is_some());
     assert_eq!(app.tabs[i].scene.session.document, before);
     let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "5".into())));
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.is_none());
+    assert!(app.block_dialogs.block_lookup.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     for (h, _) in crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition) {
         assert!(
@@ -231,7 +231,7 @@ fn action_type_list_offers_lookup_and_routes_the_chosen_parameter_to_its_table()
     );
     feed(&mut app, "Lookup");
     assert_eq!(app.active_modal, Some(ModalKind::BlockLookup));
-    let state = app.block_lookup.as_ref().unwrap();
+    let state = app.block_dialogs.block_lookup.as_ref().unwrap();
     let draft = &state.drafts[state.selected];
     assert_eq!(
         draft.parameter, second,
@@ -241,7 +241,7 @@ fn action_type_list_offers_lookup_and_routes_the_chosen_parameter_to_its_table()
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     let _ = app.update(Message::CloseModal);
-    assert!(app.block_lookup.is_none());
+    assert!(app.block_dialogs.block_lookup.is_none());
     assert_eq!(app.tabs[i].scene.session.document, before);
 
     for command in ["BACTION LOOKUP", "_BACTIONTOOL LOOKUP"] {
@@ -254,7 +254,7 @@ fn action_type_list_offers_lookup_and_routes_the_chosen_parameter_to_its_table()
         feed(&mut app, "Lookup2");
         assert_eq!(app.active_modal, Some(ModalKind::BlockLookup), "{command}");
         assert_eq!(
-            app.block_lookup.as_ref().unwrap().drafts[app.block_lookup.as_ref().unwrap().selected]
+            app.block_dialogs.block_lookup.as_ref().unwrap().drafts[app.block_dialogs.block_lookup.as_ref().unwrap().selected]
                 .parameter,
             second,
             "{command}"

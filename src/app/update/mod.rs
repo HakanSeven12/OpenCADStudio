@@ -277,13 +277,13 @@ impl OpenCADStudio {
             self.import_dialogs.ifc_plan = None;
         }
         if self.active_modal == Some(BlockEditorSettings) {
-            self.block_editor_settings = None;
+            self.block_dialogs.block_editor_settings = None;
         }
         if self.active_modal == Some(VisualStyles) {
             self.visual_styles_crease = None;
         }
         if self.active_modal == Some(BlockCycleOrder) {
-            self.block_cycle_order = None;
+            self.block_dialogs.block_cycle_order = None;
         }
         if self.active_modal == Some(GeometryCleanupSettings) {
             self.geometry_cleanup.dialog = None;
@@ -385,8 +385,8 @@ impl OpenCADStudio {
             return;
         }
         if self.active_modal == Some(PointStyle) {
-            self.point_style_tab_id = None;
-            self.point_mode_buf = None;
+            self.point_ui.point_style_tab_id = None;
+            self.point_ui.point_mode_buf = None;
         }
         if self.active_modal == Some(ScaleManager) {
             self.scale_stage_discard();
@@ -421,18 +421,18 @@ impl OpenCADStudio {
             // ✕ is Cancel: what was not applied is taken back.
             Some(AttributeEditor) => self.attr_editor_end(false),
             Some(GeometricTolerance) => self.geometric_tolerance = None,
-            Some(BlockDefinition) => self.block_definition = None,
+            Some(BlockDefinition) => self.block_dialogs.block_definition = None,
             Some(AttMan) => self.attman = None,
-            Some(BlockEditPicker) => self.block_edit_picker = None,
+            Some(BlockEditPicker) => self.block_dialogs.block_edit_picker = None,
             Some(Rename) => self.rename_dialog = None,
             Some(Purge) => self.purge_dialog = None,
             Some(DrawingProperties) => self.drawing_properties = None,
             Some(GeographicLocation) => self.geographic_location = None,
             Some(SelectSimilarSettings) => self.select_similar_settings = None,
-            Some(BlockSaveAs) => self.block_save_as = None,
-            Some(BlockVisibility) => self.block_visibility = None,
-            Some(BlockLookup) => self.block_lookup = None,
-            Some(BlockPropertiesTable) => self.block_properties_table = None,
+            Some(BlockSaveAs) => self.block_dialogs.block_save_as = None,
+            Some(BlockVisibility) => self.block_dialogs.block_visibility = None,
+            Some(BlockLookup) => self.block_dialogs.block_lookup = None,
+            Some(BlockPropertiesTable) => self.block_dialogs.block_properties_table = None,
             Some(PdfAttach) => self.pdf_dialogs.pdf_attach = None,
             Some(UnderlayLayers) => self.underlay_layers = None,
             Some(PdfImportSettings) => self.pdf_dialogs.pdf_import_settings = None,
@@ -472,19 +472,19 @@ impl OpenCADStudio {
             Some(AnnotationScalePrompt) => self.anno_scale.anno_scale_prompt = None,
             // Cancel or ✕ ends the command that asked (measured).
             // Cancel or ✕ drops the window; what Apply wrote stays.
-            Some(PointGroup) => self.point_tools.point_group = None,
-            Some(CorridorPoints) => self.point_tools.corridor = None,
+            Some(PointGroup) => self.point_ui.point_tools.point_group = None,
+            Some(CorridorPoints) => self.point_ui.point_tools.corridor = None,
             Some(CreateSurface) => self.surface_dialogs.create = None,
             Some(GradingGroupSelect) => self.surface_dialogs.grading = None,
             Some(CorridorSurfaces) => self.surface_dialogs.corridor = None,
             Some(CropSurface) => self.surface_dialogs.crop = None,
-            Some(PointBlocks) => self.point_tools.blocks = None,
+            Some(PointBlocks) => self.point_ui.point_tools.blocks = None,
             // Cancel stops the conversion; the blocks made stay.
             Some(BlockDuplicate) => self.finish_block_job(),
             // Cancel stops the replacement; the points made stay.
             Some(DuplicatePoint) => {
-                self.point_tools.duplicate = None;
-                self.point_tools.legacy_job = None;
+                self.point_ui.point_tools.duplicate = None;
+                self.point_ui.point_tools.legacy_job = None;
             }
             Some(SurfaceList) => {
                 if self.surface_list.take().is_some() {
@@ -493,7 +493,7 @@ impl OpenCADStudio {
             }
             // Esc or ✕ on the text style question changes the style, as Yes.
             Some(MTextDialog) => {
-                if let Some(dialog) = self.mtext_dialog.take() {
+                if let Some(dialog) = self.mtext_ui.mtext_dialog.take() {
                     self.mtext_style_question_closed(dialog);
                 }
             }
@@ -774,7 +774,7 @@ impl OpenCADStudio {
         }
         // What a message changed is only known while it is handled, also when
         // it returned early.
-        self.block_palette.change_hint = Default::default();
+        self.block_dialogs.block_palette.change_hint = Default::default();
         // A dock change leaves the drawing where it was on screen, and the
         // viewport's size follows dock and window changes at once.
         self.dock_keep_view();
@@ -1022,7 +1022,7 @@ impl OpenCADStudio {
                     return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
                 }
                 if self.active_modal == Some(super::ModalKind::BlockDefinition) {
-                    if let Some(ref mut state) = self.block_definition {
+                    if let Some(ref mut state) = self.block_dialogs.block_definition {
                         if state.confirm_redefine.is_some() {
                             state.confirm_redefine = None;
                             return Task::none();
@@ -1058,7 +1058,7 @@ impl OpenCADStudio {
                 && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
                     || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
-                if let Some(ref state) = self.block_definition {
+                if let Some(ref state) = self.block_dialogs.block_definition {
                     if state.confirm_redefine.is_some() {
                         // Default to "No" so an accidental Enter doesn't nuke a definition.
                         return self.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
@@ -1187,7 +1187,7 @@ impl OpenCADStudio {
             .open_block_picker
             .is_some_and(|(_, quick)| shown(quick))
             || panel.open_choice.is_some_and(|(_, quick)| shown(quick));
-        if picker_shown || self.block_picker_dismissed {
+        if picker_shown || self.block_dialogs.block_picker_dismissed {
             if let Some(task) = self.intercept_property_list_key(&msg) {
                 return task;
             }
@@ -1239,8 +1239,8 @@ impl OpenCADStudio {
         // the last restored open has inserted its tab, focus the tab the
         // remembered session had active (web session memory).
         #[cfg(target_arch = "wasm32")]
-        if self.web_session_focus_pending {
-            self.web_session_focus_pending = false;
+        if self.web.web_session_focus_pending {
+            self.web.web_session_focus_pending = false;
             return self.select_remembered_session_tab();
         }
         self.sync_open_command_history();
@@ -1338,7 +1338,7 @@ impl OpenCADStudio {
             self.ensure_gallery_previews();
         }
         // What this message changed is only known while it is handled.
-        self.block_palette.change_hint = Default::default();
+        self.block_dialogs.block_palette.change_hint = Default::default();
         // The Reference Manager watches the active drawing and re-scans when
         // the palette is open on another tab's entries.
         self.refresh_xref_manager_if_stale();
@@ -1423,7 +1423,7 @@ impl OpenCADStudio {
                 .any(|tab| tab.dirty && tab.block_test.is_none()),
         );
         if self.tabs[i].active_cmd.is_none() {
-            self.block_palette.placing = None;
+            self.block_dialogs.block_palette.placing = None;
         }
         self.control_settle();
         self.sync_spacemouse();

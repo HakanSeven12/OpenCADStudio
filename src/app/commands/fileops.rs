@@ -52,7 +52,7 @@ impl OpenCADStudio {
             // asks which template to start from (#1635).
             "QNEW" => return Some(Task::done(Message::Tab(TabMsg::New))),
             "NEW" => {
-                self.start_templates = None;
+                self.start_page.start_templates = None;
                 let template_dir = self.template_dir();
                 return Some(Task::perform(
                     async move {

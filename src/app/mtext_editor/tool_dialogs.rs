@@ -117,7 +117,7 @@ impl OpenCADStudio {
 
     /// A message of one of this file's windows.
     pub(super) fn on_mtext_tool_dialog(&mut self, message: M) -> Task<Message> {
-        let Some(dialog) = self.mtext_dialog.as_mut() else {
+        let Some(dialog) = self.mtext_ui.mtext_dialog.as_mut() else {
             return Task::none();
         };
         match (dialog, message) {
@@ -128,7 +128,7 @@ impl OpenCADStudio {
             (MTextDialog::ListsToggle(d), M::ListsAlways(on)) => d.always = on,
             (MTextDialog::ListsToggle(d), M::ListsContinue) => {
                 let always = d.always;
-                self.mtext_dialog = None;
+                self.mtext_ui.mtext_dialog = None;
                 self.close_active_modal();
                 update_prefs(|p| {
                     p.allow_lists = !p.allow_lists;
@@ -149,7 +149,7 @@ impl OpenCADStudio {
                         d.selected = None;
                         self.spell_prefs.current_custom = n;
                         let words = self.dictionary_words(n);
-                        if let Some(MTextDialog::Dictionaries(d)) = self.mtext_dialog.as_mut() {
+                        if let Some(MTextDialog::Dictionaries(d)) = self.mtext_ui.mtext_dialog.as_mut() {
                             d.words = words;
                         }
                         self.save_config();
@@ -241,7 +241,7 @@ impl OpenCADStudio {
                 M::HighlightTheme => {
                     update_prefs(|p| p.highlight = None);
                     self.save_config();
-                    self.mtext_dialog = None;
+                    self.mtext_ui.mtext_dialog = None;
                     self.close_active_modal();
                 }
                 _ => {}
@@ -273,7 +273,7 @@ impl OpenCADStudio {
                 M::AutoStackOpen => {
                     let p = prefs();
                     let back = d.clone();
-                    self.mtext_dialog = Some(MTextDialog::AutoStack(AutoStackDraft {
+                    self.mtext_ui.mtext_dialog = Some(MTextDialog::AutoStack(AutoStackDraft {
                         enabled: p.auto_stack,
                         diagonal: p.auto_stack_diagonal,
                         trim: p.auto_stack_trim_blank,
@@ -288,7 +288,7 @@ impl OpenCADStudio {
                 M::AutoTrim(on) => d.trim = on,
                 M::AutoBack => {
                     if let Some(back) = d.back.take() {
-                        self.mtext_dialog = Some(MTextDialog::Stack(back));
+                        self.mtext_ui.mtext_dialog = Some(MTextDialog::Stack(back));
                     }
                 }
                 _ => {}
@@ -333,7 +333,7 @@ impl OpenCADStudio {
                 self.save_config();
                 // Back to the Stack Properties window it was opened from.
                 if let Some(back) = d.back {
-                    self.mtext_dialog = Some(MTextDialog::Stack(back));
+                    self.mtext_ui.mtext_dialog = Some(MTextDialog::Stack(back));
                     self.active_modal = Some(ModalKind::MTextDialog);
                 }
             }
@@ -349,7 +349,7 @@ impl OpenCADStudio {
             return;
         };
         if ed.selected_range().is_empty() && !prefs().always_change_style {
-            self.mtext_dialog = Some(MTextDialog::StyleChange(StyleChangeDraft {
+            self.mtext_ui.mtext_dialog = Some(MTextDialog::StyleChange(StyleChangeDraft {
                 style: name,
                 always: false,
             }));
@@ -368,13 +368,13 @@ impl OpenCADStudio {
             self.save_config();
             return;
         }
-        self.mtext_dialog = Some(MTextDialog::ListsToggle(Default::default()));
+        self.mtext_ui.mtext_dialog = Some(MTextDialog::ListsToggle(Default::default()));
         self.active_modal = Some(ModalKind::MTextDialog);
     }
 
     /// The style question answered: Yes (and Esc) changes the style.
     fn answer_style_change(&mut self, yes: bool) -> Task<Message> {
-        let Some(MTextDialog::StyleChange(d)) = self.mtext_dialog.take() else {
+        let Some(MTextDialog::StyleChange(d)) = self.mtext_ui.mtext_dialog.take() else {
             return Task::none();
         };
         self.close_active_modal();

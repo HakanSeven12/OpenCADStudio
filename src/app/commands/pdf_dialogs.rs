@@ -485,7 +485,7 @@ impl OpenCADStudio {
         state.saved_path = crate::entities::underlay::display_path(
             &self.pdf_stored_path(&full, state.path_type.0),
         );
-        self.point_cloud_attach = Some(state);
+        self.point_ui.point_cloud_attach = Some(state);
         self.active_modal = Some(crate::app::ModalKind::PointCloudAttach);
     }
 
@@ -493,7 +493,7 @@ impl OpenCADStudio {
     /// the rest.
     fn point_cloud_attach_ok(&mut self, i: usize) -> Task<Message> {
         use crate::command::CadCommand;
-        let Some(state) = self.point_cloud_attach.as_ref() else {
+        let Some(state) = self.point_ui.point_cloud_attach.as_ref() else {
             return Task::none();
         };
         let number = |s: &str| s.trim().parse::<f64>().ok();
@@ -535,7 +535,7 @@ impl OpenCADStudio {
                 }
             }
         };
-        let state = self.point_cloud_attach.take().expect("checked above");
+        let state = self.point_ui.point_cloud_attach.take().expect("checked above");
         self.close_active_modal();
         let options = crate::modules::insert::pc_attach::AttachOptions {
             stored: (state.path_type.0 == Pathtype::None).then(|| {
@@ -1148,51 +1148,51 @@ impl OpenCADStudio {
             | PdfDialogMsg::SecCreate) => return self.update_pc_section(message),
             PdfDialogMsg::CloudPathType(choice) => {
                 let stored = self
-                    .point_cloud_attach
+                    .point_ui.point_cloud_attach
                     .as_ref()
                     .map(|s| self.pdf_stored_path(&s.path, choice.0));
-                if let (Some(s), Some(stored)) = (self.point_cloud_attach.as_mut(), stored) {
+                if let (Some(s), Some(stored)) = (self.point_ui.point_cloud_attach.as_mut(), stored) {
                     s.path_type = choice;
                     s.saved_path = crate::entities::underlay::display_path(&stored);
                 }
             }
             PdfDialogMsg::CloudInsertOnScreen(on) => {
-                if let Some(s) = self.point_cloud_attach.as_mut() {
+                if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.insert_on_screen = on;
                 }
             }
             PdfDialogMsg::CloudInsert(k, value) => {
-                if let Some(s) = self.point_cloud_attach.as_mut() {
+                if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.insert[k.min(2)] = value;
                 }
             }
             PdfDialogMsg::CloudScaleOnScreen(on) => {
-                if let Some(s) = self.point_cloud_attach.as_mut() {
+                if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.scale_on_screen = on;
                 }
             }
             PdfDialogMsg::CloudScale(value) => {
-                if let Some(s) = self.point_cloud_attach.as_mut() {
+                if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.scale = value;
                 }
             }
             PdfDialogMsg::CloudRotationOnScreen(on) => {
-                if let Some(s) = self.point_cloud_attach.as_mut() {
+                if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.rotation_on_screen = on;
                 }
             }
             PdfDialogMsg::CloudRotation(value) => {
-                if let Some(s) = self.point_cloud_attach.as_mut() {
+                if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.rotation = value;
                 }
             }
             PdfDialogMsg::CloudLock(on) => {
-                if let Some(s) = self.point_cloud_attach.as_mut() {
+                if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.lock = on;
                 }
             }
             PdfDialogMsg::CloudZoom(on) => {
-                if let Some(s) = self.point_cloud_attach.as_mut() {
+                if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.zoom = on;
                 }
             }
@@ -1937,7 +1937,7 @@ mod point_cloud_attach_read_tests {
         );
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PointCloudAttach));
-        let state = app.point_cloud_attach.as_ref().expect("the window's state");
+        let state = app.point_ui.point_cloud_attach.as_ref().expect("the window's state");
         assert_eq!(state.path, path.to_string_lossy());
         assert!(
             state.summary.contains("100 points"),
@@ -1960,7 +1960,7 @@ mod point_cloud_attach_read_tests {
             Some("POINTCLOUDATTACH failed: a reader bug")
         );
         assert_eq!(app.active_modal, None);
-        assert!(app.point_cloud_attach.is_none());
+        assert!(app.point_ui.point_cloud_attach.is_none());
         let path = test_scan_file("attach-after-panic", 10);
         let task = app.read_point_cloud_for_attach(path.clone());
         app.drive_headless_task(task).expect("the read task");
@@ -1996,7 +1996,7 @@ mod point_cloud_attach_read_tests {
             );
             app.drive_headless_task(task).expect("the read task");
             assert_eq!(app.active_modal, Some(ModalKind::PointCloudAttach));
-            let state = app.point_cloud_attach.as_ref().expect("the window's state");
+            let state = app.point_ui.point_cloud_attach.as_ref().expect("the window's state");
             assert!(state.summary.contains("12 points"), "{}", state.summary);
         }
         let _ = std::fs::remove_file(scan);
@@ -2040,7 +2040,7 @@ mod point_cloud_attach_read_tests {
         app.active_modal = Some(ModalKind::PdfImportSettings);
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfImportSettings));
-        assert!(app.point_cloud_attach.is_none());
+        assert!(app.point_ui.point_cloud_attach.is_none());
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some(
@@ -2062,7 +2062,7 @@ mod point_cloud_attach_read_tests {
         let task = app.read_point_cloud_for_attach(second.clone());
         app.drive_headless_task(task).expect("the second read");
         assert_eq!(app.active_modal, Some(ModalKind::PointCloudAttach));
-        let state = app.point_cloud_attach.as_ref().expect("the window's state");
+        let state = app.point_ui.point_cloud_attach.as_ref().expect("the window's state");
         assert_eq!(state.path, second.to_string_lossy());
         assert!(state.summary.contains("20 points"), "{}", state.summary);
         let _ = std::fs::remove_file(first);
@@ -2079,7 +2079,7 @@ mod point_cloud_attach_read_tests {
         std::fs::remove_file(&path).expect("remove the scan");
         app.finish_point_cloud_attach_read(&path, Some(&cloud));
         assert_eq!(app.active_modal, Some(ModalKind::PointCloudAttach));
-        let state = app.point_cloud_attach.as_ref().expect("the window's state");
+        let state = app.point_ui.point_cloud_attach.as_ref().expect("the window's state");
         assert!(state.summary.contains("30 points"), "{}", state.summary);
         assert_eq!(app.command_line.last_error, None);
     }

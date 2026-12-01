@@ -31,7 +31,7 @@ impl OpenCADStudio {
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();
         self.restore_pre_cmd_tangent();
-        self.command_mtext_input = true;
+        self.command_line_ui.command_mtext_input = true;
         self.pending.pending_command_editor_text = None;
         self.open_mtext_editor(pos, None, &initial, height, None);
     }

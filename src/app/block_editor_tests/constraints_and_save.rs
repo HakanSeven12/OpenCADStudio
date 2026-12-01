@@ -17,7 +17,7 @@ fn block_editor_save_redraws_only_the_saved_blocks_palette_preview() {
     );
     app.panels_shown.show_block_palette = true;
     let preview = |app: &OpenCADStudio, name: &str| {
-        std::rc::Rc::clone(&app.block_palette.current_entry(name).unwrap().preview)
+        std::rc::Rc::clone(&app.block_dialogs.block_palette.current_entry(name).unwrap().preview)
     };
     begin(&mut app, reference);
     circle(&mut app, 3.);
@@ -84,22 +84,22 @@ fn block_constraint_colors_are_staged_validated_and_do_not_write_drawing_history
     let _ = app.dispatch_command("BCONSTATUSMODE 1");
     let report = app.tabs[i].scene.block_constraint_report(definition);
     let _ = app.tabs[i].scene.entity_wires();
-    let original = app.block_editor_preferences.clone();
+    let original = app.block_dialogs.block_editor_preferences.clone();
     let doc = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BESETTINGS");
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "RGB:10,20,30".into())));
     let _ = app.update(Message::CloseModal);
-    assert_eq!(app.block_editor_preferences, original);
+    assert_eq!(app.block_dialogs.block_editor_preferences, original);
     let _ = app.dispatch_command("BESETTINGS");
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "BYLAYER".into())));
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply));
-    assert_eq!(app.block_editor_preferences, original);
-    assert!(app.block_editor_settings.as_ref().unwrap().error.is_some());
+    assert_eq!(app.block_dialogs.block_editor_preferences, original);
+    assert!(app.block_dialogs.block_editor_settings.as_ref().unwrap().error.is_some());
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "RGB:10,20,30".into())));
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply));
     assert_eq!(
-        app.block_editor_preferences.constraint_colors[2],
+        app.block_dialogs.block_editor_preferences.constraint_colors[2],
         "RGB:10,20,30"
     );
     assert!(std::sync::Arc::ptr_eq(
@@ -115,7 +115,7 @@ fn block_constraint_colors_are_staged_validated_and_do_not_write_drawing_history
     assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
     assert_eq!(app.tabs[i].scene.session.document, doc);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-    let json = serde_json::to_value(&app.block_editor_preferences).unwrap();
+    let json = serde_json::to_value(&app.block_dialogs.block_editor_preferences).unwrap();
     assert!(json.get("constraint_colors").is_some());
     assert!(json.get("constraint_status_mode").is_none());
 }

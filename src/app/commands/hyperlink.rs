@@ -399,7 +399,7 @@ impl OpenCADStudio {
                     if self.hyperlink_dialog.hyperlink_editor_block.is_some() {
                         return self.apply_block_property_hyperlink(&url, &description);
                     }
-                    if let Some(block_def) = self.block_definition.as_mut() {
+                    if let Some(block_def) = self.block_dialogs.block_definition.as_mut() {
                         block_def.hyperlink_url = url;
                         block_def.hyperlink_desc = description;
                         self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
@@ -425,7 +425,7 @@ impl OpenCADStudio {
                     if self.hyperlink_dialog.hyperlink_editor_block.is_some() {
                         return self.apply_block_property_hyperlink("", "");
                     }
-                    if let Some(block_def) = self.block_definition.as_mut() {
+                    if let Some(block_def) = self.block_dialogs.block_definition.as_mut() {
                         block_def.hyperlink_url.clear();
                         block_def.hyperlink_desc.clear();
                         self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
@@ -447,7 +447,7 @@ impl OpenCADStudio {
             }
             HyperlinkMsg::Cancel => {
                 return {
-                    if self.block_definition.is_some() {
+                    if self.block_dialogs.block_definition.is_some() {
                         self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
                         return Task::none();
                     }

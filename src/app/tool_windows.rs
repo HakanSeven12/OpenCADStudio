@@ -1687,7 +1687,7 @@ pub(in crate::app) mod tests {
         assert_eq!(app.command_line.input, "");
         // Enter answers it: no name yet, so it says so and stays.
         key(&mut app, Key::Named(Named::Enter), "\r");
-        let state = app.block_definition.as_ref().expect("still open");
+        let state = app.block_dialogs.block_definition.as_ref().expect("still open");
         assert!(state.error_message.is_some(), "Enter pressed OK");
         assert!(app.tool_open(ModalKind::BlockDefinition));
         // A press on the drawing gives the keyboard back: typing reaches the
@@ -1702,7 +1702,7 @@ pub(in crate::app) mod tests {
         let _ = app.update_root(Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(ModalKind::BlockDefinition)));
         key(&mut app, Key::Named(Named::Escape), "");
         assert!(app
-            .block_definition
+            .block_dialogs.block_definition
             .as_ref()
             .unwrap()
             .error_message
@@ -1859,7 +1859,7 @@ pub(in crate::app) mod tests {
             app.tool_open(ModalKind::BlockDefinition),
             "back with the pick"
         );
-        let state = app.block_definition.as_ref().unwrap();
+        let state = app.block_dialogs.block_definition.as_ref().unwrap();
         assert_eq!(state.selected_handles.len(), 1);
     }
 

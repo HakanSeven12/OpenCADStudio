@@ -849,7 +849,7 @@ impl OpenCADStudio {
                 self.refresh_block_palette();
                 // The Block Definition dialog asked to edit the new block.
                 if self
-                    .block_definition_open_editor
+                    .block_dialogs.block_definition_open_editor
                     .take()
                     .is_some_and(|wanted| wanted.eq_ignore_ascii_case(&name))
                 {

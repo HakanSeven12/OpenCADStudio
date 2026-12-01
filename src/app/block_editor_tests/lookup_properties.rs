@@ -18,7 +18,7 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
-    let state = app.block_lookup.as_ref().unwrap();
+    let state = app.block_dialogs.block_lookup.as_ref().unwrap();
     let output = state
         .properties
         .iter()
@@ -28,7 +28,7 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
     let _ = app.update(Message::BlockLookup(A::AddProperty));
     let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Alternate".into())));
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.is_none());
+    assert!(app.block_dialogs.block_lookup.is_none());
     let shared = app.tabs[i].scene.session.document.clone();
     assert_eq!(
         lookup::table(&shared, def, first).unwrap(),
@@ -40,10 +40,10 @@ fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
     app.redo_steps(1);
     assert_eq!(app.tabs[i].scene.session.document, shared);
     let _ = app.dispatch_command(&format!("BLOOKUPTABLE {name}"));
-    assert_eq!(app.block_lookup.as_ref().unwrap().drafts.len(), 1);
+    assert_eq!(app.block_dialogs.block_lookup.as_ref().unwrap().drafts.len(), 1);
     let _ = app.update(Message::BlockLookup(A::RemoveProperty(2)));
     assert_eq!(
-        app.block_lookup.as_ref().unwrap().drafts[0]
+        app.block_dialogs.block_lookup.as_ref().unwrap().drafts[0]
             .edited
             .columns
             .len(),

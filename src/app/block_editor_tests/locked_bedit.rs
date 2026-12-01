@@ -29,7 +29,7 @@ fn locked_bedit_no_selection_opens_edit_block_definition_dialog() {
     let _ = app.dispatch_command("BEDIT");
 
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditPicker));
-    let picker = app.block_edit_picker.as_ref().expect("picker state set");
+    let picker = app.block_dialogs.block_edit_picker.as_ref().expect("picker state set");
     assert_eq!(picker.existing_names, vec!["DOOR", "WINDOW"]);
     assert_eq!(picker.name, "DOOR");
     assert_eq!(picker.description, "Wooden door");
@@ -52,7 +52,7 @@ fn locked_bedit_dialog_select_existing_block() {
     let _ = app.dispatch_command("BEDIT");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerSelect("WINDOW".to_string())));
-    let picker = app.block_edit_picker.as_ref().unwrap();
+    let picker = app.block_dialogs.block_edit_picker.as_ref().unwrap();
     assert_eq!(picker.name, "WINDOW");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
@@ -76,7 +76,7 @@ fn locked_bedit_dialog_name_validation() {
     let _ = app.dispatch_command("BEDIT");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("INVALID/NAME".to_string())));
-    assert!(app.block_edit_picker.as_ref().unwrap().error.is_some());
+    assert!(app.block_dialogs.block_edit_picker.as_ref().unwrap().error.is_some());
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditPicker));
@@ -85,7 +85,7 @@ fn locked_bedit_dialog_name_validation() {
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("".to_string())));
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert_eq!(
-        app.block_edit_picker.as_ref().unwrap().error.as_deref(),
+        app.block_dialogs.block_edit_picker.as_ref().unwrap().error.as_deref(),
         Some("The name must be at least one character long."),
         "an empty name is answered with the reason it was refused"
     );
@@ -94,7 +94,7 @@ fn locked_bedit_dialog_name_validation() {
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("USABLE".to_string())));
     assert!(
-        app.block_edit_picker.as_ref().unwrap().error.is_none(),
+        app.block_dialogs.block_edit_picker.as_ref().unwrap().error.is_none(),
         "typing a name retires the refusal"
     );
 
@@ -111,7 +111,7 @@ fn locked_bedit_dialog_create_new_block_closes_without_saving() {
     let _ = app.dispatch_command("BEDIT");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("BRAND_NEW".to_string())));
-    assert!(app.block_edit_picker.as_ref().unwrap().error.is_none());
+    assert!(app.block_dialogs.block_edit_picker.as_ref().unwrap().error.is_none());
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert_eq!(app.active_modal, None);

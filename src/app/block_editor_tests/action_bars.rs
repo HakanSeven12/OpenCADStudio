@@ -11,7 +11,7 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
     let (mut app, reference) = fixture();
     begin(&mut app, reference);
     let i = app.active_tab;
-    assert!(app.block_editor_preferences.action_bars);
+    assert!(app.block_dialogs.block_editor_preferences.action_bars);
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameter = actions::all_parameters(&app.tabs[i].scene.session.document, definition)[0].clone();
@@ -262,7 +262,7 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
     let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(lookup)));
     assert_eq!(app.active_modal, Some(ModalKind::BlockLookup));
     assert_eq!(
-        app.block_lookup.as_ref().unwrap().drafts[app.block_lookup.as_ref().unwrap().selected]
+        app.block_dialogs.block_lookup.as_ref().unwrap().drafts[app.block_dialogs.block_lookup.as_ref().unwrap().selected]
             .parameter,
         lookup
     );

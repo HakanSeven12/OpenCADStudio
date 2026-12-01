@@ -2220,14 +2220,14 @@ impl OpenCADStudio {
                     Ok(match kind {
                         "current" => Item::Current(rest.to_string()),
                         "recent" => Item::Ref(
-                            app.block_palette
+                            app.block_dialogs.block_palette
                                 .recent
                                 .get(index()?)
                                 .cloned()
                                 .ok_or_else(missing)?,
                         ),
                         "fav" => Item::Ref(
-                            app.block_palette
+                            app.block_dialogs.block_palette
                                 .favorites
                                 .get(index()?)
                                 .cloned()
@@ -2235,7 +2235,7 @@ impl OpenCADStudio {
                         ),
                         "lib" => {
                             let e = app
-                                .block_palette
+                                .block_dialogs.block_palette
                                 .library_entries
                                 .get(index()?)
                                 .ok_or_else(missing)?;
@@ -2283,7 +2283,7 @@ impl OpenCADStudio {
                     }
                     "insert" => {
                         let it = item(self, arg)?;
-                        self.block_palette.pressed = Some(it.clone());
+                        self.block_dialogs.block_palette.pressed = Some(it.clone());
                         Message::BlockPalette(M::Release(it))
                     }
                     "drop" => {
@@ -2301,7 +2301,7 @@ impl OpenCADStudio {
                         let i = self.active_tab;
                         self.tabs[i].last_cursor_world =
                             glam::DVec3::new(xy[0], xy[1], xy.get(2).copied().unwrap_or(0.0));
-                        self.block_palette.pressed = Some(it);
+                        self.block_dialogs.block_palette.pressed = Some(it);
                         Message::Viewport(ViewportMsg::LeftRelease)
                     }
                     "menu" => {
@@ -2494,7 +2494,7 @@ impl OpenCADStudio {
             // `base_on_screen=0|1`, `objects_on_screen=0|1`, `create_empty`,
             // `select_objects`.
             "block_def_dialog" => {
-                if self.block_definition.is_none() {
+                if self.block_dialogs.block_definition.is_none() {
                     return Err(failure(
                         "no_dialog",
                         "The Block Definition dialog is not open",
@@ -3927,7 +3927,7 @@ impl OpenCADStudio {
                                 let (which, t) = value.split_once(':').ok_or_else(bad)?;
                                 let t: f64 = t.parse().map_err(|_| bad())?;
                                 let end = which == "end";
-                                let s = self.point_tools.corridor.as_ref().and_then(|w| w.drag_handle(end, t));
+                                let s = self.point_ui.point_tools.corridor.as_ref().and_then(|w| w.drag_handle(end, t));
                                 P::RangeDrag(end, s.ok_or_else(|| failure("disabled", "The range bar has no handles unless the range is specified"))?)
                             }
                             (K::CorridorPoints, "ok") => P::CorridorOk,

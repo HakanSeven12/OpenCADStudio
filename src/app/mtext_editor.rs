@@ -1359,7 +1359,7 @@ impl super::OpenCADStudio {
         if has_sel {
             self.raw_selection_color(color);
         } else if let Some(ed) = self.mtext_editor.as_mut().filter(|ed| {
-            !self.command_mtext_input && !(ed.editing.is_some() && ed.original.is_none())
+            !self.command_line_ui.command_mtext_input && !(ed.editing.is_some() && ed.original.is_none())
         }) {
             // No selection: the MTEXT's own colour, as the Properties panel
             // sets it; the text itself is not rewritten.
@@ -1407,7 +1407,7 @@ impl super::OpenCADStudio {
         let slice = cells.get(a..b.min(cells.len()))?;
         let doc = cells_to_doc(&ParagraphProperties::default(), slice);
         let plain = doc.to_plain_text();
-        self.mtext_clipboard = Some((plain.clone(), doc.to_mtext_string()));
+        self.mtext_ui.mtext_clipboard = Some((plain.clone(), doc.to_mtext_string()));
         Some(plain)
     }
 
@@ -1444,7 +1444,7 @@ impl super::OpenCADStudio {
     pub(super) fn mtext_cancel(&mut self) {
         self.close_table_cell_editor();
         self.close_mtext_editor();
-        self.command_mtext_input = false;
+        self.command_line_ui.command_mtext_input = false;
         self.pending.pending_command_editor_text = None;
         self.reset_modal_geometry();
     }

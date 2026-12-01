@@ -1366,16 +1366,16 @@ fn visibility_ribbon_manager_cancel_validation_and_single_undo() {
     visibility_action(&mut app, A::New);
     assert_eq!(app.tabs[i].scene.session.document, before, "dialog is staged");
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
-    assert!(app.block_visibility.is_none());
+    assert!(app.block_dialogs.block_visibility.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert_eq!(app.tabs[i].scene.session.document, before);
     visibility_action(&mut app, A::Open(target));
     visibility_action(&mut app, A::Name("visibilitystate0".into()));
     visibility_action(&mut app, A::New);
-    assert!(app.block_visibility.as_ref().unwrap().error.is_some());
+    assert!(app.block_dialogs.block_visibility.as_ref().unwrap().error.is_some());
     visibility_action(&mut app, A::Delete);
     assert_eq!(
-        app.block_visibility.as_ref().unwrap().edited.states.len(),
+        app.block_dialogs.block_visibility.as_ref().unwrap().edited.states.len(),
         1
     );
     visibility_action(&mut app, A::Name("Alternate".into()));
@@ -1416,8 +1416,8 @@ fn visibility_dialog_help_explains_itself_without_touching_the_staged_edits() {
     visibility_action(&mut app, A::Open(target));
     visibility_action(&mut app, A::Name("Alternate".into()));
     visibility_action(&mut app, A::New);
-    let staged = app.block_visibility.as_ref().unwrap().edited.states.len();
-    let selected = app.block_visibility.as_ref().unwrap().selected;
+    let staged = app.block_dialogs.block_visibility.as_ref().unwrap().edited.states.len();
+    let selected = app.block_dialogs.block_visibility.as_ref().unwrap().selected;
     let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     visibility_action(&mut app, A::Help);
@@ -1432,12 +1432,12 @@ fn visibility_dialog_help_explains_itself_without_touching_the_staged_edits() {
         "Help should explain what the dialog does, got {help:?}"
     );
     assert_eq!(
-        app.block_visibility.as_ref().unwrap().edited.states.len(),
+        app.block_dialogs.block_visibility.as_ref().unwrap().edited.states.len(),
         staged,
         "Help must not change the staged state list"
     );
     assert_eq!(
-        app.block_visibility.as_ref().unwrap().selected,
+        app.block_dialogs.block_visibility.as_ref().unwrap().selected,
         selected,
         "Help must not change the selection"
     );
@@ -1729,11 +1729,11 @@ fn visibility_ribbon_mode_and_make_visible_cancel_do_not_change_saved_flags() {
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert_eq!(app.tabs[i].dirty, dirty);
     let _ = app.run_command_line("BVMODE 1");
-    assert!(app.block_visibility_mode);
+    assert!(app.block_dialogs.block_visibility_mode);
     let _ = app.run_command_line("SETVAR BVMODE 2");
-    assert!(app.block_visibility_mode);
+    assert!(app.block_dialogs.block_visibility_mode);
     let _ = app.run_command_line("BVMODE 0");
-    assert!(!app.block_visibility_mode);
+    assert!(!app.block_dialogs.block_visibility_mode);
     assert!(
         app.pending.pending_setvar.is_none(),
         "inline variable must close its probe prompt"
@@ -1778,7 +1778,7 @@ fn visibility_ribbon_manager_rejects_stale_target_and_stale_document() {
     visibility_action(&mut app, A::New);
     app.tabs[app.active_tab].scene.bump_geometry();
     visibility_action(&mut app, A::Apply);
-    assert!(app.block_visibility.as_ref().unwrap().error.is_some());
+    assert!(app.block_dialogs.block_visibility.as_ref().unwrap().error.is_some());
     assert_eq!(
         app.block_visibility_context().unwrap().names,
         ["VisibilityState0"]
@@ -1787,7 +1787,7 @@ fn visibility_ribbon_manager_rejects_stale_target_and_stale_document() {
     let mut stale = target;
     stale.document += 1;
     visibility_action(&mut app, A::Open(stale));
-    assert!(app.block_visibility.is_none());
+    assert!(app.block_dialogs.block_visibility.is_none());
     assert!(app.active_modal.is_none());
     let _ = app.run_command_line("BVSTATE DIALOG");
     assert_eq!(app.active_modal, Some(ModalKind::BlockVisibility));

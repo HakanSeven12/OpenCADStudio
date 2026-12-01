@@ -179,7 +179,7 @@ impl OpenCADStudio {
                 },
             ),
             OptionsMsg::CommandTextColorChanged(value) => {
-                self.command_text_color_input = value.clone();
+                self.command_line_ui.command_text_color_input = value.clone();
                 let color = if value.trim().is_empty() {
                     None
                 } else if let Some(rgb) = crate::app::config::parse_hex(&value) {
@@ -187,7 +187,7 @@ impl OpenCADStudio {
                 } else {
                     return Task::none();
                 };
-                self.command_text_color = color;
+                self.command_line_ui.command_text_color = color;
                 crate::ui::command_line::set_text_color(color);
                 self.persist_settings_if_changed();
                 Task::none()

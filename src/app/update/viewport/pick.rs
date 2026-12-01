@@ -313,17 +313,17 @@ impl OpenCADStudio {
         let header = &self.tabs[i].scene.session.document.header;
         let mode = header.point_display_mode;
         let size = header.point_display_size;
-        self.point_style_tab_id = Some(self.tabs[i].id);
-        self.point_mode_buf = Some(mode);
-        self.point_size_relative = size <= 0.0;
-        self.point_size_buf = format!("{}", size.abs());
+        self.point_ui.point_style_tab_id = Some(self.tabs[i].id);
+        self.point_ui.point_mode_buf = Some(mode);
+        self.point_ui.point_size_relative = size <= 0.0;
+        self.point_ui.point_size_buf = format!("{}", size.abs());
         self.active_modal = Some(ModalKind::PointStyle);
     }
 
     /// Parse and validate the dialog's magnitude without changing the drawing.
     pub(in crate::app) fn validate_point_size_input(&mut self) -> bool {
         let valid = self
-            .point_size_buf
+            .point_ui.point_size_buf
             .trim()
             .parse::<f64>()
             .is_ok_and(f64::is_finite);
@@ -338,7 +338,7 @@ impl OpenCADStudio {
     /// Returns false on invalid text so OK can leave the dialog open for repair.
     pub(in crate::app) fn commit_point_style_dialog(&mut self) -> bool {
         let Some(magnitude) = self
-            .point_size_buf
+            .point_ui.point_size_buf
             .trim()
             .parse::<f64>()
             .ok()
@@ -349,7 +349,7 @@ impl OpenCADStudio {
                 .push_error(crate::t!("Point size must be a valid finite number.").as_ref());
             return false;
         };
-        let Some(tab_id) = self.point_style_tab_id else {
+        let Some(tab_id) = self.point_ui.point_style_tab_id else {
             return false;
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
@@ -359,7 +359,7 @@ impl OpenCADStudio {
         };
 
         let mut magnitude = magnitude;
-        if !self.point_size_relative && magnitude == 0.0 {
+        if !self.point_ui.point_size_relative && magnitude == 0.0 {
             let wpp = self.tabs[i].scene.world_per_pixel().unwrap_or(0.0);
             let viewport_height = self.tabs[i].scene.selection.borrow().view.vp_size.1;
             magnitude = if wpp > 0.0 {
@@ -367,15 +367,15 @@ impl OpenCADStudio {
             } else {
                 1.0
             };
-            self.point_size_buf = format!("{magnitude:.4}");
+            self.point_ui.point_size_buf = format!("{magnitude:.4}");
         }
-        let next_size = if self.point_size_relative {
+        let next_size = if self.point_ui.point_size_relative {
             -magnitude
         } else {
             magnitude
         };
         let next_mode = self
-            .point_mode_buf
+            .point_ui.point_mode_buf
             .unwrap_or(self.tabs[i].scene.session.document.header.point_display_mode);
         let header = &self.tabs[i].scene.session.document.header;
         if header.point_display_mode == next_mode && header.point_display_size == next_size {
@@ -394,14 +394,14 @@ impl OpenCADStudio {
     /// Stage a replacement for the `mask` bits of PDMODE from the Point Style
     /// (DDPTYPE) dialog. The drawing is changed only when OK commits the stage.
     pub(in crate::app) fn set_point_mode_bits(&mut self, mask: i16, value: i16) {
-        if self.point_style_tab_id.is_none() {
+        if self.point_ui.point_style_tab_id.is_none() {
             return;
         }
-        let Some(cur) = self.point_mode_buf else {
+        let Some(cur) = self.point_ui.point_mode_buf else {
             return;
         };
         let next = (cur & !mask) | (value & mask);
-        self.point_mode_buf = Some(next);
+        self.point_ui.point_mode_buf = Some(next);
     }
 
     /// Mirror the live grid display + grid-snap toggles onto tab `i`'s active

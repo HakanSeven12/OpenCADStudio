@@ -1283,7 +1283,7 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
         let before = app.tabs[i].scene.session.document.clone();
         let point = authoring_control(&app, "BVSTATE_MANAGER");
         authoring_click(&mut app, point);
-        assert!(app.block_visibility.is_none());
+        assert!(app.block_dialogs.block_visibility.is_none());
         assert_eq!(app.tabs[i].scene.session.document, before);
         authoring_capture(&app, "visibility-ribbon-disabled");
         let _ = app.run_command_line("BPARAMETER VISIBILITY 0.5,0.5");
@@ -1299,7 +1299,7 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
         authoring_capture(&app, "visibility-states-dialog");
         let point = find_in_view(&app, "OK");
         authoring_click(&mut app, point);
-        assert!(app.block_visibility.is_none());
+        assert!(app.block_dialogs.block_visibility.is_none());
         assert_eq!(app.block_visibility_context().unwrap().names.len(), 2);
         let messages = {
             let mut simulator = iced_test::Simulator::with_size(
@@ -1338,7 +1338,7 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
         );
         let point = authoring_control(&app, "BVMODE_TOGGLE");
         authoring_click(&mut app, point);
-        assert!(app.block_visibility_mode);
+        assert!(app.block_dialogs.block_visibility_mode);
         authoring_capture(&app, "visibility-ribbon-enabled");
         app.ribbon
             .set_collapse_mode(crate::ui::ribbon::CollapseMode::Collapsed);
@@ -1358,7 +1358,7 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
         for message in messages {
             let _ = app.update(message);
         }
-        assert_eq!(app.block_visibility.as_ref().unwrap().target, target);
+        assert_eq!(app.block_dialogs.block_visibility.as_ref().unwrap().target, target);
     });
 }
 
@@ -1820,7 +1820,7 @@ fn block_actions_lookup_palette_asks_for_the_parameter_before_the_table() {
             app.command_line.last_error
         );
         assert!(
-            app.block_lookup.is_none(),
+            app.block_dialogs.block_lookup.is_none(),
             "the row asks for the parameter first"
         );
         let command = app.tabs[i]
@@ -1835,7 +1835,7 @@ fn block_actions_lookup_palette_asks_for_the_parameter_before_the_table() {
         let _ = app.update(Message::CommandInput(name));
         let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         let state = app
-            .block_lookup
+            .block_dialogs.block_lookup
             .as_ref()
             .expect("the chosen parameter's table opens");
         assert_eq!(state.drafts.len(), 2, "both tables are listed");
@@ -1896,7 +1896,7 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
         let history = app.tabs[i].history.undo_stack.len();
         let _ = app.dispatch_command("BPROPERTIESTABLE");
         assert!(
-            app.block_properties_table.is_some(),
+            app.block_dialogs.block_properties_table.is_some(),
             "the dialog is open before the refusal"
         );
         let _ = app.update(Message::BlockPropertiesTable(A::Property(0)));
@@ -1905,7 +1905,7 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
         let _ = app.update(Message::BlockPropertiesTable(A::Cell(0, 0, "wide".into())));
         let _ = app.update(Message::BlockPropertiesTable(A::Apply));
         let state = app
-            .block_properties_table
+            .block_dialogs.block_properties_table
             .as_ref()
             .expect("an unusable cell is refused");
         assert_eq!(
@@ -1920,7 +1920,7 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
         );
         let _ = app.update(Message::BlockPropertiesTable(A::KeepEditing));
         let state = app
-            .block_properties_table
+            .block_dialogs.block_properties_table
             .as_ref()
             .expect("keeping editing leaves the work in place");
         assert!(!state.confirm_close, "the offer is gone");
@@ -1935,13 +1935,13 @@ fn block_properties_table_offers_to_discard_and_close_on_an_unusable_cell() {
         );
         let _ = app.update(Message::BlockPropertiesTable(A::Apply));
         assert!(
-            app.block_properties_table
+            app.block_dialogs.block_properties_table
                 .as_ref()
                 .expect("the refusal offers the way out again")
                 .confirm_close
         );
         let _ = app.update(Message::BlockPropertiesTable(A::DiscardClose));
-        assert!(app.block_properties_table.is_none());
+        assert!(app.block_dialogs.block_properties_table.is_none());
         assert!(app.active_modal.is_none(), "the dialog actually leaves");
         assert!(app.tabs[i].scene.session.document == before, "nothing was applied");
         assert_eq!(app.tabs[i].history.undo_stack.len(), history);
@@ -1996,7 +1996,7 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
         let point = find_in_view(&app, "Add Row");
         authoring_click(&mut app, point);
         assert_eq!(
-            app.block_lookup.as_ref().unwrap().drafts[0]
+            app.block_dialogs.block_lookup.as_ref().unwrap().drafts[0]
                 .edited
                 .row_count,
             1
@@ -2008,14 +2008,14 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
         let point = find_in_view(&app, "Audit");
         authoring_click(&mut app, point);
         assert!(
-            app.block_lookup.as_ref().unwrap().notice.is_some(),
+            app.block_dialogs.block_lookup.as_ref().unwrap().notice.is_some(),
             "audit should pass with a notice: {:?}",
-            app.block_lookup.as_ref().unwrap().error
+            app.block_dialogs.block_lookup.as_ref().unwrap().error
         );
         authoring_capture(&app, "lookup-property-table");
         let point = find_in_view(&app, "OK");
         authoring_click(&mut app, point);
-        assert!(app.block_lookup.is_none());
+        assert!(app.block_dialogs.block_lookup.is_none());
         let i = app.active_tab;
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
         let parameter =
@@ -2050,11 +2050,11 @@ fn block_properties_table_palette_dialog_authors_rows() {
         authoring_click(&mut app, point);
         let point = find_in_view(&app, "Add Row");
         authoring_click(&mut app, point);
-        assert_eq!(app.block_properties_table.as_ref().unwrap().rows.len(), 1);
+        assert_eq!(app.block_dialogs.block_properties_table.as_ref().unwrap().rows.len(), 1);
         let _ = app.update(Message::BlockPropertiesTable(A::Cell(0, 0, "2.5".into())));
         let point = find_in_view(&app, "OK");
         authoring_click(&mut app, point);
-        assert!(app.block_properties_table.is_none());
+        assert!(app.block_dialogs.block_properties_table.is_none());
         assert!(app.active_modal.is_none());
         let i = app.active_tab;
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
@@ -2085,21 +2085,21 @@ fn block_properties_table_apply_writes_undo_once_and_stale_edits_stay_open() {
         let _ = app.update(Message::BlockPropertiesTable(A::AddProperty));
         let _ = app.update(Message::BlockPropertiesTable(A::AddRow));
         let _ = app.update(Message::BlockPropertiesTable(A::Apply));
-        assert!(app.block_properties_table.is_none());
+        assert!(app.block_dialogs.block_properties_table.is_none());
         assert_eq!(app.tabs[i].history.undo_stack.len(), history + 1);
         let _ = app.dispatch_command("BPROPERTIESTABLE");
-        assert!(app.block_properties_table.is_some());
+        assert!(app.block_dialogs.block_properties_table.is_some());
         let _ = app.update(Message::BlockPropertiesTable(A::Apply));
-        assert!(app.block_properties_table.is_none());
+        assert!(app.block_dialogs.block_properties_table.is_none());
         assert_eq!(app.tabs[i].history.undo_stack.len(), history + 1);
         let _ = app.dispatch_command("BPROPERTIESTABLE");
         app.tabs[i].scene.bump_geometry();
         let _ = app.update(Message::BlockPropertiesTable(A::AddRow));
         let _ = app.update(Message::BlockPropertiesTable(A::Apply));
-        assert!(app.block_properties_table.is_some());
-        assert!(app.block_properties_table.as_ref().unwrap().error.is_some());
+        assert!(app.block_dialogs.block_properties_table.is_some());
+        assert!(app.block_dialogs.block_properties_table.as_ref().unwrap().error.is_some());
         let _ = app.update(Message::CloseModal);
-        assert!(app.block_properties_table.is_none());
+        assert!(app.block_dialogs.block_properties_table.is_none());
         assert!(app.active_modal.is_none());
     });
 }
@@ -2254,7 +2254,7 @@ fn block_edit_entry_dialog_answers_an_empty_name_when_ok_is_clicked() {
     let _ = app.dispatch_command("BEDIT");
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditPicker));
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName(String::new())));
-    assert!(app.block_edit_picker.as_ref().unwrap().error.is_none());
+    assert!(app.block_dialogs.block_edit_picker.as_ref().unwrap().error.is_none());
     assert!(
         try_find_in_view(&app, "The name must be at least one character long.").is_none(),
         "nothing is said before the button is pressed"
@@ -2271,7 +2271,7 @@ fn block_edit_entry_dialog_answers_an_empty_name_when_ok_is_clicked() {
         ],
     );
     assert_eq!(
-        app.block_edit_picker.as_ref().unwrap().error.as_deref(),
+        app.block_dialogs.block_edit_picker.as_ref().unwrap().error.as_deref(),
         Some("The name must be at least one character long."),
         "the click reached the dialog"
     );

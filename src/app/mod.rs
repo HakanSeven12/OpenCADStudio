@@ -511,6 +511,18 @@ pub(crate) struct VpMaxState {
 }
 
 pub(super) struct OpenCADStudio {
+    /// The Start page's section, action width and templates (`StartPageUi`).
+    pub(crate) start_page: StartPageUi,
+    /// The web host (`WebState`).
+    pub(crate) web: WebState,
+    /// Point clouds' attach and colour map, the point tools and the Point Style dialog (`PointUi`).
+    pub(crate) point_ui: PointUi,
+    /// The command line window's history drag, move and text colour, and MTEXT typed at it (`CommandLineUi`).
+    pub(crate) command_line_ui: CommandLineUi,
+    /// Around the MTEXT editor (`MtextUi`).
+    pub(crate) mtext_ui: MtextUi,
+    /// The block dialogs (`BlockDialogs`).
+    pub(crate) block_dialogs: BlockDialogs,
     /// Which panels and palettes are shown (`PanelsShown`).
     pub(crate) panels_shown: PanelsShown,
     /// Work the application owes once something else finishes (`PendingWork`).
@@ -630,20 +642,10 @@ pub(super) struct OpenCADStudio {
     /// rather than an individual document tab, so the same view preference is
     /// used by every currently open drawing/project.
     collapsed_property_sections: rustc_hash::FxHashSet<String>,
-    /// Which Start-page section is shown when the page is too narrow for all
-    /// three side by side and falls back to a tab bar.
-    start_section: StartSection,
-    /// Widest natural single-row width of the Start-page action buttons,
-    /// measured by `WrapFlow` so side lists collapse before those buttons wrap.
-    start_action_w: std::sync::Arc<std::sync::atomic::AtomicU32>,
     /// Read-only editor buffer backing the command-line history dropdown, so
     /// the log can be drag-selected across lines and copied (issue #232).
     /// Rebuilt from the history each time the dropdown is opened.
     history_content: iced::widget::text_editor::Content,
-    /// Pointer state while the command-history panel's top edge is dragged.
-    command_history_resizing: bool,
-    command_history_drag_last: Option<Point>,
-    command_line_moving: bool,
     status_bar: StatusBar,
     cursor_pos: Point,
     vp_size: (f32, f32),
@@ -668,10 +670,6 @@ pub(super) struct OpenCADStudio {
     status_menu_tooltip_hidden: bool,
     /// Clean-screen mode: hide ribbon and side panels for a full canvas.
     clean_screen: bool,
-    /// A property list closed itself a moment ago. The overlay reports Escape
-    /// before the global shortcut repeats it, so the repeat is dropped instead
-    /// of clearing the selection the list was opened for.
-    block_picker_dismissed: bool,
     /// Canvas-space cursor position where Quick Properties was last opened.
     quick_properties_anchor: Point,
     quick_properties_pos: Point,
@@ -693,12 +691,6 @@ pub(super) struct OpenCADStudio {
     last_layer_translation: Option<crate::modules::draw::layers::laytrans::Report>,
     /// Working copy of the Drawing Units dialog; `None` while it is closed.
     drawing_units: Option<crate::ui::window::drawing_units::State>,
-    /// Working copy of the Block Definition dialog; `None` while it is closed.
-    block_definition: Option<crate::ui::window::block_definition::BlockDefinitionState>,
-    /// The block the Block Definition dialog defines with "Open in block
-    /// editor" on; it opens once the definition is committed.
-    block_definition_open_editor: Option<String>,
-    block_edit_picker: Option<crate::ui::window::block_edit_picker::State>,
     rename_dialog: Option<crate::ui::window::rename::State>,
     /// DESIGN CENTER; kept after closing so browsed drawings stay listed.
     design_center: Option<crate::ui::window::design_center::State>,
@@ -709,21 +701,8 @@ pub(super) struct OpenCADStudio {
     purge_only: Option<purge_dialog::PurgeOnly>,
     /// Select Similar settings being edited.
     select_similar_settings: Option<u16>,
-    block_save_as: Option<crate::ui::window::block_save_as::State>,
-    block_visibility: Option<crate::ui::window::block_visibility::State>,
-    block_lookup: Option<crate::ui::window::block_lookup::State>,
-    block_properties_table: Option<crate::ui::window::block_properties_table::State>,
-    block_visibility_mode: bool,
-    block_editor_preferences: settings::BlockEditorPreferences,
-    block_editor_settings: Option<crate::ui::window::block_editor_settings::State>,
     /// Visual Styles Manager: the crease angle being typed; `None` while closed.
     visual_styles_crease: Option<String>,
-    block_cycle_order: Option<crate::ui::window::block_cycle_order::State>,
-    block_dependency_cache: std::cell::RefCell<Option<block_feedback::DependencyCache>>,
-    point_cloud_attach: Option<crate::ui::window::pdf_dialogs::PointCloudAttachState>,
-    /// The read that the -POINTCLOUDATTACH file name prompt started: the
-    /// tab and the file. A failed read ends that command when it ends.
-    point_cloud_prompt_read: Option<(u64, std::path::PathBuf)>,
     /// The reader of the files that node graph nodes read; a test gives
     /// one that panics.
     graph_file_reader: crate::app::node_graph::files::Reader,
@@ -743,7 +722,6 @@ pub(super) struct OpenCADStudio {
     /// The number format the last formula / object field was placed with;
     /// a new field starts from it (#3288).
     field_number_format: crate::ui::window::field_dialog::NumberFormat,
-    point_cloud_color_map: Option<crate::ui::window::pdf_dialogs::PointCloudColorMapState>,
     pc_section: Option<crate::ui::window::pdf_dialogs::PcSectionState>,
     /// -VIEW sEttings Background dialog.
     view_background: Option<crate::ui::window::pdf_dialogs::ViewBackgroundState>,
@@ -755,12 +733,7 @@ pub(super) struct OpenCADStudio {
     dim_inspect_dialog: Option<crate::ui::window::dim_inspect_dialog::DimInspectState>,
     /// The surface list a Create Points > Surface command opened.
     surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
-    /// The windows of the Create Points tools.
-    point_tools: commands::point_tools::PointTools,
     surface_dialogs: commands::surfaces::SurfaceDialogs,
-    /// The Paragraph, Column Settings, Background Mask or Find and Replace
-    /// window the Text Editor tab opened.
-    mtext_dialog: Option<crate::ui::window::mtext_dialogs::MTextDialog>,
     underlay_layers: Option<crate::ui::window::pdf_dialogs::UnderlayLayersState>,
     /// IMPORT and DGNIMPORT windows.
     import_dialogs: crate::ui::window::import_dialogs::ImportDialogs,
@@ -867,10 +840,6 @@ pub(super) struct OpenCADStudio {
     crosshair_color: Option<[u8; 3]>,
     /// Editable Options buffer for the crosshair colour.
     crosshair_color_input: String,
-    /// Explicit command-line text colour; `None` keeps the theme's.
-    command_text_color: Option<[u8; 3]>,
-    /// Editable Options buffer for the command-line text colour.
-    command_text_color_input: String,
     /// Defer the ISOLINES mesh rebuild until the slider is released.
     isolines_awaiting_regen: bool,
     /// Model-space lineweight preview scale, in percent (25..=200).
@@ -931,12 +900,6 @@ pub(super) struct OpenCADStudio {
     cliprompt_lines: i32,
     /// COMMANDLINEFADETIME: overlay history visible time in ms (0–60000, default 3000).
     commandline_fade_ms: i32,
-    /// MRU list of block names inserted via INSERT, most recent first, capped to 20.
-    block_mru: Vec<String>,
-    /// Insertion frequency per block name (uppercase key → count), capped.
-    block_freq: std::collections::HashMap<String, u32>,
-    /// BLOCKMRULIST: how many recent blocks the palette keeps (0–100).
-    pub(crate) block_mru_list: u8,
     /// The objects the last selection step picked (a click, a window, a
     /// fence, Last / Previous / All) and whether it removed them.
     pub(crate) last_pick: Option<(Vec<document::Handle>, bool)>,
@@ -950,11 +913,6 @@ pub(super) struct OpenCADStudio {
     pub(crate) typed_window_corner: Option<(usize, glam::DVec3)>,
     /// The Edit Reference dialog's remembered settings.
     pub(crate) refedit_options: crate::app::settings::RefEditOptions,
-    /// BLOCKREDEFINEMODE (0–2).
-    pub(crate) block_redefine_mode: u8,
-    /// Last time block-usage was flushed to disk (debounce per 2.4).
-    #[cfg(not(target_arch = "wasm32"))]
-    block_usage_last_persist: Option<std::time::Instant>,
     /// `true` after a bare `VPORTS` in model space — the next command-line
     /// entry is treated as the tiled-config option (SIngle/2H/2V/4).
     awaiting_vports: bool,
@@ -1105,8 +1063,6 @@ pub(super) struct OpenCADStudio {
     /// subscription.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) pointer_feed: Option<window::Id>,
-    /// Docked Insert Block panel state (search, preview size, cached thumbnails).
-    pub(crate) block_palette: crate::ui::window::block_palette::BlockPalette,
     /// The drawing tabs run across the window above the palettes instead
     /// of between them.
     file_tabs_above_docks: bool,
@@ -1126,48 +1082,6 @@ pub(super) struct OpenCADStudio {
     main_window: Option<window::Id>,
     /// Hides drawing UI overlays for one thumbnail capture frame.
     thumbnail_capture_clean: bool,
-    /// One web autosave round is running; ticks that fire while it lasts are
-    /// dropped instead of queued (the next interval retries).
-    #[cfg(target_arch = "wasm32")]
-    web_autosave_in_flight: bool,
-    /// Web autosave storage already reported a failure — stay quiet until a
-    /// round succeeds again, so a full quota does not spam every tick.
-    #[cfg(target_arch = "wasm32")]
-    web_autosave_warned: bool,
-    /// Crash-recovery snapshots found at boot (newest first) that the restore
-    /// prompt still has to offer, one at a time.
-    #[cfg(target_arch = "wasm32")]
-    web_autosave_pending: Vec<crate::io::web_autosave::WebAutosaveEntry>,
-    /// Snapshots a "Restore all" click still expects to settle (opened,
-    /// failed, cancelled, unreadable, or rejected by the open queue). Each
-    /// settle funnels through `queue_next_web_autosave_prompt`, which counts
-    /// this down; reaching zero arms `web_session_focus_pending`.
-    #[cfg(target_arch = "wasm32")]
-    web_autosave_restore_all_remaining: usize,
-    /// A Restore-all batch finished settling — apply the remembered
-    /// session's active tab at the next message boundary, after the last
-    /// restored open has actually inserted its tab (`web_autosave_opened`
-    /// runs before that insertion, so applying there would pick against a
-    /// tab list still missing the last restore).
-    #[cfg(target_arch = "wasm32")]
-    web_session_focus_pending: bool,
-    /// The tab list the previous session remembered (localStorage), loaded
-    /// after the boot autosave scan. Advisory only: it feeds the restore
-    /// modal's session line and the post-restore tab selection — nothing is
-    /// ever auto-opened from it.
-    #[cfg(target_arch = "wasm32")]
-    web_session: Option<crate::io::web_session::WebSession>,
-    /// The snapshot whose recovered open is in flight: `(autosave key,
-    /// open id)`. The OPFS copy is the only one, so it is deleted only
-    /// once the open with exactly that id succeeds — identity, never the
-    /// display name (same-named files share one stored copy on web).
-    #[cfg(target_arch = "wasm32")]
-    web_autosave_consumed: Option<(String, u64)>,
-    /// Autosave keys a web save wanted to remove while a snapshot round was
-    /// still writing (the round's late write would resurrect the snapshot
-    /// with a fresh mtime); the removes run when the round finishes.
-    #[cfg(target_arch = "wasm32")]
-    web_autosave_clear_after: Vec<String>,
     // ── Floating panel windows ────────────────────────────────────────────
     /// The open Select Color panel, if any.
     color_picker: Option<crate::ui::color_select::ColorPicker>,
@@ -1215,9 +1129,6 @@ pub(super) struct OpenCADStudio {
     plotstyle_parent_plot_geometry: Option<(iced::Vector, iced::Vector)>,
     /// FIND dialog inputs and current result cursor.
     find_replace: FindReplaceState,
-    /// The text editor's Find and Replace options, kept between openings:
-    /// match case, whole words, wildcards, diacritics, half/full width.
-    mtext_find_prefs: Option<[bool; 5]>,
     overkill_dialog: Option<crate::ui::window::overkill::State>,
     /// Set once the user acknowledges the AEC-drop warning, so re-entering the
     /// save path proceeds instead of re-showing the warning.
@@ -1259,23 +1170,8 @@ pub(super) struct OpenCADStudio {
     ole_edits: Vec<(u64, document::Handle, std::path::PathBuf, Option<std::time::SystemTime>)>,
     /// Last marketplace status / error line shown in the Plugin Manager.
     marketplace_status: String,
-    /// PDSIZE text buffer for the Point Style (DDPTYPE) dialog.
-    point_size_buf: String,
-    /// Tab that owns the staged Point Style edits, so OK cannot write to a
-    /// different document if the active tab changes while the dialog is open.
-    point_style_tab_id: Option<u64>,
-    /// Staged PDMODE selection; the document is changed only when the dialog
-    /// is accepted.
-    point_mode_buf: Option<i16>,
-    /// Point Style size mode: `true` = relative to screen, `false` = absolute.
-    /// Tracked separately from the PDSIZE sign so a size of 0 (sign-less) still
-    /// remembers which radio is active.
-    point_size_relative: bool,
     /// Custom font source base URL; empty selects the community repository.
     font_source_url: String,
-    /// The start page's template list, while it is open: the drawing
-    /// templates beside the default one.
-    start_templates: Option<Vec<std::path::PathBuf>>,
     /// Editable copy of `font_source_url` shown in the missing-fonts prompt.
     font_source_input: String,
     /// Read-only session (`--read-only`): editing is allowed but every save
@@ -1313,8 +1209,6 @@ pub(super) struct OpenCADStudio {
     ctrl_down: bool,
     /// Open in-place MText editor (toolbar + text area + live preview), if any.
     mtext_editor: Option<mtext_editor::MTextEditorState>,
-    /// Return rich text to a suspended drawing command.
-    command_mtext_input: bool,
     /// Open in-place single-line TEXT editor (plain text-entry box), if any.
     text_inline: Option<text_inline::TextInlineState>,
     /// The Shift+letter temporary override held during a point prompt
@@ -1336,16 +1230,6 @@ pub(super) struct OpenCADStudio {
     last_vp_click_time: Option<Instant>,
     /// Screen position of the previous viewport left-click release.
     last_vp_click_pos: Option<Point>,
-    /// MText preview click tracking for double-click (select word) / triple-click
-    /// (select all): the previous click's time + visible offset, and the run
-    /// length of quick same-spot clicks (1..=3).
-    mtext_click_time: Option<Instant>,
-    mtext_click_off: usize,
-    mtext_click_count: u8,
-    /// The last text copied in the MTEXT editor: its plain text (what the
-    /// system clipboard got) and the same characters as formatted MTEXT, so
-    /// pasting it back keeps superscript, fractions and formatting.
-    mtext_clipboard: Option<(String, String)>,
     // ── Plot Style Table ──────────────────────────────────────────────────
     /// Currently loaded CTB/STB table (None = no override).
     active_plot_style: Option<crate::io::plot_style::PlotStyleTable>,
@@ -1498,6 +1382,164 @@ pub(super) struct OpenCADStudio {
     /// model points picked in it.
     alignspace_pending: Option<(document::Handle, Vec<glam::DVec2>)>,
 }
+
+/// The Start page's section, action width and templates.
+pub(crate) struct StartPageUi {
+    /// Which Start-page section is shown when the page is too narrow for all
+    /// three side by side and falls back to a tab bar.
+    start_section: StartSection,
+    /// Widest natural single-row width of the Start-page action buttons,
+    /// measured by `WrapFlow` so side lists collapse before those buttons wrap.
+    start_action_w: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// The start page's template list, while it is open: the drawing
+    /// templates beside the default one.
+    start_templates: Option<Vec<std::path::PathBuf>>,
+}
+
+
+/// The web host: autosave and the session it restores.
+pub(crate) struct WebState {
+    /// One web autosave round is running; ticks that fire while it lasts are
+    /// dropped instead of queued (the next interval retries).
+    #[cfg(target_arch = "wasm32")]
+    web_autosave_in_flight: bool,
+    /// Web autosave storage already reported a failure — stay quiet until a
+    /// round succeeds again, so a full quota does not spam every tick.
+    #[cfg(target_arch = "wasm32")]
+    web_autosave_warned: bool,
+    /// Crash-recovery snapshots found at boot (newest first) that the restore
+    /// prompt still has to offer, one at a time.
+    #[cfg(target_arch = "wasm32")]
+    web_autosave_pending: Vec<crate::io::web_autosave::WebAutosaveEntry>,
+    /// Snapshots a "Restore all" click still expects to settle (opened,
+    /// failed, cancelled, unreadable, or rejected by the open queue). Each
+    /// settle funnels through `queue_next_web_autosave_prompt`, which counts
+    /// this down; reaching zero arms `web_session_focus_pending`.
+    #[cfg(target_arch = "wasm32")]
+    web_autosave_restore_all_remaining: usize,
+    /// A Restore-all batch finished settling — apply the remembered
+    /// session's active tab at the next message boundary, after the last
+    /// restored open has actually inserted its tab (`web_autosave_opened`
+    /// runs before that insertion, so applying there would pick against a
+    /// tab list still missing the last restore).
+    #[cfg(target_arch = "wasm32")]
+    web_session_focus_pending: bool,
+    /// The tab list the previous session remembered (localStorage), loaded
+    /// after the boot autosave scan. Advisory only: it feeds the restore
+    /// modal's session line and the post-restore tab selection — nothing is
+    /// ever auto-opened from it.
+    #[cfg(target_arch = "wasm32")]
+    web_session: Option<crate::io::web_session::WebSession>,
+    /// The snapshot whose recovered open is in flight: `(autosave key,
+    /// open id)`. The OPFS copy is the only one, so it is deleted only
+    /// once the open with exactly that id succeeds — identity, never the
+    /// display name (same-named files share one stored copy on web).
+    #[cfg(target_arch = "wasm32")]
+    web_autosave_consumed: Option<(String, u64)>,
+    /// Autosave keys a web save wanted to remove while a snapshot round was
+    /// still writing (the round's late write would resurrect the snapshot
+    /// with a fresh mtime); the removes run when the round finishes.
+    #[cfg(target_arch = "wasm32")]
+    web_autosave_clear_after: Vec<String>,
+}
+
+
+/// Point clouds' attach and colour map, the point tools and the Point Style dialog.
+pub(crate) struct PointUi {
+    point_cloud_attach: Option<crate::ui::window::pdf_dialogs::PointCloudAttachState>,
+    /// The read that the -POINTCLOUDATTACH file name prompt started: the
+    /// tab and the file. A failed read ends that command when it ends.
+    point_cloud_prompt_read: Option<(u64, std::path::PathBuf)>,
+    point_cloud_color_map: Option<crate::ui::window::pdf_dialogs::PointCloudColorMapState>,
+    /// The windows of the Create Points tools.
+    point_tools: commands::point_tools::PointTools,
+    /// PDSIZE text buffer for the Point Style (DDPTYPE) dialog.
+    point_size_buf: String,
+    /// Tab that owns the staged Point Style edits, so OK cannot write to a
+    /// different document if the active tab changes while the dialog is open.
+    point_style_tab_id: Option<u64>,
+    /// Staged PDMODE selection; the document is changed only when the dialog
+    /// is accepted.
+    point_mode_buf: Option<i16>,
+    /// Point Style size mode: `true` = relative to screen, `false` = absolute.
+    /// Tracked separately from the PDSIZE sign so a size of 0 (sign-less) still
+    /// remembers which radio is active.
+    point_size_relative: bool,
+}
+
+
+/// The command line window's history drag, move and text colour, and MTEXT typed at it.
+pub(crate) struct CommandLineUi {
+    /// Pointer state while the command-history panel's top edge is dragged.
+    command_history_resizing: bool,
+    command_history_drag_last: Option<Point>,
+    command_line_moving: bool,
+    /// Explicit command-line text colour; `None` keeps the theme's.
+    command_text_color: Option<[u8; 3]>,
+    /// Editable Options buffer for the command-line text colour.
+    command_text_color_input: String,
+    /// Return rich text to a suspended drawing command.
+    command_mtext_input: bool,
+}
+
+
+/// Around the MTEXT editor: its dialog, find settings, clicks and clipboard.
+pub(crate) struct MtextUi {
+    /// The Paragraph, Column Settings, Background Mask or Find and Replace
+    /// window the Text Editor tab opened.
+    mtext_dialog: Option<crate::ui::window::mtext_dialogs::MTextDialog>,
+    /// The text editor's Find and Replace options, kept between openings:
+    /// match case, whole words, wildcards, diacritics, half/full width.
+    mtext_find_prefs: Option<[bool; 5]>,
+    /// MText preview click tracking for double-click (select word) / triple-click
+    /// (select all): the previous click's time + visible offset, and the run
+    /// length of quick same-spot clicks (1..=3).
+    mtext_click_time: Option<Instant>,
+    mtext_click_off: usize,
+    mtext_click_count: u8,
+    /// The last text copied in the MTEXT editor: its plain text (what the
+    /// system clipboard got) and the same characters as formatted MTEXT, so
+    /// pasting it back keeps superscript, fractions and formatting.
+    mtext_clipboard: Option<(String, String)>,
+}
+
+
+/// The block dialogs: picker, definition, editor picker, Save As, visibility, lookup and properties table.
+pub(crate) struct BlockDialogs {
+    /// A property list closed itself a moment ago. The overlay reports Escape
+    /// before the global shortcut repeats it, so the repeat is dropped instead
+    /// of clearing the selection the list was opened for.
+    block_picker_dismissed: bool,
+    /// Working copy of the Block Definition dialog; `None` while it is closed.
+    block_definition: Option<crate::ui::window::block_definition::BlockDefinitionState>,
+    /// The block the Block Definition dialog defines with "Open in block
+    /// editor" on; it opens once the definition is committed.
+    block_definition_open_editor: Option<String>,
+    block_edit_picker: Option<crate::ui::window::block_edit_picker::State>,
+    block_save_as: Option<crate::ui::window::block_save_as::State>,
+    block_visibility: Option<crate::ui::window::block_visibility::State>,
+    block_lookup: Option<crate::ui::window::block_lookup::State>,
+    block_properties_table: Option<crate::ui::window::block_properties_table::State>,
+    block_visibility_mode: bool,
+    block_editor_preferences: settings::BlockEditorPreferences,
+    block_editor_settings: Option<crate::ui::window::block_editor_settings::State>,
+    block_cycle_order: Option<crate::ui::window::block_cycle_order::State>,
+    block_dependency_cache: std::cell::RefCell<Option<block_feedback::DependencyCache>>,
+    /// MRU list of block names inserted via INSERT, most recent first, capped to 20.
+    block_mru: Vec<String>,
+    /// Insertion frequency per block name (uppercase key → count), capped.
+    block_freq: std::collections::HashMap<String, u32>,
+    /// BLOCKMRULIST: how many recent blocks the palette keeps (0–100).
+    pub(crate) block_mru_list: u8,
+    /// BLOCKREDEFINEMODE (0–2).
+    pub(crate) block_redefine_mode: u8,
+    /// Last time block-usage was flushed to disk (debounce per 2.4).
+    #[cfg(not(target_arch = "wasm32"))]
+    block_usage_last_persist: Option<std::time::Instant>,
+    /// Docked Insert Block panel state (search, preview size, cached thumbnails).
+    pub(crate) block_palette: crate::ui::window::block_palette::BlockPalette,
+}
+
 
 /// Which panels and palettes are shown.
 pub(crate) struct PanelsShown {
@@ -2653,6 +2695,77 @@ impl OpenCADStudio {
         // explicitly (File → New); we never auto-spawn Drawing1.
         let start_tab = DocumentTab::new_start();
         let mut app = Self {
+            start_page: StartPageUi {
+                start_section: StartSection::default(),
+                start_action_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
+                start_templates: None,
+            },
+            web: WebState {
+                #[cfg(target_arch = "wasm32")]
+                web_autosave_in_flight: false,
+                #[cfg(target_arch = "wasm32")]
+                web_autosave_warned: false,
+                #[cfg(target_arch = "wasm32")]
+                web_autosave_pending: Vec::new(),
+                #[cfg(target_arch = "wasm32")]
+                web_autosave_restore_all_remaining: 0,
+                #[cfg(target_arch = "wasm32")]
+                web_session_focus_pending: false,
+                #[cfg(target_arch = "wasm32")]
+                web_session: None,
+                #[cfg(target_arch = "wasm32")]
+                web_autosave_consumed: None,
+                #[cfg(target_arch = "wasm32")]
+                web_autosave_clear_after: Vec::new(),
+            },
+            point_ui: PointUi {
+                point_cloud_attach: None,
+                point_cloud_prompt_read: None,
+                point_cloud_color_map: None,
+                point_tools: Default::default(),
+                point_size_buf: String::new(),
+                point_style_tab_id: None,
+                point_mode_buf: None,
+                point_size_relative: true,
+            },
+            command_line_ui: CommandLineUi {
+                command_history_resizing: false,
+                command_history_drag_last: None,
+                command_line_moving: false,
+                command_text_color: None,
+                command_text_color_input: String::new(),
+                command_mtext_input: false,
+            },
+            mtext_ui: MtextUi {
+                mtext_dialog: None,
+                mtext_find_prefs: None,
+                mtext_click_time: None,
+                mtext_click_off: 0,
+                mtext_click_count: 0,
+                mtext_clipboard: None,
+            },
+            block_dialogs: BlockDialogs {
+                block_picker_dismissed: false,
+                block_definition: None,
+                block_definition_open_editor: None,
+                block_edit_picker: None,
+                block_save_as: None,
+                block_visibility: None,
+                block_lookup: None,
+                block_properties_table: None,
+                block_visibility_mode: false,
+                block_editor_preferences: settings::BlockEditorPreferences::default(),
+                block_editor_settings: None,
+                block_cycle_order: None,
+                block_dependency_cache: std::cell::RefCell::new(None),
+                block_mru: Vec::new(),
+                block_freq: std::collections::HashMap::new(),
+                block_mru_list: 50,
+                block_redefine_mode: 1,
+                #[cfg(not(target_arch = "wasm32"))]
+                block_usage_last_persist: None,
+                block_palette: Default::default(),
+            },
             panels_shown: PanelsShown {
                 show_grid: false,
                 show_ucs_icon: true,
@@ -3133,12 +3246,7 @@ impl OpenCADStudio {
             discussions: Vec::new(),
             discussions_loading: false,
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
-            start_section: StartSection::default(),
-            start_action_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             history_content: iced::widget::text_editor::Content::new(),
-            command_history_resizing: false,
-            command_history_drag_last: None,
-            command_line_moving: false,
             status_bar: StatusBar::new(),
             cursor_pos: Point::ORIGIN,
             vp_size: (1280.0, 720.0),
@@ -3160,7 +3268,6 @@ impl OpenCADStudio {
             otrack_cross: None,
             otrack_kind: None,
             clean_screen: false,
-            block_picker_dismissed: false,
             quick_properties_anchor: Point::new(12.0, 12.0),
             quick_properties_pos: Point::new(40.0, 40.0),
             cycle_badge: None,
@@ -3170,9 +3277,6 @@ impl OpenCADStudio {
             select_remove_mode: false,
             last_layer_translation: None,
             drawing_units: None,
-            block_definition: None,
-            block_definition_open_editor: None,
-            block_edit_picker: None,
             rename_dialog: None,
             design_center: None,
             drawing_properties: None,
@@ -3180,18 +3284,7 @@ impl OpenCADStudio {
             purge_dialog: None,
             purge_only: None,
             select_similar_settings: None,
-            block_save_as: None,
-            block_visibility: None,
-            block_lookup: None,
-            block_properties_table: None,
-            block_visibility_mode: false,
-            block_editor_preferences: settings::BlockEditorPreferences::default(),
-            block_editor_settings: None,
             visual_styles_crease: None,
-            block_cycle_order: None,
-            block_dependency_cache: std::cell::RefCell::new(None),
-            point_cloud_attach: None,
-            point_cloud_prompt_read: None,
             graph_file_reader: crate::app::node_graph::files::read_file,
             import_window_read: 0,
             attdef_dialog: None,
@@ -3201,16 +3294,13 @@ impl OpenCADStudio {
             field_dialog: None,
             field_formula_parent: None,
             field_number_format: Default::default(),
-            point_cloud_color_map: None,
             pc_section: None,
             view_background: None,
             image_adjust: None,
             refedit_dialog: None,
             dim_inspect_dialog: None,
             surface_list: None,
-            point_tools: Default::default(),
             surface_dialogs: Default::default(),
-            mtext_dialog: None,
             underlay_layers: None,
             import_dialogs: Default::default(),
             wblock: None,
@@ -3248,8 +3338,6 @@ impl OpenCADStudio {
             hover_move_seq: 0,
             crosshair_color: None,
             crosshair_color_input: String::new(),
-            command_text_color: None,
-            command_text_color_input: String::new(),
             isolines_awaiting_regen: false,
             lineweight_display_scale: 100,
             grid_spacing_x: 10.0,
@@ -3283,17 +3371,11 @@ impl OpenCADStudio {
             default_paper_bg_color: None,
             cliprompt_lines: 3,
             commandline_fade_ms: 3000,
-            block_mru: Vec::new(),
-            block_freq: std::collections::HashMap::new(),
-            block_mru_list: 50,
             last_pick: None,
             last_pick_groups: 0,
             last_entered_point: None,
             typed_window_corner: None,
             refedit_options: Default::default(),
-            block_redefine_mode: 1,
-            #[cfg(not(target_arch = "wasm32"))]
-            block_usage_last_persist: None,
             awaiting_vports: false,
             vpmax_state: None,
             step_schema: crate::io::step::Schema::Ap214,
@@ -3341,7 +3423,6 @@ impl OpenCADStudio {
             sheet_set: Default::default(),
             sheet_set_pending_layout: None,
             sheet_set_import_parent: None,
-            block_palette: Default::default(),
             dock: Default::default(),
             keyboard_tool: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -3359,22 +3440,6 @@ impl OpenCADStudio {
             accepted_snaps: Vec::new(),
             main_window: None,
             thumbnail_capture_clean: false,
-            #[cfg(target_arch = "wasm32")]
-            web_autosave_in_flight: false,
-            #[cfg(target_arch = "wasm32")]
-            web_autosave_warned: false,
-            #[cfg(target_arch = "wasm32")]
-            web_autosave_pending: Vec::new(),
-            #[cfg(target_arch = "wasm32")]
-            web_autosave_restore_all_remaining: 0,
-            #[cfg(target_arch = "wasm32")]
-            web_session_focus_pending: false,
-            #[cfg(target_arch = "wasm32")]
-            web_session: None,
-            #[cfg(target_arch = "wasm32")]
-            web_autosave_consumed: None,
-            #[cfg(target_arch = "wasm32")]
-            web_autosave_clear_after: Vec::new(),
             color_picker: None,
             color_books: Default::default(),
             color_books_read: false,
@@ -3390,7 +3455,6 @@ impl OpenCADStudio {
             gpu_status_generation: 0,
             plotstyle_parent_plot_geometry: None,
             find_replace: FindReplaceState::default(),
-            mtext_find_prefs: None,
             overkill_dialog: None,
             aec_drop_acknowledged: false,
             aec_drop_count: 0,
@@ -3408,12 +3472,7 @@ impl OpenCADStudio {
             selected_plugin_repo: None,
             ole_edits: Vec::new(),
             marketplace_status: String::new(),
-            point_size_buf: String::new(),
-            point_style_tab_id: None,
-            point_mode_buf: None,
-            point_size_relative: true,
             font_source_url: String::new(),
-            start_templates: None,
             font_source_input: String::new(),
             read_only: false,
             update_notice_version: None,
@@ -3427,7 +3486,6 @@ impl OpenCADStudio {
             ctrl_down: false,
             cont_anchor: None,
             mtext_editor: None,
-            command_mtext_input: false,
             text_inline: None,
             held_override: None,
             axis_lock_dir: None,
@@ -3435,10 +3493,6 @@ impl OpenCADStudio {
             drag_move: None,
             last_vp_click_time: None,
             last_vp_click_pos: None,
-            mtext_click_time: None,
-            mtext_click_off: 0,
-            mtext_click_count: 0,
-            mtext_clipboard: None,
             opening: None,
             open_job_serial: 0,
             recovery_report: None,

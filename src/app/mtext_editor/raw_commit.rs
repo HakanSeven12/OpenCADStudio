@@ -244,12 +244,12 @@ impl crate::app::OpenCADStudio {
             self.mtext_commit_error(error);
             return false;
         }
-        if self.command_mtext_input {
+        if self.command_line_ui.command_mtext_input {
             if keep_open {
                 self.rebuild_mtext_preview();
             } else {
                 self.pending.pending_command_editor_text = Some(ed.build_mtext().value);
-                self.command_mtext_input = false;
+                self.command_line_ui.command_mtext_input = false;
                 self.close_mtext_editor();
                 self.refresh_properties();
             }

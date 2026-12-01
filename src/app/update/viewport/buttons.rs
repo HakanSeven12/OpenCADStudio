@@ -10,7 +10,7 @@ impl OpenCADStudio {
     fn press_viewport_pointer(&mut self) -> Task<Message> {
         let i = self.active_tab;
         self.tabs[i].measurement.dismiss_result();
-        self.block_palette.pressed = None;
+        self.block_dialogs.block_palette.pressed = None;
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
             command.set_ctrl(self.ctrl_down);
             command.set_shift(self.shift_down);

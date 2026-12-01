@@ -662,7 +662,7 @@ impl OpenCADStudio {
                     self.visibility_placement_error(),
                     self.point_parameter_placement_error(),
                     self.parameter_placement_error("FLIP"),
-                    if self.block_editor_preferences.action_bars {
+                    if self.block_dialogs.block_editor_preferences.action_bars {
                         Some("Use the Lookup parameter action bar, or set BACTIONBARMODE to 0.")
                     } else {
                         self.lookup_table_error()
@@ -698,7 +698,7 @@ impl OpenCADStudio {
                 )
             }
             crate::ui::dock::PanelId::BlockPalette => {
-                crate::ui::window::block_palette::view(&self.block_palette, width, chrome)
+                crate::ui::window::block_palette::view(&self.block_dialogs.block_palette, width, chrome)
             }
             crate::ui::dock::PanelId::ToolPalettes => crate::ui::window::tool_palettes::view(
                 &self.tool_ui.tool_palettes,

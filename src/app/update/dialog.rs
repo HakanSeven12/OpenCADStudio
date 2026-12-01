@@ -1615,14 +1615,14 @@ mod tests {
             .import_document_as_block(doc, "Fixture".to_string())
             .unwrap();
         app.refresh_block_palette();
-        assert!(app.block_palette.blocks.iter().any(|b| b.name == "Fixture"));
+        assert!(app.block_dialogs.block_palette.blocks.iter().any(|b| b.name == "Fixture"));
         app.start_block_placement(&name);
         let cmd = app.tabs[app.active_tab]
             .active_cmd
             .as_ref()
             .expect("INSERT running");
         assert_eq!(cmd.name(), "-INSERT");
-        assert_eq!(app.block_palette.placing.as_deref(), Some("Fixture"));
+        assert_eq!(app.block_dialogs.block_palette.placing.as_deref(), Some("Fixture"));
     }
 
     #[test]
@@ -1648,7 +1648,7 @@ mod tests {
             .create_block_from_entities(&[first], "First", &ws, &id)
             .unwrap();
         app.refresh_block_palette_if_stale();
-        assert!(app.block_palette.blocks.iter().any(|b| b.name == "First"));
+        assert!(app.block_dialogs.block_palette.blocks.iter().any(|b| b.name == "First"));
 
         // Create a second block on the same tab, then re-run the per-update
         // stale check. It must pick up the new block WITHOUT reopening.
@@ -1663,7 +1663,7 @@ mod tests {
             .unwrap();
         app.refresh_block_palette_if_stale();
         assert!(
-            app.block_palette.blocks.iter().any(|b| b.name == "Second"),
+            app.block_dialogs.block_palette.blocks.iter().any(|b| b.name == "Second"),
             "Second must appear without reopening the panel"
         );
     }

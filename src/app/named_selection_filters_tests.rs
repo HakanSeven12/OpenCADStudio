@@ -432,7 +432,7 @@ fn no_target_row_for_another_command() {
 #[test]
 fn no_target_row_for_a_block_dialog() {
     let (mut app, _, _) = drawing();
-    app.block_definition = Some(
+    app.block_dialogs.block_definition = Some(
         crate::ui::window::block_definition::BlockDefinitionState::new(
             vec!["B".to_string()],
             Vec::new(),

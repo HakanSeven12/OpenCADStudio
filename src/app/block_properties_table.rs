@@ -42,7 +42,7 @@ impl OpenCADStudio {
             }
         };
         let must_match = original.as_ref().is_some_and(|view| view.must_match);
-        self.block_properties_table = Some(State {
+        self.block_dialogs.block_properties_table = Some(State {
             document: tab.id,
             definition,
             epoch: tab.scene.epochs.geometry_epoch,
@@ -61,7 +61,7 @@ impl OpenCADStudio {
     }
     pub(super) fn handle_block_properties_table(&mut self, action: Action) -> Task<Message> {
         if !matches!(action, Action::Apply) {
-            if let Some(state) = self.block_properties_table.as_mut() {
+            if let Some(state) = self.block_dialogs.block_properties_table.as_mut() {
                 match action {
                     Action::DiscardClose => {
                         // Leaving this way is the same as pressing `Cancel`.
@@ -78,7 +78,7 @@ impl OpenCADStudio {
             }
             return Task::none();
         }
-        let Some(state) = self.block_properties_table.as_ref() else {
+        let Some(state) = self.block_dialogs.block_properties_table.as_ref() else {
             return Task::none();
         };
         let mut cells = Vec::with_capacity(state.rows.len());
@@ -88,7 +88,7 @@ impl OpenCADStudio {
                 match value.trim().parse::<f64>() {
                     Ok(value) if value.is_finite() => parsed.push(value),
                     _ => {
-                        let state = self.block_properties_table.as_mut().unwrap();
+                        let state = self.block_dialogs.block_properties_table.as_mut().unwrap();
                         state.error =
                             Some(crate::t!("Each cell must be a finite number.").into_owned());
                         // Refusing the table is not a reason to hold the operator inside
@@ -111,7 +111,7 @@ impl OpenCADStudio {
                 .as_ref()
                 != state.original.as_ref();
         if stale {
-            self.block_properties_table.as_mut().unwrap().error = Some(
+            self.block_dialogs.block_properties_table.as_mut().unwrap().error = Some(
                 crate::t!("The block changed. Cancel and reopen the Block Properties Table.")
                     .into_owned(),
             );
@@ -123,7 +123,7 @@ impl OpenCADStudio {
                 && view.must_match == state.must_match
         });
         if unchanged {
-            self.block_properties_table = None;
+            self.block_dialogs.block_properties_table = None;
             self.active_modal = None;
             return Task::none();
         }
@@ -135,7 +135,7 @@ impl OpenCADStudio {
             &cells,
             state.must_match,
         ) {
-            let state = self.block_properties_table.as_mut().unwrap();
+            let state = self.block_dialogs.block_properties_table.as_mut().unwrap();
             state.error = Some(crate::t!(error).into_owned());
             state.confirm_close = true;
             return Task::none();
@@ -148,7 +148,7 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         self.finish_pending_history(i);
         self.refresh_properties();
-        self.block_properties_table = None;
+        self.block_dialogs.block_properties_table = None;
         self.active_modal = None;
         Task::none()
     }

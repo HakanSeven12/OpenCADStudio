@@ -13,7 +13,7 @@ pub(super) struct DependencyCache {
 
 impl OpenCADStudio {
     fn dynamic_grip_summary(&self, handle: Handle, id: usize) -> Option<String> {
-        if !self.block_editor_preferences.grip_tips {
+        if !self.block_dialogs.block_editor_preferences.grip_tips {
             return None;
         }
         if id == super::visibility::VIS_GRIP_ID {
@@ -186,12 +186,12 @@ impl OpenCADStudio {
             };
             (p.x.is_finite() && p.y.is_finite()).then_some(Point::new(clip.x + p.x, clip.y + p.y))
         };
-        if self.block_editor_preferences.dependency_highlight {
+        if self.block_dialogs.block_editor_preferences.dependency_highlight {
             if let Some((session, selected)) =
                 tab.active_block_edit_session().zip(tab.selected_authoring)
             {
                 let key = (tab.id, tab.scene.epochs.geometry_epoch, selected);
-                let mut cache = self.block_dependency_cache.borrow_mut();
+                let mut cache = self.block_dialogs.block_dependency_cache.borrow_mut();
                 if cache.as_ref().is_none_or(|entry| entry.key != key) {
                     let handles =
                         feedback::dependencies(&tab.scene.session.document, session.br_handle, selected);
@@ -229,7 +229,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        if self.block_editor_preferences.value_markers {
+        if self.block_dialogs.block_editor_preferences.value_markers {
             // Markers describe the hovered/active parameter; they never enter
             // the grip collection or the drawing's snapping candidates.
             let hovered = self
@@ -394,7 +394,7 @@ mod tests {
         let depth = app.tabs[i].history.undo_stack.len();
         assert!(!app.block_feedback(clip).dependencies.is_empty());
         let cached = app
-            .block_dependency_cache
+            .block_dialogs.block_dependency_cache
             .borrow()
             .as_ref()
             .unwrap()
@@ -403,7 +403,7 @@ mod tests {
         assert!(!app.block_feedback(clip).dependencies.is_empty());
         assert!(Arc::ptr_eq(
             &cached,
-            &app.block_dependency_cache
+            &app.block_dialogs.block_dependency_cache
                 .borrow()
                 .as_ref()
                 .unwrap()

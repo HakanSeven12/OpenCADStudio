@@ -121,17 +121,17 @@ impl OpenCADStudio {
             FilesMsg::Press(path) => {
                 // A drawing pressed here and released over the drawing area
                 // is inserted there, as from the Blocks palette.
-                self.block_palette.pressed = is_drawing(&path).then(|| Item::File(path.clone()));
+                self.block_dialogs.block_palette.pressed = is_drawing(&path).then(|| Item::File(path.clone()));
                 self.files_palette.selected = Some(path.clone());
                 return self.files_palette_preview(&path);
             }
             FilesMsg::Release(path) => {
-                if self.block_palette.pressed.as_ref() == Some(&Item::File(path)) {
-                    self.block_palette.pressed = None;
+                if self.block_dialogs.block_palette.pressed.as_ref() == Some(&Item::File(path)) {
+                    self.block_dialogs.block_palette.pressed = None;
                 }
             }
             FilesMsg::Open(path) => {
-                self.block_palette.pressed = None;
+                self.block_dialogs.block_palette.pressed = None;
                 return self.files_palette_open(path);
             }
             FilesMsg::Menu(path, action) => match action {
@@ -204,14 +204,14 @@ mod tests {
         let (mut app, dir) = app_with_folder("drag");
         let plan = dir.join("Plan.dwg");
         let _ = app.on_files_palette(FilesMsg::Press(plan.clone()));
-        assert_eq!(app.block_palette.pressed, Some(Item::File(plan.clone())));
+        assert_eq!(app.block_dialogs.block_palette.pressed, Some(Item::File(plan.clone())));
         assert_eq!(app.files_palette.selected.as_ref(), Some(&plan));
         // Released over the palette: a click, nothing to drop.
         let _ = app.on_files_palette(FilesMsg::Release(plan.clone()));
-        assert!(app.block_palette.pressed.is_none());
+        assert!(app.block_dialogs.block_palette.pressed.is_none());
         // A folder is never dragged.
         let _ = app.on_files_palette(FilesMsg::Press(dir.join("Sub")));
-        assert!(app.block_palette.pressed.is_none());
+        assert!(app.block_dialogs.block_palette.pressed.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

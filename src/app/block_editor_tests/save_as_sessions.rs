@@ -114,13 +114,13 @@ fn save_as_dialog_cancel_and_enter_follow_the_current_session() {
     });
     assert_eq!(app.active_modal, Some(ModalKind::BlockSaveAs));
     let _ = app.update(Message::BlockSaveAs(BlockSaveAsMsg::Name("edit_me".into())));
-    assert!(app.block_save_as.as_ref().unwrap().error.is_some());
+    assert!(app.block_dialogs.block_save_as.as_ref().unwrap().error.is_some());
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
-    assert!(app.block_save_as.is_none());
+    assert!(app.block_dialogs.block_save_as.is_none());
     assert_eq!(app.tabs[i].scene.session.document, document);
     let _ = app.dispatch_command("BSAVEAS");
     let _ = app.update(Message::BlockSaveAs(BlockSaveAsMsg::Name("COPY".into())));
-    assert!(app.block_save_as.as_ref().unwrap().error.is_none());
+    assert!(app.block_dialogs.block_save_as.as_ref().unwrap().error.is_none());
     let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
     assert!(app.active_modal.is_none());
     assert_eq!(

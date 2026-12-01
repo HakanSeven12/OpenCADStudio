@@ -1123,7 +1123,7 @@ impl OpenCADStudio {
         br_handle: document::Handle,
         unpersisted_pre_document: Option<document::Document>,
     ) {
-        if self.block_editor_preferences.locked {
+        if self.block_dialogs.block_editor_preferences.locked {
             self.command_line
                 .push_error(crate::t!("The Block Editor is locked by BLOCKEDITLOCK.").as_ref());
             return;

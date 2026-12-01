@@ -176,7 +176,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn commit_block_definition(&mut self, redefine: bool) -> Task<Message> {
-        let Some(state) = self.block_definition.take() else {
+        let Some(state) = self.block_dialogs.block_definition.take() else {
             self.active_modal = None;
             return Task::none();
         };
@@ -189,7 +189,7 @@ impl OpenCADStudio {
             remembered.allow_exploding = state.allow_exploding;
             remembered.open_in_editor = state.open_in_editor;
         }
-        self.block_definition_open_editor =
+        self.block_dialogs.block_definition_open_editor =
             state.open_in_editor.then(|| state.name.trim().to_string());
         self.persist_settings_if_changed();
         let i = self.active_tab;
@@ -265,7 +265,7 @@ impl OpenCADStudio {
     /// picks, in the Block Definition dialog's name card.
     pub(in crate::app) fn refresh_block_definition_preview(&mut self) {
         let scene = &self.tabs[self.active_tab].scene;
-        let Some(state) = self.block_definition.as_mut() else {
+        let Some(state) = self.block_dialogs.block_definition.as_mut() else {
             return;
         };
         state.preview = if state.selected_handles.is_empty() {
@@ -729,7 +729,7 @@ impl OpenCADStudio {
                 let existing_names = self.tabs[i].scene.custom_block_names();
                 let default_unit = self.tabs[i].scene.session.document.header.insertion_units;
                 let precision = self.tabs[i].scene.session.document.header.linear_unit_precision;
-                self.block_definition = Some(
+                self.block_dialogs.block_definition = Some(
                     crate::ui::window::block_definition::BlockDefinitionState::new(
                         existing_names,
                         handles,
@@ -747,7 +747,7 @@ impl OpenCADStudio {
                     .filter_map(|s| s.parse::<f64>().ok())
                     .collect();
                 if parts.len() == 3 {
-                    if let Some(state) = self.block_definition.as_mut() {
+                    if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                         state.set_base_point(glam::DVec3::new(parts[0], parts[1], parts[2]));
                     }
                 }
@@ -767,7 +767,7 @@ impl OpenCADStudio {
                     .into_iter()
                     .map(|(h, _)| h)
                     .collect();
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.selected_handles = handles;
                 }
                 self.tabs[i].active_cmd = None;
@@ -928,7 +928,7 @@ impl OpenCADStudio {
             "BLOCKPALETTE" | "BLOCKSPALETTE" => self.open_blocks_palette(None),
             "BLOCKSPALETTECLOSE" => {
                 self.panels_shown.show_block_palette = false;
-                self.block_palette.placing = None;
+                self.block_dialogs.block_palette.placing = None;
             }
             // A block picked in the ribbon gallery.
             cmd if cmd.starts_with("_BLOCKINSERT ") => {
@@ -2305,13 +2305,13 @@ mod tests {
         );
         let _ = app.run_command_line("BLOCK");
         let state = app
-            .block_definition
+            .block_dialogs.block_definition
             .as_ref()
             .expect("the dialog opens with the drawing's precision");
         assert_eq!(state.base_point_x, "0.00", "bare zero at LUPREC 2");
         let _ = app.dispatch_command("BLOCK_POINT_PICKED 2.5 7.126 0");
         let state = app
-            .block_definition
+            .block_dialogs.block_definition
             .as_ref()
             .expect("the dialog stays open");
         assert_eq!(state.base_point_x, "2.50");
@@ -2329,7 +2329,7 @@ mod tests {
             "PRE_BASE".to_string(),
         )));
         let state = app
-            .block_definition
+            .block_dialogs.block_definition
             .as_ref()
             .expect("the dialog stays open");
         assert_eq!(state.base_point_x, "10.00");
@@ -2548,8 +2548,8 @@ mod tests {
             .unwrap();
         let _ = app.run_command_line("BLOCKPALETTE");
         assert!(app.panels_shown.show_block_palette);
-        assert_eq!(app.block_palette.cached_names, vec!["Widget"]);
-        assert_eq!(app.block_palette.blocks.len(), 1);
+        assert_eq!(app.block_dialogs.block_palette.cached_names, vec!["Widget"]);
+        assert_eq!(app.block_dialogs.block_palette.blocks.len(), 1);
     }
 
     #[test]
@@ -2558,7 +2558,7 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.panels_shown.show_block_palette = true;
         app.refresh_block_palette();
-        assert!(app.block_palette.blocks.is_empty());
+        assert!(app.block_dialogs.block_palette.blocks.is_empty());
         let i = app.active_tab;
         let mut line = document::entities::Line::new();
         line.start = document::types::Vector3::ZERO;
@@ -2572,7 +2572,7 @@ mod tests {
             )
             .unwrap();
         app.refresh_block_palette_if_stale();
-        assert!(app.block_palette.blocks.iter().any(|b| b.name == "Widget"));
+        assert!(app.block_dialogs.block_palette.blocks.iter().any(|b| b.name == "Widget"));
     }
 
     #[test]
@@ -2591,15 +2591,15 @@ mod tests {
             )
             .unwrap();
         app.refresh_block_palette();
-        let before = std::rc::Rc::clone(&app.block_palette.blocks[0].preview);
+        let before = std::rc::Rc::clone(&app.block_dialogs.block_palette.blocks[0].preview);
         let _ = app.palette_insert(
             crate::ui::window::block_palette::Item::Current("Widget".into()),
             None,
         );
-        assert_eq!(app.block_palette.placing.as_deref(), Some("Widget"));
+        assert_eq!(app.block_dialogs.block_palette.placing.as_deref(), Some("Widget"));
         // No rebuild: the same preview (and its drawn thumbnail) stays.
         assert!(std::rc::Rc::ptr_eq(
-            &app.block_palette.blocks[0].preview,
+            &app.block_dialogs.block_palette.blocks[0].preview,
             &before
         ));
     }
@@ -2636,13 +2636,13 @@ mod tests {
         scene.define_block_raw("Other", document::types::Vector3::ZERO, vec![line(2.0)]);
         app.refresh_block_palette();
         let preview = |app: &crate::app::OpenCADStudio, name: &str| {
-            Rc::clone(&app.block_palette.current_entry(name).unwrap().preview)
+            Rc::clone(&app.block_dialogs.block_palette.current_entry(name).unwrap().preview)
         };
         // A preview is worked out once shown, and the one kept for Recent /
         // Favorites is the same, not a copy.
         let kept = |app: &crate::app::OpenCADStudio, name: &str| {
             let key = format!("|{}", name.to_ascii_uppercase());
-            app.block_palette
+            app.block_dialogs.block_palette
                 .ref_wires
                 .iter()
                 .find(|(k, _)| k.ends_with(&key))
@@ -2690,7 +2690,7 @@ mod tests {
             crate::ui::dock::DockMsg::HoverExit,
         ));
         assert_eq!(
-            app.block_palette.change_hint,
+            app.block_dialogs.block_palette.change_hint,
             crate::ui::window::block_palette::ChangeHint::Unknown
         );
     }
@@ -2711,9 +2711,9 @@ mod tests {
             );
         }
         app.panels_shown.show_block_palette = true;
-        app.block_palette.view = ViewMode::Large;
+        app.block_dialogs.block_palette.view = ViewMode::Large;
         let built = |app: &crate::app::OpenCADStudio| {
-            app.block_palette
+            app.block_dialogs.block_palette
                 .blocks
                 .iter()
                 .filter(|b| b.preview.wires().is_some())
@@ -2742,7 +2742,7 @@ mod tests {
         assert!(!now.contains(&"B299".to_string()));
         // The List view shows no thumbnails and works out none.
         app.refresh_block_palette();
-        app.block_palette.view = ViewMode::List;
+        app.block_dialogs.block_palette.view = ViewMode::List;
         let _ = app.update(crate::app::Message::BlockPalette(BlockPaletteMsg::Refresh));
         assert!(built(&app).is_empty());
         // Placing a block works out its preview for the drag.
@@ -2771,7 +2771,7 @@ mod tests {
             define(&mut app, &format!("B{k:03}"));
         }
         let built = |app: &crate::app::OpenCADStudio| {
-            app.block_palette
+            app.block_dialogs.block_palette
                 .blocks
                 .iter()
                 .filter(|b| b.preview.wires().is_some())
@@ -2795,14 +2795,14 @@ mod tests {
         // Opened again, it starts at the top.
         let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleRibbonDropdown(gallery.clone())));
         let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleRibbonDropdown(gallery)));
-        assert_eq!(app.block_palette.gallery_offset, 0.0);
+        assert_eq!(app.block_dialogs.block_palette.gallery_offset, 0.0);
         // A block defined while it is open replaces the previews, and the
         // ones in view are worked out again.
         define(&mut app, "ZNEW");
         let _ = app.update(crate::app::Message::BlockPalette(
             BlockPaletteMsg::GalleryScrolled(0.0),
         ));
-        assert!(app.block_palette.current_entry("ZNEW").is_some());
+        assert!(app.block_dialogs.block_palette.current_entry("ZNEW").is_some());
         assert!(built(&app).contains(&"B000".to_string()));
     }
 
@@ -2828,14 +2828,14 @@ mod tests {
         // Listed at once, without its thumbnail: that is read in the
         // background once the message is handled.
         let entry = |app: &crate::app::OpenCADStudio| {
-            app.block_palette
+            app.block_dialogs.block_palette
                 .library_entries
                 .iter()
                 .find(|e| e.path == drawing)
                 .map(|e| e.thumb.is_some())
         };
         assert_eq!(entry(&app), Some(false));
-        assert!(app.block_palette.thumb_requests.is_empty());
+        assert!(app.block_dialogs.block_palette.thumb_requests.is_empty());
         // The read thumbnail lands on its entry.
         let handle = iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]);
         let _ = app.update(crate::app::Message::BlockPalette(
@@ -3451,9 +3451,9 @@ mod tests {
         app.refresh_block_palette_if_stale();
 
         assert_ne!(app.tabs[other].id, first_tab_id);
-        assert_eq!(app.block_palette.source_tab_id, Some(app.tabs[other].id));
+        assert_eq!(app.block_dialogs.block_palette.source_tab_id, Some(app.tabs[other].id));
         assert_eq!(
-            app.block_palette.source_block_epoch,
+            app.block_dialogs.block_palette.source_block_epoch,
             app.tabs[other].scene.epochs.block_epoch
         );
     }

@@ -467,7 +467,7 @@ impl OpenCADStudio {
             .next()
             .unwrap_or(cmd)
             .trim_start_matches(['_', '.']);
-        if self.block_editor_preferences.locked
+        if self.block_dialogs.block_editor_preferences.locked
             && matches!(verb, "BEDIT" | "BEDIT_BEGIN" | "BEDIT_OPEN" | "BEDIT_NEW")
         {
             self.command_line
@@ -492,7 +492,7 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
         }
-        if self.block_editor_preferences.action_bars
+        if self.block_dialogs.block_editor_preferences.action_bars
             && self.tabs[i].active_block_edit_session().is_some()
             && matches!(verb, "BACTIONSET" | "BASSOCIATE" | "BLOOKUPTABLE")
         {

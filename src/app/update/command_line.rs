@@ -98,27 +98,27 @@ impl OpenCADStudio {
                 }
             }
             CommandLineMsg::MoveGrab => {
-                self.command_line_moving = true;
-                self.command_history_drag_last = None;
+                self.command_line_ui.command_line_moving = true;
+                self.command_line_ui.command_history_drag_last = None;
                 Task::none()
             }
             CommandLineMsg::MoveMove(point) => {
-                if self.command_line_moving {
-                    if let Some(last) = self.command_history_drag_last {
+                if self.command_line_ui.command_line_moving {
+                    if let Some(last) = self.command_line_ui.command_history_drag_last {
                         self.command_line.float_offset =
                             self.command_line.float_offset + (point - last);
                     }
-                    self.command_history_drag_last = Some(point);
+                    self.command_line_ui.command_history_drag_last = Some(point);
                 }
                 Task::none()
             }
             CommandLineMsg::MoveRelease => {
-                self.command_line_moving = false;
-                self.command_history_drag_last = None;
+                self.command_line_ui.command_line_moving = false;
+                self.command_line_ui.command_history_drag_last = None;
                 Task::none()
             }
             CommandLineMsg::Dock => {
-                self.command_line_moving = false;
+                self.command_line_ui.command_line_moving = false;
                 self.command_line.float_offset = iced::Vector::ZERO;
                 Task::none()
             }

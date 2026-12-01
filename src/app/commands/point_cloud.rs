@@ -177,7 +177,7 @@ impl OpenCADStudio {
             crate::entities::underlay::display_path(&path.to_string_lossy())
         ));
         let tab_id = self.tabs[i].id;
-        self.point_cloud_prompt_read = Some((tab_id, path.clone()));
+        self.point_ui.point_cloud_prompt_read = Some((tab_id, path.clone()));
         let worker_path = path.clone();
         crate::app::update::background_task(
             "POINTCLOUDATTACH",
@@ -198,13 +198,13 @@ impl OpenCADStudio {
         found: bool,
     ) -> Task<Message> {
         if self
-            .point_cloud_prompt_read
+            .point_ui.point_cloud_prompt_read
             .as_ref()
             .is_none_or(|(tab, read)| *tab != tab_id || read != path)
         {
             return Task::none();
         }
-        self.point_cloud_prompt_read = None;
+        self.point_ui.point_cloud_prompt_read = None;
         let i = self.active_tab;
         let asked = !found
             && self.tabs[i].id == tab_id

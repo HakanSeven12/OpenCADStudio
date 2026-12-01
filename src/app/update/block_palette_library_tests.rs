@@ -74,7 +74,7 @@ fn the_palette_comes_back_on_its_tab_and_library_folder() {
     let sub = Item::Folder(root.join("Pfeile"));
     send(&mut app, BlockPaletteMsg::Press(sub.clone()));
     send(&mut app, BlockPaletteMsg::Release(sub));
-    assert_eq!(app.block_palette.library_dir, Some(root.join("Pfeile")));
+    assert_eq!(app.block_dialogs.block_palette.library_dir, Some(root.join("Pfeile")));
 
     let settings = app.current_settings();
     assert_eq!(settings.block_palette_tab, Tab::Libraries.index());
@@ -86,11 +86,11 @@ fn the_palette_comes_back_on_its_tab_and_library_folder() {
     // The next session opens on the Libraries tab, in that folder.
     let mut next = OpenCADStudio::new_for_test();
     next.apply_settings(&settings);
-    assert_eq!(next.block_palette.tab, Tab::Libraries);
+    assert_eq!(next.block_dialogs.block_palette.tab, Tab::Libraries);
     next.open_blocks_palette(None);
-    assert_eq!(next.block_palette.library_dir, Some(root.join("Pfeile")));
+    assert_eq!(next.block_dialogs.block_palette.library_dir, Some(root.join("Pfeile")));
     assert!(
-        next.block_palette
+        next.block_dialogs.block_palette
             .library_entries
             .iter()
             .any(|e| e.path == root.join("Pfeile/Pfeil.dwg")),
@@ -103,7 +103,7 @@ fn the_palette_comes_back_on_its_tab_and_library_folder() {
     let mut fallback = OpenCADStudio::new_for_test();
     fallback.apply_settings(&gone);
     fallback.open_blocks_palette(None);
-    assert_eq!(fallback.block_palette.library_dir, Some(root.clone()));
+    assert_eq!(fallback.block_dialogs.block_palette.library_dir, Some(root.clone()));
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -30,9 +30,9 @@ fn block_lookup_expression_authoring_audit_history_and_literal_persistence() {
     let literal = " =sqrt(9) + 1 ";
     let _ = app.update(Message::BlockLookup(A::Cell(0, 0, literal.into())));
     let _ = app.update(Message::BlockLookup(A::Audit));
-    assert!(app.block_lookup.as_ref().unwrap().error.is_none());
+    assert!(app.block_dialogs.block_lookup.as_ref().unwrap().error.is_none());
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.is_none());
+    assert!(app.block_dialogs.block_lookup.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let authored = app.tabs[i].scene.session.document.clone();
     assert_eq!(
@@ -63,9 +63,9 @@ fn block_lookup_expression_authoring_audit_history_and_literal_persistence() {
     let _ = app.dispatch_command("BLOOKUPTABLE");
     let _ = app.update(Message::BlockLookup(A::Cell(0, 0, "Distance1+1".into())));
     let _ = app.update(Message::BlockLookup(A::Audit));
-    assert!(app.block_lookup.as_ref().unwrap().error.is_some());
+    assert!(app.block_dialogs.block_lookup.as_ref().unwrap().error.is_some());
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.is_some());
+    assert!(app.block_dialogs.block_lookup.is_some());
     assert!(app.tabs[i].scene.session.document == authored);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let _ = app.update(Message::CloseModal);
@@ -81,21 +81,21 @@ fn block_lookup_dialog_names_an_empty_cell_without_blaming_control_characters() 
     let _ = app.update(Message::BlockLookup(A::Cell(0, 1, String::new())));
     let _ = app.update(Message::BlockLookup(A::Audit));
     assert_eq!(
-        app.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
+        app.block_dialogs.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
         "Each cell must be a finite number.",
         "an empty cell is reported as the cell it is"
     );
     let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "   ".into())));
     let _ = app.update(Message::BlockLookup(A::Audit));
     assert_eq!(
-        app.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
+        app.block_dialogs.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
         "Each cell must be a finite number.",
         "spaces are an empty cell too"
     );
     let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Small\u{1}".into())));
     let _ = app.update(Message::BlockLookup(A::Audit));
     assert_eq!(
-        app.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
+        app.block_dialogs.block_lookup.as_ref().unwrap().error.as_deref().unwrap(),
         "Complete each cell without control characters.",
         "the control-character message stays for the case it names"
     );
@@ -115,14 +115,14 @@ fn an_invalid_lookup_table_offers_to_discard_and_close() {
     let _ = app.update(Message::BlockLookup(A::Cell(0, 1, String::new())));
     let _ = app.update(Message::BlockLookup(A::Apply));
     let state = app
-        .block_lookup
+        .block_dialogs.block_lookup
         .as_ref()
         .expect("an invalid table is not applied");
     assert!(state.error.is_some(), "the refusal still says why");
     assert!(state.confirm_close, "and offers a way out");
     let _ = app.update(Message::BlockLookup(A::KeepEditing));
     let state = app
-        .block_lookup
+        .block_dialogs.block_lookup
         .as_ref()
         .expect("keeping editing leaves the work in place");
     assert!(!state.confirm_close, "the offer is gone");
@@ -133,13 +133,13 @@ fn an_invalid_lookup_table_offers_to_discard_and_close() {
     assert_eq!(state.drafts[0].edited.expressions[1], "");
     let _ = app.update(Message::BlockLookup(A::Apply));
     assert!(
-        app.block_lookup
+        app.block_dialogs.block_lookup
             .as_ref()
             .expect("the refusal offers the way out again")
             .confirm_close
     );
     let _ = app.update(Message::BlockLookup(A::DiscardClose));
-    assert!(app.block_lookup.is_none());
+    assert!(app.block_dialogs.block_lookup.is_none());
     assert!(app.active_modal.is_none(), "the dialog actually leaves");
     assert!(app.tabs[i].scene.session.document == before, "nothing was applied");
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
@@ -178,7 +178,7 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
         let _ = app.update(Message::BlockLookup(A::Cell(1, 0, "=pow(2,3)".into())));
         let _ = app.update(Message::BlockLookup(A::Cell(1, 1, "Formula".into())));
         let _ = app.update(Message::BlockLookup(A::Apply));
-        assert!(app.block_lookup.is_none());
+        assert!(app.block_dialogs.block_lookup.is_none());
         if testing {
             let _ = app.open_block_test(source);
         } else {
@@ -244,7 +244,7 @@ fn block_lookup_input_rename_properties_rewrite_and_undo_the_native_table_togeth
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
     let second = app
-        .block_lookup
+        .block_dialogs.block_lookup
         .as_ref()
         .unwrap()
         .properties
@@ -255,7 +255,7 @@ fn block_lookup_input_rename_properties_rewrite_and_undo_the_native_table_togeth
     let _ = app.update(Message::BlockLookup(A::AddProperty));
     let _ = app.update(Message::BlockLookup(A::Cell(0, 1, "Distance1 * 2".into())));
     let _ = app.update(Message::BlockLookup(A::Apply));
-    assert!(app.block_lookup.is_none());
+    assert!(app.block_dialogs.block_lookup.is_none());
     app.tabs[i].selected_authoring = Some(input);
     app.refresh_properties();
     let before = app.tabs[i].scene.session.document.clone();

@@ -20,7 +20,7 @@ impl OpenCADStudio {
             &tab.scene.session.document,
         ) {
             Ok(state) => {
-                self.block_cycle_order = Some(state);
+                self.block_dialogs.block_cycle_order = Some(state);
                 self.active_modal = Some(ModalKind::BlockCycleOrder);
                 self.reset_modal_geometry();
             }
@@ -33,7 +33,7 @@ impl OpenCADStudio {
         if self.active_modal != Some(ModalKind::BlockCycleOrder) {
             return Task::none();
         }
-        let Some(state) = self.block_cycle_order.as_mut() else {
+        let Some(state) = self.block_dialogs.block_cycle_order.as_mut() else {
             return Task::none();
         };
         let tab = &self.tabs[self.active_tab];

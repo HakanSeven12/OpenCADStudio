@@ -223,7 +223,7 @@ impl OpenCADStudio {
             naming: None,
         };
         refresh_interval(&mut state);
-        self.point_cloud_color_map = Some(state);
+        self.point_ui.point_cloud_color_map = Some(state);
         self.active_modal = Some(crate::app::ModalKind::PointCloudColorMap);
     }
 
@@ -232,7 +232,7 @@ impl OpenCADStudio {
         message: PdfDialogMsg,
     ) -> Task<Message> {
         let i = self.active_tab;
-        let Some(state) = self.point_cloud_color_map.as_mut() else {
+        let Some(state) = self.point_ui.point_cloud_color_map.as_mut() else {
             return Task::none();
         };
         match message {
@@ -303,7 +303,7 @@ impl OpenCADStudio {
                     self.command_line.push_error(
                         crate::t!("A color scheme with this name already exists.").as_ref(),
                     );
-                    self.point_cloud_color_map
+                    self.point_ui.point_cloud_color_map
                         .as_mut()
                         .map(|s| s.naming = Some((new, name)));
                     return Task::none();
@@ -372,7 +372,7 @@ impl OpenCADStudio {
             }
             PdfDialogMsg::MapOk => {
                 if self.apply_point_cloud_color_map(i) {
-                    self.point_cloud_color_map = None;
+                    self.point_ui.point_cloud_color_map = None;
                     self.active_modal = None;
                 }
             }
@@ -384,7 +384,7 @@ impl OpenCADStudio {
     /// Writes the dialog's schemes and the cloud's colouring as one undo
     /// step; `false` (with a message) when a range value is not a number.
     fn apply_point_cloud_color_map(&mut self, i: usize) -> bool {
-        let Some(state) = self.point_cloud_color_map.as_ref() else {
+        let Some(state) = self.point_ui.point_cloud_color_map.as_ref() else {
             return false;
         };
         let intensity = (

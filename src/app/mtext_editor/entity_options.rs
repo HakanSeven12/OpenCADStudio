@@ -115,7 +115,7 @@ impl OpenCADStudio {
         let Some(ed) = self.mtext_editor.as_mut() else {
             return;
         };
-        if !ed.entity_options_supported() || self.command_mtext_input {
+        if !ed.entity_options_supported() || self.command_line_ui.command_mtext_input {
             return;
         }
         change(ed);

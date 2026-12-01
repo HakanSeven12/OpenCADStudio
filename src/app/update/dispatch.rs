@@ -467,7 +467,7 @@ impl OpenCADStudio {
             Message::FileOpen(FileOpenMsg::OpenUrl(url)) => crate::sys::open_url(&url, self.main_window),
 
             Message::StartPage(StartPageMsg::StartSectionSelect(section)) => {
-                self.start_section = section;
+                self.start_page.start_section = section;
                 self.save_config();
                 Task::none()
             }
@@ -853,10 +853,10 @@ impl OpenCADStudio {
                 // restore marker alone.
                 #[cfg(target_arch = "wasm32")]
                 if cancelled_id.is_some_and(|id| {
-                    self.web_autosave_consumed
+                    self.web.web_autosave_consumed
                         .as_ref()
                         .is_some_and(|(_, recorded)| *recorded == id)
-                }) && self.web_autosave_consumed.take().is_some()
+                }) && self.web.web_autosave_consumed.take().is_some()
                 {
                     self.queue_next_web_autosave_prompt();
                 }
@@ -888,7 +888,7 @@ impl OpenCADStudio {
                 // Identity, not display name: only this exact open may delete
                 // the snapshot the restore came from.
                 if let Some(key) = restore_key {
-                    self.web_autosave_consumed = Some((key, open_id));
+                    self.web.web_autosave_consumed = Some((key, open_id));
                 }
                 self.opening = Some(crate::app::OpenProgress {
                     id: open_id,
@@ -917,14 +917,14 @@ impl OpenCADStudio {
                 // failure keeps it for the next boot. Either way the next
                 // queued snapshot can be offered again.
                 if self
-                    .web_autosave_consumed
+                    .web.web_autosave_consumed
                     .as_ref()
                     .is_some_and(|(_, recorded)| *recorded == open_id)
                 {
                     if outcome.result.is_ok() {
                         self.web_autosave_opened(&outcome.name);
                     } else {
-                        self.web_autosave_consumed = None;
+                        self.web.web_autosave_consumed = None;
                         self.queue_next_web_autosave_prompt();
                     }
                 }
@@ -2050,7 +2050,7 @@ impl OpenCADStudio {
                     tab.properties.open_block_picker = None;
                     tab.properties.open_choice = None;
                 }
-                self.block_picker_dismissed = false;
+                self.block_dialogs.block_picker_dismissed = false;
                 if idx < self.tabs.len() {
                     if idx != self.active_tab {
                         // The attribute editor is tab-scoped; leaving its tab
@@ -2596,8 +2596,8 @@ impl OpenCADStudio {
             Message::CommandHistory(CommandHistoryMsg::Toggle) => {
                 self.command_line.toggle_history();
                 if !self.command_line.history_open {
-                    self.command_history_resizing = false;
-                    self.command_history_drag_last = None;
+                    self.command_line_ui.command_history_resizing = false;
+                    self.command_line_ui.command_history_drag_last = None;
                 }
                 self.sync_open_command_history();
                 Task::none()
@@ -2605,30 +2605,30 @@ impl OpenCADStudio {
 
             Message::CommandHistory(CommandHistoryMsg::ResizeGrab) => {
                 if self.command_line.history_open {
-                    self.command_history_resizing = true;
-                    self.command_history_drag_last = None;
+                    self.command_line_ui.command_history_resizing = true;
+                    self.command_line_ui.command_history_drag_last = None;
                 }
                 Task::none()
             }
 
             Message::CommandHistory(CommandHistoryMsg::ResizeMove(point)) => {
-                if self.command_history_resizing {
-                    if let Some(last) = self.command_history_drag_last {
+                if self.command_line_ui.command_history_resizing {
+                    if let Some(last) = self.command_line_ui.command_history_drag_last {
                         let dy = point.y - last.y;
                         let max_height =
                             crate::ui::command_line::history_max_height(self.win_size.1);
                         self.command_line.history_height = (self.command_line.history_height - dy)
                             .clamp(crate::ui::command_line::HISTORY_HEIGHT_MIN, max_height);
                     }
-                    self.command_history_drag_last = Some(point);
+                    self.command_line_ui.command_history_drag_last = Some(point);
                 }
                 Task::none()
             }
 
             Message::CommandHistory(CommandHistoryMsg::ResizeRelease) => {
-                let changed = self.command_history_resizing;
-                self.command_history_resizing = false;
-                self.command_history_drag_last = None;
+                let changed = self.command_line_ui.command_history_resizing;
+                self.command_line_ui.command_history_resizing = false;
+                self.command_line_ui.command_history_drag_last = None;
                 if changed {
                     self.save_config();
                 }
@@ -4658,7 +4658,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::Name(name)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.name = name;
                     state.error_message = None;
                     state.confirm_redefine = None;
@@ -4667,7 +4667,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::NameSelect(chosen)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.name = chosen.clone();
                     state.error_message = None;
                     state.confirm_redefine = None;
@@ -4684,7 +4684,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::BaseOnScreen(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.base_point_specify_onscreen = val;
                 }
                 Task::none()
@@ -4697,25 +4697,25 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::BaseX(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.base_point_x = val;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::BaseY(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.base_point_y = val;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::BaseZ(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.base_point_z = val;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::ObjectsOnScreen(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.objects_specify_onscreen = val;
                 }
                 Task::none()
@@ -4733,13 +4733,13 @@ impl OpenCADStudio {
                 self.on_qselect_open()
             }
             Message::BlockDef(BlockDefMsg::ObjectMode(mode)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.object_mode = mode;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::Annotative(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.annotative = val;
                     if !val {
                         state.match_orientation = false;
@@ -4748,37 +4748,37 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::MatchOrientation(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.match_orientation = val;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::ScaleUniformly(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.scale_uniformly = val;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::AllowExploding(val)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.allow_exploding = val;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::Unit(unit)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.unit = unit;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::Description(desc)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.description = desc;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::DescriptionAction(action)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.description_content.perform(action);
                     state.description = state.description_content.text();
                 }
@@ -4786,7 +4786,7 @@ impl OpenCADStudio {
             }
             Message::BlockDef(BlockDefMsg::Hyperlink) => {
                 self.hyperlink_dialog.hyperlink_editor_block = None;
-                if let Some(state) = self.block_definition.as_ref() {
+                if let Some(state) = self.block_dialogs.block_definition.as_ref() {
                     self.hyperlink_dialog.hyperlink_editor_url = state.hyperlink_url.clone();
                     self.hyperlink_dialog.hyperlink_editor_description = state.hyperlink_desc.clone();
                     self.hyperlink_dialog.hyperlink_editor_mixed = false;
@@ -4804,13 +4804,13 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::DismissError) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.error_message = None;
                 }
                 Task::none()
             }
             Message::BlockDef(BlockDefMsg::OpenInEditor(on)) => {
-                if let Some(state) = self.block_definition.as_mut() {
+                if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                     state.open_in_editor = on;
                 }
                 Task::none()
@@ -4823,7 +4823,7 @@ impl OpenCADStudio {
             }
             Message::BlockDef(BlockDefMsg::ConfirmRedefine(confirmed)) => {
                 if !confirmed {
-                    if let Some(state) = self.block_definition.as_mut() {
+                    if let Some(state) = self.block_dialogs.block_definition.as_mut() {
                         state.confirm_redefine = None;
                     }
                     return Task::none();
@@ -4832,7 +4832,7 @@ impl OpenCADStudio {
             }
             m @ (Message::BlockDef(BlockDefMsg::Apply) | Message::BlockDef(BlockDefMsg::CreateEmpty)) => {
                 let create_empty = matches!(m, Message::BlockDef(BlockDefMsg::CreateEmpty));
-                let Some(state) = self.block_definition.as_mut() else {
+                let Some(state) = self.block_dialogs.block_definition.as_mut() else {
                     return Task::none();
                 };
                 let name = state.name.trim().to_string();
@@ -5166,7 +5166,7 @@ impl OpenCADStudio {
                         }
                         // Its previews in view are worked out after this
                         // message, like the palette's.
-                        task = self.block_palette.open_gallery();
+                        task = self.block_dialogs.block_palette.open_gallery();
                     }
                     // The per-viewport freeze column follows the active viewport.
                     if crate::ui::ribbon::qat_list_source(&id).unwrap_or(&id)
@@ -5727,18 +5727,18 @@ impl OpenCADStudio {
                 // Count quick same-spot clicks: 1 = place caret, 2 = select the
                 // word, 3 = select all.
                 let now = Instant::now();
-                let count = match self.mtext_click_time {
+                let count = match self.mtext_ui.mtext_click_time {
                     Some(t)
                         if now.duration_since(t).as_millis() < 400
-                            && off.abs_diff(self.mtext_click_off) <= 1 =>
+                            && off.abs_diff(self.mtext_ui.mtext_click_off) <= 1 =>
                     {
-                        (self.mtext_click_count + 1).min(3)
+                        (self.mtext_ui.mtext_click_count + 1).min(3)
                     }
                     _ => 1,
                 };
-                self.mtext_click_time = Some(now);
-                self.mtext_click_off = off;
-                self.mtext_click_count = count;
+                self.mtext_ui.mtext_click_time = Some(now);
+                self.mtext_ui.mtext_click_off = off;
+                self.mtext_ui.mtext_click_count = count;
                 match count {
                     2 => self.mtext_select_word(off),
                     3 => self.mtext_select_all(),
@@ -5989,7 +5989,7 @@ impl OpenCADStudio {
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     // CR/LF arrive as line breaks; MText keeps "\n", drop "\r".
                     let text = text.replace('\r', "");
-                    match self.mtext_clipboard.clone() {
+                    match self.mtext_ui.mtext_clipboard.clone() {
                         // Copied in this editor: paste it with its formatting.
                         Some((plain, fragment)) if plain.replace('\r', "") == text => {
                             self.raw_paste_fragment(&fragment)
@@ -6277,7 +6277,7 @@ impl OpenCADStudio {
             // ── Named Parameters (PARAMETERS) ─────────────────────────────────
             Message::NamedParameters(msg) => self.update_named_parameters(msg),
             Message::BlockCycle(BlockCycleMsg::Select(index)) => {
-                if let Some(state) = self.block_cycle_order.as_mut() {
+                if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
                     if index < state.rows.len() {
                         state.selected = Some(index);
                     }
@@ -6285,7 +6285,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockCycle(BlockCycleMsg::Enable(index, enabled)) => {
-                if let Some(state) = self.block_cycle_order.as_mut() {
+                if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
                     if let Some(row) = state.rows.get_mut(index) {
                         row.enabled = enabled;
                         state.selected = Some(index);
@@ -6295,7 +6295,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockCycle(BlockCycleMsg::Move(index, up)) => {
-                if let Some(state) = self.block_cycle_order.as_mut() {
+                if let Some(state) = self.block_dialogs.block_cycle_order.as_mut() {
                     let target = if up {
                         index.checked_sub(1)
                     } else {
@@ -6365,7 +6365,7 @@ impl OpenCADStudio {
                 self.run_one_command_line(&format!("SETVAR VSOCCLUDEDEDGES {}", u8::from(on)))
             }
             Message::BlockEditorSettings(BlockEditorSettingsMsg::Input(index, value)) => {
-                if let Some(state) = &mut self.block_editor_settings {
+                if let Some(state) = &mut self.block_dialogs.block_editor_settings {
                     if let Some(field) = state.values.get_mut(index) {
                         *field = value;
                     }
@@ -6374,7 +6374,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(index, value)) => {
-                if let Some(state) = &mut self.block_editor_settings {
+                if let Some(state) = &mut self.block_dialogs.block_editor_settings {
                     if let Some(color) = state.constraint_colors.get_mut(index) {
                         *color = value;
                     }
@@ -6384,8 +6384,8 @@ impl OpenCADStudio {
             }
             Message::BlockEditorSettings(BlockEditorSettingsMsg::ToggleBlockConstraintStatus) => self.dispatch_command("BCONSTATUSMODE TOGGLE"),
             Message::BlockEditorSettings(BlockEditorSettingsMsg::Reset) => {
-                if self.block_editor_settings.is_some() {
-                    self.block_editor_settings =
+                if self.block_dialogs.block_editor_settings.is_some() {
+                    self.block_dialogs.block_editor_settings =
                         Some(crate::ui::window::block_editor_settings::State::new(
                             &super::super::settings::BlockEditorPreferences::default(),
                         ));
@@ -6394,8 +6394,8 @@ impl OpenCADStudio {
             }
             Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply) => {
                 if self.active_modal == Some(super::super::ModalKind::BlockEditorSettings) {
-                    if let Some(state) = &mut self.block_editor_settings {
-                        let mut staged = self.block_editor_preferences.clone();
+                    if let Some(state) = &mut self.block_dialogs.block_editor_settings {
+                        let mut staged = self.block_dialogs.block_editor_preferences.clone();
                         for ((name, _), value) in super::super::settings::BLOCK_DISPLAY_VARIABLES
                             .iter()
                             .zip(&state.values)
@@ -6415,11 +6415,11 @@ impl OpenCADStudio {
                             };
                             staged.constraint_colors[index] = color;
                         }
-                        self.block_editor_preferences = staged;
+                        self.block_dialogs.block_editor_preferences = staged;
                         self.sync_block_constraint_colors();
                         self.refresh_properties();
                         self.persist_settings_if_changed();
-                        self.block_editor_settings = None;
+                        self.block_dialogs.block_editor_settings = None;
                         self.close_active_modal();
                     }
                 }
@@ -6443,16 +6443,16 @@ impl OpenCADStudio {
 
 
             Message::StartPage(StartPageMsg::StartTemplates(open)) => {
-                self.start_templates = open.then(|| self.template_folder_files());
-                if self.start_templates.as_ref().is_some_and(Vec::is_empty) {
+                self.start_page.start_templates = open.then(|| self.template_folder_files());
+                if self.start_page.start_templates.as_ref().is_some_and(Vec::is_empty) {
                     // No folder of templates: ask for one the usual way.
-                    self.start_templates = None;
+                    self.start_page.start_templates = None;
                     return self.dispatch_command("NEW");
                 }
                 Task::none()
             }
             Message::NewFromTemplate(Some(path)) => {
-                self.start_templates = None;
+                self.start_page.start_templates = None;
                 let task = self.update(Message::Tab(TabMsg::New));
                 let idx = self.active_tab;
                 match self.apply_template(&path.to_string_lossy()) {
@@ -6792,13 +6792,13 @@ impl OpenCADStudio {
                     }
                 }
                 if self.active_modal == Some(super::super::ModalKind::BlockLookup) {
-                    self.block_lookup = None;
+                    self.block_dialogs.block_lookup = None;
                 }
                 if self.active_modal == Some(super::super::ModalKind::BlockPropertiesTable) {
-                    self.block_properties_table = None;
+                    self.block_dialogs.block_properties_table = None;
                 }
                 if self.active_modal == Some(super::super::ModalKind::BlockVisibility) {
-                    self.block_visibility = None;
+                    self.block_dialogs.block_visibility = None;
                 }
                 // The Invalid Area dialog's ✕ undoes the boundary change, as its Cancel does.
                 if self.active_modal == Some(super::super::ModalKind::CountInvalidArea) {
@@ -7871,11 +7871,11 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::PointStyle(PointStyleMsg::SizeRelative(relative)) => {
-                self.point_size_relative = relative;
+                self.point_ui.point_size_relative = relative;
                 Task::none()
             }
             Message::PointStyle(PointStyleMsg::SizeInput(s)) => {
-                self.point_size_buf = s;
+                self.point_ui.point_size_buf = s;
                 Task::none()
             }
             Message::PointStyle(PointStyleMsg::ApplySize) => {
@@ -8076,7 +8076,7 @@ impl OpenCADStudio {
             Message::BlockSaveAs(BlockSaveAsMsg::Name(name)) => {
                 let i = self.active_tab;
                 let error = self.validate_block_save_as_name(i, &name).err();
-                if let Some(state) = self.block_save_as.as_mut() {
+                if let Some(state) = self.block_dialogs.block_save_as.as_mut() {
                     state.name = name;
                     state.error = error;
                 }
@@ -8094,7 +8094,7 @@ impl OpenCADStudio {
             // description keeps the text it opened on, and an emptied
             // description is a text to write.
             Message::BlockEdit(BlockEditMsg::PickerName(name)) => {
-                if let Some(state) = self.block_edit_picker.as_mut() {
+                if let Some(state) = self.block_dialogs.block_edit_picker.as_mut() {
                     state.name = name.clone();
                     let trimmed = name.trim();
                     state.error = if trimmed.is_empty() {
@@ -8128,7 +8128,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::BlockEdit(BlockEditMsg::PickerSelect(name)) => {
-                if let Some(state) = self.block_edit_picker.as_mut() {
+                if let Some(state) = self.block_dialogs.block_edit_picker.as_mut() {
                     state.name = name.clone();
                     state.error = None;
                     if let Some(tab_idx) = self.tabs.iter().position(|t| t.id == state.document_id)

@@ -22,7 +22,7 @@ fn action_type_list_appears_when_only_a_lookup_parameter_is_placed() {
     feed(&mut app, "Lookup");
     assert_eq!(app.active_modal, Some(ModalKind::BlockLookup));
     assert_eq!(
-        app.block_lookup.as_ref().unwrap().drafts[0]
+        app.block_dialogs.block_lookup.as_ref().unwrap().drafts[0]
             .original_parameter
             .lookup_name,
         "Lookup1"

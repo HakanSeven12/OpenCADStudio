@@ -172,7 +172,7 @@ impl OpenCADStudio {
             Some(AcadEntityType::Insert(_))
         );
         if is_insert && self.tabs[i].refedit_session.is_none() {
-            if self.block_editor_preferences.locked && !self.prefs.double_click_block_refedit {
+            if self.block_dialogs.block_editor_preferences.locked && !self.prefs.double_click_block_refedit {
                 self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entity(handle, true);
                 self.tabs[i].selected_handle = Some(handle);

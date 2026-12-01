@@ -653,18 +653,18 @@ impl OpenCADStudio {
                     self.command_line.push_output(
                         crate::tf!(
                             "BVMODE: enter 0 (hide) or 1 (show dimmed) <{}>:",
-                            u8::from(self.block_visibility_mode)
+                            u8::from(self.block_dialogs.block_visibility_mode)
                         )
                         .as_ref(),
                     );
                     self.pending.pending_setvar = Some("BVMODE".into());
                 }
                 "TOGGLE" => {
-                    self.block_visibility_mode = !self.block_visibility_mode;
+                    self.block_dialogs.block_visibility_mode = !self.block_dialogs.block_visibility_mode;
                     self.sync_block_visibility_display();
                 }
                 value @ ("0" | "1") => {
-                    self.block_visibility_mode = value == "1";
+                    self.block_dialogs.block_visibility_mode = value == "1";
                     self.sync_block_visibility_display();
                     self.command_line
                         .push_output(crate::tf!("BVMODE = {}", value).as_ref());

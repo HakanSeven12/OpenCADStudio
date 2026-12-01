@@ -104,7 +104,7 @@ impl OpenCADStudio {
             Some(ed) => ed.selected_range().start,
             None => return,
         };
-        match self.mtext_clipboard.clone() {
+        match self.mtext_ui.mtext_clipboard.clone() {
             Some((plain, fragment)) if plain.replace('\r', "") == text => {
                 self.raw_paste_fragment(&fragment)
             }

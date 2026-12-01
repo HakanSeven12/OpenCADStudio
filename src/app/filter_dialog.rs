@@ -1369,7 +1369,7 @@ impl OpenCADStudio {
     /// The Block Definition or Write Block dialog waits for what Quick
     /// Select or FILTER selects.
     pub(super) fn block_dialog_waits(&self) -> bool {
-        self.block_definition.is_some() || self.wblock.is_some()
+        self.block_dialogs.block_definition.is_some() || self.wblock.is_some()
     }
 
     /// The Block Definition or Write Block dialog Quick Select or FILTER
@@ -1385,10 +1385,10 @@ impl OpenCADStudio {
                 .map(|(h, _)| h)
                 .collect()
         };
-        if self.block_definition.is_some() {
+        if self.block_dialogs.block_definition.is_some() {
             if take_selection {
                 let handles = selected();
-                if let Some(block_def) = self.block_definition.as_mut() {
+                if let Some(block_def) = self.block_dialogs.block_definition.as_mut() {
                     block_def.selected_handles = handles;
                     block_def.error_message = None;
                 }

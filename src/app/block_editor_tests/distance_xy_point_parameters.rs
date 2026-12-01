@@ -446,14 +446,14 @@ fn visibility_set_row_edits_the_existing_parameter_instead_of_refusing() {
     let i = app.active_tab;
     let _ = app.run_command_line("BPARAMETER VISIBILITY 0,0");
     assert!(
-        app.block_visibility.is_none(),
+        app.block_dialogs.block_visibility.is_none(),
         "placing the parameter does not open its dialog"
     );
     let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BPARAMETERSET Visibility Set");
     assert!(
-        app.block_visibility.is_some(),
+        app.block_dialogs.block_visibility.is_some(),
         "the row on a definition that already has the parameter opens its states dialog"
     );
     assert_eq!(app.tabs[i].scene.session.document, before, "nothing is re-authored");
@@ -472,7 +472,7 @@ fn visibility_set_row_edits_the_existing_parameter_instead_of_refusing() {
         "the refusal names the rule"
     );
     assert!(
-        app.block_visibility.is_none(),
+        app.block_dialogs.block_visibility.is_none(),
         "a refused placement opens nothing"
     );
     assert_eq!(app.tabs[i].scene.session.document, before);

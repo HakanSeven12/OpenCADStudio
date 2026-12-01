@@ -148,7 +148,7 @@ impl OpenCADStudio {
                 }
                 panel.hatch_pattern_picker_open = opening;
                 if opening {
-                    self.block_picker_dismissed = false;
+                    self.block_dialogs.block_picker_dismissed = false;
                     return iced::widget::operation::focus(iced::widget::Id::new(
                         "hatch-pattern-search",
                     ));
@@ -430,7 +430,7 @@ impl OpenCADStudio {
                     panel.close_popups();
                 }
                 panel.open_choice = if opening { Some((field, quick)) } else { None };
-                self.block_picker_dismissed = false;
+                self.block_dialogs.block_picker_dismissed = false;
                 Task::none()
             }
             PropMsg::ChoiceDismiss { field, quick } => {
@@ -443,7 +443,7 @@ impl OpenCADStudio {
                         tab.properties.open_choice = None;
                     }
                 }
-                self.block_picker_dismissed = true;
+                self.block_dialogs.block_picker_dismissed = true;
                 Task::none()
             }
             PropMsg::GeomInput { field, value } => {
@@ -484,7 +484,7 @@ impl OpenCADStudio {
                     panel.close_popups();
                     panel.open_block_picker = Some((key, quick));
                 }
-                self.block_picker_dismissed = false;
+                self.block_dialogs.block_picker_dismissed = false;
                 Task::none()
             }
             PropMsg::BlockPickerDismiss { key, quick } => {
@@ -497,7 +497,7 @@ impl OpenCADStudio {
                         tab.properties.open_block_picker = None;
                     }
                 }
-                self.block_picker_dismissed = true;
+                self.block_dialogs.block_picker_dismissed = true;
                 Task::none()
             }
             PropMsg::GroupToggle(key) => {
@@ -538,7 +538,7 @@ impl OpenCADStudio {
                 }
                 panel.edit_choice_open = opening.then_some(field);
                 if opening {
-                    self.block_picker_dismissed = false;
+                    self.block_dialogs.block_picker_dismissed = false;
                     return iced::widget::operation::focus(
                         crate::ui::properties::prop_geom_field_id(field),
                     );
@@ -679,7 +679,7 @@ impl OpenCADStudio {
                 }
                 panel.color_picker_open = opening;
                 if opening {
-                    self.block_picker_dismissed = false;
+                    self.block_dialogs.block_picker_dismissed = false;
                 }
                 Task::none()
             }
@@ -691,7 +691,7 @@ impl OpenCADStudio {
                 }
                 panel.bg_color_picker_open = opening;
                 if opening {
-                    self.block_picker_dismissed = false;
+                    self.block_dialogs.block_picker_dismissed = false;
                 }
                 Task::none()
             }
@@ -735,7 +735,7 @@ impl OpenCADStudio {
                 } else {
                     p.close_popups();
                     p.open_color_field = Some(field);
-                    self.block_picker_dismissed = false;
+                    self.block_dialogs.block_picker_dismissed = false;
                 }
                 Task::none()
             }

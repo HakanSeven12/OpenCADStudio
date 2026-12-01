@@ -27,7 +27,7 @@ impl OpenCADStudio {
                 .states
                 .get(current)
                 .map(|state| state.name.clone()),
-            mode: self.block_visibility_mode,
+            mode: self.block_dialogs.block_visibility_mode,
         })
     }
 
@@ -59,7 +59,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .is_some_and(|command| command.selection_options().is_some_and(|c| c.reveals_hidden_block_objects()));
             tab.scene
-                .set_block_visibility_reveal(editing && (self.block_visibility_mode || picking));
+                .set_block_visibility_reveal(editing && (self.block_dialogs.block_visibility_mode || picking));
         }
     }
 
@@ -90,7 +90,7 @@ impl OpenCADStudio {
                     .get(current)
                     .map(|state| state.name.clone())
                     .unwrap_or_default();
-                self.block_visibility = Some(State {
+                self.block_dialogs.block_visibility = Some(State {
                     target,
                     edited: original.clone(),
                     original,
@@ -132,12 +132,12 @@ impl OpenCADStudio {
             }
             Action::Mode(target) => {
                 if self.visibility_target_valid(target) {
-                    self.block_visibility_mode = !self.block_visibility_mode;
+                    self.block_dialogs.block_visibility_mode = !self.block_dialogs.block_visibility_mode;
                     self.sync_block_visibility_display();
                 }
             }
             Action::Apply => {
-                let Some(state) = self.block_visibility.as_ref() else {
+                let Some(state) = self.block_dialogs.block_visibility.as_ref() else {
                     return Task::none();
                 };
                 if !self.visibility_target_valid(state.target)
@@ -145,13 +145,13 @@ impl OpenCADStudio {
                     || visibility::parameter(&self.tabs[i].scene.session.document, state.target.definition)
                         != Some(&state.original)
                 {
-                    self.block_visibility.as_mut().unwrap().error = Some(
+                    self.block_dialogs.block_visibility.as_mut().unwrap().error = Some(
                         crate::t!("The block changed. Cancel and reopen Visibility States.")
                             .into_owned(),
                     );
                     return Task::none();
                 }
-                let state = self.block_visibility.take().unwrap();
+                let state = self.block_dialogs.block_visibility.take().unwrap();
                 if state.edited != state.original
                     || state.current != self.visibility_current(i, state.target.definition)
                 {
@@ -185,7 +185,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
             action => {
-                let Some(state) = self.block_visibility.as_mut() else {
+                let Some(state) = self.block_dialogs.block_visibility.as_mut() else {
                     return Task::none();
                 };
                 state.error = None;

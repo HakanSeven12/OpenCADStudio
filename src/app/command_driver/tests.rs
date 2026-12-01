@@ -2136,7 +2136,7 @@ mod block_definition_dialog_tests {
         let _ = app.run_command_line("BLOCK");
 
         let state = app
-            .block_definition
+            .block_dialogs.block_definition
             .as_ref()
             .expect("BLOCK opens the definition dialog");
         assert_eq!(
@@ -2156,7 +2156,7 @@ mod block_definition_dialog_tests {
         let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
 
         assert!(
-            app.block_definition.is_none(),
+            app.block_dialogs.block_definition.is_none(),
             "applying closes the dialog"
         );
         assert_eq!(app.active_modal, None);
@@ -2877,11 +2877,11 @@ mod block_redefinition_dialog_tests {
         let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
 
         assert_eq!(
-            app.block_definition.as_ref().and_then(|s| s.confirm_redefine.as_deref()),
+            app.block_dialogs.block_definition.as_ref().and_then(|s| s.confirm_redefine.as_deref()),
             Some("PANEL"),
             "the existing name asks for confirmation"
         );
-        assert!(app.block_definition.is_some(), "the dialog stays open");
+        assert!(app.block_dialogs.block_definition.is_some(), "the dialog stays open");
         assert!(
             app.tabs[i].scene.session.document.get_entity(old).is_some(),
             "the old definition is intact while the dialog waits"
@@ -2889,17 +2889,17 @@ mod block_redefinition_dialog_tests {
 
         let _ = app.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
         assert_eq!(
-            app.block_definition.as_ref().and_then(|s| s.confirm_redefine.as_deref()),
+            app.block_dialogs.block_definition.as_ref().and_then(|s| s.confirm_redefine.as_deref()),
             None,
             "declining clears the prompt"
         );
-        assert!(app.block_definition.is_some(), "declining keeps the dialog open");
+        assert!(app.block_dialogs.block_definition.is_some(), "declining keeps the dialog open");
         assert!(app.tabs[i].scene.session.document.get_entity(old).is_some());
 
         let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
         let _ = app.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(true)));
 
-        assert!(app.block_definition.is_none(), "confirming closes the dialog");
+        assert!(app.block_dialogs.block_definition.is_none(), "confirming closes the dialog");
         assert_eq!(app.active_modal, None);
         let doc = &app.tabs[i].scene.session.document;
         assert!(
@@ -3289,7 +3289,7 @@ mod annotative_block_end_to_end_tests {
         let _ = app.update(Message::BlockDef(BlockDefMsg::Annotative(true)));
         let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
 
-        assert!(app.block_definition.is_none(), "the dialog applied");
+        assert!(app.block_dialogs.block_definition.is_none(), "the dialog applied");
         assert!(
             crate::scene::annotative::block_is_annotative(
                 &app.tabs[i].scene.session.document,

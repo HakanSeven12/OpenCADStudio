@@ -281,7 +281,7 @@ mod block_base_point_tests {
                 Vector3::new(30.0, 5.0, 0.0),
             ))],
         );
-        app.block_definition = Some(
+        app.block_dialogs.block_definition = Some(
             crate::ui::window::block_definition::BlockDefinitionState::new(
                 vec!["DEF_BASE".to_string()],
                 Vec::new(),
@@ -290,7 +290,7 @@ mod block_base_point_tests {
             ),
         );
         assert_eq!(
-            app.block_definition
+            app.block_dialogs.block_definition
                 .as_ref()
                 .map(|s| s.base_point_y.as_str()),
             Some("0.0000"),
@@ -299,7 +299,7 @@ mod block_base_point_tests {
 
         let _ = app.update(Message::BlockDef(BlockDefMsg::NameSelect("DEF_BASE".to_string())));
 
-        let state = app.block_definition.as_ref().expect("the dialog is open");
+        let state = app.block_dialogs.block_definition.as_ref().expect("the dialog is open");
         assert_eq!(state.name, "DEF_BASE");
         assert_eq!(state.base_point_x, "10.0000");
         assert_eq!(state.base_point_y, "5.0000");

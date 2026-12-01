@@ -99,11 +99,11 @@ impl OpenCADStudio {
             Some(K::PointGroup) => format!(
                 "{} - {}",
                 crate::t!("Point Group Properties"),
-                self.point_tools.point_group.as_ref().map_or("", |s| s.name.as_str())
+                self.point_ui.point_tools.point_group.as_ref().map_or("", |s| s.name.as_str())
             ),
             Some(K::MTextDialog) => {
                 use crate::ui::window::mtext_dialogs::MTextDialog as D;
-                crate::t!(match self.mtext_dialog {
+                crate::t!(match self.mtext_ui.mtext_dialog {
                     Some(D::Paragraph(_)) => "Paragraph",
                     Some(D::Columns(_)) => "Column Settings",
                     Some(D::Mask(_)) => "Background Mask",
@@ -272,11 +272,11 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::BlockEditorSettings => {
                 crate::ui::window::block_editor_settings::view_window(
-                    self.block_editor_settings.as_ref()?,
+                    self.block_dialogs.block_editor_settings.as_ref()?,
                 )
             }
             super::super::ModalKind::BlockCycleOrder => {
-                crate::ui::window::block_cycle_order::view_window(self.block_cycle_order.as_ref()?)
+                crate::ui::window::block_cycle_order::view_window(self.block_dialogs.block_cycle_order.as_ref()?)
             }
             super::super::ModalKind::VisualStyles => {
                 let tab = &self.tabs[self.active_tab];
@@ -436,8 +436,8 @@ impl OpenCADStudio {
                         &self.crosshair_color_input,
                         self.snap_ui.snap_marker_color,
                         &self.snap_ui.snap_marker_color_input,
-                        self.command_text_color,
-                        &self.command_text_color_input,
+                        self.command_line_ui.command_text_color,
+                        &self.command_line_ui.command_text_color_input,
                         self.lineweight_display_scale,
                         self.tabs
                             .get(self.active_tab)
@@ -591,13 +591,13 @@ impl OpenCADStudio {
                 })
             }
             super::super::ModalKind::BlockDefinition => {
-                let state = self.block_definition.as_ref()?;
+                let state = self.block_dialogs.block_definition.as_ref()?;
                 sized_flow(ex, 600, 560, |flow| {
                     crate::ui::window::block_definition::view_window(state, flow)
                 })
             }
             super::super::ModalKind::BlockEditPicker => {
-                let state = self.block_edit_picker.as_ref()?;
+                let state = self.block_dialogs.block_edit_picker.as_ref()?;
                 sized_flow(ex, 540, 380, |flow| {
                     crate::ui::window::block_edit_picker::view(state, flow)
                 })
@@ -636,25 +636,25 @@ impl OpenCADStudio {
                 })
             }
             super::super::ModalKind::BlockLookup => {
-                let state = self.block_lookup.as_ref()?;
+                let state = self.block_dialogs.block_lookup.as_ref()?;
                 sized_flow(ex, 940, 600, |flow| {
                     crate::ui::window::block_lookup::view(state, flow)
                 })
             }
             super::super::ModalKind::BlockPropertiesTable => {
-                let state = self.block_properties_table.as_ref()?;
+                let state = self.block_dialogs.block_properties_table.as_ref()?;
                 sized_flow(ex, 940, 600, |flow| {
                     crate::ui::window::block_properties_table::view(state, flow)
                 })
             }
             super::super::ModalKind::BlockVisibility => {
-                let state = self.block_visibility.as_ref()?;
+                let state = self.block_dialogs.block_visibility.as_ref()?;
                 sized_flow(ex, 580, 470, |flow| {
                     crate::ui::window::block_visibility::view(state, flow)
                 })
             }
             super::super::ModalKind::BlockSaveAs => {
-                let state = self.block_save_as.as_ref()?;
+                let state = self.block_dialogs.block_save_as.as_ref()?;
                 sized_flow(ex, 430, 370, |flow| {
                     crate::ui::window::block_save_as::view(state, flow)
                 })
@@ -666,13 +666,13 @@ impl OpenCADStudio {
                 })
             }
             super::super::ModalKind::PointCloudAttach => {
-                let state = self.point_cloud_attach.as_ref()?;
+                let state = self.point_ui.point_cloud_attach.as_ref()?;
                 sized_flow(ex, 880, 560, |flow| {
                     crate::ui::window::pdf_dialogs::view_point_cloud_attach(state, flow)
                 })
             }
             super::super::ModalKind::PointCloudColorMap => {
-                let state = self.point_cloud_color_map.as_ref()?;
+                let state = self.point_ui.point_cloud_color_map.as_ref()?;
                 sized_flow(ex, 760, 560, |flow| {
                     crate::ui::window::pdf_dialogs::view_point_cloud_color_map(state, flow)
                 })
@@ -734,7 +734,7 @@ impl OpenCADStudio {
             super::super::ModalKind::MTextDialog => {
                 use crate::ui::window::mtext_dialogs::{self as w, MTextDialog as D};
                 use crate::ui::window::mtext_tool_dialogs as t;
-                match self.mtext_dialog.as_ref()? {
+                match self.mtext_ui.mtext_dialog.as_ref()? {
                     D::Paragraph(d) => sized_flow(ex, 640, 560, |flow| w::view_paragraph(d, flow)),
                     D::Columns(d) => sized_flow(ex, 520, 330, |flow| w::view_columns(d, flow)),
                     D::Mask(d) => sized_flow(ex, 440, 300, |flow| w::view_mask(d, flow)),
@@ -768,23 +768,23 @@ impl OpenCADStudio {
                 sized_flow(ex, 560, 560, |flow| crate::ui::window::surface_dialogs::view_crop(state, flow))
             }
             super::super::ModalKind::CorridorPoints => {
-                let state = self.point_tools.corridor.as_ref()?;
+                let state = self.point_ui.point_tools.corridor.as_ref()?;
                 sized_flow(ex, 660, 620, |flow| crate::ui::window::point_tools::view_corridor(state, flow))
             }
             super::super::ModalKind::PointBlocks => {
-                let state = self.point_tools.blocks.as_ref()?;
+                let state = self.point_ui.point_tools.blocks.as_ref()?;
                 sized_flow(ex, 520, 560, |flow| crate::ui::window::point_tools::view_blocks(state, flow))
             }
             super::super::ModalKind::BlockDuplicate => {
-                let number = self.point_tools.block_job.as_ref()?.pending.as_ref()?.0.number;
+                let number = self.point_ui.point_tools.block_job.as_ref()?.pending.as_ref()?.0.number;
                 sized_flow(ex, 420, 260, |flow| crate::ui::window::point_tools::view_block_duplicate(number, flow))
             }
             super::super::ModalKind::DuplicatePoint => {
-                let state = self.point_tools.duplicate.as_ref()?;
+                let state = self.point_ui.point_tools.duplicate.as_ref()?;
                 sized_flow(ex, 400, 380, |flow| crate::ui::window::point_tools::view_duplicate(state, flow))
             }
             super::super::ModalKind::PointGroup => {
-                let state = self.point_tools.point_group.as_ref()?;
+                let state = self.point_ui.point_tools.point_group.as_ref()?;
                 sized_flow(ex, 780, 560, |flow| crate::ui::window::point_group::view(state, flow))
             }
             super::super::ModalKind::SurfaceList => {
@@ -1914,15 +1914,15 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::PointStyle => sized_flow(ex, 360, 470, |flow| {
                 crate::ui::style::point_style::view_window(
-                    self.point_mode_buf.unwrap_or_else(|| {
+                    self.point_ui.point_mode_buf.unwrap_or_else(|| {
                         self.tabs[self.active_tab]
                             .scene
                             .session.document
                             .header
                             .point_display_mode
                     }),
-                    self.point_size_relative,
-                    &self.point_size_buf,
+                    self.point_ui.point_size_relative,
+                    &self.point_ui.point_size_buf,
                     flow,
                 )
             }),
@@ -2014,14 +2014,14 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             super::super::ModalKind::AutosaveRestore => {
                 let name = self
-                    .web_autosave_pending
+                    .web.web_autosave_pending
                     .first()
                     .map(|entry| entry.name.clone())
                     .unwrap_or_default();
-                let pending = self.web_autosave_pending.len();
+                let pending = self.web.web_autosave_pending.len();
                 // What the crashed session had open, when it remembered.
                 let session_drawings = self
-                    .web_session
+                    .web.web_session
                     .as_ref()
                     .map(|session| session.tabs.len())
                     .filter(|count| *count > 0);

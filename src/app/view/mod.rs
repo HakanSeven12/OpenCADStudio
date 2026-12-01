@@ -1150,9 +1150,9 @@ impl OpenCADStudio {
                 self.recent.recent_limit,
                 &self.recent.recent_limit_input,
                 self.recent.recent_view,
-                self.start_action_w.clone(),
-                self.start_section,
-                self.start_templates.as_deref(),
+                self.start_page.start_action_w.clone(),
+                self.start_page.start_section,
+                self.start_page.start_templates.as_deref(),
             );
             if crate::scene::pipeline::viewport_pipeline_initialized() {
                 stack![
@@ -2212,7 +2212,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                     .take(frame.len())
                                     .map(|(a, b)| [*a, *b]),
                             );
-                            if !self.block_editor_preferences.action_bars {
+                            if !self.block_dialogs.block_editor_preferences.action_bars {
                                 g.grips.push((action.display_location, false));
                                 g.labels.push((action.display_location, action.element.name.clone()));
                             } else if tab.selected_authoring!=Some(handle) {
@@ -2375,7 +2375,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     grip_color: self.model_space.grip_color,
                     grip_hot: self.model_space.grip_hot,
                     grip_hover: self.model_space.grip_hover,
-                    grip_dynamic: self.block_editor_preferences.dynamic_grip_color,
+                    grip_dynamic: self.block_dialogs.block_editor_preferences.dynamic_grip_color,
                 },
                 constraint_glyphs,
                 constraint_glyph_selected,
@@ -2386,7 +2386,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 authoring_points,
                 authoring_dimensions,
                 crate::ui::overlay::authoring::AuthoringVisualOptions::new(
-                    &self.block_editor_preferences,
+                    &self.block_dialogs.block_editor_preferences,
                     &tab.scene.session.document,
                     crosshair_background(tab, is_paper),
                 ),
@@ -3028,7 +3028,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
             let bar_bounds = tab.scene.active_model_tile_bounds(vw, vh);
             let bar_color = crate::ui::overlay::authoring::AuthoringVisualOptions::new(
-                &self.block_editor_preferences,
+                &self.block_dialogs.block_editor_preferences,
                 &tab.scene.session.document,
                 crosshair_background(tab, is_paper),
             )
@@ -3840,12 +3840,12 @@ bg={bg_ms:.1}ms n={view_count}"
         // the first press rebuilt the grip's state and lost its double click
         // (#3491).
         let mut center_area = mouse_area(center_stack);
-        if self.command_line_moving {
+        if self.command_line_ui.command_line_moving {
             center_area = center_area
                 .on_move(|v0| Message::CommandLine(CommandLineMsg::MoveMove(v0)))
                 .on_release(Message::CommandLine(CommandLineMsg::MoveRelease))
                 .interaction(iced::mouse::Interaction::Grabbing);
-        } else if self.command_history_resizing {
+        } else if self.command_line_ui.command_history_resizing {
             center_area = center_area
                 .on_move(|v0| Message::CommandHistory(CommandHistoryMsg::ResizeMove(v0)))
                 .on_release(Message::CommandHistory(CommandHistoryMsg::ResizeRelease))
@@ -4116,7 +4116,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let dropdown_layer: Element<'_, Message> = if self.block_gallery_open() {
             self.ribbon.place_dropdown(
                 crate::modules::insert::insert_block::GALLERY_ID,
-                crate::ui::window::block_palette::gallery(&self.block_palette),
+                crate::ui::window::block_palette::gallery(&self.block_dialogs.block_palette),
                 crate::ui::window::block_palette::GALLERY_W,
                 self.win_size.0,
             )

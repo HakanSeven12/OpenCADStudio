@@ -1405,7 +1405,7 @@ mod tests {
         app.open_mtext_editor(glam::DVec3::ZERO, None, "hello", 2.5, None);
         let _ = app.run_action("NEXTVIEWPORT");
         assert!(
-            matches!(app.mtext_dialog, Some(MTextDialog::Find(_))),
+            matches!(app.mtext_ui.mtext_dialog, Some(MTextDialog::Find(_))),
             "the Find and Replace dialog opens"
         );
         assert!(app.mtext_editor.is_some(), "the editor stays open");
@@ -1418,6 +1418,6 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.run_action("NEXTVIEWPORT");
-        assert!(app.mtext_dialog.is_none());
+        assert!(app.mtext_ui.mtext_dialog.is_none());
     }
 }

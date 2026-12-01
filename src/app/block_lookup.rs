@@ -249,7 +249,7 @@ impl OpenCADStudio {
             };
             index
         };
-        self.block_lookup = Some(State {
+        self.block_dialogs.block_lookup = Some(State {
             document: tab.id,
             definition,
             epoch: tab.scene.epochs.geometry_epoch,
@@ -266,7 +266,7 @@ impl OpenCADStudio {
     }
     pub(super) fn handle_block_lookup(&mut self, action: Action) -> Task<Message> {
         if !matches!(action, Action::Apply) {
-            if let Some(state) = self.block_lookup.as_mut() {
+            if let Some(state) = self.block_dialogs.block_lookup.as_mut() {
                 match action {
                     Action::DiscardClose => {
                         // Leaving this way is the same as pressing `Cancel`.
@@ -283,7 +283,7 @@ impl OpenCADStudio {
             }
             return Task::none();
         }
-        let Some(state) = self.block_lookup.as_ref() else {
+        let Some(state) = self.block_dialogs.block_lookup.as_ref() else {
             return Task::none();
         };
         let i = self.active_tab;
@@ -303,7 +303,7 @@ impl OpenCADStudio {
                         != Some(&d.original)
             });
         if stale {
-            self.block_lookup.as_mut().unwrap().error = Some(
+            self.block_dialogs.block_lookup.as_mut().unwrap().error = Some(
                 crate::t!("The block changed. Cancel and reopen the Lookup table.").into_owned(),
             );
             return Task::none();
@@ -322,7 +322,7 @@ impl OpenCADStudio {
                     .any(|column| !claimed.insert(column.node_id))
             })
         {
-            self.block_lookup.as_mut().unwrap().error = Some(
+            self.block_dialogs.block_lookup.as_mut().unwrap().error = Some(
                 crate::t!("A Lookup output cannot belong to multiple edited tables.").into_owned(),
             );
             return Task::none();
@@ -345,7 +345,7 @@ impl OpenCADStudio {
             }
         }
         if let Some(error) = refusal {
-            let state = self.block_lookup.as_mut().unwrap();
+            let state = self.block_dialogs.block_lookup.as_mut().unwrap();
             state.error = Some(error);
             // Refusing the table is not a reason to hold the operator inside
             // the dialog: offer the way out along with the diagnosis.
@@ -362,7 +362,7 @@ impl OpenCADStudio {
             self.finish_pending_history(i);
             self.refresh_properties();
         }
-        self.block_lookup = None;
+        self.block_dialogs.block_lookup = None;
         self.active_modal = None;
         Task::none()
     }

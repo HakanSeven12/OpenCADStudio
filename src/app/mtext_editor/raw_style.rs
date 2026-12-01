@@ -861,7 +861,7 @@ mod tests {
     #[test]
     fn a_whole_text_colour_without_an_object_colour_is_a_leading_control() {
         let mut app = app(r"a{\C1;b}\Pc");
-        app.command_mtext_input = true;
+        app.command_line_ui.command_mtext_input = true;
         app.mtext_apply_color(document::types::Color::Index(3));
         assert_eq!(raw(&app), r"\C3;a{\C1;b}\Pc");
         assert_eq!(ed(&app).color_aci, 3);

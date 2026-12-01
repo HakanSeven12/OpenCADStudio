@@ -585,7 +585,7 @@ impl OpenCADStudio {
             )
             || matches!(base, Some("ENTER" | "RETURN" | "SPACE"));
         if !consumed {
-            self.block_picker_dismissed = false;
+            self.block_dialogs.block_picker_dismissed = false;
             return None;
         }
         let panel = &self.tabs[self.active_tab].properties;
@@ -595,11 +595,11 @@ impl OpenCADStudio {
             // shortcut repeats the same keypress with the list already closed.
             // Dropping that repeat keeps the selection; any other key ends the
             // window without being swallowed.
-            if self.block_picker_dismissed && escape {
-                self.block_picker_dismissed = false;
+            if self.block_dialogs.block_picker_dismissed && escape {
+                self.block_dialogs.block_picker_dismissed = false;
                 return Some(Task::none());
             }
-            self.block_picker_dismissed = false;
+            self.block_dialogs.block_picker_dismissed = false;
             return None;
         }
         if escape {

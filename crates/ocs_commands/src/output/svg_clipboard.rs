@@ -1,6 +1,6 @@
 //! The selection as SVG for the system clipboard, so other programs paste
 //! it as editable paths: each object's outline as a stroked path in its
-//! colour, one drawing unit to one millimetre, Y pointing up as drawn.
+//! colour, its text as `<text>`, one drawing unit to one millimetre, Y pointing up as drawn.
 //!
 //! The coordinates are written in CSS pixels, SVG's own user unit, with the
 //! size in millimetres: drawing programs take the user unit as a pixel when
@@ -9,7 +9,9 @@
 
 use std::fmt::Write;
 
-pub use crate::sys::clipboard_svg::{strokes_extent, Stroke};
+pub use crate::sys::clipboard_svg::{strokes_extent, Label, Stroke};
+use crate::output::svg_export::{svg_font_family, xml_escape};
+use crate::sys::clipboard_svg::CAP_RATIO;
 use crate::scene::{Scene, WireModel};
 use document::Handle;
 
@@ -74,21 +76,51 @@ fn stroke(wire: &WireModel) -> Option<Stroke> {
         }
         pen_down = true;
     }
-    if runs.is_empty() {
+    // Text draws as glyphs, not wire points.
+    let labels: Vec<Label> = wire
+        .searchable_text
+        .iter()
+        .filter(|run| {
+            !run.text.is_empty()
+                && run.height > 0.0
+                && run.height.is_finite()
+                && run.origin[0].is_finite()
+                && run.origin[1].is_finite()
+        })
+        .map(|run| Label {
+            text: run.text.clone(),
+            origin: [run.origin[0], run.origin[1]],
+            height: f64::from(run.height),
+            width: f64::from(run.adv_width).max(0.0),
+            rotation: f64::from(run.rotation),
+            font: svg_font_family(&run.font)
+                .trim_end_matches("sans-serif")
+                .trim_end_matches(", ")
+                .to_owned(),
+            bold: run.bold,
+            rgb: paper_rgb(run.color),
+        })
+        .collect();
+    if runs.is_empty() && labels.is_empty() {
         return None;
     }
-    // Drawn light on the dark canvas, white reads as black on paper.
-    let [r, g, b, _] = wire.color;
+    Some(Stroke {
+        runs,
+        rgb: paper_rgb(wire.color),
+        labels,
+    })
+}
+
+/// `color` as drawn on paper: drawn light on the dark canvas, white reads
+/// as black there.
+fn paper_rgb([r, g, b, _]: [f32; 4]) -> [u8; 3] {
     let (r, g, b) = if r > 0.9 && g > 0.9 && b > 0.9 {
         (0.0, 0.0, 0.0)
     } else {
         (r, g, b)
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Some(Stroke {
-        runs,
-        rgb: [byte(r), byte(g), byte(b)],
-    })
+    [byte(r), byte(g), byte(b)]
 }
 
 pub fn strokes_svg(strokes: &[Stroke]) -> Option<String> {
@@ -107,12 +139,32 @@ pub fn strokes_svg(strokes: &[Stroke]) -> Option<String> {
                 );
             }
         }
-        let [r, g, b] = stroke.rgb;
-        let _ = writeln!(
-            body,
-            r##"<path d="{}" stroke="#{r:02x}{g:02x}{b:02x}"/>"##,
-            path.trim_end(),
-        );
+        if !path.is_empty() {
+            let [r, g, b] = stroke.rgb;
+            let _ = writeln!(
+                body,
+                r##"<path d="{}" stroke="#{r:02x}{g:02x}{b:02x}"/>"##,
+                path.trim_end(),
+            );
+        }
+        for label in &stroke.labels {
+            let [r, g, b] = label.rgb;
+            let (x, y) = (label.origin[0] * PX_PER_MM, -label.origin[1] * PX_PER_MM);
+            let family = if label.font.is_empty() {
+                "sans-serif".to_owned()
+            } else {
+                format!("{}, sans-serif", label.font)
+            };
+            let _ = writeln!(
+                body,
+                r##"<text x="{x}" y="{y}" font-size="{}" transform="rotate({} {x} {y})" font-family="{}"{} fill="#{r:02x}{g:02x}{b:02x}" stroke="none">{}</text>"##,
+                label.height / CAP_RATIO * PX_PER_MM,
+                -label.rotation.to_degrees(),
+                xml_escape(&family),
+                if label.bold { r#" font-weight="bold""# } else { "" },
+                xml_escape(&label.text),
+            );
+        }
     }
     if body.is_empty() {
         return None;

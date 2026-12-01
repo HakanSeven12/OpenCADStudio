@@ -814,7 +814,7 @@ impl ResourceStore {
                 .snapshots
                 .values()
                 .filter(|s| {
-                    session_id.map_or(true, |sid| s.session_id == sid)
+                    session_id.is_none_or(|sid| s.session_id == sid)
                         && s.hash.to_ascii_lowercase().starts_with(&needle)
                 })
                 .collect();

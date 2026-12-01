@@ -127,6 +127,8 @@ impl OpenCADStudio {
             Some(K::MatchPropSettings) => crate::tr!("matchprop-settings", "title"),
             Some(K::Spell) => crate::ui::window::spell_dialog::title(),
             Some(K::PdfImportFile) => crate::t!("Import PDF").into_owned(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(K::DocxDrop) => crate::tr!("docx-drop", "title"),
             Some(K::ImportFile) => crate::t!("Import File").into_owned(),
             Some(K::IfcPlan) => crate::tr!("ifc2plan", "title"),
             Some(K::DgnImport) => crate::t!("DGN Import").into_owned(),
@@ -864,6 +866,42 @@ impl OpenCADStudio {
                 let state = self.pdf_dialogs.pdf_import_file.as_ref()?;
                 sized_flow(ex, 960, 560, |flow| {
                     crate::ui::window::pdf_dialogs::view_import_file(state, flow)
+                })
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            super::super::ModalKind::DocxDrop => {
+                use crate::ui::messages::FileImportMsg;
+                let state = self.import_dialogs.docx_drop.as_ref()?;
+                let name = state.path.file_name()?.to_string_lossy().into_owned();
+                let can_import = crate::io::office::soffice().is_some();
+                sized_flow(ex, 540, 250, |flow| {
+                    let mut content = column![
+                        text(name.clone()).size(17),
+                        text(crate::tr!("docx-drop", "embed-detail")).size(14),
+                        text(crate::tr!("docx-drop", "import-detail")).size(14),
+                    ]
+                    .spacing(12);
+                    if !can_import {
+                        content = content.push(text(crate::tr!("docx-drop", "needs-office")).size(14));
+                    }
+                    let actions = row![
+                        dialog_button(t!("Cancel"), Message::CloseModal, button::secondary),
+                        button(text(crate::tr!("docx-drop", "import")).size(14))
+                            .style(button::secondary)
+                            .padding([7, 12])
+                            .on_press_maybe(can_import.then_some(Message::FileImport(FileImportMsg::DocxDropImport))),
+                        dialog_button(
+                            crate::tr!("docx-drop", "embed"),
+                            Message::FileImport(FileImportMsg::DocxDropEmbed),
+                            button::primary,
+                        ),
+                    ]
+                    .spacing(8);
+                    container(content.push(actions))
+                        .padding(20)
+                        .width(flow.width)
+                        .height(flow.height)
+                        .into()
                 })
             }
             super::super::ModalKind::ImportFile => {

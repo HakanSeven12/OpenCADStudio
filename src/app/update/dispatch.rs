@@ -725,7 +725,7 @@ impl OpenCADStudio {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 if ext == "docx" && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start) {
-                    return self.start_docx_import(path);
+                    return self.offer_docx_drop(path);
                 }
                 // A picture is attached as IMAGEATTACH attaches it.
                 if matches!(
@@ -1287,6 +1287,22 @@ impl OpenCADStudio {
             }
             Message::Pdf(PdfMsg::ImportPickResult(Err(_))) => Task::none(),
             #[cfg(not(target_arch = "wasm32"))]
+            Message::FileImport(FileImportMsg::DocxDropImport) => self.choose_docx_drop(false),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::FileImport(FileImportMsg::DocxDropEmbed) => self.choose_docx_drop(true),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::FileImport(FileImportMsg::DocxEmbedReady(id, generation, ticket, result)) => {
+                if self.import_dialogs.docx_drop_read == Some(ticket.id) {
+                    self.import_dialogs.docx_drop_read = None;
+                }
+                if self.import_target(id, generation) != Some(self.active_tab)
+                    || !self.window_read_current(ticket, crate::app::ModalKind::DocxDrop)
+                {
+                    return Task::none();
+                }
+                self.update(Message::FileImport(FileImportMsg::InsertObjectResult(result)))
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             Message::FileImport(FileImportMsg::DocxImportPicked(id, generation, path)) => {
                 if self.import_target(id, generation) == Some(self.active_tab) {
                     if let Some(path) = path {
@@ -1297,13 +1313,23 @@ impl OpenCADStudio {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Message::FileImport(FileImportMsg::DocxImportReady(id, generation, ticket, result)) => {
+                let from_drop = self.import_dialogs.docx_drop_read == Some(ticket.id);
+                if from_drop {
+                    self.import_dialogs.docx_drop_read = None;
+                }
                 if self.import_target(id, generation) != Some(self.active_tab)
                     || !self.window_read_current(ticket, crate::app::ModalKind::PdfImportFile)
                 {
                     return Task::none();
                 }
                 match result {
-                    Ok((path, bytes)) => self.update(Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes))))),
+                    Ok((path, bytes)) => {
+                        let task = self.update(Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes)))));
+                        if from_drop {
+                            self.import_dialogs.docx_drop_read = Some(self.import_window_read);
+                        }
+                        task
+                    }
                     Err(error) => {
                         self.command_line.push_error(&format!("DOCXIMPORT: {error}"));
                         Task::none()

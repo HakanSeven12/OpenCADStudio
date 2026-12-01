@@ -235,6 +235,8 @@ pub enum ModalKind {
     MatchPropSettings,
     Spell,
     PdfImportFile,
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxDrop,
     XrefAttach,
     WriteBlock,
     GeometricTolerance,
@@ -2179,6 +2181,17 @@ pub enum FileImportMsg {
     CenterlineLinetypeFilePicked(Option<(String, String)>),
     /// INSERTOBJ: the picture chosen in the Insert Object window.
     InsertObjectResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxDropImport,
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxDropEmbed,
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxEmbedReady(
+        u64,
+        u64,
+        crate::ui::window::import_dialogs::ReadTicket,
+        Result<crate::io::ole_embed::EmbeddedImage, String>,
+    ),
     #[cfg(not(target_arch = "wasm32"))]
     DocxImportPicked(u64, u64, Option<std::path::PathBuf>),
     #[cfg(not(target_arch = "wasm32"))]

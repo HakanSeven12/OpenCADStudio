@@ -26,17 +26,6 @@ fn parse_handles(text: &str) -> Vec<Handle> {
         .collect()
 }
 
-/// HYPERLINKOPTIONS: show the hyperlink cursor, tooltip and shortcut menu.
-static OPTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-pub(crate) fn hyperlink_options() -> bool {
-    OPTIONS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub(crate) fn set_hyperlink_options(on: bool) {
-    OPTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
 impl OpenCADStudio {
     pub(super) fn dispatch_hyperlink(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
@@ -151,10 +140,10 @@ impl OpenCADStudio {
             }
             "HYPERLINKOPTIONS" if rest.is_empty() => Some(self.start_hyperlink_command(
                 i,
-                Box::new(HyperlinkOptionsCommand::new(hyperlink_options())),
+                Box::new(HyperlinkOptionsCommand::new(self.prefs.hyperlink_options)),
             )),
             "HYPERLINKOPTIONS" | "_HYPERLINKOPTIONSSET" => {
-                let mut command = HyperlinkOptionsCommand::new(hyperlink_options());
+                let mut command = HyperlinkOptionsCommand::new(self.prefs.hyperlink_options);
                 let value = if verb.eq_ignore_ascii_case("_HYPERLINKOPTIONSSET") {
                     Some(rest == "1")
                 } else {
@@ -165,8 +154,8 @@ impl OpenCADStudio {
                 };
                 match value {
                     Some(on) => {
-                        if on != hyperlink_options() {
-                            set_hyperlink_options(on);
+                        if on != self.prefs.hyperlink_options {
+                            self.prefs.hyperlink_options = on;
                             self.save_config();
                         }
                     }

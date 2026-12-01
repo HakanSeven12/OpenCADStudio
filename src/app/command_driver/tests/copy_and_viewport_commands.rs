@@ -523,8 +523,8 @@ mod copy_and_viewport_commands {
     /// once, not at the next click.
     #[test]
     fn ungroup_clears_the_group_box_and_grip() {
-        crate::app::commands::set_group_display_mode(2);
         let mut app = new_app();
+        app.prefs.group_display_mode = 2;
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let _ = app.run_command_line("LINE 0,0 10,0");

@@ -151,15 +151,11 @@ impl OpenCADStudio {
             ),
             field_display: crate::entities::field::display(),
             annotation_scale_prompt: crate::app::commands::annotation_scale_prompt(),
-            hyperlink_options: crate::app::commands::hyperlink_options(),
             xref_fade: self.fades.xref,
             layer_lock_fade: self.fades.layer_lock,
             file_dia: crate::sys::file_dia(),
             ole_hide: crate::entities::ole2frame::hide_mode(),
-            ole_quality: crate::app::commands::ole_quality(),
-            mtext_toolbar: crate::app::commands::mtext_toolbar(),
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
-            group_display_mode: crate::app::commands::group_display_mode(),
             selection_anno_display: self.selection_anno_display,
             anno_monitor: self.anno_monitor,
             log_file_mode: crate::app::commands::log_file_mode(),
@@ -358,17 +354,16 @@ impl OpenCADStudio {
         }
         crate::entities::field::set_display(s.field_display);
         crate::app::commands::set_annotation_scale_prompt(s.annotation_scale_prompt);
-        crate::app::commands::set_hyperlink_options(s.hyperlink_options);
         self.fades.xref = s.xref_fade.clamp(-90, 90);
         self.fades.layer_lock = s.layer_lock_fade.clamp(-90, 90);
         self.sync_fades();
         self.ribbon.xref_fade = self.fades.xref;
         crate::sys::set_file_dia(s.file_dia);
         crate::entities::ole2frame::set_hide_mode(s.ole_hide);
-        crate::app::commands::set_ole_quality(s.ole_quality);
-        crate::app::commands::set_mtext_toolbar(s.mtext_toolbar);
+        self.prefs.ole_quality = s.ole_quality.clamp(0, 3);
+        self.prefs.mtext_toolbar = s.mtext_toolbar.clamp(0, 2);
         crate::app::mtext_editor::prefs::set_prefs(s.mtext_editor.clone());
-        crate::app::commands::set_group_display_mode(s.group_display_mode);
+        self.prefs.group_display_mode = s.group_display_mode.clamp(0, 2);
         self.set_selection_anno_display(s.selection_anno_display);
         self.set_anno_monitor(s.anno_monitor);
         // The log's folder and mode are process-wide, and every test that builds

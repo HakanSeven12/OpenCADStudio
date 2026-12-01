@@ -110,18 +110,6 @@ impl OpenCADStudio {
     }
 }
 
-/// OLEQUALITY: the plot quality new OLE objects take (0 monochrome, 1 low
-/// graphics, 2 high graphics, 3 automatic). A profile setting.
-static OLE_QUALITY: std::sync::atomic::AtomicI16 = std::sync::atomic::AtomicI16::new(3);
-
-pub(crate) fn ole_quality() -> i16 {
-    OLE_QUALITY.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub(crate) fn set_ole_quality(value: i16) {
-    OLE_QUALITY.store(value.clamp(0, 3), std::sync::atomic::Ordering::Relaxed);
-}
-
 /// An integer OLE variable: its range and the message a value outside it
 /// gets (the prompt then asks again).
 fn integer_range(name: &str) -> Option<(i16, i16, &'static str)> {
@@ -187,7 +175,7 @@ impl OpenCADStudio {
         let document = &self.tabs[i].scene.session.document;
         match name {
             "OLEHIDE" => ole2frame::hide_mode().to_string(),
-            "OLEQUALITY" => ole_quality().to_string(),
+            "OLEQUALITY" => self.prefs.ole_quality.to_string(),
             "OLESTARTUP" => i16::from(document.header.ole_startup).to_string(),
             "OLEFRAME" => ole2frame::frame_mode(document).to_string(),
             _ => format!("{:.4}", ms_ole_scale(document)),
@@ -252,8 +240,8 @@ impl OpenCADStudio {
                 }
             }
             "OLEQUALITY" => {
-                if v != ole_quality() {
-                    set_ole_quality(v);
+                if v != self.prefs.ole_quality {
+                    self.prefs.ole_quality = v.clamp(0, 3);
                     self.save_config();
                 }
             }

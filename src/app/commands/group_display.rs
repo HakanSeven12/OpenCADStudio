@@ -3,17 +3,6 @@
 //! extents, 2 that grip and a box round the extents.
 
 use crate::app::OpenCADStudio;
-use std::sync::atomic::{AtomicI16, Ordering};
-
-static MODE: AtomicI16 = AtomicI16::new(2);
-
-pub(crate) fn group_display_mode() -> i16 {
-    MODE.load(Ordering::Relaxed)
-}
-
-pub(crate) fn set_group_display_mode(mode: i16) {
-    MODE.store(mode.clamp(0, 2), Ordering::Relaxed);
-}
 
 impl OpenCADStudio {
     /// `GROUPDISPLAYMODE [value]`: a value outside 0–2 is refused and
@@ -24,7 +13,7 @@ impl OpenCADStudio {
             app.command_line
                 .push_output(&crate::ui::command_line::value_prompt(
                     "GROUPDISPLAYMODE",
-                    &group_display_mode(),
+                    &app.prefs.group_display_mode,
                 ));
             app.pending_setvar = Some("GROUPDISPLAYMODE".to_string());
         };
@@ -34,8 +23,8 @@ impl OpenCADStudio {
         };
         match value.parse::<i16>() {
             Ok(mode @ 0..=2) => {
-                if mode != group_display_mode() {
-                    set_group_display_mode(mode);
+                if mode != self.prefs.group_display_mode {
+                    self.prefs.group_display_mode = mode;
                     self.save_config();
                 }
             }

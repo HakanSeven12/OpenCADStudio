@@ -3702,6 +3702,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 frame,
                                 canvas,
                                 self.mtext_toolbar_shown(),
+                                self.prefs.mtext_toolbar == 1,
                                 command_line_inset,
                             ));
                     } else {

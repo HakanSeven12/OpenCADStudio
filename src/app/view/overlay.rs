@@ -896,12 +896,13 @@ fn with_editor_menus<'a>(
     cell: super::super::table_cell_edit::CellCanvas,
     angle: f32,
     bottom_inset: f32,
+    toolbar_setting_on: bool,
     surface: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let (sin, cos) = angle.sin_cos();
     let place = |u: f32, v: f32| cell.project(u * cos - v * sin, u * sin + v * cos);
     let tag = mtext_menu::context::smart_tag(ed, place);
-    let menu = mtext_menu::context::context_menu(ed);
+    let menu = mtext_menu::context::context_menu(ed, toolbar_setting_on);
     if tag.is_none() && menu.is_none() {
         return surface;
     }
@@ -928,6 +929,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
     cell: super::super::table_cell_edit::CellCanvas,
     size: (f32, f32),
     show_toolbar: bool,
+    toolbar_setting_on: bool,
     bottom_inset: f32,
 ) -> Element<'a, Message> {
     let angle = editor_angle(ed);
@@ -972,7 +974,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
         iced::widget::canvas(prog).width(size.0).height(size.1),
         |v0| Message::CommandLine(CommandLineMsg::AppendChar(v0)),
     );
-    let surface = with_editor_menus(ed, cell, angle, bottom_inset, surface);
+    let surface = with_editor_menus(ed, cell, angle, bottom_inset, toolbar_setting_on, surface);
     // Keep the commonly edited fields visible together on a normal viewport.
     // The first row still scrolls horizontally when the viewport is narrow.
     let toolbar_width = size.0.min(1000.0).max(1.0);

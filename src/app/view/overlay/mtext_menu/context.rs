@@ -96,6 +96,7 @@ fn separator() -> Element<'static, Message> {
 /// The right-click menu, when open.
 pub(in crate::app::view::overlay) fn context_menu(
     ed: &MTextEditorState,
+    toolbar: bool,
 ) -> Option<(iced::Point, Element<'static, Message>)> {
     let menu = ed.context_menu.as_ref()?;
     let p = crate::app::mtext_prefs::prefs();
@@ -239,7 +240,6 @@ pub(in crate::app::view::overlay) fn context_menu(
     })
     .push(line("", m!("background-mask"), "", Some("_MTED MASK"), false))
     .separator();
-    let toolbar = crate::app::commands::mtext_toolbar() == 1;
     panel = group(panel, open, true, m!("editor-settings"), G::Settings, || {
         vec![
             line(check(p.wysiwyg), m!("wysiwyg"), "", Some("_MTED WYSIWYG"), true),

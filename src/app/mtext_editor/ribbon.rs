@@ -66,7 +66,7 @@ impl OpenCADStudio {
         if p.wysiwyg {
             lit.push("_MTED WYSIWYG");
         }
-        if crate::app::commands::mtext_toolbar() == 1 {
+        if self.prefs.mtext_toolbar == 1 {
             lit.push("_MTED TOOLBAR");
         }
         if p.show_background {
@@ -321,8 +321,8 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
             "TOOLBAR" => {
-                let on = crate::app::commands::mtext_toolbar() != 1;
-                crate::app::commands::set_mtext_toolbar(if on { 1 } else { 2 });
+                let on = self.prefs.mtext_toolbar != 1;
+                self.prefs.mtext_toolbar = if on { 1 } else { 2 };
                 self.save_config();
                 return Some(Task::none());
             }

@@ -4026,7 +4026,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             // A group picked whole shows one grip at the centre of its
             // extents (GROUPDISPLAYMODE 1, 2) in place of its members' own,
             // and a box round them (2) 2.5 % of their size out on each side.
-            let group_mode = crate::app::commands::group_display_mode();
+            let group_mode = self.prefs.group_display_mode;
             let whole_groups = if group_mode == 0 {
                 Vec::new()
             } else {
@@ -4976,7 +4976,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             if let Some(document::EntityType::Ole2Frame(ole)) =
                 self.tabs[i].scene.session.document.get_entity_mut(handle)
             {
-                ole.lock_aspect = super::commands::ole_quality().min(2) as u8;
+                ole.lock_aspect = self.prefs.ole_quality.min(2) as u8;
                 let (_, w, h) = crate::entities::ole2frame::frame_box(ole);
                 self.tabs[i].ole_frames.insert(
                     handle.value(),

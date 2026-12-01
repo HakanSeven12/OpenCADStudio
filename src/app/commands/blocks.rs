@@ -519,6 +519,8 @@ impl OpenCADStudio {
                 );
                 self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
                 self.refresh_block_definition_preview();
+                // The Name field takes the keyboard when the dialog opens (232).
+                return Some(crate::ui::window::block_definition::focus_name());
             }
 
             cmd if cmd.starts_with("BLOCK_POINT_PICKED ") => {
@@ -2430,6 +2432,16 @@ mod tests {
         assert_eq!(state.base_point_x, "2.50");
         assert_eq!(state.base_point_y, "7.13");
         assert_eq!(state.base_point_z, "0.00");
+    }
+
+    // BLOCK opens its dialog with keyboard focus on the Name field: the command
+    // hands back a focus task instead of nothing (232).
+    #[test]
+    fn block_dialog_asks_for_keyboard_focus_on_the_name_field() {
+        let mut app = fresh_app();
+        let task = app.dispatch_command("BLOCK");
+        assert!(app.block_dialogs.block_definition.is_some());
+        assert!(task.units() > 0, "a focus task runs when the dialog opens");
     }
 
     // The Block dialog prints its base point the same way the drawing does, and

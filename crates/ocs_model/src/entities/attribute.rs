@@ -33,6 +33,8 @@ struct AttrTextInputs<'a> {
     width_factor: f64,
     oblique_angle: f64,
     text_style: &'a str,
+    /// The layer whose colour a `\C256;` (ByLayer) run takes.
+    layer: &'a str,
     text_generation_flags: i16,
     horizontal_alignment: AHA,
     vertical_alignment: AVA,
@@ -276,7 +278,7 @@ fn build_attr_layout(
             is_vertical: false,
         };
         let layout = layout_mtext(&MTextRenderOpts {
-            layer_color: None,
+            layer_color: crate::entities::text_support::layer_inline_color(input.layer, document),
             // Not an MTEXT: text in a fixed box, never columnar.
             columns: Default::default(),
             value: &display_value,
@@ -395,6 +397,7 @@ fn build_attr_layout(
             strokes,
             origin,
             color: None,
+            by_layer: false,
             fill_tris,
             // An attribute out of the XY plane (a block aimed in 3D) lies in
             // its own object coordinate plane.
@@ -447,6 +450,7 @@ impl RenderConvertible for AttributeDefinition {
                 width_factor: self.width_factor,
                 oblique_angle: self.oblique_angle,
                 text_style: &self.text_style,
+                layer: &self.common.layer,
                 text_generation_flags: self.text_generation_flags,
                 horizontal_alignment: self.horizontal_alignment,
                 vertical_alignment: self.vertical_alignment,
@@ -1079,6 +1083,7 @@ fn attr_inputs(a: &AttributeEntity) -> AttrTextInputs<'_> {
         width_factor: a.width_factor,
         oblique_angle: a.oblique_angle,
         text_style: &a.text_style,
+        layer: &a.common.layer,
         text_generation_flags: a.text_generation_flags,
         horizontal_alignment: a.horizontal_alignment,
         vertical_alignment: a.vertical_alignment,
@@ -1118,6 +1123,7 @@ impl RenderConvertible for AttributeEntity {
                 width_factor: self.width_factor,
                 oblique_angle: self.oblique_angle,
                 text_style: &self.text_style,
+                layer: &self.common.layer,
                 text_generation_flags: self.text_generation_flags,
                 horizontal_alignment: self.horizontal_alignment,
                 vertical_alignment: self.vertical_alignment,
@@ -1687,5 +1693,47 @@ mod wrapping_tests {
             .find(|p| p.field == "att_h")
             .expect("att_h row");
         assert!(matches!(row.value, PropValue::EditText(_)));
+    }
+}
+
+#[cfg(test)]
+mod inline_bylayer_tests {
+    use super::*;
+    use crate::entities::text_support::{resolve_inline_color, InlineColor};
+
+    #[test]
+    fn inline_bylayer_run_of_a_multiline_attribute_takes_the_layer_colour() {
+        // A cyan multi-line attribute on a red layer whose value is `\C256;`
+        // (ByLayer): that run is drawn in the layer's red.
+        let mut document = document::Document::new();
+        let mut layer = document::tables::Layer::new("ROJO");
+        layer.color = document::types::Color::Index(1);
+        document.layers.add(layer).unwrap();
+        let mut attribute = AttributeEntity::new("NOTA".into(), r"{\C256;BYLAYER} TEXT".into());
+        attribute.height = 2.5;
+        attribute.mtext_flag = MTextFlag::MultiLine;
+        attribute.is_multiline = true;
+        attribute.common.layer = "ROJO".to_string();
+        attribute.common.color = document::types::Color::Index(4);
+
+        let RenderObject::Text(strokes) = attribute.to_render(&document).expect("text").object
+        else {
+            panic!("an attribute renders as text")
+        };
+        let red = resolve_inline_color(&InlineColor::Aci(1), None);
+        let runs: Vec<_> = strokes
+            .iter()
+            .filter_map(|s| s.run.as_ref().map(|r| (r.text.clone(), s.color)))
+            .collect();
+        assert!(
+            runs.iter()
+                .any(|(text, c)| text.contains("BYLAYER") && *c == red),
+            "the `\\C256;` run is not in the layer's red: {runs:?}"
+        );
+        assert!(
+            runs.iter()
+                .any(|(text, c)| text.contains("TEXT") && c.is_none()),
+            "the rest keeps the attribute's colour: {runs:?}"
+        );
     }
 }

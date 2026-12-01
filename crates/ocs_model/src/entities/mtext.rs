@@ -115,24 +115,6 @@ pub fn glyph_boxes(t: &MText, document: &document::Document) -> Vec<GlyphBox> {
     layout_of(t, document, true).glyph_boxes
 }
 
-/// The colour of the MTEXT's layer, for its `\C256;` (ByLayer) runs.
-fn layer_inline_color(
-    t: &MText,
-    document: &document::Document,
-) -> Option<crate::entities::text_support::InlineColor> {
-    use crate::entities::text_support::InlineColor;
-    let layer = document.layers.get(&t.common.layer)?;
-    match layer.color {
-        document::types::Color::Index(index) => Some(InlineColor::Aci(index)),
-        document::types::Color::Rgb { r, g, b } => Some(InlineColor::True([
-            r as f32 / 255.0,
-            g as f32 / 255.0,
-            b as f32 / 255.0,
-        ])),
-        _ => None,
-    }
-}
-
 /// The MTEXT laid out as it is drawn: its sub-lines, their widths and the
 /// first baseline, in the entity's own (pre-rotation) frame.
 pub fn layout_of(
@@ -170,7 +152,7 @@ pub fn layout_of(
     // events (open, save, plot, regen, UPDATEFIELD), never on a redraw.
     let display = display_text(t, document);
     layout_mtext(&MTextRenderOpts {
-        layer_color: layer_inline_color(t, document),
+        layer_color: crate::entities::text_support::layer_inline_color(&t.common.layer, document),
         value: &display,
         insertion: [
             t.insertion_point.x,
@@ -229,7 +211,7 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
     // events (open, save, plot, regen, UPDATEFIELD), never on a redraw.
     let display = display_text(t, document);
     let layout = layout_mtext(&MTextRenderOpts {
-        layer_color: layer_inline_color(t, document),
+        layer_color: crate::entities::text_support::layer_inline_color(&t.common.layer, document),
         value: &display,
         insertion: [
             t.insertion_point.x,

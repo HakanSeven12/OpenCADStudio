@@ -68,6 +68,8 @@ mod draw_guard_key_tests;
 #[cfg(test)]
 mod dwg_edit_after_open_tests;
 #[cfg(test)]
+mod inline_bylayer_text_tests;
+#[cfg(test)]
 mod layer_visibility_block_cache_tests;
 #[cfg(test)]
 mod layout_plot_settings_cache_tests;

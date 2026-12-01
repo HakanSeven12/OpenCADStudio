@@ -1678,6 +1678,21 @@ fn inline_aci(state: &RunState) -> Option<u8> {
     }
 }
 
+/// The colour of layer `layer`, for an entity's `\C256;` (ByLayer) runs.
+/// `None` when the layer is missing or has no colour of its own.
+pub fn layer_inline_color(layer: &str, document: &Document) -> Option<InlineColor> {
+    let layer = document.layers.get(layer)?;
+    match layer.color {
+        document::types::Color::Index(index) => Some(InlineColor::Aci(index)),
+        document::types::Color::Rgb { r, g, b } => Some(InlineColor::True([
+            r as f32 / 255.0,
+            g as f32 / 255.0,
+            b as f32 / 255.0,
+        ])),
+        _ => None,
+    }
+}
+
 /// `layer` is the entity's layer colour, which `\C256;` asks for; without it
 /// such a run keeps the entity colour.
 pub fn resolve_inline_color(c: &InlineColor, layer: Option<&InlineColor>) -> Option<[f32; 3]> {
@@ -2767,6 +2782,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                             .color
                             .as_ref()
                             .and_then(|c| resolve_inline_color(c, opts.layer_color.as_ref()));
+                        let by_layer = matches!(atom.state.color, Some(InlineColor::ByLayer));
                         let cell = run_h * 1.4;
                         // Word wrap, vertically: a word that would overrun the
                         // column limit moves WHOLE to the next column (the
@@ -2805,6 +2821,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                                 strokes,
                                 origin,
                                 color,
+                                by_layer,
                                 fill_tris,
                                 plane: None,
                                 run: Some(GlyphRun {
@@ -2871,6 +2888,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                         .color
                         .as_ref()
                         .and_then(|c| resolve_inline_color(c, opts.layer_color.as_ref()));
+                    let by_layer = matches!(atom.state.color, Some(InlineColor::ByLayer));
 
                     let lx = cursor_x;
                     let ly = valign_dy;
@@ -2902,6 +2920,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                             strokes,
                             origin: [origin[0] + dx as f64, origin[1] + dy as f64],
                             color,
+                            by_layer,
                             fill_tris,
                             plane: None,
                             run: Some(GlyphRun {
@@ -2943,6 +2962,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                                     strokes: deco[glyph_n..].to_vec(),
                                     origin: [origin[0] + dx as f64, origin[1] + dy as f64],
                                     color,
+                                    by_layer,
                                     fill_tris: vec![],
                                     plane: None,
                                     run: None,
@@ -3076,6 +3096,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                         .color
                         .as_ref()
                         .and_then(|c| resolve_inline_color(c, opts.layer_color.as_ref()));
+                    let by_layer = matches!(atom.state.color, Some(InlineColor::ByLayer));
                     // `\A` moves the text around a stack, not the stack: the
                     // stack is measured whole, so as the line's tallest part
                     // it stays on the baseline.
@@ -3127,6 +3148,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                             strokes,
                             origin,
                             color,
+                            by_layer,
                             fill_tris,
                             plane: None,
                             run: Some(GlyphRun {
@@ -3211,6 +3233,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                                 ins_y + (line_base_y + start[1]) as f64,
                             ],
                             color,
+                            by_layer,
                             fill_tris: Vec::new(),
                             plane: None,
                             run: None,
@@ -3313,6 +3336,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                             .color
                             .as_ref()
                             .and_then(|c| resolve_inline_color(c, opts.layer_color.as_ref()));
+                        let by_layer = matches!(atom.state.color, Some(InlineColor::ByLayer));
                         let lx = cursor_x;
                         let ly = valign_dy;
                         let origin: [f64; 2] = [
@@ -3335,6 +3359,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                                 strokes: deco,
                                 origin,
                                 color,
+                                by_layer,
                                 fill_tris: vec![],
                                 plane: None,
                                 run: None,

@@ -172,6 +172,7 @@ fn raster_image_to_render(image: &RasterImage, document: &document::Document) ->
         strokes: boundary,
         origin: ins,
         color: None,
+        by_layer: false,
         fill_tris: vec![],
         plane: None,
         run: None,
@@ -211,6 +212,7 @@ fn raster_image_to_render(image: &RasterImage, document: &document::Document) ->
             strokes,
             origin,
             color: None,
+            by_layer: false,
             fill_tris,
             plane: None,
             run: Some(GlyphRun {

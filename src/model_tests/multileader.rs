@@ -897,3 +897,183 @@ fn leader_type_none_draws_no_arrowhead_or_landing() {
     );
     assert!(!hidden_pts.iter().any(on_landing), "no landing");
 }
+
+mod inline_bylayer_tests {
+    use super::*;
+    use crate::entities::text_support::{resolve_inline_color, InlineColor};
+    use crate::scene::convert::multileader_tess::MultiLeaderTess;
+
+    /// A cyan-text MLEADER on a red layer whose content is `\C256;` (ByLayer).
+    fn leader_on_a_red_layer() -> (document::Document, MultiLeader) {
+        let mut document = document::Document::new();
+        let mut layer = document::tables::Layer::new("ROJO");
+        layer.color = document::types::Color::Index(1);
+        document.layers.add(layer).unwrap();
+        let mut ml = MultiLeader::default();
+        ml.content_type = LeaderContentType::MText;
+        ml.context.text_string = r"{\C256;BYLAYER} TEXT".to_string();
+        ml.context.text_height = 2.5;
+        ml.path_type = MultiLeaderPathType::StraightLineSegments;
+        ml.common.layer = "ROJO".to_string();
+        ml.text_color = document::types::Color::Index(4);
+        ml.context.text_color = document::types::Color::Index(4);
+        (document, ml)
+    }
+
+    #[test]
+    fn inline_bylayer_run_takes_the_layer_colour_on_screen() {
+        let (document, ml) = leader_on_a_red_layer();
+        let cyan = [0.0, 1.0, 1.0, 1.0];
+        let wires = ml.tessellate(
+            &document,
+            document::Handle::default(),
+            false,
+            cyan,
+            1.0,
+            1.0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            [0.0, 0.0, 0.0, 1.0],
+            1.0,
+            Default::default(),
+        );
+        let red = resolve_inline_color(&InlineColor::Aci(1), None).expect("red");
+        let runs: Vec<_> = wires
+            .iter()
+            .flat_map(|w| w.searchable_text.iter())
+            .map(|r| (r.text.clone(), r.color))
+            .collect();
+        assert!(
+            runs.iter()
+                .any(|(text, c)| text.contains("BYLAYER") && [c[0], c[1], c[2]] == red),
+            "the `\\C256;` run is not in the layer's red: {runs:?}"
+        );
+        assert!(
+            runs.iter()
+                .any(|(text, c)| text.contains("TEXT") && *c == cyan),
+            "the rest keeps the leader's text colour: {runs:?}"
+        );
+    }
+
+    #[test]
+    fn underline_of_a_coloured_run_takes_the_run_colour_on_screen() {
+        // The underline of a `\C256;` run is in the layer's red, as its
+        // glyphs are, not in the leader's cyan text colour.
+        let (document, mut ml) = leader_on_a_red_layer();
+        ml.context.text_string = r"{\C256;\LBYLAYER\l} TEXT".to_string();
+        let cyan = [0.0, 1.0, 1.0, 1.0];
+        let wires = ml.tessellate(
+            &document,
+            document::Handle::default(),
+            false,
+            cyan,
+            1.0,
+            1.0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            [0.0, 0.0, 0.0, 1.0],
+            1.0,
+            Default::default(),
+        );
+        let red = resolve_inline_color(&InlineColor::Aci(1), None).expect("red");
+        let strokes: Vec<_> = wires
+            .iter()
+            .filter(|w| !w.points.is_empty())
+            .map(|w| (w.color, w.points.len()))
+            .collect();
+        assert!(
+            strokes.iter().any(|(c, _)| [c[0], c[1], c[2]] == red),
+            "no stroke wire in the layer's red: {strokes:?}"
+        );
+    }
+}
+
+mod colour_seven_on_paper_tests {
+    use super::*;
+    use crate::scene::convert::multileader_tess::MultiLeaderTess;
+
+    const PAPER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+    const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
+
+    /// A yellow-text MLEADER drawn on white paper.
+    fn on_paper(text: &str, text_color: document::types::Color) -> Vec<WireModel> {
+        let mut ml = MultiLeader::default();
+        ml.content_type = LeaderContentType::MText;
+        ml.context.text_string = text.to_string();
+        ml.context.text_height = 2.5;
+        ml.path_type = MultiLeaderPathType::StraightLineSegments;
+        ml.text_color = text_color;
+        ml.context.text_color = text_color;
+        ml.tessellate(
+            &document::Document::new(),
+            document::Handle::default(),
+            false,
+            [1.0, 1.0, 0.0, 1.0],
+            1.0,
+            1.0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            PAPER,
+            1.0,
+            Default::default(),
+        )
+    }
+
+    fn runs(wires: &[WireModel]) -> Vec<(String, [f32; 3])> {
+        wires
+            .iter()
+            .flat_map(|w| w.searchable_text.iter())
+            .map(|r| (r.text.clone(), [r.color[0], r.color[1], r.color[2]]))
+            .collect()
+    }
+
+    #[test]
+    fn an_inline_colour_seven_run_is_black_on_paper() {
+        // `\C7;` is white on a dark screen and black on white paper, as a
+        // plain MTEXT draws it.
+        let wires = on_paper(r"{\C7;SEVEN} YELLOW", document::types::Color::Index(2));
+        let runs = runs(&wires);
+        assert!(
+            runs.iter().any(|(t, c)| t.contains("SEVEN") && *c == BLACK),
+            "the `\\C7;` run is not black on white paper: {runs:?}"
+        );
+        assert!(
+            runs.iter()
+                .any(|(t, c)| t.contains("YELLOW") && *c == [1.0, 1.0, 0.0]),
+            "the rest keeps the leader's yellow text colour: {runs:?}"
+        );
+    }
+
+    #[test]
+    fn the_underline_of_a_colour_seven_run_is_black_on_paper() {
+        let wires = on_paper(r"{\C7;\LSEVEN\l} YELLOW", document::types::Color::Index(2));
+        let strokes: Vec<_> = wires
+            .iter()
+            .filter(|w| !w.points.is_empty())
+            .map(|w| [w.color[0], w.color[1], w.color[2]])
+            .collect();
+        assert!(
+            strokes.contains(&BLACK),
+            "the underline of the `\\C7;` run is not black on white paper: {strokes:?}"
+        );
+    }
+
+    #[test]
+    fn a_colour_seven_text_colour_is_black_on_paper() {
+        let wires = on_paper("SEVEN", document::types::Color::Index(7));
+        let runs = runs(&wires);
+        assert!(
+            runs.iter().any(|(t, c)| t.contains("SEVEN") && *c == BLACK),
+            "text colour 7 is not black on white paper: {runs:?}"
+        );
+    }
+}

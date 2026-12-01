@@ -1531,6 +1531,16 @@ mod tests {
     use document::entities::{Circle, Line};
     use document::types::Vector3;
 
+    /// The filter dialogs' lists scroll with an embedded bar (its own lane),
+    /// so it never floats over the end of a row ("N objects" read "N objec").
+    #[test]
+    fn lists_use_an_embedded_scrollbar_lane() {
+        let d = format!("{:?}", view::lane_direction());
+        assert!(d.starts_with("Vertical("), "{d}");
+        assert!(d.contains("spacing: Some(6.0)"), "{d}");
+        assert!(d.contains("width: 8.0"), "{d}");
+    }
+
     fn app_with_objects() -> (OpenCADStudio, Vec<Handle>) {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
@@ -2097,6 +2107,27 @@ mod view {
     use iced::{Background, Border, Element, Fill, Length, Theme};
     use std::borrow::Cow;
 
+    /// Width of the scroll bar lane and the gap between it and the rows.
+    pub(super) const LANE_BAR_W: f32 = 8.0;
+    pub(super) const LANE_GAP: f32 = 6.0;
+
+    /// A list scrolled with an embedded bar: the bar takes its own lane
+    /// beside the rows instead of floating over the end of each row.
+    pub(super) fn lane_scrollable<'a, M: 'a>(
+        content: impl Into<Element<'a, M>>,
+    ) -> iced::widget::Scrollable<'a, M> {
+        scrollable(content).direction(lane_direction())
+    }
+
+    pub(super) fn lane_direction() -> iced::widget::scrollable::Direction {
+        iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new()
+                .width(LANE_BAR_W)
+                .scroller_width(LANE_BAR_W)
+                .spacing(LANE_GAP),
+        )
+    }
+
     const ANY_TYPE: &str = "(Any type)";
     const TYPE_ONLY: &str = "(type only)";
 
@@ -2639,10 +2670,7 @@ mod view {
                     // The list fills the editor's width, the scroll bar at
                     // its right edge with room kept for it (it sat in a
                     // narrow column beside empty space).
-                    scrollable(ticks.width(Fill).padding(iced::Padding {
-                        right: 12.0,
-                        ..Default::default()
-                    }))
+                    lane_scrollable(ticks.width(Fill))
                     .id(iced::widget::Id::new(SAMPLE_LIST_ID))
                     .width(Fill)
                     .height(if sizing.height == Length::Fill {
@@ -2663,10 +2691,7 @@ mod view {
             // As tall as the rows (B3: the dialog fits its content), up to a
             // limit; a dialog the user made taller gives them the room.
             None => {
-                let list = scrollable(rows.padding(iced::Padding {
-                    right: 12.0,
-                    ..Default::default()
-                }));
+                let list = lane_scrollable(rows);
                 if sizing.height == Length::Fill {
                     list.height(Fill).into()
                 } else {
@@ -2761,12 +2786,9 @@ mod view {
             // A long list scrolls: at its natural size the dialog keeps a
             // modest height, and a dialog made taller gives the list the room
             // (it filled the screen and could not be made smaller).
-            // Room for the scroll bar: it covered the end of each row.
-            let names = names.width(Fill).padding(iced::Padding {
-                right: 12.0,
-                ..Default::default()
-            });
-            live = live.push(scrollable(names).height(if sizing.height == Length::Fill {
+            // The bar has its own lane: it covered the end of each row.
+            let names = names.width(Fill);
+            live = live.push(lane_scrollable(names).height(if sizing.height == Length::Fill {
                 Length::Fill
             } else {
                 Length::Fixed(260.0)

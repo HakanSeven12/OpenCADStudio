@@ -5358,3 +5358,48 @@ fn set_properties_accepts_mtext_position_alias_and_viewport_layer_names() {
         other => panic!("expected Viewport, got {other:?}"),
     }
 }
+
+#[test]
+fn plot_ordered_layouts_writes_merged_multipage_pdf() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+
+    let add_l2 = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"layout_create","request_id":"pl-l2","document_id":{doc},"name":"Layout2"}"#,
+    );
+    assert_eq!(add_l2["ok"], true, "{add_l2}");
+
+    let dir = std::env::temp_dir().join(format!("ocs-plot-layouts-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let out_pdf = dir.join("ordered.pdf");
+    let esc = out_pdf.display().to_string().replace('\\', "\\\\");
+
+    let plotted = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"plot","request_id":"pl-1","document_id":{{doc}},"path":"{esc}","layouts":["Layout2","Layout1"]}}"#
+        ),
+    );
+    assert_eq!(plotted["ok"], true, "{plotted}");
+    assert_eq!(plotted["result"]["pages"], 2, "{plotted}");
+    assert_eq!(
+        plotted["result"]["layouts"],
+        json!(["Layout2", "Layout1"]),
+        "{plotted}"
+    );
+    let bytes = std::fs::read(&out_pdf).expect("merged PDF written");
+    assert!(bytes.starts_with(b"%PDF-"));
+
+    // Supplying both layout and layouts is refused.
+    let both = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"plot","request_id":"pl-2","document_id":{{doc}},"path":"{esc}","layout":"Model","layouts":["Layout1"]}}"#
+        ),
+    );
+    assert_eq!(both["ok"], false, "{both}");
+    assert_eq!(both["code"], "invalid_request", "{both}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

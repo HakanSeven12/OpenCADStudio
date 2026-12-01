@@ -786,7 +786,12 @@ pub static PLOT: OpDef = OpDef {
         opt(
             "per_page",
             Ty::Bool,
-            "When layout='all', write one output file per layout as <stem>-<Layout>.<ext>.",
+            "When layout='all' or layouts has multiple entries, write one output file per layout as <stem>-<Layout>.<ext>.",
+        ),
+        opt(
+            "layouts",
+            Ty::ArrayOf(&Ty::Str),
+            "Ordered list of layout names to plot into a single merged multi-page PDF (mutually exclusive with layout).",
         ),
     ],
     rules: &[Rule::RequiredWhen {

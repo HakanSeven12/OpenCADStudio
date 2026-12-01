@@ -76,8 +76,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `set_properties`, and `embed_image` gained optional `layout` targeting;
 /// the query and text_search filter is a non-empty name, as ocs_read says.
 /// `batch` gained `steps_file` and `entities_create` gained `entities_file` for file-backed payloads.
+/// `plot` gained `layouts` for ordered multi-layout merged PDF export.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "1e95a8cda7e8e3756874fb12b5a7dcc43496fc39b5a160bab5fddf505b610aab";
+const TOOL_SCHEMA_DIGEST: &str = "de1b8a11362a9afbc9ee9dab4c7a67a35e70e0924dc8cb69a1660949a2139936";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

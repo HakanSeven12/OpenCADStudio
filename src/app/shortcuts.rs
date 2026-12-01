@@ -65,6 +65,8 @@ pub(super) fn default_bindings() -> BTreeMap<String, String> {
         // application mirrors), so the quad's master toggle rides the
         // nearest free seat beside it: Shift+F12.
         ("SHIFT+F12".to_string(), "QUADTOGGLE"),
+        // Right-click with a modifier, the CUI mouse buttons (#3955).
+        ("SHIFT+RIGHTCLICK".to_string(), "SNAPMENU"),
         // The next and the previous open drawing.
         ("CTRL+TAB".to_string(), "NEXTDRAWING"),
         ("CTRL+SHIFT+TAB".to_string(), "PREVDRAWING"),
@@ -122,8 +124,10 @@ pub(super) fn default_bindings() -> BTreeMap<String, String> {
 /// Bindings a platform expects of every application.
 #[cfg(target_os = "macos")]
 pub(super) const PLATFORM_BINDINGS: &[(&str, &str)] = &[("CMD+,", "OPTIONS")];
+/// Ctrl+click is the right-click of a one-button macOS mouse, so only the
+/// other platforms give Ctrl+right-click the snap menu.
 #[cfg(not(target_os = "macos"))]
-pub(super) const PLATFORM_BINDINGS: &[(&str, &str)] = &[];
+pub(super) const PLATFORM_BINDINGS: &[(&str, &str)] = &[("CTRL+RIGHTCLICK", "SNAPMENU")];
 
 /// Split one leading CSV field off `text`: either a quoted field (with `""`
 /// as an escaped quote) or a bare one running to the next comma. Returns the
@@ -393,6 +397,7 @@ pub(super) const INPUT_ACTIONS: &[&str] = &[
     "PASTECLIP",
     // The quad cursor menu's master toggle (docs/quad-menu.md §3.6).
     "QUADTOGGLE",
+    "SNAPMENU",
     "NEXTDRAWING",
     "PREVDRAWING",
     "NEXTLAYOUT",
@@ -658,6 +663,14 @@ impl OpenCADStudio {
             // status-bar field): the pure on/off flip, quad panel updates
             // included, lives in the quad router (docs/quad-menu.md §3.6).
             "QUADTOGGLE" => Message::Quad(crate::ui::popup::quad_menu::QuadMsg::Toggle),
+            // The one-shot snap override menu at the cursor (#337).
+            "SNAPMENU" => {
+                let pos = self.tabs[self.active_tab].scene.selection.borrow().input.last_move_pos;
+                if let Some(p) = pos {
+                    self.snap_ui.snap_override_popup = Some(p);
+                }
+                return Task::none();
+            }
             // Ctrl+R opens the text editor's Find and Replace.
             "NEXTVIEWPORT" if self.mtext_editor.is_some() => Message::Command("_MTED FIND".into()),
             "NEXTVIEWPORT" => return self.next_viewport(),

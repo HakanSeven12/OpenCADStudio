@@ -5238,3 +5238,56 @@ fn layout_targeting_isolates_reads_and_writes_without_switching_tabs() {
     let q_after = app.automation_op(r#"{"op":"query","layout":"Layout1","type":"Circle"}"#);
     assert_eq!(q_after["count"], 2, "{q_after}");
 }
+
+#[test]
+fn entities_create_loads_entities_from_json_file() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+
+    let dir = std::env::temp_dir().join(format!("ocs-entities-file-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let arr_path = dir.join("entities_arr.json");
+    let obj_path = dir.join("entities_obj.json");
+    std::fs::write(
+        &arr_path,
+        r#"[{"type":"Circle","center":[1,2],"radius":3},{"type":"Line","start":[0,0],"end":[5,0]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &obj_path,
+        r#"{"entities":[{"type":"Point","location":[9,9]}]}"#,
+    )
+    .unwrap();
+
+    let esc_arr = arr_path.display().to_string().replace('\\', "\\\\");
+    let r1 = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"entities_create","request_id":"ef-1","document_id":{{doc}},"entities_file":"{esc_arr}"}}"#
+        ),
+    );
+    assert_eq!(r1["ok"], true, "{r1}");
+    assert_eq!(r1["result"]["created"], 2, "{r1}");
+
+    let esc_obj = obj_path.display().to_string().replace('\\', "\\\\");
+    let r2 = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"entities_create","request_id":"ef-2","document_id":{{doc}},"layout":"Layout1","entities_file":"{esc_obj}"}}"#
+        ),
+    );
+    assert_eq!(r2["ok"], true, "{r2}");
+    assert_eq!(r2["result"]["created"], 1, "{r2}");
+
+    // Supplying both entities and entities_file is refused.
+    let both = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"entities_create","request_id":"ef-3","document_id":{{doc}},"entities":[{{"type":"Point","location":[0,0]}}],"entities_file":"{esc_obj}"}}"#
+        ),
+    );
+    assert_eq!(both["ok"], false, "{both}");
+    assert_eq!(both["code"], "invalid_request", "{both}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -800,13 +800,18 @@ pub static PLOT: OpDef = OpDef {
 
 pub static ENTITIES_CREATE: OpDef = OpDef {
     name: "entities_create",
-    doc: "Create new CAD entities from typed definitions.",
+    doc: "Create new CAD entities from typed definitions or a local JSON file.",
     batchable: true,
     params: &[
-        req(
+        opt(
             "entities",
             Ty::Entities,
             "Entity definitions. Read ocs_read op entity_schema with parameters.type for fields and examples before creating an unfamiliar type.",
+        ),
+        opt(
+            "entities_file",
+            Ty::Str,
+            "Path to a local JSON file containing an array of entity definitions (or {\"entities\":[...]}).",
         ),
         opt(
             "layout",
@@ -814,7 +819,7 @@ pub static ENTITIES_CREATE: OpDef = OpDef {
             "Target layout ('Model' or Paper Space layout name) without switching the active tab.",
         ),
     ],
-    rules: &[],
+    rules: &[Rule::AnyOf(&["entities", "entities_file"])],
     rest_envelope: true,
     example: r#"{"op":"entities_create","entities":[{"type":"Line","start":[0,0],"end":[10,10]}]}"#,
 };
@@ -1490,12 +1495,19 @@ pub static BATCH: OpDef = OpDef {
     name: "batch",
     doc: "Execute sequential operations with fresh state and step idempotency keys. Stops on first error.",
     batchable: false,
-    params: &[req(
-        "steps",
-        Ty::BatchSteps,
-        "List of batch steps to execute.",
-    )],
-    rules: &[],
+    params: &[
+        opt(
+            "steps",
+            Ty::BatchSteps,
+            "List of batch steps to execute.",
+        ),
+        opt(
+            "steps_file",
+            Ty::Str,
+            "Path to a local JSON file containing an array of batch steps (or {\"steps\":[...]}).",
+        ),
+    ],
+    rules: &[Rule::AnyOf(&["steps", "steps_file"])],
     rest_envelope: false,
     example: r#"{"op":"batch","steps":[{"op":"run","cmd":"LINE 0,0 10,0"}]}"#,
 };

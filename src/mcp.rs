@@ -75,8 +75,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `query`, `text_search`, `entities_create`, `entities_set`, `entities_transform`,
 /// `set_properties`, and `embed_image` gained optional `layout` targeting;
 /// the query and text_search filter is a non-empty name, as ocs_read says.
+/// `batch` gained `steps_file` and `entities_create` gained `entities_file` for file-backed payloads.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "95390a1c5155310feb573aa6f5c932cc917b0a9bdd0cfe1426a7928e96d0e3c1";
+const TOOL_SCHEMA_DIGEST: &str = "1e95a8cda7e8e3756874fb12b5a7dcc43496fc39b5a160bab5fddf505b610aab";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -1903,6 +1904,49 @@ fn adopt_refreshed_state(current: &Value, fresh: &Value) -> bool {
     fresh["ok"] == true && fresh["document_id"] == current["document_id"]
 }
 
+/// When a `batch` request supplies `steps_file` instead of inline `steps`,
+/// load the JSON file from disk and hydrate `steps` before validation.
+fn hydrate_batch_steps_file(request: &mut Value) -> Result<(), String> {
+    let Some(obj) = request.as_object_mut() else {
+        return Ok(());
+    };
+    let Some(path_val) = obj.get("steps_file").filter(|v| !v.is_null()) else {
+        return Ok(());
+    };
+    if obj.get("steps").is_some_and(|v| !v.is_null()) {
+        return Err("Supply either steps or steps_file for batch, not both".into());
+    }
+    let path = path_val
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| "steps_file must be a non-empty file path string".to_string())?
+        .to_string();
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Could not read steps_file '{path}': {e}"))?;
+    let parsed: Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("Invalid JSON in steps_file '{path}': {e}"))?;
+    let steps = match parsed {
+        Value::Array(arr) => arr,
+        Value::Object(mut map) => map
+            .remove("steps")
+            .and_then(|v| match v {
+                Value::Array(arr) => Some(arr),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                format!("steps_file '{path}' must be a JSON array or an object with a 'steps' array")
+            })?,
+        _ => {
+            return Err(format!(
+                "steps_file '{path}' must be a JSON array or an object with a 'steps' array"
+            ));
+        }
+    };
+    obj.remove("steps_file");
+    obj.insert("steps".into(), Value::Array(steps));
+    Ok(())
+}
+
 fn batch_step_id(id: &str, step: usize) -> String {
     let hash = id
         .as_bytes()
@@ -2695,20 +2739,23 @@ fn call_tool(
         }
         "ocs_execute" => {
             let session_id = required_string(arguments, "ocs_session_id")?;
-            let request = arguments["request"]
+            let mut request = arguments["request"]
                 .as_object()
                 .cloned()
                 .map(Value::Object)
                 .ok_or_else(|| "Missing request object".to_string())?;
-            let op = required_string(&request, "op")?;
-            if !EXECUTE_OPS.contains(&op) {
+            let op = required_string(&request, "op")?.to_string();
+            if !EXECUTE_OPS.contains(&op.as_str()) {
                 return Err(CallError::Tool(format!("Unknown mutation operation: {op}")));
             }
             let request_id = required_string(&request, "request_id")?;
             if request_id.len() > 128 {
                 return Err("request_id must not exceed 128 bytes".to_string().into());
             }
-            let val_res = validate_execute_request(&request, op)?;
+            if op == "batch" {
+                hydrate_batch_steps_file(&mut request).map_err(CallError::Tool)?;
+            }
+            let val_res = validate_execute_request(&request, &op)?;
             let is_batch = op == "batch";
             let wait = arguments["wait_seconds"].as_f64().unwrap_or(30.0);
             let detail = arguments["response_detail"].as_str().unwrap_or("compact");
@@ -6226,6 +6273,48 @@ mod tests {
         // If this fails, the MCP tool surface changed: review the diff, then
         // update TOOL_SCHEMA_DIGEST deliberately (never blindly).
         assert_eq!(tool_schema_digest(), TOOL_SCHEMA_DIGEST);
+    }
+
+    #[test]
+    fn batch_steps_file_hydrates_array_and_object_payloads() {
+        let dir = std::env::temp_dir().join(format!("ocs-steps-file-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let arr_path = dir.join("steps_arr.json");
+        let obj_path = dir.join("steps_obj.json");
+        std::fs::write(&arr_path, r#"[{"op":"run","cmd":"LINE 0,0 1,1"}]"#).unwrap();
+        std::fs::write(
+            &obj_path,
+            r#"{"steps":[{"op":"entities_create","entities_file":"x.json"}]}"#,
+        )
+        .unwrap();
+
+        let mut req1 = json!({
+            "op": "batch",
+            "request_id": "bf-1",
+            "steps_file": arr_path.display().to_string(),
+        });
+        hydrate_batch_steps_file(&mut req1).expect("array steps_file hydrates");
+        assert!(req1.get("steps_file").is_none());
+        assert_eq!(req1["steps"].as_array().unwrap().len(), 1);
+        validate_execute_request(&req1, "batch").expect("hydrated batch validates");
+
+        let mut req2 = json!({
+            "op": "batch",
+            "request_id": "bf-2",
+            "steps_file": obj_path.display().to_string(),
+        });
+        hydrate_batch_steps_file(&mut req2).expect("object steps_file hydrates");
+        validate_execute_request(&req2, "batch").expect("hydrated batch with entities_file validates");
+
+        let mut both = json!({
+            "op": "batch",
+            "request_id": "bf-3",
+            "steps": [{"op":"run","cmd":"LINE 0,0 1,1"}],
+            "steps_file": arr_path.display().to_string(),
+        });
+        assert!(hydrate_batch_steps_file(&mut both).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

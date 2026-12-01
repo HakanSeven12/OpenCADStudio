@@ -190,10 +190,81 @@ impl OpenCADStudio {
     /// layers they name, and commit everything as one undoable step. All definitions are validated before the first
     /// entity is added, so the batch is all-or-nothing.
     pub(super) fn control_entities_create(&mut self, req: &Value) -> Result<Task<Message>, Value> {
-        let list = req["entities"]
-            .as_array()
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| failure("entities_required", "Supply entities:[{type:…},…]"))?;
+        let loaded_from_file: Option<Vec<Value>> =
+            if let Some(path_val) = req.get("entities_file").filter(|v| !v.is_null()) {
+                if req.get("entities").is_some_and(|v| !v.is_null()) {
+                    return Err(failure(
+                        "invalid_request",
+                        "Supply either entities or entities_file, not both",
+                    ));
+                }
+                let path = path_val
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| {
+                        failure("invalid_request", "entities_file must be a non-empty string")
+                    })?;
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = path;
+                    return Err(failure(
+                        "unsupported",
+                        "entities_file is not supported on wasm32",
+                    ));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let raw = std::fs::read_to_string(path).map_err(|e| {
+                        failure("read_failed", format!("Could not read entities_file '{path}': {e}"))
+                    })?;
+                    let parsed: Value = serde_json::from_str(&raw).map_err(|e| {
+                        failure("invalid_json", format!("Invalid JSON in entities_file '{path}': {e}"))
+                    })?;
+                    let arr = match parsed {
+                        Value::Array(arr) => arr,
+                        Value::Object(mut map) => map
+                            .remove("entities")
+                            .and_then(|v| match v {
+                                Value::Array(arr) => Some(arr),
+                                _ => None,
+                            })
+                            .ok_or_else(|| {
+                                failure(
+                                    "invalid_json",
+                                    format!("entities_file '{path}' must be a JSON array or an object with an 'entities' array"),
+                                )
+                            })?,
+                        _ => {
+                            return Err(failure(
+                                "invalid_json",
+                                format!("entities_file '{path}' must be a JSON array or an object with an 'entities' array"),
+                            ));
+                        }
+                    };
+                    if arr.is_empty() {
+                        return Err(failure(
+                            "entities_required",
+                            "entities_file must contain at least one entity definition",
+                        ));
+                    }
+                    Some(arr)
+                }
+            } else {
+                None
+            };
+        let list: &[Value] = match &loaded_from_file {
+            Some(arr) => arr.as_slice(),
+            None => req["entities"]
+                .as_array()
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| {
+                    failure(
+                        "entities_required",
+                        "Supply entities:[{type:…},…] or entities_file",
+                    )
+                })?
+                .as_slice(),
+        };
         let built: Vec<document::EntityType> = {
             let document = &self.tabs[self.active_tab].scene.session.document;
             list.iter()

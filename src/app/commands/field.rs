@@ -19,94 +19,6 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FIELDEVAL"])
 impl OpenCADStudio {
     pub(super) fn dispatch_field(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            "FIELD" => {
-                self.open_field_dialog(FieldTarget::NewText);
-                Some(Task::none())
-            }
-            // -FIELD <handle> [FILENAME | DATE <format> | CODE <expression>]
-            // The scriptable face of the Field dialog: attach a field to an
-            // existing text object, or read the expression it already holds.
-            cmd if cmd == "-FIELD" || cmd.starts_with("-FIELD ") => {
-                let rest = cmd.trim_start_matches("-FIELD").trim();
-                let Some(handle_text) = rest.split_whitespace().next() else {
-                    self.command_line.push_info(
-                        crate::t!(
-                            "Usage: -FIELD <handle> [FILENAME | DATE <format> | CODE <expression>]"
-                        )
-                        .as_ref(),
-                    );
-                    return Some(Task::none());
-                };
-                let handle = u64::from_str_radix(handle_text, 16)
-                    .ok()
-                    .map(document::Handle::new);
-                let Some(handle) = handle else {
-                    self.command_line
-                        .push_error(crate::t!("-FIELD: expected a hex object handle.").as_ref());
-                    return Some(Task::none());
-                };
-                if !matches!(
-                    self.tabs[i].scene.session.document.get_entity(handle),
-                    Some(document::EntityType::Text(_) | document::EntityType::MText(_))
-                ) {
-                    self.command_line.push_error(
-                        crate::t!("-FIELD: the handle must name a Text or MText object.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let spec = rest[handle_text.len()..].trim();
-                if spec.is_empty() {
-                    match crate::entities::field::whole_text_field(
-                        &self.tabs[i].scene.session.document,
-                        handle,
-                    ) {
-                        Some((code, _)) => self
-                            .command_line
-                            .push_output(&crate::tf!("Field: %<{code}>%")),
-                        None => self
-                            .command_line
-                            .push_output(crate::t!("Field: none").as_ref()),
-                    }
-                    return Some(Task::none());
-                }
-                let (kind, tail) = match spec.split_once(char::is_whitespace) {
-                    Some((kind, tail)) => (kind.to_uppercase(), tail.trim()),
-                    None => (spec.to_uppercase(), ""),
-                };
-                let code = match kind.as_str() {
-                    "FILENAME" | "FILENAMEONLY" => r#"\AcVar Filename \f "%fn6""#.to_string(),
-                    "DATE" if !tail.is_empty() => {
-                        format!(r#"\AcVar Date \f "{}""#, tail.trim_matches('"'))
-                    }
-                    "DATE" => r#"\AcVar Date \f "yyyy-MM-dd""#.to_string(),
-                    "CODE" if !tail.is_empty() => tail.trim_matches('"').to_string(),
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("-FIELD: use FILENAME, DATE <format> or CODE <expression>.")
-                                .as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                };
-                let value = crate::entities::field::evaluate(
-                    &self.tabs[i].scene.session.document,
-                    &code,
-                    &[],
-                    Some(handle),
-                )
-                .unwrap_or_else(|| "####".to_string());
-                self.push_undo_snapshot(i, "-FIELD");
-                crate::entities::field::set_text_field(
-                    &mut self.tabs[i].scene.session.document,
-                    handle,
-                    Some((code.clone(), Vec::new())),
-                    &value,
-                );
-                self.tabs[i].dirty = true;
-                self.command_line
-                    .push_output(&crate::tf!("Field: %<{code}>% = {value}"));
-                Some(Task::none())
-            }
             // FIELDEVAL — the events that update fields, kept in the drawing.
             cmd if cmd == "FIELDEVAL"
                 || cmd.starts_with("FIELDEVAL ")
@@ -145,51 +57,6 @@ impl OpenCADStudio {
                         ));
                         ask(self);
                     }
-                }
-                Some(Task::none())
-            }
-            cmd if cmd == "_FIELD_OBJECT" || cmd.starts_with("_FIELD_OBJECT ") => {
-                let handle = cmd
-                    .split_whitespace()
-                    .nth(1)
-                    .and_then(|h| u64::from_str_radix(h, 16).ok())
-                    .map(document::Handle::new);
-                if let Some(state) = self.field_dialogs.field_dialog.as_mut() {
-                    if let Some(entity) =
-                        handle.and_then(|h| self.tabs[i].scene.session.document.get_entity(h))
-                    {
-                        let props = object_properties(entity);
-                        state.object = Some((
-                            entity.common().handle,
-                            crate::t!(crate::entities::names::ui_name(entity)).into_owned(),
-                        ));
-                        state.object_prop = props.first().copied();
-                        state.object_props = props;
-                        state.object_versioned = None;
-                    }
-                    self.active_modal = Some(crate::app::ModalKind::Field);
-                    self.refresh_field_preview();
-                }
-                Some(Task::none())
-            }
-            cmd if cmd == "_FIELD_CELL" || cmd.starts_with("_FIELD_CELL ") => {
-                let parts: Vec<&str> = cmd.split_whitespace().skip(1).collect();
-                if let Some(expression) = self.table_cell_expression(i, &parts) {
-                    if let Some(state) = self.field_dialogs.field_dialog.as_mut() {
-                        // The reference appends at the end, with no operator.
-                        state.formula.push_str(&expression);
-                    }
-                    self.refresh_field_preview();
-                    // A real result gets the Decimal format, as the reference picks it.
-                    if let Some(state) = self.field_dialogs.field_dialog.as_mut() {
-                        if state.formula_format == 0 && state.preview.contains('.') {
-                            state.formula_format = 2;
-                        }
-                    }
-                }
-                if self.field_dialogs.field_dialog.is_some() {
-                    self.active_modal = Some(crate::app::ModalKind::Field);
-                    self.refresh_field_preview();
                 }
                 Some(Task::none())
             }
@@ -966,6 +833,181 @@ fn formula_problem(formula: &str, unresolved: bool) -> String {
     }
 }
 
+/// -FIELD <handle> [FILENAME | DATE <format> | CODE <expression>]
+/// The scriptable face of the Field dialog: attach a field to an
+/// existing text object, or read the expression it already holds.
+fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.trim_start_matches("-FIELD").trim();
+    let Some(handle_text) = rest.split_whitespace().next() else {
+        app.command_line.push_info(
+            crate::t!(
+                "Usage: -FIELD <handle> [FILENAME | DATE <format> | CODE <expression>]"
+            )
+            .as_ref(),
+        );
+        return Some(Task::none());
+    };
+    let handle = u64::from_str_radix(handle_text, 16)
+        .ok()
+        .map(document::Handle::new);
+    let Some(handle) = handle else {
+        app.command_line
+            .push_error(crate::t!("-FIELD: expected a hex object handle.").as_ref());
+        return Some(Task::none());
+    };
+    if !matches!(
+        app.tabs[i].scene.session.document.get_entity(handle),
+        Some(document::EntityType::Text(_) | document::EntityType::MText(_))
+    ) {
+        app.command_line.push_error(
+            crate::t!("-FIELD: the handle must name a Text or MText object.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let spec = rest[handle_text.len()..].trim();
+    if spec.is_empty() {
+        match crate::entities::field::whole_text_field(
+            &app.tabs[i].scene.session.document,
+            handle,
+        ) {
+            Some((code, _)) => app
+                .command_line
+                .push_output(&crate::tf!("Field: %<{code}>%")),
+            None => app
+                .command_line
+                .push_output(crate::t!("Field: none").as_ref()),
+        }
+        return Some(Task::none());
+    }
+    let (kind, tail) = match spec.split_once(char::is_whitespace) {
+        Some((kind, tail)) => (kind.to_uppercase(), tail.trim()),
+        None => (spec.to_uppercase(), ""),
+    };
+    let code = match kind.as_str() {
+        "FILENAME" | "FILENAMEONLY" => r#"\AcVar Filename \f "%fn6""#.to_string(),
+        "DATE" if !tail.is_empty() => {
+            format!(r#"\AcVar Date \f "{}""#, tail.trim_matches('"'))
+        }
+        "DATE" => r#"\AcVar Date \f "yyyy-MM-dd""#.to_string(),
+        "CODE" if !tail.is_empty() => tail.trim_matches('"').to_string(),
+        _ => {
+            app.command_line.push_error(
+                crate::t!("-FIELD: use FILENAME, DATE <format> or CODE <expression>.")
+                    .as_ref(),
+            );
+            return Some(Task::none());
+        }
+    };
+    let value = crate::entities::field::evaluate(
+        &app.tabs[i].scene.session.document,
+        &code,
+        &[],
+        Some(handle),
+    )
+    .unwrap_or_else(|| "####".to_string());
+    app.push_undo_snapshot(i, "-FIELD");
+    crate::entities::field::set_text_field(
+        &mut app.tabs[i].scene.session.document,
+        handle,
+        Some((code.clone(), Vec::new())),
+        &value,
+    );
+    app.tabs[i].dirty = true;
+    app.command_line
+        .push_output(&crate::tf!("Field: %<{code}>% = {value}"));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["-FIELD"],
+    start: start_field_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-FIELD ",
+    start: start_field_args,
+});
+
+fn start_field_object_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let handle = cmd
+        .split_whitespace()
+        .nth(1)
+        .and_then(|h| u64::from_str_radix(h, 16).ok())
+        .map(document::Handle::new);
+    if let Some(state) = app.field_dialogs.field_dialog.as_mut() {
+        if let Some(entity) =
+            handle.and_then(|h| app.tabs[i].scene.session.document.get_entity(h))
+        {
+            let props = object_properties(entity);
+            state.object = Some((
+                entity.common().handle,
+                crate::t!(crate::entities::names::ui_name(entity)).into_owned(),
+            ));
+            state.object_prop = props.first().copied();
+            state.object_props = props;
+            state.object_versioned = None;
+        }
+        app.active_modal = Some(crate::app::ModalKind::Field);
+        app.refresh_field_preview();
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_FIELD_OBJECT"],
+    start: start_field_object_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_FIELD_OBJECT ",
+    start: start_field_object_args,
+});
+
+fn start_field_cell_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let parts: Vec<&str> = cmd.split_whitespace().skip(1).collect();
+    if let Some(expression) = app.table_cell_expression(i, &parts) {
+        if let Some(state) = app.field_dialogs.field_dialog.as_mut() {
+            // The reference appends at the end, with no operator.
+            state.formula.push_str(&expression);
+        }
+        app.refresh_field_preview();
+        // A real result gets the Decimal format, as the reference picks it.
+        if let Some(state) = app.field_dialogs.field_dialog.as_mut() {
+            if state.formula_format == 0 && state.preview.contains('.') {
+                state.formula_format = 2;
+            }
+        }
+    }
+    if app.field_dialogs.field_dialog.is_some() {
+        app.active_modal = Some(crate::app::ModalKind::Field);
+        app.refresh_field_preview();
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_FIELD_CELL"],
+    start: start_field_cell_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_FIELD_CELL ",
+    start: start_field_cell_args,
+});
+
+fn start_field(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_field_dialog(FieldTarget::NewText);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FIELD"],
+    start: start_field,
+});
+
 #[cfg(test)]
 mod tests {
     use crate::app::OpenCADStudio;
@@ -1271,7 +1313,7 @@ mod tests {
         let operand = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert_eq!(operand.target, FieldTarget::FormulaOperand);
         let _ = app.on_field_dialog(FieldDialogMsg::Name("Object"));
-        let _ = app.dispatch_field(&format!("_FIELD_OBJECT {:X}", room.value()), i);
+        let _ = app.dispatch_families(&format!("_FIELD_OBJECT {:X}", room.value()), i);
         let _ = app.on_field_dialog(FieldDialogMsg::ObjectProp("Area"));
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
 
@@ -1296,7 +1338,7 @@ mod tests {
         let operand = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert_eq!(operand.parent_formula.as_deref(), Some("(▮*2)"));
         let _ = app.on_field_dialog(FieldDialogMsg::Name("Object"));
-        let _ = app.dispatch_field(&format!("_FIELD_OBJECT {:X}", room.value()), i);
+        let _ = app.dispatch_families(&format!("_FIELD_OBJECT {:X}", room.value()), i);
         let _ = app.on_field_dialog(FieldDialogMsg::ObjectProp("Area"));
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
 

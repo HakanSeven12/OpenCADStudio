@@ -30,7 +30,26 @@ impl OpenCADStudio {
         let picked = move |path| message(IfcPlanMsg::Picked(ticket, path));
         let dialog = crate::sys::file_dialog()
             .set_title(crate::tr!("ifc2plan", "title"))
-            .add_filter("IFC (*.ifc)", &["ifc"]);
+            .add_filter("IFC (*.ifc)", &["ifc", "IFC"]);
+
+        #[cfg(target_arch = "wasm32")]
+        if self
+            .dialogs.import_dialogs
+            .ifc_plan
+            .as_ref()
+            .is_some_and(|state| state.xref.is_some())
+        {
+            return Task::perform(
+                async move {
+                    let handle = dialog.pick_file().await?;
+                    let name = handle.file_name();
+                    let bytes = std::sync::Arc::new(handle.read().await);
+                    crate::io::xref::register_source(&name, bytes);
+                    Some(name)
+                },
+                picked,
+            );
+        }
 
         #[cfg(target_os = "windows")]
         if let Some(owner) = self
@@ -49,19 +68,22 @@ impl OpenCADStudio {
         self.read_ifc_plan_with_target(path, None)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn read_ifc_slice(&mut self, path: &std::path::Path) -> Task<Message> {
         let tab = &self.tabs[self.active_tab];
         self.read_ifc_slice_into(path, tab.id, tab.document_generation)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn read_ifc_slice_into(
         &mut self,
         path: &std::path::Path,
         tab_id: u64,
         document_generation: u64,
     ) -> Task<Message> {
+        if !crate::io::xref::ifc_slice::is_ifc(path) {
+            self.command_line
+                .push_error("Choose an IFC file with STEP content (.ifc).");
+            return Task::none();
+        }
         let Some(i) = self.import_target(tab_id, document_generation) else {
             return Task::none();
         };
@@ -96,6 +118,8 @@ impl OpenCADStudio {
             .unwrap_or(path);
         self.close_active_modal();
         let mut state = IfcPlanDialog::new(filename.to_owned());
+        #[cfg(target_arch = "wasm32")]
+        let is_xref = xref.is_some();
         state.xref = xref;
         self.dialogs.import_dialogs.ifc_plan = Some(state);
         self.active_modal = Some(crate::app::ModalKind::IfcPlan);
@@ -104,8 +128,15 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "IFC2PLAN",
             move || {
-                let bytes = crate::scene::model::pdf_raster::source_bytes(&path)
-                    .ok_or_else(|| format!("Could not read IFC file: {path}"))?;
+                #[cfg(target_arch = "wasm32")]
+                let bytes = if is_xref {
+                    crate::io::xref::registered_bytes(&path)
+                } else {
+                    crate::scene::model::pdf_raster::source_bytes(&path)
+                };
+                #[cfg(not(target_arch = "wasm32"))]
+                let bytes = crate::scene::model::pdf_raster::source_bytes(&path);
+                let bytes = bytes.ok_or_else(|| format!("Could not read IFC file: {path}"))?;
                 ifc_plan::load_model(&bytes).map(std::sync::Arc::new)
             },
             move |result| {
@@ -121,7 +152,6 @@ impl OpenCADStudio {
         use crate::app::ModalKind::IfcPlan;
         match event {
             IfcPlanMsg::Picked(ticket, Some(path)) if self.window_read_current(ticket, IfcPlan) => {
-                #[cfg(not(target_arch = "wasm32"))]
                 if let Some((tab_id, generation)) = self
                     .dialogs.import_dialogs
                     .ifc_plan
@@ -143,7 +173,6 @@ impl OpenCADStudio {
             {
                 return Task::none()
             }
-            #[cfg(not(target_arch = "wasm32"))]
             IfcPlanMsg::XrefGenerated(ticket, _) if !self.window_read_current(ticket, IfcPlan) => {
                 return Task::none();
             }
@@ -180,7 +209,6 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let model = model.clone();
-                #[cfg(not(target_arch = "wasm32"))]
                 if let Some(path) = state.xref.as_ref().map(|target| target.path.clone()) {
                     use crate::io::xref::ifc_slice;
                     let (Some(choice), Some(cut)) = (state.selected.as_ref(), state.cut_offset())
@@ -253,7 +281,6 @@ impl OpenCADStudio {
                     Err(error) => state.error = Some(error),
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
             IfcPlanMsg::XrefGenerated(_, result) => {
                 state.pending = false;
                 match result {

@@ -4434,7 +4434,7 @@ annotate =
 insert =
     .pastespec-specify-insertion-point = PASTESPEC  ກຳນົດຈຸດແຊກ:
     .pastespec-paste-as = PASTESPEC  ວາງເປັນ [__ocs_arg_formats__]:
-    .xref-unresolved-external-references = XREF  ການອ້າງອີງພາຍນອກທີ່ບໍ່ພົບ: __ocs_fmt_0__ — ລາກໄຟລ໌ DWG/DXF ທີ່ອ້າງອີງມາວາງໃສ່ໜ້າເພື່ອລົງທະບຽນ, ຈາກນັ້ນເປີດແບບແຕ້ມນີ້ຄືນ ຫຼື ເອີ້ນໃຊ້ XRELOAD.
+    .xref-unresolved-external-references = XREF  ການອ້າງອີງພາຍນອກທີ່ບໍ່ພົບ: __ocs_fmt_0__ — ລາກໄຟລ໌ DWG/DXF/IFC ທີ່ອ້າງອີງມາວາງໃສ່ໜ້າເພື່ອລົງທະບຽນ, ຈາກນັ້ນເປີດແບບແຕ້ມນີ້ຄືນ ຫຼື ເອີ້ນໃຊ້ XRELOAD.
     .pdfui-pdf-scale = ມາດຕາສ່ວນ PDF: __ocs_fmt_0__:1
     .pdfui-specify-insertion-point = ກໍານົດຈຸດແຊກ:
     .pdfui-no-pdf-underlays = ບໍ່ພົບຊັ້ນຮອງພື້ນ PDF.
@@ -8129,6 +8129,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = ໄດ້ສະໜອງແຫຼ່ງ IFC "{ $name }" ແລ້ວ. ເອີ້ນໃຊ້ XRELOAD ເພື່ອອັບເດດການອ້າງອີງຂອງມັນ.
     .title = ແຜນຜັງຊັ້ນ IFC
     .choose-file = ເລືອກໄຟລ໌ IFC ອື່ນ…
     .choose-storey = ເລືອກຊັ້ນ

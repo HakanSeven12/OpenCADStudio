@@ -4760,7 +4760,7 @@ insert =
     .xref-display-width = Display Width
     .xref-display-height = Display Height
     .xref-save-the-drawing-first-to-resolve-relativ = XREF सापेक्ष पथ निर्धारित करने के लिए पहले ड्रॉइंग सहेजें।
-    .xref-unresolved-external-references = XREF  अनसुलझे बाहरी संदर्भ: __ocs_fmt_0__ — उन्हें पंजीकृत करने के लिए संदर्भित DWG/DXF फ़ाइलों को पृष्ठ पर ड्रॉप करें, फिर इस चित्र को फिर से खोलें या XRELOAD चलाएँ।
+    .xref-unresolved-external-references = XREF  अनसुलझे बाहरी संदर्भ: __ocs_fmt_0__ — उन्हें पंजीकृत करने के लिए संदर्भित DWG/DXF/IFC फ़ाइलों को पृष्ठ पर ड्रॉप करें, फिर इस चित्र को फिर से खोलें या XRELOAD चलाएँ।
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ ऑब्जेक्ट (s) क्लिपबोर्ड (बेस __ocs_fmt_1__, __ocs_fmt_2__) को कॉपी किया गया।
     .object-s-copied-to-clipboard = __ocs_fmt_0__ ऑब्जेक्ट (s) क्लिपबोर्ड पर कॉपी किया गया।
     .object-s-cut-to-clipboard = __ocs_fmt_0__ ऑब्जेक्ट क्लिपबोर्ड पर काटे गए।
@@ -8116,6 +8116,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC स्रोत "{ $name }" प्रदान किया गया। इसके संदर्भ अपडेट करने के लिए XRELOAD चलाएँ।
     .title = IFC तल योजना
     .choose-file = दूसरी IFC फ़ाइल चुनें…
     .choose-storey = मंज़िल चुनें

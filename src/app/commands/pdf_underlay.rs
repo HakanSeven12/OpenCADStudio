@@ -292,32 +292,6 @@ impl OpenCADStudio {
     /// The right-edge tools (host-only command names).
     pub(super) fn dispatch_pdf_underlay(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            // Point cloud tools: a crop of the first selected cloud, or the
-            // crops of every selected one.
-            "_PCCROPRECT" | "_PCCROPPOLY" | "_PCCROPCIRC" => {
-                use crate::command::CadCommand;
-                let Some(&(handle, _)) = self.selected_point_clouds(i).first() else {
-                    return Some(Task::none());
-                };
-                if self.tabs[i].scene.is_layer_locked(handle) {
-                    return Some(Task::none());
-                }
-                let Some(document::EntityType::Extended(cloud)) =
-                    self.tabs[i].scene.session.document.get_entity(handle).cloned()
-                else {
-                    return Some(Task::none());
-                };
-                let option = match cmd {
-                    "_PCCROPPOLY" => "P",
-                    "_PCCROPCIRC" => "C",
-                    _ => "",
-                };
-                let command = crate::modules::insert::pc_crop::PointCloudCropCommand::for_cloud(
-                    handle, *cloud, option,
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
             "_PCCROPINVERT" => self.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
                 for crop in &mut data.croppings {
                     crop.inverted = !crop.inverted;
@@ -588,4 +562,38 @@ fn start_pcstylizeapply_args(app: &mut OpenCADStudio, command_text: &str, i: usi
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_PCSTYLIZEAPPLY ",
     start: start_pcstylizeapply_args,
+});
+
+/// Point cloud tools: a crop of the first selected cloud, or the
+/// crops of every selected one.
+fn start_pccroprect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::command::CadCommand;
+    let Some(&(handle, _)) = app.selected_point_clouds(i).first() else {
+        return Some(Task::none());
+    };
+    if app.tabs[i].scene.is_layer_locked(handle) {
+        return Some(Task::none());
+    }
+    let Some(document::EntityType::Extended(cloud)) =
+        app.tabs[i].scene.session.document.get_entity(handle).cloned()
+    else {
+        return Some(Task::none());
+    };
+    let option = match cmd {
+        "_PCCROPPOLY" => "P",
+        "_PCCROPCIRC" => "C",
+        _ => "",
+    };
+    let command = crate::modules::insert::pc_crop::PointCloudCropCommand::for_cloud(
+        handle, *cloud, option,
+    );
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PCCROPRECT", "_PCCROPPOLY", "_PCCROPCIRC"],
+    start: start_pccroprect,
 });

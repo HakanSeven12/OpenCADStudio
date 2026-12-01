@@ -4771,7 +4771,7 @@ insert =
     .xref-display-width = Display Width
     .xref-display-height = Display Height
     .xref-save-the-drawing-first-to-resolve-relativ = XREF Tallenna piirustus ensin määrittääksesi suhteelliset XREF-polut.
-    .xref-unresolved-external-references = XREF  Ratkaisemattomat ulkoiset viitteet: __ocs_fmt_0__ — pudota viitatut DWG/DXF-tiedostot sivulle rekisteröitäväksi ja avaa tämä piirros uudelleen tai suorita XRELOAD.
+    .xref-unresolved-external-references = XREF  Ratkaisemattomat ulkoiset viitteet: __ocs_fmt_0__ — pudota viitatut DWG/DXF/IFC-tiedostot sivulle rekisteröitäväksi ja avaa tämä piirros uudelleen tai suorita XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ objekti(t) kopioitu leikepöydälle (perus __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ objekti(t) kopioitu leikepöydälle.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ objekti(t) leikattu leikepöydälle.
@@ -8125,6 +8125,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC-lähde "{ $name }" annettu. Päivitä sen viittaukset suorittamalla XRELOAD.
     .title = IFC-pohjapiirros
     .choose-file = Valitse toinen IFC-tiedosto…
     .choose-storey = Valitse kerros

@@ -18,437 +18,7 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FILETAB", "L
 impl OpenCADStudio {
     pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            // View menu steps: move the view a quarter of its height that way.
-            "PANLEFT" | "PANRIGHT" | "PANUP" | "PANDOWN" => {
-                let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
-                let step = self.tabs[i].scene.active_model_tile_bounds(vw, vh).height * 0.25;
-                let (dx, dy) = match cmd {
-                    "PANLEFT" => (step, 0.0),
-                    "PANRIGHT" => (-step, 0.0),
-                    "PANUP" => (0.0, step),
-                    _ => (0.0, -step),
-                };
-                self.tabs[i].scene.remember_current_view();
-                self.pan_active_view(i, dx, dy, iced::time::Instant::now());
-            }
 
-            // ── TABLE structure and cell editing ───────────────────────────────
-            cmd if cmd.starts_with("TABLE ") => {
-                let rest = cmd.trim_start_matches("TABLE").trim();
-                #[derive(Clone)]
-                enum TableAction {
-                    Cell(usize, usize, String),
-                    InsertRow(usize),
-                    DeleteRow(usize),
-                    InsertColumn(usize),
-                    DeleteColumn(usize),
-                    Merge(usize, usize, usize, usize),
-                    Unmerge(usize, usize),
-                    RowHeight(usize, f64),
-                    ColumnWidth(usize, f64),
-                    Lock(usize, usize, bool),
-                    Block(usize, usize, String),
-                    Formula(usize, usize, String),
-                    Field(usize, usize, document::Handle),
-                }
-                let words: Vec<&str> = rest.split_whitespace().collect();
-                let integer = |index: usize| {
-                    words
-                        .get(index)
-                        .and_then(|value| value.parse::<usize>().ok())
-                };
-                let real =
-                    |index: usize| words.get(index).and_then(|value| value.parse::<f64>().ok());
-                let action = match words
-                    .first()
-                    .map(|word| word.to_ascii_uppercase())
-                    .as_deref()
-                {
-                    Some("CELL") => {
-                        let parts: Vec<&str> = rest.splitn(4, char::is_whitespace).collect();
-                        match (integer(1), integer(2)) {
-                            (Some(row), Some(column)) => Some(TableAction::Cell(
-                                row,
-                                column,
-                                parts.get(3).copied().unwrap_or("").to_string(),
-                            )),
-                            _ => None,
-                        }
-                    }
-                    Some("INSERTROW") => integer(1).map(TableAction::InsertRow),
-                    Some("DELETEROW") => integer(1).map(TableAction::DeleteRow),
-                    Some("INSERTCOLUMN") | Some("INSERTCOL") => {
-                        integer(1).map(TableAction::InsertColumn)
-                    }
-                    Some("DELETECOLUMN") | Some("DELETECOL") => {
-                        integer(1).map(TableAction::DeleteColumn)
-                    }
-                    Some("MERGE") => match (integer(1), integer(2), integer(3), integer(4)) {
-                        (Some(r1), Some(c1), Some(r2), Some(c2)) => {
-                            Some(TableAction::Merge(r1, c1, r2, c2))
-                        }
-                        _ => None,
-                    },
-                    Some("UNMERGE") => match (integer(1), integer(2)) {
-                        (Some(row), Some(column)) => Some(TableAction::Unmerge(row, column)),
-                        _ => None,
-                    },
-                    Some("ROWHEIGHT") => match (integer(1), real(2)) {
-                        (Some(row), Some(height)) if height > 0.0 => {
-                            Some(TableAction::RowHeight(row, height))
-                        }
-                        _ => None,
-                    },
-                    Some("COLUMNWIDTH") | Some("COLWIDTH") => match (integer(1), real(2)) {
-                        (Some(column), Some(width)) if width > 0.0 => {
-                            Some(TableAction::ColumnWidth(column, width))
-                        }
-                        _ => None,
-                    },
-                    Some("LOCK") => match (integer(1), integer(2), words.get(3)) {
-                        (Some(row), Some(column), Some(value)) => Some(TableAction::Lock(
-                            row,
-                            column,
-                            !value.eq_ignore_ascii_case("OFF"),
-                        )),
-                        _ => None,
-                    },
-                    Some("BLOCK") => {
-                        let parts: Vec<&str> = rest.splitn(4, char::is_whitespace).collect();
-                        match (integer(1), integer(2), parts.get(3)) {
-                            (Some(row), Some(column), Some(name)) if !name.trim().is_empty() => {
-                                Some(TableAction::Block(row, column, name.trim().to_string()))
-                            }
-                            _ => None,
-                        }
-                    }
-                    Some("FORMULA") => {
-                        let parts: Vec<&str> = rest.splitn(4, char::is_whitespace).collect();
-                        match (integer(1), integer(2), parts.get(3)) {
-                            (Some(row), Some(column), Some(expression))
-                                if !expression.trim().is_empty() =>
-                            {
-                                Some(TableAction::Formula(
-                                    row,
-                                    column,
-                                    expression.trim().to_string(),
-                                ))
-                            }
-                            _ => None,
-                        }
-                    }
-                    Some("FIELD") => match (integer(1), integer(2), words.get(3)) {
-                        (Some(row), Some(column), Some(value)) => {
-                            u64::from_str_radix(value.trim_start_matches("0x"), 16)
-                                .ok()
-                                .map(|handle| {
-                                    TableAction::Field(row, column, document::Handle::new(handle))
-                                })
-                        }
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                let Some(action) = action else {
-                    self.command_line.push_info(
-                        crate::t!("Usage: TABLE CELL | INSERTROW | DELETEROW | INSERTCOL | DELETECOL | MERGE | UNMERGE | ROWHEIGHT | COLWIDTH | LOCK | BLOCK | FORMULA | FIELD").as_ref(),
-                    );
-                    return Some(Task::none());
-                };
-                let selected_handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(handle, _)| *handle)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if selected_handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TABLE: select a table first.").as_ref());
-                    return Some(Task::none());
-                }
-                let block_handle = if let TableAction::Block(_, _, name) = &action {
-                    self.tabs[i]
-                        .scene
-                        .session.document
-                        .block_records
-                        .iter()
-                        .find(|record| record.name.eq_ignore_ascii_case(name))
-                        .map(|record| record.handle)
-                } else {
-                    None
-                };
-                if matches!(action, TableAction::Block(_, _, _)) && block_handle.is_none() {
-                    self.command_line
-                        .push_error(crate::t!("TABLE: block definition not found.").as_ref());
-                    return Some(Task::none());
-                }
-                if let TableAction::Field(_, _, field_handle) = &action {
-                    if !self.tabs[i]
-                        .scene
-                        .session.document
-                        .fields
-                        .contains_key(field_handle)
-                    {
-                        self.command_line
-                            .push_error(crate::t!("TABLE: field handle not found.").as_ref());
-                        return Some(Task::none());
-                    }
-                }
-                self.push_undo_snapshot(i, "TABLE EDIT");
-                let mut changed = false;
-                for handle in &selected_handles {
-                    let Some(document::EntityType::Table(table)) =
-                        self.tabs[i].scene.session.document.get_entity_mut(*handle)
-                    else {
-                        continue;
-                    };
-                    // `changed` tracks this table while the action runs.
-                    let changed_before = std::mem::take(&mut changed);
-                    match &action {
-                        TableAction::Cell(row, column, text) => {
-                            if let Some(cell) = table.cell_mut(*row, *column) {
-                                use document::entities::table::CellStateFlags;
-                                if !cell.state.intersects(
-                                    CellStateFlags::CONTENT_LOCKED
-                                        | CellStateFlags::CONTENT_READ_ONLY,
-                                ) {
-                                    cell.set_text(text);
-                                    changed = true;
-                                }
-                            }
-                        }
-                        TableAction::InsertRow(row) if *row <= table.row_count() => {
-                            let height = table
-                                .rows
-                                .get((*row).min(table.row_count().saturating_sub(1)))
-                                .map(|row| row.height)
-                                .unwrap_or(0.5);
-                            table.insert_row(*row);
-                            table.set_row_height(*row, height);
-                            changed = true;
-                        }
-                        TableAction::DeleteRow(row)
-                            if table.row_count() > 1 && *row < table.row_count() =>
-                        {
-                            table.remove_row(*row);
-                            changed = true;
-                        }
-                        TableAction::InsertColumn(column) if *column <= table.column_count() => {
-                            let width = table
-                                .columns
-                                .get((*column).min(table.column_count().saturating_sub(1)))
-                                .map(|column| column.width)
-                                .unwrap_or(2.0);
-                            table.insert_column(*column, width);
-                            changed = true;
-                        }
-                        TableAction::DeleteColumn(column)
-                            if table.column_count() > 1 && *column < table.column_count() =>
-                        {
-                            table.remove_column(*column);
-                            changed = true;
-                        }
-                        TableAction::Merge(r1, c1, r2, c2)
-                            if *r1 < table.row_count()
-                                && *r2 < table.row_count()
-                                && *c1 < table.column_count()
-                                && *c2 < table.column_count() =>
-                        {
-                            table.merge_cells(document::entities::table::CellRange::new(
-                                (*r1).min(*r2),
-                                (*c1).min(*c2),
-                                (*r1).max(*r2),
-                                (*c1).max(*c2),
-                            ));
-                            changed = true;
-                        }
-                        TableAction::Unmerge(row, column) => {
-                            table.unmerge_cell(*row, *column);
-                            changed = true;
-                        }
-                        TableAction::RowHeight(row, height) if *row < table.row_count() => {
-                            table.set_row_height(*row, *height);
-                            changed = true;
-                        }
-                        TableAction::ColumnWidth(column, width)
-                            if *column < table.column_count() =>
-                        {
-                            table.set_column_width(*column, *width);
-                            changed = true;
-                        }
-                        TableAction::Lock(row, column, locked) => {
-                            if let Some(cell) = table.cell_mut(*row, *column) {
-                                use document::entities::table::CellStateFlags;
-                                cell.state.set(CellStateFlags::CONTENT_LOCKED, *locked);
-                                cell.state.set(CellStateFlags::FORMAT_LOCKED, *locked);
-                                changed = true;
-                            }
-                        }
-                        TableAction::Block(row, column, _) => {
-                            if let (Some(handle), Some(cell)) =
-                                (block_handle, table.cell_mut(*row, *column))
-                            {
-                                use document::entities::table::{
-                                    CellContent, CellStateFlags, CellType,
-                                };
-                                if !cell.state.intersects(
-                                    CellStateFlags::CONTENT_LOCKED
-                                        | CellStateFlags::CONTENT_READ_ONLY,
-                                ) {
-                                    cell.contents.clear();
-                                    cell.contents.push(CellContent::block(handle));
-                                    cell.cell_type = CellType::Block;
-                                    changed = true;
-                                }
-                            }
-                        }
-                        TableAction::Formula(row, column, expression) => {
-                            if let Some(cell) = table.cell_mut(*row, *column) {
-                                use document::entities::table::CellStateFlags;
-                                if !cell.state.intersects(
-                                    CellStateFlags::CONTENT_LOCKED
-                                        | CellStateFlags::CONTENT_READ_ONLY,
-                                ) {
-                                    let formula = if expression.starts_with('=') {
-                                        expression.clone()
-                                    } else {
-                                        format!("={expression}")
-                                    };
-                                    cell.set_text(&formula);
-                                    changed = true;
-                                }
-                            }
-                        }
-                        TableAction::Field(row, column, field_handle) => {
-                            let mut attached = false;
-                            if let Some(cell) = table.cell_mut(*row, *column) {
-                                use document::entities::table::{
-                                    CellContent, CellStateFlags, CellType,
-                                };
-                                if !cell.state.intersects(
-                                    CellStateFlags::CONTENT_LOCKED
-                                        | CellStateFlags::CONTENT_READ_ONLY,
-                                ) {
-                                    let mut content = CellContent::text("");
-                                    content.field_handle = Some(*field_handle);
-                                    cell.contents.clear();
-                                    cell.contents.push(content);
-                                    cell.cell_type = CellType::Text;
-                                    attached = true;
-                                }
-                            }
-                            if attached {
-                                if !table.field_handles.contains(field_handle) {
-                                    table.field_handles.push(*field_handle);
-                                }
-                                changed = true;
-                            }
-                        }
-                        _ => {}
-                    }
-                    if changed {
-                        // The stored picture no longer shows the cells: draw
-                        // from them, and redraw the picture.
-                        table.block_record_handle = None;
-                        // The table's formulas follow their cells, as in a
-                        // spreadsheet.
-                        use crate::entities::table::TableLineEdit;
-                        let line_edit = match &action {
-                            TableAction::InsertRow(row) => {
-                                Some(TableLineEdit::InsertRows { at: *row, count: 1 })
-                            }
-                            TableAction::DeleteRow(row) => Some(TableLineEdit::DeleteRows {
-                                first: *row,
-                                last: *row,
-                            }),
-                            TableAction::InsertColumn(column) => {
-                                Some(TableLineEdit::InsertColumns {
-                                    at: *column,
-                                    count: 1,
-                                })
-                            }
-                            TableAction::DeleteColumn(column) => {
-                                Some(TableLineEdit::DeleteColumns {
-                                    first: *column,
-                                    last: *column,
-                                })
-                            }
-                            _ => None,
-                        };
-                        if let Some(edit) = line_edit {
-                            crate::entities::table::remap_table_formulas(
-                                &mut self.tabs[i].scene.session.document,
-                                *handle,
-                                edit,
-                            );
-                        }
-                    }
-                    changed |= changed_before;
-                }
-                if changed {
-                    self.invalidate_property_targets(i, &selected_handles);
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                    self.command_line
-                        .push_output(crate::t!("TABLE: edit applied.").as_ref());
-                } else {
-                    self.command_line.push_error(
-                        crate::t!("TABLE: row/column is out of range or the cell is locked.")
-                            .as_ref(),
-                    );
-                }
-            }
-
-            // ── LIMITS — drawing/grid boundary for the active space ─────────────
-            "LIMITS" => {
-                use crate::modules::view::limits::LimitsCommand;
-                let (min, max) = self.tabs[i]
-                    .scene
-                    .current_drawing_limits()
-                    .unwrap_or((glam::DVec2::ZERO, glam::DVec2::new(12.0, 9.0)));
-                let command = LimitsCommand::new(min, max);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "LIMITS ON" | "LIMITS OFF" => {
-                let enabled = cmd.ends_with("ON");
-                if self.tabs[i].scene.session.drawing_limit_check_enabled() != enabled {
-                    self.push_undo_snapshot(i, "LIMITS");
-                    self.tabs[i].scene.session.set_drawing_limit_check(enabled);
-                    self.tabs[i].dirty = true;
-                }
-                self.command_line.push_output(
-                    crate::t!(if enabled {
-                        "Limits checking ON."
-                    } else {
-                        "Limits checking OFF."
-                    })
-                    .as_ref(),
-                );
-            }
-
-            // ISOPLANE — cycle the isometric drafting axis pair (F5).
-            "ISOPLANE" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::CycleIsoPlane)));
-            }
-            // ISODRAFT — enable or disable isometric drafting.
-            "ISODRAFT" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
-            }
-
-            // ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
-            "CLEANSCREEN" | "CLEANSCREENON" | "CLEANSCREENOFF" => {
-                let want = match cmd {
-                    "CLEANSCREENON" => true,
-                    "CLEANSCREENOFF" => false,
-                    _ => !self.clean_screen,
-                };
-                if self.clean_screen != want {
-                    return Some(Task::done(Message::Panels(PanelsMsg::ToggleCleanScreen)));
-                }
-                return Some(Task::none());
-            }
             // ── TOOLBAR — the ribbon's panels as floating toolbars ──────────────
             // TOOLBAR lists them; TOOLBAR / -TOOLBAR <tab/panel | panel>
             // [Show|Hide|Left|Right|Float] shows one over the drawing, docks
@@ -531,41 +101,6 @@ impl OpenCADStudio {
                 }
                 return Some(Task::none());
             }
-            // ── RIBBON / RIBBONCLOSE — show or hide the ribbon ───────────────────
-            "RIBBON" | "RIBBONCLOSE" => {
-                self.prefs.ribbon_closed = cmd == "RIBBONCLOSE";
-                self.persist_settings_if_changed();
-            }
-            // ── COMMANDLINE / COMMANDLINEHIDE — show or hide the command line ──
-            // Hidden, it still takes the typing; Dynamic Input shows the
-            // prompt and what is typed at the cursor.
-            "COMMANDLINE" | "COMMANDLINEHIDE" | "COMMANDLINETOGGLE" => {
-                self.prefs.command_line_hidden = match cmd {
-                    "COMMANDLINE" => false,
-                    "COMMANDLINEHIDE" => true,
-                    // Ctrl+9: one way or the other, as the command line stands.
-                    _ => !self.prefs.command_line_hidden,
-                };
-                self.persist_settings_if_changed();
-            }
-
-            // ── XDATA — read/write extended entity data ──────────────────────────
-            // XDATA LIST             — show all xdata records on selected entities
-            // XDATA SET <app> <str>  — append a string xdata value for <app>
-            // XDATA CLEAR            — remove all xdata from selected entities
-            // XDATA CLEAR <app>      — remove xdata for a specific application
-            "XDATA" => {
-                use crate::command::SelectThenKeywordCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenKeywordCommand::new(
-                    "XDATA",
-                    "XDATA  [List / Clear]  (SET <app> <value> by typing):",
-                    vec![("List", "LIST", None), ("Clear", "CLEAR", None)],
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
 
             // STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
             // to STEP, exact B-reps where they have one (AP214 by default).
@@ -589,30 +124,10 @@ impl OpenCADStudio {
                 return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)));
             }
 
-            // PUBLISH: the layouts of the drawing, each with its own page
-            // setup, into one multi-page PDF or to the printer.
-            "PRINTALL" | "PUBLISH" => {
-                return Some(Task::done(Message::Print(PrintMsg::AllOpen)));
-            }
             // A sheet list PUBLISH's step between two drawings.
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::sheet_publish::NEXT_STEP => {
                 return Some(self.sheet_publish_step());
-            }
-            // PRINTERS — what the system reports about printing, on the
-            // command line: the default printer, every printer it lists (or
-            // why it could not), and how a plot will reach them. The report
-            // a user pastes into a bug report instead of a screenshot.
-            "PRINTERS" => {
-                for line in crate::output::print_to_printer::printer_report() {
-                    self.command_line.push_output(&line);
-                }
-            }
-            "EXPORT" => {
-                // An image device left in the Plot dialog is not an export
-                // format: EXPORT offers PDF, SVG and DWF (#3901).
-                self.plot_ui.plot_dialog.file_image = false;
-                return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // PREVIEW [path] — render the plot page to SVG through the plot
             // pipeline, including the plot style, and report its paper size and
@@ -643,346 +158,6 @@ impl OpenCADStudio {
                         );
                     }
                     Err(error) => self.command_line.push_error(&error),
-                }
-                return Some(Task::none());
-            }
-            // PUBLISH <file.pdf> [sheets…] — batch publish without the dialog:
-            // every named layout (or all paper layouts) into one multi-page
-            // PDF, each sheet with its own page setup, with per-sheet status.
-            cmd if cmd.starts_with("PUBLISH ") || cmd.starts_with("-PUBLISH ") => {
-                let line = cmd.trim_start_matches('-');
-                let rest = line
-                    .split_once(char::is_whitespace)
-                    .map(|(_, rest)| rest.trim())
-                    .unwrap_or("");
-                // PUBLISH <list.style_dialogs.dsd>: the sheets of a sheet list, from every
-                // drawing it names.
-                #[cfg(not(target_arch = "wasm32"))]
-                if crate::io::dsd::is_sheet_list_path(rest) {
-                    let path = std::path::PathBuf::from(rest.trim_matches('"'));
-                    return Some(self.start_sheet_publish(&path));
-                }
-                let (path_text, sheet_text) = if let Some(stripped) = rest.strip_prefix('"') {
-                    match stripped.split_once('"') {
-                        Some((path, tail)) => (path, tail.trim()),
-                        None => (stripped, ""),
-                    }
-                } else {
-                    match rest.split_once(char::is_whitespace) {
-                        Some((path, tail)) => (path, tail.trim()),
-                        None => (rest, ""),
-                    }
-                };
-                if path_text.is_empty() {
-                    self.command_line
-                        .push_info(crate::t!("Usage: PUBLISH <file.pdf> [sheet names…]").as_ref());
-                    return Some(Task::none());
-                }
-                let available: Vec<String> = self.tabs[i]
-                    .scene
-                    .layout_names()
-                    .into_iter()
-                    .filter(|name| name != "Model")
-                    .collect();
-                let mut names: Vec<String> = Vec::new();
-                if !sheet_text.is_empty() {
-                    let requested: Vec<&str> = if sheet_text.contains(',') {
-                        sheet_text.split(',').collect()
-                    } else {
-                        sheet_text.split_whitespace().collect()
-                    };
-                    for sheet in requested {
-                        let sheet = sheet.trim().trim_matches('"').trim();
-                        if sheet.is_empty() {
-                            continue;
-                        }
-                        match available
-                            .iter()
-                            .find(|name| name.eq_ignore_ascii_case(sheet))
-                        {
-                            Some(name) => names.push(name.clone()),
-                            None => {
-                                self.command_line.push_error(
-                                    crate::tf!(
-                                        "PUBLISH: no layout named '{sheet}'. Layouts: {}",
-                                        available.join(", ")
-                                    )
-                                    .as_ref(),
-                                );
-                                return Some(Task::none());
-                            }
-                        }
-                    }
-                } else {
-                    names = available.clone();
-                }
-                let path = std::path::PathBuf::from(path_text);
-                self.command_line.push_output(
-                    crate::tf!("Publishing {} sheet(s) to {}", names.len(), path.display())
-                        .as_ref(),
-                );
-                match self.export_pdf_layout_names(&path, &names) {
-                    Ok((pages, bytes, sheets)) => {
-                        for (name, (_, width, height)) in names.iter().zip(sheets.iter()) {
-                            self.command_line.push_output(
-                                crate::tf!("  {name}: {width:.1}×{height:.1} mm").as_ref(),
-                            );
-                        }
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "Published: {}  {pages} page(s), {bytes} bytes",
-                                path.display()
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    Err(error) => {
-                        self.command_line.push_error(&error);
-                    }
-                }
-                return Some(Task::none());
-            }
-            "EXPORTPDF" => {
-                self.plot_ui.plot_dialog.file_svg = false;
-                self.plot_ui.plot_dialog.file_dwf = false;
-                self.plot_ui.plot_dialog.file_image = false;
-                return Some(Task::done(Message::Plot(PlotMsg::Export)));
-            }
-            // EXPORTDWF — the same direct export, with the save dialog
-            // proposing `stem.dwf`.
-            "EXPORTDWF" => {
-                self.plot_ui.plot_dialog.to_file = true;
-                return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
-            }
-            // TRANSPARENCY — raster images show transparent pixels (ON) or
-            // draw every pixel in its colour (OFF).
-            "TRANSPARENCY" => {
-                let c = crate::modules::insert::image_transparency::TransparencyCommand::new();
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            "TRANSPARENCY MODE" | "TRANSPARENCY ON" | "TRANSPARENCY OFF" => {
-                use document::entities::ImageDisplayFlags;
-                let images: Vec<(document::Handle, bool)> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(handle, _)| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .filter_map(|(handle, _)| {
-                        match self.tabs[i].scene.session.document.get_entity(*handle) {
-                            Some(document::EntityType::RasterImage(image)) => Some((
-                                *handle,
-                                image.flags.contains(ImageDisplayFlags::TRANSPARENCY_ON),
-                            )),
-                            _ => None,
-                        }
-                    })
-                    .collect();
-                let Some(&(_, first_on)) = images.first() else {
-                    return Some(Task::none());
-                };
-                let handles: Vec<document::Handle> =
-                    images.iter().map(|(handle, _)| *handle).collect();
-                if cmd == "TRANSPARENCY MODE" {
-                    let c = crate::modules::insert::image_transparency::TransparencyCommand::mode(
-                        handles, first_on,
-                    );
-                    self.command_line.push_info(&c.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                } else {
-                    let on = cmd == "TRANSPARENCY ON";
-                    self.push_undo_snapshot(i, "TRANSPARENCY");
-                    for handle in &handles {
-                        if let Some(document::EntityType::RasterImage(image)) =
-                            self.tabs[i].scene.session.document.get_entity_mut(*handle)
-                        {
-                            image.flags.set(ImageDisplayFlags::TRANSPARENCY_ON, on);
-                        }
-                    }
-                    let changes: Vec<_> = handles
-                        .iter()
-                        .map(|handle| (*handle, crate::scene::ChangeKind::Modified))
-                        .collect();
-                    self.tabs[i].scene.bump_entities(&changes);
-                    self.tabs[i].dirty = true;
-                }
-            }
-            // UNDERLAY — edit properties of selected PDF/DWF/DGN underlay entities.
-            // Usage:
-            //   UNDERLAY FADE <0-80>
-            //   UNDERLAY CONTRAST <0-100>
-            //   UNDERLAY ON | OFF
-            //   UNDERLAY CLIP ON | OFF
-            //   UNDERLAY MONO ON | OFF
-            "UNDERLAY" => {
-                use crate::command::SelectThenKeywordCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenKeywordCommand::new(
-                    "UNDERLAY",
-                    "UNDERLAY  [Fade / Contrast / On / Off / Mono / Clip]:",
-                    vec![
-                        ("Fade", "FADE", Some("UNDERLAY  fade 0-100:")),
-                        ("Contrast", "CONTRAST", Some("UNDERLAY  contrast 0-100:")),
-                        ("On", "ON", None),
-                        ("Off", "OFF", None),
-                        ("Mono", "MONO", Some("UNDERLAY MONO  [On / Off]:")),
-                        ("Clip", "CLIP", Some("UNDERLAY CLIP  [On / Off]:")),
-                    ],
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            // PAGESETUP is folded into the unified plot dialog. Its scriptable
-            // form manages the named page setups the drawing already stores in
-            // its ACAD_PLOTSETTINGS dictionary:
-            //   -PAGESETUP SAVE <name>    capture the current layout's setup
-            //   -PAGESETUP APPLY <name>   apply it to the current layout
-            //   -PAGESETUP RENAME <old> <new>
-            //   -PAGESETUP LIST
-            //   -PAGESETUP DELETE <name>
-            cmd if cmd == "-PAGESETUP" || cmd.starts_with("-PAGESETUP ") => {
-                let rest = cmd.trim_start_matches("-PAGESETUP").trim();
-                let mut words = rest.split_whitespace();
-                let action = words.next().unwrap_or("").to_uppercase();
-                let name = words.next().unwrap_or("");
-                match action.as_str() {
-                    "" => self.command_line.push_info(
-                        crate::t!(
-                            "Usage: -PAGESETUP SAVE <name> | APPLY <name> | RENAME <old> <new> | DELETE <name> | LIST"
-                        )
-                        .as_ref(),
-                    ),
-                    "SAVE" => {
-                        if name.is_empty() {
-                            self.command_line.push_error(
-                                crate::t!("-PAGESETUP SAVE: name the setup.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        if self.tabs[i].scene.session.current_layout == "Model" {
-                            self.command_line.push_error(
-                                crate::t!("-PAGESETUP: switch to a paper layout first.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        let Some(ps) = self.tabs[i].scene.session.effective_plot_settings() else {
-                            self.command_line.push_error(
-                                crate::t!("-PAGESETUP: this layout has no plot settings.")
-                                    .as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        self.push_undo_snapshot(i, "-PAGESETUP SAVE");
-                        self.tabs[i].scene.page_setup_save(name, ps);
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!("PAGESETUP: saved '{name}'.").as_ref(),
-                        );
-                    }
-                    "APPLY" | "SET" => {
-                        let Some(mut ps) = self.tabs[i].scene.page_setup_get(name) else {
-                            self.command_line.push_error(
-                                crate::tf!("-PAGESETUP: no setup named '{name}'.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        if self.tabs[i].scene.session.current_layout == "Model" {
-                            self.command_line.push_error(
-                                crate::t!("-PAGESETUP: switch to a paper layout first.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        let layout = self.tabs[i].scene.session.current_layout.clone();
-                        ps.page_name = name.to_string();
-                        self.push_undo_snapshot(i, "-PAGESETUP APPLY");
-                        self.tabs[i]
-                            .scene
-                            .set_layout_plot_settings(&layout, &ps);
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "PAGESETUP: applied '{name}' to {layout}: {:.1}×{:.1} mm, style {}",
-                                ps.paper_width,
-                                ps.paper_height,
-                                if ps.current_style_sheet.is_empty() {
-                                    "None"
-                                } else {
-                                    ps.current_style_sheet.as_str()
-                                }
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    "RENAME" => {
-                        let new = words.next().unwrap_or("");
-                        if name.is_empty() || new.is_empty() {
-                            self.command_line.push_error(
-                                crate::t!("-PAGESETUP RENAME: give the old and new names.")
-                                    .as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        if self.tabs[i].scene.page_setup_get(name).is_none() {
-                            self.command_line.push_error(
-                                crate::tf!("-PAGESETUP: no setup named '{name}'.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        self.push_undo_snapshot(i, "-PAGESETUP RENAME");
-                        self.tabs[i].scene.page_setup_rename(name, new);
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!("PAGESETUP: renamed '{name}' to '{new}'.").as_ref(),
-                        );
-                    }
-                    "DELETE" | "DEL" => {
-                        if self.tabs[i].scene.page_setup_get(name).is_none() {
-                            self.command_line.push_error(
-                                crate::tf!("-PAGESETUP: no setup named '{name}'.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        self.push_undo_snapshot(i, "-PAGESETUP DELETE");
-                        self.tabs[i].scene.page_setup_delete(name);
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::tf!("PAGESETUP: deleted '{name}'.").as_ref());
-                    }
-                    "LIST" => {
-                        let names = self.tabs[i].scene.page_setup_names();
-                        if names.is_empty() {
-                            self.command_line
-                                .push_info(crate::t!("No named page setups.").as_ref());
-                        } else {
-                            self.command_line
-                                .push_output(crate::t!("Named page setups:").as_ref());
-                            for name in names {
-                                let Some(ps) = self.tabs[i].scene.page_setup_get(&name) else {
-                                    continue;
-                                };
-                                let style = if ps.current_style_sheet.is_empty() {
-                                    "None".to_string()
-                                } else {
-                                    ps.current_style_sheet.clone()
-                                };
-                                self.command_line.push_output(
-                                    crate::tf!(
-                                        "  {name}: {:.1}×{:.1} mm  style={style}",
-                                        ps.paper_width,
-                                        ps.paper_height
-                                    )
-                                    .as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    other => {
-                        self.command_line.push_error(
-                            crate::tf!("-PAGESETUP: unknown option '{other}'.").as_ref(),
-                        );
-                    }
                 }
                 return Some(Task::none());
             }
@@ -1120,51 +295,6 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
 
-            // ADJUST / -IMAGEADJUST / PDFADJUST / DWFADJUST / DGNADJUST:
-            // chosen images or underlays (pickfirst first), then the option
-            // and the value.
-            "ADJUST" | "-IMAGEADJUST" | "PDFADJUST" | "DWFADJUST" | "DGNADJUST" => {
-                let mode = match cmd {
-                    "-IMAGEADJUST" => "I",
-                    "PDFADJUST" => "P",
-                    "DWFADJUST" => "W",
-                    "DGNADJUST" => "G",
-                    _ => "A",
-                };
-                let keep = crate::modules::insert::xadjust::keeps(mode);
-                let chosen: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(_, e)| keep(e))
-                    .map(|(h, _)| h)
-                    .collect();
-                if !chosen.is_empty() {
-                    self.tabs[i]
-                        .scene
-                        .replace_selection(chosen.into_iter().collect());
-                    return Some(self.dispatch_command(&format!("_ADJUSTSEL {mode}")));
-                }
-                self.start_adjust_selection(i, cmd, mode);
-            }
-
-            // ANNOSCALE / CANNOSCALE <ratio> — set the current annotation scale
-            // (e.g. 1:50, 2:1, or a plain factor). Drives annotative-object size
-            // in model space and is written to the drawing header.
-            "ANNOALLVISIBLE" => {
-                use crate::command::ValuePromptCommand;
-                let c =
-                    ValuePromptCommand::new("ANNOALLVISIBLE", "ANNOALLVISIBLE  new value [0/1]:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            "ANNOAUTOSCALE" => {
-                use crate::command::ValuePromptCommand;
-                let c =
-                    ValuePromptCommand::new("ANNOAUTOSCALE", "ANNOAUTOSCALE  new value [-4..4]:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             "ANNOUPDATE" => {
                 let handles: Vec<_> = self.tabs[i]
                     .scene
@@ -1217,284 +347,6 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
 
-            // SCALELISTEDIT — list / add / delete the drawing's annotation scales.
-            //   SCALELISTEDIT              prompt (Add / Delete)
-            //   SCALELISTEDIT LIST         every scale with ratio and in-use count
-            //   SCALELISTEDIT ADD 1:50     add (name is a paper:drawing ratio)
-            //   SCALELISTEDIT ADD Site 1:50  add under a name of its own
-            //   SCALELISTEDIT DELETE 1:50  remove (not current and not in use)
-            //   SCALELISTEDIT DELETE FORCE 1:50  remove and drop its contexts
-            "SCALELISTEDIT" | "-SCALELISTEDIT" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "SCALELISTEDIT",
-                    "SCALELISTEDIT  [Add / Delete / List]:",
-                    vec![
-                        (
-                            "Add",
-                            "ADD",
-                            Some("SCALELISTEDIT ADD  new scale ratio (e.g. 1:50):"),
-                        ),
-                        (
-                            "Delete",
-                            "DELETE",
-                            Some("SCALELISTEDIT DELETE  scale ratio to remove:"),
-                        ),
-                        ("List", "LIST", None),
-                    ],
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            // OBJECTSCALE — open the Annotation Object Scale dialog for the
-            // selected object (add / remove its per-object scale representations).
-            // Reachable now that the immediate "add current scale" quick action
-            // moved to the explicit `OBJECTSCALE ADD` keyword above.
-            "OBJECTSCALE" => {
-                return Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen)));
-            }
-
-            // Reset every alternate scale representation to the position of
-            // the representation visible at the current annotation scale.
-            "ANNORESET" => {
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(handle, _)| *handle)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    let command = crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
-                        "ANNORESET",
-                        "ANNORESET",
-                    );
-                    self.command_line
-                        .push_info(&crate::command::CadCommand::prompt(&command));
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-                let scale = self.tabs[i].scene.creation_annotation_scale_handle();
-                let candidates: Vec<_> = handles
-                    .into_iter()
-                    .filter(|handle| {
-                        crate::scene::annotative::object_scale_memberships(
-                            &self.tabs[i].scene.session.document,
-                            *handle,
-                        )
-                        .len()
-                            > 1
-                    })
-                    .collect();
-                if candidates.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!(
-                            "ANNORESET: no selected object has alternate scale representations."
-                        )
-                        .as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                self.push_undo_snapshot(i, "ANNORESET");
-                let mut changed = Vec::new();
-                for handle in candidates {
-                    if crate::scene::annotative::reset_annotation_context_positions(
-                        &mut self.tabs[i].scene.session.document,
-                        handle,
-                        scale,
-                    ) {
-                        changed.push(handle);
-                    }
-                }
-                if !changed.is_empty() {
-                    let changes: Vec<_> = changed
-                        .iter()
-                        .copied()
-                        .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                        .collect();
-                    self.tabs[i].scene.bump_entities(&changes);
-                    self.tabs[i].dirty = true;
-                }
-                self.command_line.push_output(
-                    crate::tf!(
-                        "ANNORESET: synchronized {} object(s) from the current scale.",
-                        changed.len()
-                    )
-                    .as_ref(),
-                );
-                return Some(Task::none());
-            }
-
-            // DATALINK <path.csv> — create a persistent linked table.
-            "DATALINK" => {
-                self.open_data_link_manager(false);
-            }
-
-            "DATALINKUPDATE" => {
-                let names =
-                    crate::app::annotation_data::data_link_entries(&self.tabs[i].scene.session.document)
-                        .into_iter()
-                        .map(|(name, _)| name)
-                        .collect();
-                let command =
-                    crate::modules::annotate::data_link::DataLinkUpdateCommand::new(names);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            // DATALINKUPDATE _RUN <U|W> <ALL|SEL|NAME name> — the end of the
-            // interactive command: update the chosen linked tables from their
-            // sources, or write them back.
-            cmd if cmd.starts_with("DATALINKUPDATE _RUN") => {
-                let args = cmd.trim_start_matches("DATALINKUPDATE _RUN").trim();
-                if args == "NONE" {
-                    self.command_line.push_output(
-                        crate::t!("No data links exist in the current drawing.").as_ref(),
-                    );
-                    self.command_line.push_output(
-                        crate::t!("To create a data link, use the DATALINK command.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let write = args.starts_with('W');
-                let scope = args.get(2..).unwrap_or("").trim();
-                let document = &self.tabs[i].scene.session.document;
-                use super::extraction_eval::{LinkUpdate, LinkedCellRange};
-                let wanted_link = scope.strip_prefix("NAME ").and_then(|name| {
-                    crate::app::annotation_data::data_link_entries(document)
-                        .into_iter()
-                        .find(|(known, _)| known.eq_ignore_ascii_case(name.trim()))
-                        .map(|(_, handle)| handle)
-                });
-                let selected: Vec<document::Handle> = if scope == "SEL" {
-                    self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .into_iter()
-                        .map(|(handle, _)| handle)
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                let mut jobs = Vec::new();
-                for entity in document.entities() {
-                    let document::EntityType::Table(table) = entity else {
-                        continue;
-                    };
-                    let handle = table.common.handle;
-                    if scope == "SEL" && !selected.contains(&handle) {
-                        continue;
-                    }
-                    let anchors = table.rows.iter().enumerate().flat_map(|(row, entry)| {
-                        entry
-                            .cells
-                            .iter()
-                            .enumerate()
-                            .filter_map(move |(column, cell)| {
-                                let link = cell.data_link_handle?;
-                                Some((
-                                    link,
-                                    LinkedCellRange {
-                                        row,
-                                        column,
-                                        rows: cell.data_link_rows.max(1) as usize,
-                                        columns: cell.data_link_columns.max(1) as usize,
-                                    },
-                                ))
-                            })
-                    });
-                    let limit = if write { 1 } else { usize::MAX };
-                    jobs.extend(anchors.take(limit).filter_map(|(link, range)| {
-                        (matches!(scope, "ALL" | "SEL") || Some(link) == wanted_link)
-                            .then_some((handle, link, range))
-                    }));
-                }
-                self.command_line
-                    .push_output(crate::tf!("{} object(s) found.", jobs.len()).as_ref());
-                if write {
-                    let mut refused = 0usize;
-                    let mut written = 0usize;
-                    for (table_handle, link_handle, _) in &jobs {
-                        let document = &self.tabs[i].scene.session.document;
-                        if !crate::app::annotation_data::data_link_allows_write(
-                            document,
-                            *link_handle,
-                        ) {
-                            refused += 1;
-                            continue;
-                        }
-                        let Some(document::EntityType::Table(table)) =
-                            document.get_entity(*table_handle)
-                        else {
-                            continue;
-                        };
-                        let csv = table_to_csv(table);
-                        match crate::app::annotation_data::data_link_write_path(
-                            document,
-                            *link_handle,
-                        )
-                        .and_then(|path| {
-                            std::fs::write(path, csv).map_err(|error| error.to_string())
-                        }) {
-                            Ok(()) => written += 1,
-                            Err(error) => self.command_line.push_error(&error),
-                        }
-                    }
-                    if refused > 0 {
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "{} data link(s) do not allow their data to be written out.",
-                                refused
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    self.command_line.push_output(
-                        crate::tf!("{} data link(s) written out successfully.", written).as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let mut updates = Vec::new();
-                let mut failed = 0usize;
-                for (table_handle, link_handle, range) in jobs {
-                    let document = &self.tabs[i].scene.session.document;
-                    // An extraction table is refreshed by running its saved
-                    // extraction again, under its title row.
-                    let (read, range) = match crate::app::annotation_data::extraction_table_rows(
-                        document,
-                        self.tabs[i].current_path.as_deref(),
-                        table_handle,
-                        link_handle,
-                    ) {
-                        Some(rows) => (rows, None),
-                        None => (
-                            crate::app::annotation_data::read_data_link(document, link_handle),
-                            Some(range),
-                        ),
-                    };
-                    match read {
-                        Ok(rows) if !rows.is_empty() => {
-                            updates.push(LinkUpdate {
-                                table: table_handle,
-                                link: link_handle,
-                                rows,
-                                range,
-                            });
-                        }
-                        _ => failed += 1,
-                    }
-                }
-                let updated = self.apply_link_updates(i, updates);
-                if failed > 0 {
-                    self.command_line.push_output(
-                        crate::tf!("{} object(s) could not be updated.", failed).as_ref(),
-                    );
-                }
-                self.command_line.push_output(
-                    crate::tf!("{} object(s) updated successfully.", updated).as_ref(),
-                );
-            }
-
             "ULAYERS" => self.open_underlay_layers_dialog(i),
             crate::ui::points_menu::OPEN_COMMAND => return Some(self.toggle_points_pallet()),
             "CREATEPOINTGROUP" => self.open_point_group_window(None),
@@ -1542,20 +394,6 @@ impl OpenCADStudio {
             }
             super::point_tools::PICK_INCLUDE => self.point_group_picked(false),
             super::point_tools::PICK_EXCLUDE => self.point_group_picked(true),
-            "CREATEPOINTMANUAL" | "CREATEPOINTNORTHINGEASTING" | "CREATEPOINTBEARING" | "CREATEPOINTAZIMUTH" | "CREATEPOINTANGLE" | "CREATEPOINTDEFLECTION" => {
-                use crate::modules::civil::point_manual::{CreatePointManualCommand, Mode};
-                let mode = match cmd {
-                    "CREATEPOINTNORTHINGEASTING" => Mode::NorthingEasting,
-                    "CREATEPOINTBEARING" => Mode::Bearing,
-                    "CREATEPOINTAZIMUTH" => Mode::Azimuth,
-                    "CREATEPOINTANGLE" => Mode::Angle,
-                    "CREATEPOINTDEFLECTION" => Mode::Deflection,
-                    _ => Mode::Manual,
-                };
-                let c = CreatePointManualCommand::with_mode(mode);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             // Needs the drawing's coordinate system (refused without one).
             "CREATEPTGEODETICDIR" => match crate::io::crs::document_crs(&self.tabs[i].scene.session.document) {
                 Ok(Some(crs)) if !crs.is_geographic() => {
@@ -1576,20 +414,6 @@ impl OpenCADStudio {
                 let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind);
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            // Import from File reads the station/offset file first.
-            "CREATEPOINTIMPORTFROMFILE" => {
-                return Some(Task::perform(
-                    async {
-                        let handle = crate::sys::file_dialog()
-                            .set_title(crate::t!("Import Alignment Station and Offset File").as_ref())
-                            .add_filter(crate::t!("Text/Template/Extract File (*.txt)").as_ref(), &["txt"])
-                            .pick_file()
-                            .await?;
-                        Some(String::from_utf8_lossy(&handle.read().await).into_owned())
-                    },
-                    |v0| Message::FileImport(FileImportMsg::AlignmentPointFilePicked(v0)),
-                ));
             }
             cmd if crate::modules::civil::point_slope::Kind::of(cmd).is_some() => {
                 let kind = crate::modules::civil::point_slope::Kind::of(cmd).unwrap();
@@ -3787,6 +2611,1398 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_scalelistedit_args,
 });
 
+/// ── TABLE structure and cell editing ───────────────────────────────
+fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.trim_start_matches("TABLE").trim();
+    #[derive(Clone)]
+    enum TableAction {
+        Cell(usize, usize, String),
+        InsertRow(usize),
+        DeleteRow(usize),
+        InsertColumn(usize),
+        DeleteColumn(usize),
+        Merge(usize, usize, usize, usize),
+        Unmerge(usize, usize),
+        RowHeight(usize, f64),
+        ColumnWidth(usize, f64),
+        Lock(usize, usize, bool),
+        Block(usize, usize, String),
+        Formula(usize, usize, String),
+        Field(usize, usize, document::Handle),
+    }
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let integer = |index: usize| {
+        words
+            .get(index)
+            .and_then(|value| value.parse::<usize>().ok())
+    };
+    let real =
+        |index: usize| words.get(index).and_then(|value| value.parse::<f64>().ok());
+    let action = match words
+        .first()
+        .map(|word| word.to_ascii_uppercase())
+        .as_deref()
+    {
+        Some("CELL") => {
+            let parts: Vec<&str> = rest.splitn(4, char::is_whitespace).collect();
+            match (integer(1), integer(2)) {
+                (Some(row), Some(column)) => Some(TableAction::Cell(
+                    row,
+                    column,
+                    parts.get(3).copied().unwrap_or("").to_string(),
+                )),
+                _ => None,
+            }
+        }
+        Some("INSERTROW") => integer(1).map(TableAction::InsertRow),
+        Some("DELETEROW") => integer(1).map(TableAction::DeleteRow),
+        Some("INSERTCOLUMN") | Some("INSERTCOL") => {
+            integer(1).map(TableAction::InsertColumn)
+        }
+        Some("DELETECOLUMN") | Some("DELETECOL") => {
+            integer(1).map(TableAction::DeleteColumn)
+        }
+        Some("MERGE") => match (integer(1), integer(2), integer(3), integer(4)) {
+            (Some(r1), Some(c1), Some(r2), Some(c2)) => {
+                Some(TableAction::Merge(r1, c1, r2, c2))
+            }
+            _ => None,
+        },
+        Some("UNMERGE") => match (integer(1), integer(2)) {
+            (Some(row), Some(column)) => Some(TableAction::Unmerge(row, column)),
+            _ => None,
+        },
+        Some("ROWHEIGHT") => match (integer(1), real(2)) {
+            (Some(row), Some(height)) if height > 0.0 => {
+                Some(TableAction::RowHeight(row, height))
+            }
+            _ => None,
+        },
+        Some("COLUMNWIDTH") | Some("COLWIDTH") => match (integer(1), real(2)) {
+            (Some(column), Some(width)) if width > 0.0 => {
+                Some(TableAction::ColumnWidth(column, width))
+            }
+            _ => None,
+        },
+        Some("LOCK") => match (integer(1), integer(2), words.get(3)) {
+            (Some(row), Some(column), Some(value)) => Some(TableAction::Lock(
+                row,
+                column,
+                !value.eq_ignore_ascii_case("OFF"),
+            )),
+            _ => None,
+        },
+        Some("BLOCK") => {
+            let parts: Vec<&str> = rest.splitn(4, char::is_whitespace).collect();
+            match (integer(1), integer(2), parts.get(3)) {
+                (Some(row), Some(column), Some(name)) if !name.trim().is_empty() => {
+                    Some(TableAction::Block(row, column, name.trim().to_string()))
+                }
+                _ => None,
+            }
+        }
+        Some("FORMULA") => {
+            let parts: Vec<&str> = rest.splitn(4, char::is_whitespace).collect();
+            match (integer(1), integer(2), parts.get(3)) {
+                (Some(row), Some(column), Some(expression))
+                    if !expression.trim().is_empty() =>
+                {
+                    Some(TableAction::Formula(
+                        row,
+                        column,
+                        expression.trim().to_string(),
+                    ))
+                }
+                _ => None,
+            }
+        }
+        Some("FIELD") => match (integer(1), integer(2), words.get(3)) {
+            (Some(row), Some(column), Some(value)) => {
+                u64::from_str_radix(value.trim_start_matches("0x"), 16)
+                    .ok()
+                    .map(|handle| {
+                        TableAction::Field(row, column, document::Handle::new(handle))
+                    })
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(action) = action else {
+        app.command_line.push_info(
+            crate::t!("Usage: TABLE CELL | INSERTROW | DELETEROW | INSERTCOL | DELETECOL | MERGE | UNMERGE | ROWHEIGHT | COLWIDTH | LOCK | BLOCK | FORMULA | FIELD").as_ref(),
+        );
+        return Some(Task::none());
+    };
+    let selected_handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(handle, _)| *handle)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if selected_handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TABLE: select a table first.").as_ref());
+        return Some(Task::none());
+    }
+    let block_handle = if let TableAction::Block(_, _, name) = &action {
+        app.tabs[i]
+            .scene
+            .session.document
+            .block_records
+            .iter()
+            .find(|record| record.name.eq_ignore_ascii_case(name))
+            .map(|record| record.handle)
+    } else {
+        None
+    };
+    if matches!(action, TableAction::Block(_, _, _)) && block_handle.is_none() {
+        app.command_line
+            .push_error(crate::t!("TABLE: block definition not found.").as_ref());
+        return Some(Task::none());
+    }
+    if let TableAction::Field(_, _, field_handle) = &action {
+        if !app.tabs[i]
+            .scene
+            .session.document
+            .fields
+            .contains_key(field_handle)
+        {
+            app.command_line
+                .push_error(crate::t!("TABLE: field handle not found.").as_ref());
+            return Some(Task::none());
+        }
+    }
+    app.push_undo_snapshot(i, "TABLE EDIT");
+    let mut changed = false;
+    for handle in &selected_handles {
+        let Some(document::EntityType::Table(table)) =
+            app.tabs[i].scene.session.document.get_entity_mut(*handle)
+        else {
+            continue;
+        };
+        // `changed` tracks this table while the action runs.
+        let changed_before = std::mem::take(&mut changed);
+        match &action {
+            TableAction::Cell(row, column, text) => {
+                if let Some(cell) = table.cell_mut(*row, *column) {
+                    use document::entities::table::CellStateFlags;
+                    if !cell.state.intersects(
+                        CellStateFlags::CONTENT_LOCKED
+                            | CellStateFlags::CONTENT_READ_ONLY,
+                    ) {
+                        cell.set_text(text);
+                        changed = true;
+                    }
+                }
+            }
+            TableAction::InsertRow(row) if *row <= table.row_count() => {
+                let height = table
+                    .rows
+                    .get((*row).min(table.row_count().saturating_sub(1)))
+                    .map(|row| row.height)
+                    .unwrap_or(0.5);
+                table.insert_row(*row);
+                table.set_row_height(*row, height);
+                changed = true;
+            }
+            TableAction::DeleteRow(row)
+                if table.row_count() > 1 && *row < table.row_count() =>
+            {
+                table.remove_row(*row);
+                changed = true;
+            }
+            TableAction::InsertColumn(column) if *column <= table.column_count() => {
+                let width = table
+                    .columns
+                    .get((*column).min(table.column_count().saturating_sub(1)))
+                    .map(|column| column.width)
+                    .unwrap_or(2.0);
+                table.insert_column(*column, width);
+                changed = true;
+            }
+            TableAction::DeleteColumn(column)
+                if table.column_count() > 1 && *column < table.column_count() =>
+            {
+                table.remove_column(*column);
+                changed = true;
+            }
+            TableAction::Merge(r1, c1, r2, c2)
+                if *r1 < table.row_count()
+                    && *r2 < table.row_count()
+                    && *c1 < table.column_count()
+                    && *c2 < table.column_count() =>
+            {
+                table.merge_cells(document::entities::table::CellRange::new(
+                    (*r1).min(*r2),
+                    (*c1).min(*c2),
+                    (*r1).max(*r2),
+                    (*c1).max(*c2),
+                ));
+                changed = true;
+            }
+            TableAction::Unmerge(row, column) => {
+                table.unmerge_cell(*row, *column);
+                changed = true;
+            }
+            TableAction::RowHeight(row, height) if *row < table.row_count() => {
+                table.set_row_height(*row, *height);
+                changed = true;
+            }
+            TableAction::ColumnWidth(column, width)
+                if *column < table.column_count() =>
+            {
+                table.set_column_width(*column, *width);
+                changed = true;
+            }
+            TableAction::Lock(row, column, locked) => {
+                if let Some(cell) = table.cell_mut(*row, *column) {
+                    use document::entities::table::CellStateFlags;
+                    cell.state.set(CellStateFlags::CONTENT_LOCKED, *locked);
+                    cell.state.set(CellStateFlags::FORMAT_LOCKED, *locked);
+                    changed = true;
+                }
+            }
+            TableAction::Block(row, column, _) => {
+                if let (Some(handle), Some(cell)) =
+                    (block_handle, table.cell_mut(*row, *column))
+                {
+                    use document::entities::table::{
+                        CellContent, CellStateFlags, CellType,
+                    };
+                    if !cell.state.intersects(
+                        CellStateFlags::CONTENT_LOCKED
+                            | CellStateFlags::CONTENT_READ_ONLY,
+                    ) {
+                        cell.contents.clear();
+                        cell.contents.push(CellContent::block(handle));
+                        cell.cell_type = CellType::Block;
+                        changed = true;
+                    }
+                }
+            }
+            TableAction::Formula(row, column, expression) => {
+                if let Some(cell) = table.cell_mut(*row, *column) {
+                    use document::entities::table::CellStateFlags;
+                    if !cell.state.intersects(
+                        CellStateFlags::CONTENT_LOCKED
+                            | CellStateFlags::CONTENT_READ_ONLY,
+                    ) {
+                        let formula = if expression.starts_with('=') {
+                            expression.clone()
+                        } else {
+                            format!("={expression}")
+                        };
+                        cell.set_text(&formula);
+                        changed = true;
+                    }
+                }
+            }
+            TableAction::Field(row, column, field_handle) => {
+                let mut attached = false;
+                if let Some(cell) = table.cell_mut(*row, *column) {
+                    use document::entities::table::{
+                        CellContent, CellStateFlags, CellType,
+                    };
+                    if !cell.state.intersects(
+                        CellStateFlags::CONTENT_LOCKED
+                            | CellStateFlags::CONTENT_READ_ONLY,
+                    ) {
+                        let mut content = CellContent::text("");
+                        content.field_handle = Some(*field_handle);
+                        cell.contents.clear();
+                        cell.contents.push(content);
+                        cell.cell_type = CellType::Text;
+                        attached = true;
+                    }
+                }
+                if attached {
+                    if !table.field_handles.contains(field_handle) {
+                        table.field_handles.push(*field_handle);
+                    }
+                    changed = true;
+                }
+            }
+            _ => {}
+        }
+        if changed {
+            // The stored picture no longer shows the cells: draw
+            // from them, and redraw the picture.
+            table.block_record_handle = None;
+            // The table's formulas follow their cells, as in a
+            // spreadsheet.
+            use crate::entities::table::TableLineEdit;
+            let line_edit = match &action {
+                TableAction::InsertRow(row) => {
+                    Some(TableLineEdit::InsertRows { at: *row, count: 1 })
+                }
+                TableAction::DeleteRow(row) => Some(TableLineEdit::DeleteRows {
+                    first: *row,
+                    last: *row,
+                }),
+                TableAction::InsertColumn(column) => {
+                    Some(TableLineEdit::InsertColumns {
+                        at: *column,
+                        count: 1,
+                    })
+                }
+                TableAction::DeleteColumn(column) => {
+                    Some(TableLineEdit::DeleteColumns {
+                        first: *column,
+                        last: *column,
+                    })
+                }
+                _ => None,
+            };
+            if let Some(edit) = line_edit {
+                crate::entities::table::remap_table_formulas(
+                    &mut app.tabs[i].scene.session.document,
+                    *handle,
+                    edit,
+                );
+            }
+        }
+        changed |= changed_before;
+    }
+    if changed {
+        app.invalidate_property_targets(i, &selected_handles);
+        app.tabs[i].dirty = true;
+        app.refresh_properties();
+        app.command_line
+            .push_output(crate::t!("TABLE: edit applied.").as_ref());
+    } else {
+        app.command_line.push_error(
+            crate::t!("TABLE: row/column is out of range or the cell is locked.")
+                .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TABLE ",
+    start: start_table_args,
+});
+
+/// PUBLISH <file.pdf> [sheets…] — batch publish without the dialog:
+/// every named layout (or all paper layouts) into one multi-page
+/// PDF, each sheet with its own page setup, with per-sheet status.
+fn start_publish_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let line = cmd.trim_start_matches('-');
+    let rest = line
+        .split_once(char::is_whitespace)
+        .map(|(_, rest)| rest.trim())
+        .unwrap_or("");
+    // PUBLISH <list.style_dialogs.dsd>: the sheets of a sheet list, from every
+    // drawing it names.
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::io::dsd::is_sheet_list_path(rest) {
+        let path = std::path::PathBuf::from(rest.trim_matches('"'));
+        return Some(app.start_sheet_publish(&path));
+    }
+    let (path_text, sheet_text) = if let Some(stripped) = rest.strip_prefix('"') {
+        match stripped.split_once('"') {
+            Some((path, tail)) => (path, tail.trim()),
+            None => (stripped, ""),
+        }
+    } else {
+        match rest.split_once(char::is_whitespace) {
+            Some((path, tail)) => (path, tail.trim()),
+            None => (rest, ""),
+        }
+    };
+    if path_text.is_empty() {
+        app.command_line
+            .push_info(crate::t!("Usage: PUBLISH <file.pdf> [sheet names…]").as_ref());
+        return Some(Task::none());
+    }
+    let available: Vec<String> = app.tabs[i]
+        .scene
+        .layout_names()
+        .into_iter()
+        .filter(|name| name != "Model")
+        .collect();
+    let mut names: Vec<String> = Vec::new();
+    if !sheet_text.is_empty() {
+        let requested: Vec<&str> = if sheet_text.contains(',') {
+            sheet_text.split(',').collect()
+        } else {
+            sheet_text.split_whitespace().collect()
+        };
+        for sheet in requested {
+            let sheet = sheet.trim().trim_matches('"').trim();
+            if sheet.is_empty() {
+                continue;
+            }
+            match available
+                .iter()
+                .find(|name| name.eq_ignore_ascii_case(sheet))
+            {
+                Some(name) => names.push(name.clone()),
+                None => {
+                    app.command_line.push_error(
+                        crate::tf!(
+                            "PUBLISH: no layout named '{sheet}'. Layouts: {}",
+                            available.join(", ")
+                        )
+                        .as_ref(),
+                    );
+                    return Some(Task::none());
+                }
+            }
+        }
+    } else {
+        names = available.clone();
+    }
+    let path = std::path::PathBuf::from(path_text);
+    app.command_line.push_output(
+        crate::tf!("Publishing {} sheet(s) to {}", names.len(), path.display())
+            .as_ref(),
+    );
+    match app.export_pdf_layout_names(&path, &names) {
+        Ok((pages, bytes, sheets)) => {
+            for (name, (_, width, height)) in names.iter().zip(sheets.iter()) {
+                app.command_line.push_output(
+                    crate::tf!("  {name}: {width:.1}×{height:.1} mm").as_ref(),
+                );
+            }
+            app.command_line.push_output(
+                crate::tf!(
+                    "Published: {}  {pages} page(s), {bytes} bytes",
+                    path.display()
+                )
+                .as_ref(),
+            );
+        }
+        Err(error) => {
+            app.command_line.push_error(&error);
+        }
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PUBLISH ",
+    start: start_publish_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-PUBLISH ",
+    start: start_publish_args,
+});
+
+/// PAGESETUP is folded into the unified plot dialog. Its scriptable
+/// form manages the named page setups the drawing already stores in
+/// its ACAD_PLOTSETTINGS dictionary:
+/// -PAGESETUP SAVE <name>    capture the current layout's setup
+/// -PAGESETUP APPLY <name>   apply it to the current layout
+/// -PAGESETUP RENAME <old> <new>
+/// -PAGESETUP LIST
+/// -PAGESETUP DELETE <name>
+fn start_pagesetup_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.trim_start_matches("-PAGESETUP").trim();
+    let mut words = rest.split_whitespace();
+    let action = words.next().unwrap_or("").to_uppercase();
+    let name = words.next().unwrap_or("");
+    match action.as_str() {
+        "" => app.command_line.push_info(
+            crate::t!(
+                "Usage: -PAGESETUP SAVE <name> | APPLY <name> | RENAME <old> <new> | DELETE <name> | LIST"
+            )
+            .as_ref(),
+        ),
+        "SAVE" => {
+            if name.is_empty() {
+                app.command_line.push_error(
+                    crate::t!("-PAGESETUP SAVE: name the setup.").as_ref(),
+                );
+                return Some(Task::none());
+            }
+            if app.tabs[i].scene.session.current_layout == "Model" {
+                app.command_line.push_error(
+                    crate::t!("-PAGESETUP: switch to a paper layout first.").as_ref(),
+                );
+                return Some(Task::none());
+            }
+            let Some(ps) = app.tabs[i].scene.session.effective_plot_settings() else {
+                app.command_line.push_error(
+                    crate::t!("-PAGESETUP: this layout has no plot settings.")
+                        .as_ref(),
+                );
+                return Some(Task::none());
+            };
+            app.push_undo_snapshot(i, "-PAGESETUP SAVE");
+            app.tabs[i].scene.page_setup_save(name, ps);
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!("PAGESETUP: saved '{name}'.").as_ref(),
+            );
+        }
+        "APPLY" | "SET" => {
+            let Some(mut ps) = app.tabs[i].scene.page_setup_get(name) else {
+                app.command_line.push_error(
+                    crate::tf!("-PAGESETUP: no setup named '{name}'.").as_ref(),
+                );
+                return Some(Task::none());
+            };
+            if app.tabs[i].scene.session.current_layout == "Model" {
+                app.command_line.push_error(
+                    crate::t!("-PAGESETUP: switch to a paper layout first.").as_ref(),
+                );
+                return Some(Task::none());
+            }
+            let layout = app.tabs[i].scene.session.current_layout.clone();
+            ps.page_name = name.to_string();
+            app.push_undo_snapshot(i, "-PAGESETUP APPLY");
+            app.tabs[i]
+                .scene
+                .set_layout_plot_settings(&layout, &ps);
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!(
+                    "PAGESETUP: applied '{name}' to {layout}: {:.1}×{:.1} mm, style {}",
+                    ps.paper_width,
+                    ps.paper_height,
+                    if ps.current_style_sheet.is_empty() {
+                        "None"
+                    } else {
+                        ps.current_style_sheet.as_str()
+                    }
+                )
+                .as_ref(),
+            );
+        }
+        "RENAME" => {
+            let new = words.next().unwrap_or("");
+            if name.is_empty() || new.is_empty() {
+                app.command_line.push_error(
+                    crate::t!("-PAGESETUP RENAME: give the old and new names.")
+                        .as_ref(),
+                );
+                return Some(Task::none());
+            }
+            if app.tabs[i].scene.page_setup_get(name).is_none() {
+                app.command_line.push_error(
+                    crate::tf!("-PAGESETUP: no setup named '{name}'.").as_ref(),
+                );
+                return Some(Task::none());
+            }
+            app.push_undo_snapshot(i, "-PAGESETUP RENAME");
+            app.tabs[i].scene.page_setup_rename(name, new);
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!("PAGESETUP: renamed '{name}' to '{new}'.").as_ref(),
+            );
+        }
+        "DELETE" | "DEL" => {
+            if app.tabs[i].scene.page_setup_get(name).is_none() {
+                app.command_line.push_error(
+                    crate::tf!("-PAGESETUP: no setup named '{name}'.").as_ref(),
+                );
+                return Some(Task::none());
+            }
+            app.push_undo_snapshot(i, "-PAGESETUP DELETE");
+            app.tabs[i].scene.page_setup_delete(name);
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::tf!("PAGESETUP: deleted '{name}'.").as_ref());
+        }
+        "LIST" => {
+            let names = app.tabs[i].scene.page_setup_names();
+            if names.is_empty() {
+                app.command_line
+                    .push_info(crate::t!("No named page setups.").as_ref());
+            } else {
+                app.command_line
+                    .push_output(crate::t!("Named page setups:").as_ref());
+                for name in names {
+                    let Some(ps) = app.tabs[i].scene.page_setup_get(&name) else {
+                        continue;
+                    };
+                    let style = if ps.current_style_sheet.is_empty() {
+                        "None".to_string()
+                    } else {
+                        ps.current_style_sheet.clone()
+                    };
+                    app.command_line.push_output(
+                        crate::tf!(
+                            "  {name}: {:.1}×{:.1} mm  style={style}",
+                            ps.paper_width,
+                            ps.paper_height
+                        )
+                        .as_ref(),
+                    );
+                }
+            }
+        }
+        other => {
+            app.command_line.push_error(
+                crate::tf!("-PAGESETUP: unknown option '{other}'.").as_ref(),
+            );
+        }
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["-PAGESETUP"],
+    start: start_pagesetup_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-PAGESETUP ",
+    start: start_pagesetup_args,
+});
+
+/// DATALINKUPDATE _RUN <U|W> <ALL|SEL|NAME name> — the end of the
+/// interactive command: update the chosen linked tables from their
+/// sources, or write them back.
+fn start_datalinkupdate_run_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let args = cmd.trim_start_matches("DATALINKUPDATE _RUN").trim();
+    if args == "NONE" {
+        app.command_line.push_output(
+            crate::t!("No data links exist in the current drawing.").as_ref(),
+        );
+        app.command_line.push_output(
+            crate::t!("To create a data link, use the DATALINK command.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let write = args.starts_with('W');
+    let scope = args.get(2..).unwrap_or("").trim();
+    let document = &app.tabs[i].scene.session.document;
+    use super::extraction_eval::{LinkUpdate, LinkedCellRange};
+    let wanted_link = scope.strip_prefix("NAME ").and_then(|name| {
+        crate::app::annotation_data::data_link_entries(document)
+            .into_iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name.trim()))
+            .map(|(_, handle)| handle)
+    });
+    let selected: Vec<document::Handle> = if scope == "SEL" {
+        app.tabs[i]
+            .scene
+            .selected_entities()
+            .into_iter()
+            .map(|(handle, _)| handle)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut jobs = Vec::new();
+    for entity in document.entities() {
+        let document::EntityType::Table(table) = entity else {
+            continue;
+        };
+        let handle = table.common.handle;
+        if scope == "SEL" && !selected.contains(&handle) {
+            continue;
+        }
+        let anchors = table.rows.iter().enumerate().flat_map(|(row, entry)| {
+            entry
+                .cells
+                .iter()
+                .enumerate()
+                .filter_map(move |(column, cell)| {
+                    let link = cell.data_link_handle?;
+                    Some((
+                        link,
+                        LinkedCellRange {
+                            row,
+                            column,
+                            rows: cell.data_link_rows.max(1) as usize,
+                            columns: cell.data_link_columns.max(1) as usize,
+                        },
+                    ))
+                })
+        });
+        let limit = if write { 1 } else { usize::MAX };
+        jobs.extend(anchors.take(limit).filter_map(|(link, range)| {
+            (matches!(scope, "ALL" | "SEL") || Some(link) == wanted_link)
+                .then_some((handle, link, range))
+        }));
+    }
+    app.command_line
+        .push_output(crate::tf!("{} object(s) found.", jobs.len()).as_ref());
+    if write {
+        let mut refused = 0usize;
+        let mut written = 0usize;
+        for (table_handle, link_handle, _) in &jobs {
+            let document = &app.tabs[i].scene.session.document;
+            if !crate::app::annotation_data::data_link_allows_write(
+                document,
+                *link_handle,
+            ) {
+                refused += 1;
+                continue;
+            }
+            let Some(document::EntityType::Table(table)) =
+                document.get_entity(*table_handle)
+            else {
+                continue;
+            };
+            let csv = table_to_csv(table);
+            match crate::app::annotation_data::data_link_write_path(
+                document,
+                *link_handle,
+            )
+            .and_then(|path| {
+                std::fs::write(path, csv).map_err(|error| error.to_string())
+            }) {
+                Ok(()) => written += 1,
+                Err(error) => app.command_line.push_error(&error),
+            }
+        }
+        if refused > 0 {
+            app.command_line.push_output(
+                crate::tf!(
+                    "{} data link(s) do not allow their data to be written out.",
+                    refused
+                )
+                .as_ref(),
+            );
+        }
+        app.command_line.push_output(
+            crate::tf!("{} data link(s) written out successfully.", written).as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let mut updates = Vec::new();
+    let mut failed = 0usize;
+    for (table_handle, link_handle, range) in jobs {
+        let document = &app.tabs[i].scene.session.document;
+        // An extraction table is refreshed by running its saved
+        // extraction again, under its title row.
+        let (read, range) = match crate::app::annotation_data::extraction_table_rows(
+            document,
+            app.tabs[i].current_path.as_deref(),
+            table_handle,
+            link_handle,
+        ) {
+            Some(rows) => (rows, None),
+            None => (
+                crate::app::annotation_data::read_data_link(document, link_handle),
+                Some(range),
+            ),
+        };
+        match read {
+            Ok(rows) if !rows.is_empty() => {
+                updates.push(LinkUpdate {
+                    table: table_handle,
+                    link: link_handle,
+                    rows,
+                    range,
+                });
+            }
+            _ => failed += 1,
+        }
+    }
+    let updated = app.apply_link_updates(i, updates);
+    if failed > 0 {
+        app.command_line.push_output(
+            crate::tf!("{} object(s) could not be updated.", failed).as_ref(),
+        );
+    }
+    app.command_line.push_output(
+        crate::tf!("{} object(s) updated successfully.", updated).as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DATALINKUPDATE _RUN",
+    start: start_datalinkupdate_run_args,
+});
+
+/// ── LIMITS — drawing/grid boundary for the active space ─────────────
+fn start_limits(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::limits::LimitsCommand;
+    let (min, max) = app.tabs[i]
+        .scene
+        .current_drawing_limits()
+        .unwrap_or((glam::DVec2::ZERO, glam::DVec2::new(12.0, 9.0)));
+    let command = LimitsCommand::new(min, max);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LIMITS"],
+    start: start_limits,
+});
+
+fn start_limits_on(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let enabled = cmd.ends_with("ON");
+    if app.tabs[i].scene.session.drawing_limit_check_enabled() != enabled {
+        app.push_undo_snapshot(i, "LIMITS");
+        app.tabs[i].scene.session.set_drawing_limit_check(enabled);
+        app.tabs[i].dirty = true;
+    }
+    app.command_line.push_output(
+        crate::t!(if enabled {
+            "Limits checking ON."
+        } else {
+            "Limits checking OFF."
+        })
+        .as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LIMITS ON", "LIMITS OFF"],
+    start: start_limits_on,
+});
+
+/// ISOPLANE — cycle the isometric drafting axis pair (F5).
+fn start_isoplane(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::CycleIsoPlane)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ISOPLANE"],
+    start: start_isoplane,
+});
+
+/// ISODRAFT — enable or disable isometric drafting.
+fn start_isodraft(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ISODRAFT"],
+    start: start_isodraft,
+});
+
+/// ── RIBBON / RIBBONCLOSE — show or hide the ribbon ───────────────────
+fn start_ribbon(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.prefs.ribbon_closed = cmd == "RIBBONCLOSE";
+    app.persist_settings_if_changed();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["RIBBON", "RIBBONCLOSE"],
+    start: start_ribbon,
+});
+
+/// ── XDATA — read/write extended entity data ──────────────────────────
+/// XDATA LIST             — show all xdata records on selected entities
+/// XDATA SET <app> <str>  — append a string xdata value for <app>
+/// XDATA CLEAR            — remove all xdata from selected entities
+/// XDATA CLEAR <app>      — remove xdata for a specific application
+fn start_xdata(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenKeywordCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenKeywordCommand::new(
+        "XDATA",
+        "XDATA  [List / Clear]  (SET <app_name> <value> by typing):",
+        vec![("List", "LIST", None), ("Clear", "CLEAR", None)],
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["XDATA"],
+    start: start_xdata,
+});
+
+/// PUBLISH: the layouts of the drawing, each with its own page
+/// setup, into one multi-page PDF or to the printer.
+fn start_printall(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Print(PrintMsg::AllOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PRINTALL", "PUBLISH"],
+    start: start_printall,
+});
+
+/// PRINTERS — what the system reports about printing, on the
+/// command line: the default printer, every printer it lists (or
+/// why it could not), and how a plot will reach them. The report
+/// a user pastes into a bug report instead of a screenshot.
+fn start_printers(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    for line in crate::output::print_to_printer::printer_report() {
+        app.command_line.push_output(&line);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PRINTERS"],
+    start: start_printers,
+});
+
+fn start_exportpdf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.plot_ui.plot_dialog.file_svg = false;
+    app.plot_ui.plot_dialog.file_dwf = false;
+    app.plot_ui.plot_dialog.file_image = false;
+    return Some(Task::done(Message::Plot(PlotMsg::Export)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXPORTPDF"],
+    start: start_exportpdf,
+});
+
+/// EXPORTDWF — the same direct export, with the save dialog
+/// proposing `stem.dwf`.
+fn start_exportdwf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.plot_ui.plot_dialog.to_file = true;
+    return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXPORTDWF"],
+    start: start_exportdwf,
+});
+
+/// TRANSPARENCY — raster images show transparent pixels (ON) or
+/// draw every pixel in its colour (OFF).
+fn start_transparency(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::modules::insert::image_transparency::TransparencyCommand::new();
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TRANSPARENCY"],
+    start: start_transparency,
+});
+
+fn start_transparency_mode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::entities::ImageDisplayFlags;
+    let images: Vec<(document::Handle, bool)> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(handle, _)| !app.tabs[i].scene.is_layer_locked(*handle))
+        .filter_map(|(handle, _)| {
+            match app.tabs[i].scene.session.document.get_entity(*handle) {
+                Some(document::EntityType::RasterImage(image)) => Some((
+                    *handle,
+                    image.flags.contains(ImageDisplayFlags::TRANSPARENCY_ON),
+                )),
+                _ => None,
+            }
+        })
+        .collect();
+    let Some(&(_, first_on)) = images.first() else {
+        return Some(Task::none());
+    };
+    let handles: Vec<document::Handle> =
+        images.iter().map(|(handle, _)| *handle).collect();
+    if cmd == "TRANSPARENCY MODE" {
+        let c = crate::modules::insert::image_transparency::TransparencyCommand::mode(
+            handles, first_on,
+        );
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    } else {
+        let on = cmd == "TRANSPARENCY ON";
+        app.push_undo_snapshot(i, "TRANSPARENCY");
+        for handle in &handles {
+            if let Some(document::EntityType::RasterImage(image)) =
+                app.tabs[i].scene.session.document.get_entity_mut(*handle)
+            {
+                image.flags.set(ImageDisplayFlags::TRANSPARENCY_ON, on);
+            }
+        }
+        let changes: Vec<_> = handles
+            .iter()
+            .map(|handle| (*handle, crate::scene::ChangeKind::Modified))
+            .collect();
+        app.tabs[i].scene.bump_entities(&changes);
+        app.tabs[i].dirty = true;
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TRANSPARENCY MODE", "TRANSPARENCY ON", "TRANSPARENCY OFF"],
+    start: start_transparency_mode,
+});
+
+/// UNDERLAY — edit properties of selected PDF/DWF/DGN underlay entities.
+/// Usage:
+/// UNDERLAY FADE <0-80>
+/// UNDERLAY CONTRAST <0-100>
+/// UNDERLAY ON | OFF
+/// UNDERLAY CLIP ON | OFF
+/// UNDERLAY MONO ON | OFF
+fn start_underlay(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenKeywordCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenKeywordCommand::new(
+        "UNDERLAY",
+        "UNDERLAY  [Fade / Contrast / On / Off / Mono / Clip]:",
+        vec![
+            ("Fade", "FADE", Some("UNDERLAY  fade 0-100:")),
+            ("Contrast", "CONTRAST", Some("UNDERLAY  contrast 0-100:")),
+            ("On", "ON", None),
+            ("Off", "OFF", None),
+            ("Mono", "MONO", Some("UNDERLAY MONO  [On / Off]:")),
+            ("Clip", "CLIP", Some("UNDERLAY CLIP  [On / Off]:")),
+        ],
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UNDERLAY"],
+    start: start_underlay,
+});
+
+/// ANNOSCALE / CANNOSCALE <ratio> — set the current annotation scale
+/// (e.g. 1:50, 2:1, or a plain factor). Drives annotative-object size
+/// in model space and is written to the drawing header.
+fn start_annoallvisible(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c =
+        ValuePromptCommand::new("ANNOALLVISIBLE", "ANNOALLVISIBLE  new value [0/1]:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ANNOALLVISIBLE"],
+    start: start_annoallvisible,
+});
+
+fn start_annoautoscale(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c =
+        ValuePromptCommand::new("ANNOAUTOSCALE", "ANNOAUTOSCALE  new value [-4..4]:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ANNOAUTOSCALE"],
+    start: start_annoautoscale,
+});
+
+/// DATALINK <path.csv> — create a persistent linked table.
+fn start_datalink(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_data_link_manager(false);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DATALINK"],
+    start: start_datalink,
+});
+
+fn start_datalinkupdate(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let names =
+        crate::app::annotation_data::data_link_entries(&app.tabs[i].scene.session.document)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+    let command =
+        crate::modules::annotate::data_link::DataLinkUpdateCommand::new(names);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DATALINKUPDATE"],
+    start: start_datalinkupdate,
+});
+
+/// Import from File reads the station/offset file first.
+fn start_createpointimportfromfile(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::perform(
+        async {
+            let handle = crate::sys::file_dialog()
+                .set_title(crate::t!("Import Alignment Station and Offset File").as_ref())
+                .add_filter(crate::t!("Text/Template/Extract File (*.txt)").as_ref(), &["txt"])
+                .pick_file()
+                .await?;
+            Some(String::from_utf8_lossy(&handle.read().await).into_owned())
+        },
+        |v0| Message::FileImport(FileImportMsg::AlignmentPointFilePicked(v0)),
+    ));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEPOINTIMPORTFROMFILE"],
+    start: start_createpointimportfromfile,
+});
+
+/// View menu steps: move the view a quarter of its height that way.
+fn start_panleft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let (vw, vh) = app.tabs[i].scene.selection.borrow().view.vp_size;
+    let step = app.tabs[i].scene.active_model_tile_bounds(vw, vh).height * 0.25;
+    let (dx, dy) = match cmd {
+        "PANLEFT" => (step, 0.0),
+        "PANRIGHT" => (-step, 0.0),
+        "PANUP" => (0.0, step),
+        _ => (0.0, -step),
+    };
+    app.tabs[i].scene.remember_current_view();
+    app.pan_active_view(i, dx, dy, iced::time::Instant::now());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PANLEFT", "PANRIGHT", "PANUP", "PANDOWN"],
+    start: start_panleft,
+});
+
+/// ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
+fn start_cleanscreen(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let want = match cmd {
+        "CLEANSCREENON" => true,
+        "CLEANSCREENOFF" => false,
+        _ => !app.clean_screen,
+    };
+    if app.clean_screen != want {
+        return Some(Task::done(Message::Panels(PanelsMsg::ToggleCleanScreen)));
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLEANSCREEN", "CLEANSCREENON", "CLEANSCREENOFF"],
+    start: start_cleanscreen,
+});
+
+/// ── COMMANDLINE / COMMANDLINEHIDE — show or hide the command line ──
+/// Hidden, it still takes the typing; Dynamic Input shows the
+/// prompt and what is typed at the cursor.
+fn start_commandline(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.prefs.command_line_hidden = match cmd {
+        "COMMANDLINE" => false,
+        "COMMANDLINEHIDE" => true,
+        // Ctrl+9: one way or the other, as the command line stands.
+        _ => !app.prefs.command_line_hidden,
+    };
+    app.persist_settings_if_changed();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["COMMANDLINE", "COMMANDLINEHIDE", "COMMANDLINETOGGLE"],
+    start: start_commandline,
+});
+
+fn start_export(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    // An image device left in the Plot dialog is not an export
+    // format: EXPORT offers PDF, SVG and DWF (#3901).
+    app.plot_ui.plot_dialog.file_image = false;
+    return Some(Task::done(Message::Plot(PlotMsg::Export)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXPORT"],
+    start: start_export,
+});
+
+/// ADJUST / -IMAGEADJUST / PDFADJUST / DWFADJUST / DGNADJUST:
+/// chosen images or underlays (pickfirst first), then the option
+/// and the value.
+fn start_adjust(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mode = match cmd {
+        "-IMAGEADJUST" => "I",
+        "PDFADJUST" => "P",
+        "DWFADJUST" => "W",
+        "DGNADJUST" => "G",
+        _ => "A",
+    };
+    let keep = crate::modules::insert::xadjust::keeps(mode);
+    let chosen: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter(|(_, e)| keep(e))
+        .map(|(h, _)| h)
+        .collect();
+    if !chosen.is_empty() {
+        app.tabs[i]
+            .scene
+            .replace_selection(chosen.into_iter().collect());
+        return Some(app.dispatch_command(&format!("_ADJUSTSEL {mode}")));
+    }
+    app.start_adjust_selection(i, cmd, mode);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ADJUST", "-IMAGEADJUST", "PDFADJUST", "DWFADJUST", "DGNADJUST"],
+    start: start_adjust,
+});
+
+/// SCALELISTEDIT — list / add / delete the drawing's annotation scales.
+/// SCALELISTEDIT              prompt (Add / Delete)
+/// SCALELISTEDIT LIST         every scale with ratio and in-use count
+/// SCALELISTEDIT ADD 1:50     add (name is a paper:drawing ratio)
+/// SCALELISTEDIT ADD Site 1:50  add under a name of its own
+/// SCALELISTEDIT DELETE 1:50  remove (not current and not in use)
+/// SCALELISTEDIT DELETE FORCE 1:50  remove and drop its contexts
+fn start_scalelistedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    let c = KeywordCommand::new(
+        "SCALELISTEDIT",
+        "SCALELISTEDIT  [Add / Delete / List]:",
+        vec![
+            (
+                "Add",
+                "ADD",
+                Some("SCALELISTEDIT ADD  new scale ratio (e.g. 1:50):"),
+            ),
+            (
+                "Delete",
+                "DELETE",
+                Some("SCALELISTEDIT DELETE  scale ratio to remove:"),
+            ),
+            ("List", "LIST", None),
+        ],
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SCALELISTEDIT", "-SCALELISTEDIT"],
+    start: start_scalelistedit,
+});
+
+/// OBJECTSCALE — open the Annotation Object Scale dialog for the
+/// selected object (add / remove its per-object scale representations).
+/// Reachable now that the immediate "add current scale" quick action
+/// moved to the explicit `OBJECTSCALE ADD` keyword above.
+fn start_objectscale(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["OBJECTSCALE"],
+    start: start_objectscale,
+});
+
+/// Reset every alternate scale representation to the position of
+/// the representation visible at the current annotation scale.
+fn start_annoreset(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(handle, _)| *handle)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        let command = crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
+            "ANNORESET",
+            "ANNORESET",
+        );
+        app.command_line
+            .push_info(&crate::command::CadCommand::prompt(&command));
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    let scale = app.tabs[i].scene.creation_annotation_scale_handle();
+    let candidates: Vec<_> = handles
+        .into_iter()
+        .filter(|handle| {
+            crate::scene::annotative::object_scale_memberships(
+                &app.tabs[i].scene.session.document,
+                *handle,
+            )
+            .len()
+                > 1
+        })
+        .collect();
+    if candidates.is_empty() {
+        app.command_line.push_info(
+            crate::t!(
+                "ANNORESET: no selected object has alternate scale representations."
+            )
+            .as_ref(),
+        );
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "ANNORESET");
+    let mut changed = Vec::new();
+    for handle in candidates {
+        if crate::scene::annotative::reset_annotation_context_positions(
+            &mut app.tabs[i].scene.session.document,
+            handle,
+            scale,
+        ) {
+            changed.push(handle);
+        }
+    }
+    if !changed.is_empty() {
+        let changes: Vec<_> = changed
+            .iter()
+            .copied()
+            .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+            .collect();
+        app.tabs[i].scene.bump_entities(&changes);
+        app.tabs[i].dirty = true;
+    }
+    app.command_line.push_output(
+        crate::tf!(
+            "ANNORESET: synchronized {} object(s) from the current scale.",
+            changed.len()
+        )
+        .as_ref(),
+    );
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ANNORESET"],
+    start: start_annoreset,
+});
+
+fn start_createpointmanual(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::civil::point_manual::{CreatePointManualCommand, Mode};
+    let mode = match cmd {
+        "CREATEPOINTNORTHINGEASTING" => Mode::NorthingEasting,
+        "CREATEPOINTBEARING" => Mode::Bearing,
+        "CREATEPOINTAZIMUTH" => Mode::Azimuth,
+        "CREATEPOINTANGLE" => Mode::Angle,
+        "CREATEPOINTDEFLECTION" => Mode::Deflection,
+        _ => Mode::Manual,
+    };
+    let c = CreatePointManualCommand::with_mode(mode);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEPOINTMANUAL", "CREATEPOINTNORTHINGEASTING", "CREATEPOINTBEARING", "CREATEPOINTAZIMUTH", "CREATEPOINTANGLE", "CREATEPOINTDEFLECTION"],
+    start: start_createpointmanual,
+});
+
 #[cfg(test)]
 mod tests {
     use crate::app::OpenCADStudio;
@@ -4045,17 +4261,17 @@ mod tests {
 
     fn stale_mesh() -> crate::scene::model::mesh_model::MeshLodSet {
         crate::scene::model::mesh_model::MeshLodSet {
-            lods: Vec::new(),
+            lods: Default::default(),
             triangle_bvhs: Default::default(),
             effective_layer: None,
             material: None,
             face_materials: Default::default(),
             visual_style: None,
             complete: true,
-            edge_verts: Vec::new(),
-            edge_verts_low: Vec::new(),
+            edge_verts: Default::default(),
+            edge_verts_low: Default::default(),
             edge_vert_colors: Vec::new(),
-            curved_gens: Vec::new(),
+            curved_gens: Default::default(),
             metrics: Default::default(),
             world_aabb: [0.0; 4],
             z_aabb: [0.0; 2],

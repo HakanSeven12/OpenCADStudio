@@ -339,7 +339,7 @@ impl OpenCADStudio {
                             check_missing_fonts: self.prefs.check_missing_fonts,
                             transmittal_layout: self.prefs.transmittal_layout,
                             page_setup_on_new_layout: self.plot_ui.plot_dialog.page_setup_on_new_layout,
-                            textfill: crate::scene::text::sdf_atlas::textfill(),
+                            textfill: self.prefs.textfill,
                             cliprompt_lines: self.prefs.cliprompt_lines,
                             commandline_fade_ms: self.prefs.commandline_fade_ms,
                             command_line_opacity: self.command_line.opacity_percent(),

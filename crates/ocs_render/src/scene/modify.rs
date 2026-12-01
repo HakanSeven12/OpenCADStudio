@@ -2123,7 +2123,7 @@ impl Scene {
             }
         }
         if set.edge_verts_low.len() != set.edge_verts.len() {
-            set.edge_verts_low = vec![[0.0; 3]; set.edge_verts.len()];
+            set.edge_verts_low = vec![[0.0; 3]; set.edge_verts.len()].into();
         }
         for (high, low) in set.edge_verts.iter_mut().zip(set.edge_verts_low.iter_mut()) {
             translate_split(high, low);

@@ -4774,7 +4774,7 @@ insert =
     .xref-display-width = Zobrazovaná šířka
     .xref-display-height = Zobrazovaná výška
     .xref-save-the-drawing-first-to-resolve-relativ = XREF  Pro vyřešení relativních cest XREF nejprve uložte výkres.
-    .xref-unresolved-external-references = XREF  Nevyřešené externí reference: __ocs_fmt_0__ — přetáhněte odkazované soubory DWG/DXF na stránku, aby se zaregistrovaly, a poté tento výkres znovu otevřete nebo spusťte XRELOAD.
+    .xref-unresolved-external-references = XREF  Nevyřešené externí reference: __ocs_fmt_0__ — přetáhněte odkazované soubory DWG/DXF/IFC na stránku, aby se zaregistrovaly, a poté tento výkres znovu otevřete nebo spusťte XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = Do schránky zkopírováno objektů: __ocs_fmt_0__ (základní bod __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = Do schránky zkopírováno objektů: __ocs_fmt_0__.
     .object-s-cut-to-clipboard = Do schránky vyjmuto objektů: __ocs_fmt_0__.
@@ -8130,6 +8130,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = Zdroj IFC "{ $name }" byl dodán. Spusťte XRELOAD pro aktualizaci jeho referencí.
     .title = Půdorys z IFC
     .choose-file = Vybrat jiný soubor IFC…
     .choose-storey = Vyberte podlaží

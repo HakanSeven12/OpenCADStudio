@@ -143,6 +143,7 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
             &[(Handle::new(2), crate::scene::ChangeKind::Added)],
             &runs,
             true,
+            false,
             &depth,
             &mut None,
         ));
@@ -181,6 +182,7 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
                 &[(Handle::new(1), crate::scene::ChangeKind::Modified)],
                 &runs,
                 true,
+                false,
                 &depth,
                 &mut reuse,
             ));
@@ -248,7 +250,7 @@ fn a_wire_patch_of_many_scattered_objects_asks_for_the_rebuild() {
                 .iter()
                 .map(|(handle, _)| (*handle, vec![&moved[handle.value() as usize - 1]]))
                 .collect();
-            arena.patch(&queue, &changes, &runs, true, &depth, &mut None)
+            arena.patch(&queue, &changes, &runs, true, false, &depth, &mut None)
         };
         assert!(patch(1), "every slab, side by side, is one write");
         assert!(patch(64), "64 writes are not worth a rebuild");

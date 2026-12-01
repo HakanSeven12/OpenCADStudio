@@ -1200,16 +1200,8 @@ impl OpenCADStudio {
     /// Reload every direct drawing reference (toolbar Reload All). Same
     /// engine path as `XRELOAD`: undo snapshot, session flags cleared,
     /// full resolve, per-ref report, stat baselines refreshed.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn xref_manager_reload_all(&mut self) {
-        if cfg!(target_arch = "wasm32") {
-            self.command_line.push_error(
-                crate::t!(
-                    "Reference changes are not available on web — the reference list is read-only."
-                )
-                .as_ref(),
-            );
-            return;
-        }
         let i = self.active_tab;
         let Some(path) = self.tabs[i].current_path.clone() else {
             self.command_line.push_error(

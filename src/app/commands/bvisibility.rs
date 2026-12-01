@@ -6,6 +6,7 @@ use crate::scene::block_visibility as visibility;
 use document::{Document, EntityType, Handle};
 use iced::Task;
 use crate::command::result::DocumentEdit;
+use crate::command::CadCommand;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -676,50 +677,8 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         match cmd {
-            cmd if cmd == "BPARAMETERSET" || cmd.starts_with("BPARAMETERSET ") => {
-                let label = cmd.strip_prefix("BPARAMETERSET").unwrap().trim();
-                let Some(set) = crate::modules::block_editor::parameter_set::get(label) else {
-                    self.command_line
-                        .push_error(crate::t!("This Parameter Set is not supported yet.").as_ref());
-                    return Some(Task::none());
-                };
-                // Starting a row replaces whatever the previous row left
-                // half-done; a follow-up from an earlier run must not fire
-                // against this one's parameter.
-                self.tabs[i].pending_parameter_set_follow_up = None;
-                let already_authored = set.parameter == "VISIBILITY"
-                    && self.tabs[i]
-                        .active_block_edit_session()
-                        .is_some_and(|session| {
-                            visibility::parameter(&self.tabs[i].scene.session.document, session.br_handle)
-                                .is_some()
-                        });
-                if already_authored {
-                    // A row on a definition that already has the parameter is a
-                    // request to edit it, not a placement that failed: the
-                    // states dialog is where its states are managed.
-                    return Some(self.dispatch_command(set.follow_up));
-                }
-                if let Some(error) = self.parameter_placement_error(set.parameter) {
-                    self.command_line.push_error(crate::t!(error).as_ref());
-                    return Some(Task::none());
-                }
-                self.tabs[i].pending_parameter_set_follow_up = Some(set.follow_up);
-                // A box or pair set places its parameter before it knows
-                // whether the operator will finish the action steps, so the
-                // definition as it stands is kept until the set ends.
-                self.tabs[i].pending_set_snapshot = matches!(
-                    set.follow_up,
-                    "XY_MOVE_BOX_SET" | "XY_STRETCH_BOX_SET" | "MOVE_PAIR" | "STRETCH_PAIR"
-                )
-                .then(|| (self.tabs[i].scene.session.document.clone(), self.tabs[i].dirty));
-                Some(self.dispatch_command(&format!("BPARAMETER {}", set.parameter)))
-            }
             "BACTIONSET" => Some(self.start_block_action_set()),
             "BASSOCIATE" => Some(self.start_block_action_association()),
-            cmd if cmd == "BACTIONBAR" || cmd.starts_with("BACTIONBAR ") => {
-                Some(self.start_action_bar_command(cmd.strip_prefix("BACTIONBAR").unwrap().trim()))
-            }
             cmd if cmd == "BACTION"
                 || cmd.starts_with("BACTION ")
                 || cmd == "BACTIONTOOL"
@@ -735,153 +694,11 @@ impl OpenCADStudio {
                     }),
                 )
             }
-            cmd if cmd == "BLOOKUPTABLE" || cmd.starts_with("BLOOKUPTABLE ") => {
-                Some(self.open_lookup_table(cmd.strip_prefix("BLOOKUPTABLE").unwrap().trim()))
-            }
             cmd if cmd == "BTABLE"
                 || cmd == "BPROPERTIESTABLE"
                 || cmd.starts_with("BPROPERTIESTABLE ") =>
             {
                 Some(self.open_block_properties_table())
-            }
-            "RESETBLOCK" | "RESETBLOCK APPLY" => {
-                Some(self.reset_selected_block_references(cmd == "RESETBLOCK APPLY"))
-            }
-            cmd if cmd == "BPARAMETER" || cmd.starts_with("BPARAMETER ") => {
-                let Some(block) = self.visibility_block(i, "BPARAMETER") else {
-                    return Some(Task::none());
-                };
-                let parameter_type = cmd.strip_prefix("BPARAMETER").unwrap().trim();
-                if let Some(kind) =
-                    crate::modules::block_editor::single_parameter::Kind::parse(parameter_type)
-                {
-                    let command =
-                        crate::modules::block_editor::single_parameter::SingleParameterCommand::new(
-                            self.tabs[i].id,
-                            block,
-                            kind,
-                        )
-                        .with_default_name(crate::scene::block_lookup::next_name(
-                            &self.tabs[i].scene.session.document,
-                            block,
-                        ));
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-                if let Some(kind) =
-                    crate::scene::block_orientation_parameter::Kind::parse(parameter_type)
-                {
-                    let mut command = crate::modules::block_editor::orientation_parameter::OrientationParameterCommand::new(self.tabs[i].id,block,kind);
-                    if kind == crate::scene::block_orientation_parameter::Kind::Rotation {
-                        let name = crate::scene::block_authoring::metadata::next_parameter_name(
-                            &self.tabs[i].scene.session.document,
-                            block,
-                            kind.name(),
-                        )
-                        .unwrap_or_else(|_| kind.name().to_owned());
-                        // The label question shows the plain word; the created
-                        // parameter takes the name the prompt offered.
-                        command = command.with_name(name).with_label("Angle".to_owned());
-                    } else if kind == crate::scene::block_orientation_parameter::Kind::Flip {
-                        // Scene creation always names a Flip parameter `Flip`,
-                        // so the prompt default must not be numbered.
-                        let label =
-                            crate::scene::block_orientation_parameter::next_flip_state_label(
-                                &self.tabs[i].scene.session.document,
-                                block,
-                            );
-                        command = command.with_name("Flip".to_owned()).with_label(label);
-                    }
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-                if let Some(kind) =
-                    crate::scene::block_distance_parameter::Kind::parse(parameter_type)
-                {
-                    let mut command = crate::modules::block_editor::distance_parameter::DistanceParameterCommand::new(self.tabs[i].id, block, kind);
-                    let name = crate::scene::block_authoring::metadata::next_parameter_name(
-                        &self.tabs[i].scene.session.document,
-                        block,
-                        kind.name(),
-                    )
-                    .unwrap_or_else(|_| kind.name().to_owned());
-                    command = command.with_name(name);
-                    command = match kind {
-                        crate::scene::block_distance_parameter::Kind::Polar => {
-                            let [distance, angle] =
-                                crate::scene::block_distance_parameter::next_polar_labels(
-                                    &self.tabs[i].scene.session.document,
-                                    block,
-                                );
-                            command.with_labels(distance, angle)
-                        }
-                        crate::scene::block_distance_parameter::Kind::Linear => {
-                            // A Linear parameter asks for one label only.
-                            let distance =
-                                crate::scene::block_distance_parameter::next_distance_label(
-                                    &self.tabs[i].scene.session.document,
-                                    block,
-                                );
-                            command.with_labels(distance, String::new())
-                        }
-                        crate::scene::block_distance_parameter::Kind::XY => {
-                            let [horizontal, vertical] =
-                                crate::scene::block_distance_parameter::next_xy_labels(
-                                    &self.tabs[i].scene.session.document,
-                                    block,
-                                );
-                            command.with_xy_labels(horizontal, vertical)
-                        }
-                    };
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-                if parameter_type.eq_ignore_ascii_case("POINT")
-                    || parameter_type.eq_ignore_ascii_case("O")
-                {
-                    let command =
-                        crate::modules::block_editor::point_parameter::PointParameterCommand::new(
-                            self.tabs[i].id,
-                            block,
-                        )
-                        .with_defaults(
-                            "Point".to_owned(),
-                            crate::scene::block_point_parameter::next_position_name(
-                                &self.tabs[i].scene.session.document,
-                                block,
-                            ),
-                        );
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-                if !parameter_type.is_empty()
-                    && !parameter_type.eq_ignore_ascii_case("VISIBILITY")
-                    && !parameter_type.eq_ignore_ascii_case("V")
-                {
-                    self.command_line
-                        .push_rejection(crate::t!("Invalid option keyword.").as_ref());
-                    return Some(Task::none());
-                }
-                let command = crate::modules::block_editor::visibility_parameter::VisibilityParameterCommand::new(self.tabs[i].id, block, parameter_type.is_empty());
-                self.command_line.push_info(&command.prompt());
-                self.command_line.set_step_options(command.options());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-                Some(Task::none())
-            }
-            "BVSTATE DIALOG" => {
-                if let Some(context) = self.block_visibility_context() {
-                    return Some(self.handle_block_visibility(
-                        crate::ui::window::block_visibility::Action::Open(context.target),
-                    ));
-                }
-                self.command_line.push_error(
-                    crate::t!("Place a Visibility parameter in the Block Editor first.").as_ref(),
-                );
-                Some(Task::none())
             }
             "BVSTATE" => {
                 let block = self.visibility_block(i, "BVSTATE")?;
@@ -1055,3 +872,248 @@ impl OpenCADStudio {
         }
     }
 }
+
+fn start_bparameterset_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let label = cmd.strip_prefix("BPARAMETERSET").unwrap().trim();
+    let Some(set) = crate::modules::block_editor::parameter_set::get(label) else {
+        app.command_line
+            .push_error(crate::t!("This Parameter Set is not supported yet.").as_ref());
+        return Some(Task::none());
+    };
+    // Starting a row replaces whatever the previous row left
+    // half-done; a follow-up from an earlier run must not fire
+    // against this one's parameter.
+    app.tabs[i].pending_parameter_set_follow_up = None;
+    let already_authored = set.parameter == "VISIBILITY"
+        && app.tabs[i]
+            .active_block_edit_session()
+            .is_some_and(|session| {
+                visibility::parameter(&app.tabs[i].scene.session.document, session.br_handle)
+                    .is_some()
+            });
+    if already_authored {
+        // A row on a definition that already has the parameter is a
+        // request to edit it, not a placement that failed: the
+        // states dialog is where its states are managed.
+        return Some(app.dispatch_command(set.follow_up));
+    }
+    if let Some(error) = app.parameter_placement_error(set.parameter) {
+        app.command_line.push_error(crate::t!(error).as_ref());
+        return Some(Task::none());
+    }
+    app.tabs[i].pending_parameter_set_follow_up = Some(set.follow_up);
+    // A box or pair set places its parameter before it knows
+    // whether the operator will finish the action steps, so the
+    // definition as it stands is kept until the set ends.
+    app.tabs[i].pending_set_snapshot = matches!(
+        set.follow_up,
+        "XY_MOVE_BOX_SET" | "XY_STRETCH_BOX_SET" | "MOVE_PAIR" | "STRETCH_PAIR"
+    )
+    .then(|| (app.tabs[i].scene.session.document.clone(), app.tabs[i].dirty));
+    Some(app.dispatch_command(&format!("BPARAMETER {}", set.parameter)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BPARAMETERSET"],
+    start: start_bparameterset_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BPARAMETERSET ",
+    start: start_bparameterset_args,
+});
+
+fn start_bactionbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    Some(app.start_action_bar_command(cmd.strip_prefix("BACTIONBAR").unwrap().trim()))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BACTIONBAR"],
+    start: start_bactionbar_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BACTIONBAR ",
+    start: start_bactionbar_args,
+});
+
+fn start_blookuptable_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    Some(app.open_lookup_table(cmd.strip_prefix("BLOOKUPTABLE").unwrap().trim()))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BLOOKUPTABLE"],
+    start: start_blookuptable_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BLOOKUPTABLE ",
+    start: start_blookuptable_args,
+});
+
+fn start_bparameter_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let Some(block) = app.visibility_block(i, "BPARAMETER") else {
+        return Some(Task::none());
+    };
+    let parameter_type = cmd.strip_prefix("BPARAMETER").unwrap().trim();
+    if let Some(kind) =
+        crate::modules::block_editor::single_parameter::Kind::parse(parameter_type)
+    {
+        let command =
+            crate::modules::block_editor::single_parameter::SingleParameterCommand::new(
+                app.tabs[i].id,
+                block,
+                kind,
+            )
+            .with_default_name(crate::scene::block_lookup::next_name(
+                &app.tabs[i].scene.session.document,
+                block,
+            ));
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    if let Some(kind) =
+        crate::scene::block_orientation_parameter::Kind::parse(parameter_type)
+    {
+        let mut command = crate::modules::block_editor::orientation_parameter::OrientationParameterCommand::new(app.tabs[i].id,block,kind);
+        if kind == crate::scene::block_orientation_parameter::Kind::Rotation {
+            let name = crate::scene::block_authoring::metadata::next_parameter_name(
+                &app.tabs[i].scene.session.document,
+                block,
+                kind.name(),
+            )
+            .unwrap_or_else(|_| kind.name().to_owned());
+            // The label question shows the plain word; the created
+            // parameter takes the name the prompt offered.
+            command = command.with_name(name).with_label("Angle".to_owned());
+        } else if kind == crate::scene::block_orientation_parameter::Kind::Flip {
+            // Scene creation always names a Flip parameter `Flip`,
+            // so the prompt default must not be numbered.
+            let label =
+                crate::scene::block_orientation_parameter::next_flip_state_label(
+                    &app.tabs[i].scene.session.document,
+                    block,
+                );
+            command = command.with_name("Flip".to_owned()).with_label(label);
+        }
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    if let Some(kind) =
+        crate::scene::block_distance_parameter::Kind::parse(parameter_type)
+    {
+        let mut command = crate::modules::block_editor::distance_parameter::DistanceParameterCommand::new(app.tabs[i].id, block, kind);
+        let name = crate::scene::block_authoring::metadata::next_parameter_name(
+            &app.tabs[i].scene.session.document,
+            block,
+            kind.name(),
+        )
+        .unwrap_or_else(|_| kind.name().to_owned());
+        command = command.with_name(name);
+        command = match kind {
+            crate::scene::block_distance_parameter::Kind::Polar => {
+                let [distance, angle] =
+                    crate::scene::block_distance_parameter::next_polar_labels(
+                        &app.tabs[i].scene.session.document,
+                        block,
+                    );
+                command.with_labels(distance, angle)
+            }
+            crate::scene::block_distance_parameter::Kind::Linear => {
+                // A Linear parameter asks for one label only.
+                let distance =
+                    crate::scene::block_distance_parameter::next_distance_label(
+                        &app.tabs[i].scene.session.document,
+                        block,
+                    );
+                command.with_labels(distance, String::new())
+            }
+            crate::scene::block_distance_parameter::Kind::XY => {
+                let [horizontal, vertical] =
+                    crate::scene::block_distance_parameter::next_xy_labels(
+                        &app.tabs[i].scene.session.document,
+                        block,
+                    );
+                command.with_xy_labels(horizontal, vertical)
+            }
+        };
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    if parameter_type.eq_ignore_ascii_case("POINT")
+        || parameter_type.eq_ignore_ascii_case("O")
+    {
+        let command =
+            crate::modules::block_editor::point_parameter::PointParameterCommand::new(
+                app.tabs[i].id,
+                block,
+            )
+            .with_defaults(
+                "Point".to_owned(),
+                crate::scene::block_point_parameter::next_position_name(
+                    &app.tabs[i].scene.session.document,
+                    block,
+                ),
+            );
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    if !parameter_type.is_empty()
+        && !parameter_type.eq_ignore_ascii_case("VISIBILITY")
+        && !parameter_type.eq_ignore_ascii_case("V")
+    {
+        app.command_line
+            .push_rejection(crate::t!("Invalid option keyword.").as_ref());
+        return Some(Task::none());
+    }
+    let command = crate::modules::block_editor::visibility_parameter::VisibilityParameterCommand::new(app.tabs[i].id, block, parameter_type.is_empty());
+    app.command_line.push_info(&command.prompt());
+    app.command_line.set_step_options(command.options());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BPARAMETER"],
+    start: start_bparameter_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BPARAMETER ",
+    start: start_bparameter_args,
+});
+
+fn start_resetblock(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    Some(app.reset_selected_block_references(cmd == "RESETBLOCK APPLY"))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["RESETBLOCK", "RESETBLOCK APPLY"],
+    start: start_resetblock,
+});
+
+fn start_bvstate_dialog(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    if let Some(context) = app.block_visibility_context() {
+        return Some(app.handle_block_visibility(
+            crate::ui::window::block_visibility::Action::Open(context.target),
+        ));
+    }
+    app.command_line.push_error(
+        crate::t!("Place a Visibility parameter in the Block Editor first.").as_ref(),
+    );
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BVSTATE DIALOG"],
+    start: start_bvstate_dialog,
+});

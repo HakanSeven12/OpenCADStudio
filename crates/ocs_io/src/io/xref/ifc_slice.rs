@@ -141,19 +141,50 @@ pub fn views(doc: &Document) -> HashMap<Handle, View> {
 type SourceModel = OnceLock<Result<PlanModel, String>>;
 
 /// Share a source snapshot across slices in one open or reload operation.
-#[derive(Default)]
 pub struct ReadBatch {
     models: Mutex<HashMap<PathBuf, Arc<SourceModel>>>,
+    registered: bool,
+}
+
+impl Default for ReadBatch {
+    fn default() -> Self {
+        Self {
+            models: Mutex::default(),
+            registered: cfg!(target_arch = "wasm32"),
+        }
+    }
 }
 
 impl ReadBatch {
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(super) fn from_registry() -> Self {
+        Self {
+            models: Mutex::default(),
+            registered: true,
+        }
+    }
+
     pub fn read(&self, raw: &str, base: &Path, view: &View) -> XrefRead {
-        let resolved = resolve_path(raw, base);
+        let resolved = if self.registered {
+            find_registered_source(raw).map(PathBuf::from)
+        } else {
+            resolve_path(raw, base)
+        };
         let outcome = resolved.as_ref().map(|path| {
-            let key = path.canonicalize().unwrap_or_else(|_| path.clone());
+            let key = if self.registered {
+                PathBuf::from(file_name_key(&path.to_string_lossy()))
+            } else {
+                path.canonicalize().unwrap_or_else(|_| path.clone())
+            };
             let slot = self.models.lock().unwrap().entry(key).or_default().clone();
             let model = slot.get_or_init(|| {
-                let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+                let bytes = if self.registered {
+                    registered_bytes(&path.to_string_lossy()).ok_or_else(|| {
+                        format!("IFC source is no longer registered: {}", path.display())
+                    })?
+                } else {
+                    Arc::new(std::fs::read(path).map_err(|error| error.to_string())?)
+                };
                 ifc_plan::load_model(&bytes)
             });
             generate(model.as_ref().map_err(String::clone)?, path, view)

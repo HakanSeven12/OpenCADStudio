@@ -4748,7 +4748,7 @@ insert =
     .xref-display-width = 显示宽度
     .xref-display-height = 显示高度
     .xref-save-the-drawing-first-to-resolve-relativ = XREF 先保存绘图以解析相亲的XREF路径 。
-    .xref-unresolved-external-references = XREF  未解析的外部参照：__ocs_fmt_0__ —— 将参照的 DWG/DXF 文件拖放到页面上以注册它们，然后重新打开此图形或运行 XRELOAD。
+    .xref-unresolved-external-references = XREF  未解析的外部参照：__ocs_fmt_0__ —— 将参照的 DWG/DXF/IFC 文件拖放到页面上以注册它们，然后重新打开此图形或运行 XRELOAD。
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ 对象已复制到剪贴板( 基准 __ocs_fmt_1__,__ocs_fmt_2__) 。
     .object-s-copied-to-clipboard = __ocs_fmt_0__ 对象被复制到剪贴板。
     .object-s-cut-to-clipboard = __ocs_fmt_0__ 对象切入剪贴板。
@@ -8104,6 +8104,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD 和 IFC 文件
+    .web-source-registered = 已提供 IFC 源“{ $name }”。运行 XRELOAD 以更新其参照。
     .title = IFC 楼层平面图
     .choose-file = 选择其他 IFC 文件…
     .choose-storey = 请选择楼层

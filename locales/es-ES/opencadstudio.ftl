@@ -4772,7 +4772,7 @@ insert =
     .xref-display-width = Display Width
     .xref-display-height = Display Height
     .xref-save-the-drawing-first-to-resolve-relativ = XREF  Guarde primero el dibujo para resolver las rutas relativas de referencias externas.
-    .xref-unresolved-external-references = XREF  Referencias externas sin resolver: __ocs_fmt_0__ — suelte los archivos DWG/DXF de referencia en la página para registrarlos y luego reabra este dibujo o ejecute XRELOAD.
+    .xref-unresolved-external-references = XREF  Referencias externas sin resolver: __ocs_fmt_0__ — suelte los archivos DWG/DXF/IFC de referencia en la página para registrarlos y luego reabra este dibujo o ejecute XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = Se copiaron __ocs_fmt_0__ objetos al portapapeles (base __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = Se copiaron __ocs_fmt_0__ objetos al portapapeles.
     .object-s-cut-to-clipboard = Se cortaron __ocs_fmt_0__ objetos al portapapeles.
@@ -8128,6 +8128,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = Origen IFC "{ $name }" proporcionado. Ejecute XRELOAD para actualizar sus referencias.
     .title = Plano de planta IFC
     .choose-file = Elegir otro archivo IFC…
     .choose-storey = Selecciona una planta

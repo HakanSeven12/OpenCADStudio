@@ -4773,7 +4773,7 @@ insert =
     .xref-display-width = Display Width
     .xref-display-height = Display Height
     .xref-save-the-drawing-first-to-resolve-relativ = XREF  Salve primeiro o desenho para resolver os caminhos relativos das referências externas.
-    .xref-unresolved-external-references = XREF  Referências externas não resolvidas: __ocs_fmt_0__ — solte os arquivos DWG/DXF referenciados na página para registrá-los e depois reabra este desenho ou execute XRELOAD.
+    .xref-unresolved-external-references = XREF  Referências externas não resolvidas: __ocs_fmt_0__ — solte os arquivos DWG/DXF/IFC referenciados na página para registrá-los e depois reabra este desenho ou execute XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ objetos copiados para a área de transferência (base __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ objetos copiados para a área de transferência.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ objetos recortados para a área de transferência.
@@ -8128,6 +8128,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = Origem IFC "{ $name }" fornecida. Execute XRELOAD para atualizar suas referências.
     .title = Planta baixa IFC
     .choose-file = Escolher outro arquivo IFC…
     .choose-storey = Selecione um pavimento

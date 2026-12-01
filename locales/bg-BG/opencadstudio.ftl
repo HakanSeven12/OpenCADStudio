@@ -4771,7 +4771,7 @@ insert =
     .xref-display-width = Display Width
     .xref-display-height = Display Height
     .xref-save-the-drawing-first-to-resolve-relativ = XREF  Първо запази чертежа, за да се разрешат относителните XREF пътища.
-    .xref-unresolved-external-references = XREF  Неразрешени външни препратки: __ocs_fmt_0__ — плъзнете посочените файлове DWG/DXF върху страницата, за да ги регистрирате, след което отворете чертежа отново или изпълнете XRELOAD.
+    .xref-unresolved-external-references = XREF  Неразрешени външни препратки: __ocs_fmt_0__ — плъзнете посочените файлове DWG/DXF/IFC върху страницата, за да ги регистрирате, след което отворете чертежа отново или изпълнете XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ обект(а) копирани в клипборда (база __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ обект(а) копирани в клипборда.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ обект(а) изрязани в клипборда.
@@ -8128,6 +8128,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC източникът "{ $name }" е предоставен. Изпълнете XRELOAD, за да обновите препратките му.
     .title = Етажен план от IFC
     .choose-file = Изберете друг IFC файл…
     .choose-storey = Изберете етаж

@@ -135,7 +135,6 @@ impl OpenCADStudio {
             xref_fade: self.display_options.xref,
             layer_lock_fade: self.display_options.layer_lock,
             file_dia: crate::sys::file_dia(),
-            ole_hide: crate::entities::ole2frame::hide_mode(),
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
             log_file_mode: crate::app::commands::log_file_mode(),
             log_file_path: crate::app::commands::log_file_folder_setting(),
@@ -172,7 +171,6 @@ impl OpenCADStudio {
                 self.snapper.enabled.iter(),
                 self.snapper.snap_enabled,
             ),
-            textfill: crate::scene::text::sdf_atlas::textfill(),
             pick_drag_rect: self.pick_drag_mode != 0 && self.prefs.pick_auto & 4 == 0,
             pick_drag_mode: Some(self.pick_drag_mode),
             scale_pick_mode: crate::modules::draw::defaults::get_scale_pick_mode(),
@@ -291,7 +289,8 @@ impl OpenCADStudio {
         self.sync_display_options();
         self.ribbon.xref_fade = self.display_options.xref;
         crate::sys::set_file_dia(s.file_dia);
-        crate::entities::ole2frame::set_hide_mode(s.ole_hide);
+        self.prefs.ole_hide = s.ole_hide.clamp(0, 3);
+        self.sync_display_options();
         self.prefs.ole_quality = s.ole_quality.clamp(0, 3);
         self.prefs.mtext_toolbar = s.mtext_toolbar.clamp(0, 2);
         crate::app::mtext_editor::prefs::set_prefs(s.mtext_editor.clone());
@@ -605,6 +604,7 @@ impl OpenCADStudio {
         tab.scene.display_settings.anno_monitor = self.prefs.anno_monitor;
         tab.scene.display_settings.pick_locked = self.prefs.pick_locked;
         tab.scene.display_settings.display_options = self.display_options;
+        tab.scene.set_edge_smooth(self.theme.model_space.edge_smooth);
         tab.scene.layout_setup.create_viewport = self.prefs.layout_create_viewport;
         tab.scene.view_state.desk_bg_color = self.theme.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
@@ -1011,13 +1011,9 @@ impl OpenCADStudio {
     /// and the application default background settings.
     pub(in crate::app) fn sync_model_space_theme(&mut self, geometry_changed: bool) {
         // VSEDGESMOOTH: meshes draw their edges again when the angle changes.
-        let smooth = self.theme.model_space.edge_smooth.clamp(0.0, 180.0);
-        if (crate::entities::mesh::edge_smooth_degrees() - smooth).abs() > f32::EPSILON {
-            crate::entities::mesh::set_edge_smooth_degrees(smooth);
-            // Block definitions hold meshes too, so every mesh is built again.
-            for tab in &mut self.tabs {
-                tab.scene.populate_meshes_from_document();
-            }
+        let smooth = self.theme.model_space.edge_smooth;
+        for tab in &mut self.tabs {
+            tab.scene.set_edge_smooth(smooth);
         }
         let model_bg = self.theme.model_space.resolve_model_bg(&self.theme.active_theme);
         let paper_bg = self.theme.model_space.resolve_paper_bg();

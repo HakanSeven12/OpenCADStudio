@@ -23,6 +23,7 @@ use crate::command::result::DocumentEdit;
 pub struct LayerOffCommand {
     /// The layer of the object being picked (injected before the pick).
     picked: Option<String>,
+    can_turn_off: bool,
     /// The layers this command turned off, last one last.
     turned_off: Vec<String>,
 }
@@ -50,13 +51,28 @@ impl CadCommand for LayerOffCommand {
 
     fn inject_picked_entity(&mut self, entity: document::EntityType) {
         self.picked = Some(entity.common().layer.clone());
+        self.can_turn_off = true;
+    }
+
+    fn inject_picked_from(&mut self, doc: &document::Document) {
+        if let Some(name) = self.picked.as_mut() {
+            if let Some(layer) = doc.layers.get(name) {
+                *name = layer.name.clone();
+                self.can_turn_off = !layer.flags.off
+                    && !name.eq_ignore_ascii_case(&doc.header.current_layer_name);
+            } else {
+                self.can_turn_off = false;
+            }
+        }
     }
 
     fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
         let Some(layer) = self.picked.take().filter(|_| !handle.is_null()) else {
             return CmdResult::NeedPoint;
         };
-        self.turned_off.push(layer.clone());
+        if self.can_turn_off {
+            self.turned_off.push(layer.clone());
+        }
         CmdResult::Edit(DocumentEdit::SetLayerOn { layer, on: false })
     }
 

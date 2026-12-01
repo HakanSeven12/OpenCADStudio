@@ -4782,7 +4782,7 @@ insert =
     .xref-find-and-replace-menu = Topiş va almaştiriş...
     .xref-display-width = Körsatiş kengligi
     .xref-display-height = Körsatiş balandligi
-    .xref-unresolved-external-references = XREF  Topilmagan taşqi havolalar: __ocs_fmt_0__ — ularni röyxatdan ötkaziş uçun havola qilingan DWG/DXF fayllarini sahifaga taşlang, söngra uşbu çizmani qayta oçing yoki XRELOAD ni işga tuşiring.
+    .xref-unresolved-external-references = XREF  Topilmagan taşqi havolalar: __ocs_fmt_0__ — ularni röyxatdan ötkaziş uçun havola qilingan DWG/DXF/IFC fayllarini sahifaga taşlang, söngra uşbu çizmani qayta oçing yoki XRELOAD ni işga tuşiring.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ ta obyekt vaqtinçalik xotiraga nusxalandi (tayanç __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ ta obyekt vaqtinçalik xotiraga nusxalandi.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ ta obyekt vaqtinçalik xotiraga qirqib olindi.
@@ -8129,6 +8129,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = "{ $name }" IFC manbasi taqdim etildi. Uning havolalarini yangilash uchun XRELOAD ni ishga tushiring.
     .title = IFC qavat rejasi
     .choose-file = Boşqa IFC tanlaş…
     .choose-storey = Qavatni tanlang

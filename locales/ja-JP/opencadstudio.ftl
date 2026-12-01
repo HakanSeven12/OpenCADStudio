@@ -4760,7 +4760,7 @@ insert =
     .xref-display-width = Display Width
     .xref-display-height = Display Height
     .xref-save-the-drawing-first-to-resolve-relativ = XREF  相対 XREF パスを解決するには、先に図面を保存してください。
-    .xref-unresolved-external-references = XREF  未解決の外部参照: __ocs_fmt_0__ — 参照先の DWG/DXF ファイルをページ上にドロップして登録し、この図面を開き直すか XRELOAD を実行してください。
+    .xref-unresolved-external-references = XREF  未解決の外部参照: __ocs_fmt_0__ — 参照先の DWG/DXF/IFC ファイルをページ上にドロップして登録し、この図面を開き直すか XRELOAD を実行してください。
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ 個のオブジェクトをクリップボードにコピーしました（基点 __ocs_fmt_1__,__ocs_fmt_2__）。
     .object-s-copied-to-clipboard = __ocs_fmt_0__ 個のオブジェクトをクリップボードにコピーしました。
     .object-s-cut-to-clipboard = __ocs_fmt_0__ 個のオブジェクトを切り取ってクリップボードに保存しました。
@@ -8116,6 +8116,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC ソース "{ $name }" を読み込みました。参照を更新するには XRELOAD を実行してください。
     .title = IFC 平面図
     .choose-file = 別の IFC ファイルを選択…
     .choose-storey = 階を選択してください

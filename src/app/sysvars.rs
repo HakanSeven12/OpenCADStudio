@@ -2981,7 +2981,7 @@ fn setvar_comparecoloradded(
 /// Global (not stored in the drawing): fill vs. hollow TrueType text.
 /// SETVAR re-tessellates the active tab after a change.
 fn setvar_textfill(
-    _app: &mut OpenCADStudio,
+    app: &mut OpenCADStudio,
     _i: usize,
     _name: &String,
     value: &Option<String>,
@@ -2989,15 +2989,13 @@ fn setvar_textfill(
     match &value {
         Some(v) => parse_bool(v)
             .map(|b| {
+                app.prefs.textfill = b;
                 crate::scene::text::sdf_atlas::set_textfill(b);
                 (format!("TEXTFILL = {}", b as i32), true)
             })
             .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
         None => Ok((
-            format!(
-                "TEXTFILL = {}",
-                crate::scene::text::sdf_atlas::textfill() as i32
-            ),
+            format!("TEXTFILL = {}", app.prefs.textfill as i32),
             false,
         )),
     }

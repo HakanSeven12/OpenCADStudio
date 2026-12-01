@@ -4739,7 +4739,7 @@ insert =
     .xref-display-width = Display Width
     .xref-display-height = Display Height
     .xref-save-the-drawing-first-to-resolve-relativ = XREF  Göreli XREF yollarını çözümlemek için önce çizimi kaydedin.
-    .xref-unresolved-external-references = XREF  Çözümlenemeyen harici referanslar: __ocs_fmt_0__ — referans verilen DWG/DXF dosyalarını sayfaya bırakarak kaydedin, sonra bu çizimi yeniden açın veya XRELOAD komutunu çalıştırın.
+    .xref-unresolved-external-references = XREF  Çözümlenemeyen harici referanslar: __ocs_fmt_0__ — referans verilen DWG/DXF/IFC dosyalarını sayfaya bırakarak kaydedin, sonra bu çizimi yeniden açın veya XRELOAD komutunu çalıştırın.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ nesne panoya kopyalandı (taban __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ nesne panoya kopyalandı.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ nesne panoya kesildi.
@@ -8051,6 +8051,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = IFC kaynağı "{ $name }" sağlandı. Referanslarını güncellemek için XRELOAD komutunu çalıştırın.
     .title = IFC Kat Planı
     .choose-file = Başka bir IFC dosyası seç…
     .choose-storey = Bir kat seçin

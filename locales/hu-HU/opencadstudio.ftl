@@ -4762,7 +4762,7 @@ insert =
     .xref-display-width = Megjelenítési szélesség
     .xref-display-height = Megjelenítési magasság
     .xref-save-the-drawing-first-to-resolve-relativ = XREF  Először mentse a rajzot a relatív XREF-útvonalak feloldásához.
-    .xref-unresolved-external-references = XREF  Feloldatlan külső hivatkozások: __ocs_fmt_0__ — húzza a hivatkozott DWG/DXF-fájlokat az oldalra a regisztrálásukhoz, majd nyissa meg újra ezt a rajzot, vagy futtassa az XRELOAD parancsot.
+    .xref-unresolved-external-references = XREF  Feloldatlan külső hivatkozások: __ocs_fmt_0__ — húzza a hivatkozott DWG/DXF/IFC-fájlokat az oldalra a regisztrálásukhoz, majd nyissa meg újra ezt a rajzot, vagy futtassa az XRELOAD parancsot.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ objektum a vágólapra másolva (alappont: __ocs_fmt_1__, __ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ objektum a vágólapra másolva.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ objektum kivágva a vágólapra.
@@ -8106,6 +8106,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD- és IFC-fájlok
+    .web-source-registered = A(z) "{ $name }" IFC-forrás megadva. A hivatkozásai frissítéséhez futtassa az XRELOAD parancsot.
     .title = IFC-alaprajz
     .choose-file = Másik IFC-fájl kiválasztása…
     .choose-storey = Válasszon szintet

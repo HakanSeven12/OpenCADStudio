@@ -1452,6 +1452,15 @@ impl OpenCADStudio {
             }
             StructureSnapshot::Layers(entries) => {
                 let names: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();
+                let visibility_only = entries.iter().all(|entry| {
+                    let (Some(before), Some(after)) = (&entry.before, &entry.after) else {
+                        return false;
+                    };
+                    let mut normalized = before.clone();
+                    normalized.flags.off = after.flags.off;
+                    normalized.flags.frozen = after.flags.frozen;
+                    &normalized == after
+                });
                 for entry in entries {
                     let value = if undo {
                         entry.before.clone()
@@ -1464,7 +1473,12 @@ impl OpenCADStudio {
                         self.tabs[i].scene.session.document.layers.remove(&entry.name);
                     }
                 }
-                self.tabs[i].scene.invalidate_layer_dependencies(&names);
+                let scene = &mut self.tabs[i].scene;
+                if visibility_only {
+                    scene.invalidate_layer_visibility(&names);
+                } else {
+                    scene.invalidate_layer_dependencies(&names);
+                }
             }
             StructureSnapshot::TextStyles(entries) => {
                 let names: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();

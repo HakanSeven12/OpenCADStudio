@@ -68,6 +68,7 @@ objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSFont", "NSRes
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 resvg = { version = "0.45", default-features = false, features = ["text"] }
+tempfile = "3.27"
 getrandom = "0.4"
 ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }
 bincode = "1.3"

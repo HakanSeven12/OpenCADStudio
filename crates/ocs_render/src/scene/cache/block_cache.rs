@@ -837,16 +837,24 @@ impl BlockCache {
         display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         use crate::par::prelude::*;
+        let perf = crate::perf::enabled();
+        let t_owners = perf.then(iced::time::Instant::now);
         let _owners = crate::scene::block_authoring::DictionaryOwners::publish(doc);
+        let owners_ms = crate::perf::elapsed_ms(t_owners);
+        let t_defs = perf.then(iced::time::Instant::now);
         let mut cache = Self::new();
         cache.complex_possible = self.complex_possible;
         cache.viewport = self.viewport;
         cache.prototypes_enabled = self.prototypes_enabled;
         cache.defns = self.defns.clone();
+        let changed_upper: HashSet<String> = changed.iter().map(|name| name.to_ascii_uppercase()).collect();
         let mut touched: Vec<String> = cache
             .defns
             .keys()
-            .filter(|name| changed.iter().any(|c| c.eq_ignore_ascii_case(name)))
+            .filter(|name| {
+                changed_upper.contains(name.as_str())
+                    || changed_upper.contains(&name.to_ascii_uppercase())
+            })
             .cloned()
             .collect();
         let mut rebuilt = Vec::new();
@@ -894,31 +902,54 @@ impl BlockCache {
             })
             .collect();
         cache.defns.extend(defns);
-        // Every definition that reaches a rebuilt or removed one through its nesting.
-        let mut affected: HashSet<String> = rebuilt.into_iter().chain(removed).collect();
-        loop {
-            let more: Vec<String> = cache
-                .defns
-                .iter()
-                .filter(|(name, defn)| {
-                    !affected.contains(*name)
-                        && defn.subs.iter().any(|sub| {
-                            matches!(sub, LocalSub::Nested(nref) if affected.contains(&nref.block_name))
-                        })
-                })
-                .map(|(name, _)| name.clone())
-                .collect();
-            if more.is_empty() {
-                break;
+        let defns_ms = crate::perf::elapsed_ms(t_defs);
+        let t_parents = perf.then(iced::time::Instant::now);
+        let affected_nested: Vec<String> = {
+            // Index parent edges in one pass, then visit each affected
+            // ancestor once even in a deep or cyclic block graph.
+            let mut parents: HashMap<&str, Vec<&str>> = HashMap::default();
+            for (name, defn) in &cache.defns {
+                if defn.has_nested {
+                    for sub in &defn.subs {
+                        if let LocalSub::Nested(reference) = sub {
+                            parents
+                                .entry(reference.block_name.as_str())
+                                .or_default()
+                                .push(name.as_str());
+                        }
+                    }
+                }
             }
-            affected.extend(more);
-        }
-        let affected_nested: Vec<String> = affected
-            .into_iter()
-            .filter(|name| cache.defns.get(name).is_some_and(|defn| defn.has_nested))
-            .collect();
+            let mut queue: Vec<&str> = rebuilt.iter().chain(&removed).map(String::as_str).collect();
+            let mut affected: HashSet<&str> = queue.iter().copied().collect();
+            while let Some(name) = queue.pop() {
+                for &parent in parents.get(name).into_iter().flatten() {
+                    if affected.insert(parent) {
+                        queue.push(parent);
+                    }
+                }
+            }
+            affected
+                .into_iter()
+                .filter(|&name| cache.defns.get(name).is_some_and(|defn| defn.has_nested))
+                .map(str::to_owned)
+                .collect()
+        };
+        let parents_ms = crate::perf::elapsed_ms(t_parents);
+        let t_metrics = perf.then(iced::time::Instant::now);
         cache.compute_block_metrics(&affected_nested);
+        let metrics_ms = crate::perf::elapsed_ms(t_metrics);
+        let t_lookup = perf.then(iced::time::Instant::now);
         cache.rebuild_defns_upper();
+        if perf {
+            crate::perf_record!(
+                "[perf] blk_cache-detail owners={owners_ms:.1}ms definitions={defns_ms:.1}ms parents={parents_ms:.1}ms metrics={metrics_ms:.1}ms lookup={:.1}ms rebuilt={} removed={} nested={}",
+                crate::perf::elapsed_ms(t_lookup),
+                rebuilt.len(),
+                removed.len(),
+                affected_nested.len(),
+            );
+        }
         cache
     }
 
@@ -1021,14 +1052,23 @@ impl BlockCache {
         visited.push(block_name.to_string());
         let result = (|| {
             let mut cost = 0usize;
+            let mut nested_costs = HashMap::<&str, usize>::default();
             for sub in &defn.subs {
                 let sub_cost = match sub {
                     LocalSub::Wire(wire) => inline_wire_point_cost(wire)?,
                     LocalSub::Nested(nested)
                         if nested.clip_poly.is_none() && nested.attachments.is_empty() =>
                     {
-                        self.defn_inline_point_cost_recursive(&nested.block_name, visited)?
-                            .checked_mul(nested.instance_offsets.len())?
+                        let name = nested.block_name.as_str();
+                        let per_instance = match nested_costs.get(name) {
+                            Some(&cost) => cost,
+                            None => {
+                                let cost = self.defn_inline_point_cost_recursive(name, visited)?;
+                                nested_costs.insert(name, cost);
+                                cost
+                            }
+                        };
+                        per_instance.checked_mul(nested.instance_offsets.len())?
                     }
                     LocalSub::Nested(_) => return None,
                 };
@@ -1054,6 +1094,7 @@ impl BlockCache {
         };
         visited.push(block_name.to_string());
         let mut metrics = BlockMetrics::default();
+        let mut nested_metrics = HashMap::<&str, BlockMetrics>::default();
         for sub in &defn.subs {
             match sub {
                 LocalSub::Wire(wire) => {
@@ -1061,7 +1102,10 @@ impl BlockCache {
                     metrics.has_point_marker |= wire.point_marker.is_some();
                 }
                 LocalSub::Nested(nref) => {
-                    let nested = self.defn_metrics_recursive(&nref.block_name, visited);
+                    let name = nref.block_name.as_str();
+                    let nested = nested_metrics
+                        .entry(name)
+                        .or_insert_with(|| self.defn_metrics_recursive(name, visited));
                     metrics.has_point_marker |= nested.has_point_marker;
                     for offset in &nref.instance_offsets {
                         let transform = nested_instance_transform(nref, *offset);
@@ -2774,11 +2818,14 @@ pub struct DisplayOptions {
     pub xref: i32,
     pub refedit: i32,
     pub field_display: bool,
+    /// OLEHIDE: which OLE objects the views leave out (see
+    /// `ole2frame::hidden`).
+    pub ole_hide: i16,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true }
+        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true, ole_hide: 0 }
     }
 }
 

@@ -742,12 +742,11 @@ impl XrefManagerPanel {
         // The main button runs the default; the triangle opens the rest in an
         // overlay menu. Formats without an attach command in this build
         // (DWF/DGN/point clouds/coordination models) are omitted, not dead.
-        let web_tip = crate::t!(
-            "File attach is not available on web — the reference list below is read-only."
-        )
-        .into_owned();
         let attach = if IS_WASM {
-            toolbar_tip(crate::t!("Attach").into_owned(), web_tip.clone())
+            toolbar_btn(
+                crate::t!("Attach").into_owned(),
+                Some(Message::AttachFile(AttachFileMsg::XAttachPick)),
+            )
         } else {
             split_button(
                 crate::t!("Attach").into_owned(),
@@ -774,7 +773,10 @@ impl XrefManagerPanel {
             )
         };
         let refresh = if IS_WASM {
-            toolbar_tip(crate::t!("Refresh").into_owned(), web_tip.clone())
+            toolbar_btn(
+                crate::t!("Refresh").into_owned(),
+                Some(Message::Xref(XrefMsg::ManagerReloadAll)),
+            )
         } else {
             split_button(
                 crate::t!("Refresh").into_owned(),

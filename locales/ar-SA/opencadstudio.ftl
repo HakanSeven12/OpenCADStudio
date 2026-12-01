@@ -4784,7 +4784,7 @@ insert =
     .xref-display-width = Display Width
     .xref-display-height = Display Height
     .xref-save-the-drawing-first-to-resolve-relativ = XREF  احفظ الرسم أولًا لحل مسارات المراجع الخارجية النسبية.
-    .xref-unresolved-external-references = XREF  مراجع خارجية غير محلولة: __ocs_fmt_0__ — أفلت ملفات DWG/DXF المُشار إليها على الصفحة لتسجيلها، ثم أعد فتح هذا الرسم أو نفّذ XRELOAD.
+    .xref-unresolved-external-references = XREF  مراجع خارجية غير محلولة: __ocs_fmt_0__ — أفلت ملفات DWG/DXF/IFC المُشار إليها على الصفحة لتسجيلها، ثم أعد فتح هذا الرسم أو نفّذ XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = نُسخ __ocs_fmt_0__ كائن إلى الحافظة (الأساس __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = نُسخ __ocs_fmt_0__ كائن إلى الحافظة.
     .object-s-cut-to-clipboard = قُص __ocs_fmt_0__ كائن إلى الحافظة.
@@ -8140,6 +8140,7 @@ dgn-import =
 
 ifc2plan =
     .reference-files = CAD and IFC files
+    .web-source-registered = تم توفير مصدر IFC "{ $name }". شغّل XRELOAD لتحديث مراجعه.
     .title = مخطط طابق IFC
     .choose-file = اختيار ملف IFC آخر…
     .choose-storey = اختر طابقًا

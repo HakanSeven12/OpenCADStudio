@@ -419,23 +419,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ATTDISP sets ATTMODE: 0 hides every attribute, 1 shows the
-            // visible ones, 2 shows them all. The definitions are not touched.
-            "ATTDISP" => {
-                let command = crate::modules::draw::draw::attdef::AttdispCommand::new(
-                    self.tabs[i].scene.session.document.header.attribute_visibility,
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            "CIRCLE" => {
-                use crate::modules::draw::draw::circle::CircleCommand;
-                let new_cmd = CircleCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             "ARC_CONT" => {
                 use crate::modules::draw::draw::arc::{continue_anchor, ArcContCommand};
                 // Prefer the anchor recorded when the last line/arc was drawn (it
@@ -563,41 +546,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "MEASUREGEOM" | "MEASURERADIUS" | "MEASUREANGLE" => {
-                use crate::modules::draw::inquiry::measuregeom::MeasureGeomCommand;
-                let new_cmd = match cmd {
-                    "MEASURERADIUS" => MeasureGeomCommand::radius(),
-                    "MEASUREANGLE" => MeasureGeomCommand::angle(),
-                    // A first arc or length segment leaves where the
-                    // drawing's last line or arc ended.
-                    _ => MeasureGeomCommand::new()
-                        .with_last_direction(self.point_input.cont_anchor.map(|(_, direction)| direction)),
-                };
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "COPY" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("COPY");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::copy::CopyCommand;
-                    let wires = self.tabs[i].scene.wire_models_for(&handles);
-                    let new_cmd = CopyCommand::new(handles, wires);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
             "SCALE" => {
                 let handles: Vec<_> = self.tabs[i]
                     .scene
@@ -617,331 +565,6 @@ impl OpenCADStudio {
                     self.command_line.push_info(&new_cmd.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(new_cmd));
                 }
-            }
-
-            "DCDISPLAY" => {
-                use crate::command::ValuePromptCommand;
-                use crate::modules::draw::select::SelectObjectsCommand;
-                if self.tabs[i].scene.selected_handles_in_order().is_empty() {
-                    let sel = SelectObjectsCommand::new(cmd);
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else {
-                    let c = ValuePromptCommand::new(
-                        "DCDISPLAY",
-                        "DCDISPLAY  Enter an option [Show/Hide] <Show>:",
-                    );
-                    self.command_line.push_info(&c.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                }
-            }
-
-            // The gathered dimensions become dimensional constraints: each one
-            // keeps its dimension, which turns into the constraint's dynamic
-            // (or annotational) dimension driven by a new parameter.
-            "DCCONVERTAPPLY" => {
-                use crate::scene::named_parameters::DrivingValue;
-                use crate::scene::parametric_constraints::{
-                    dynamic_dimension_text, next_angular_parameter_name,
-                    next_dimensional_parameter_name, next_radial_parameter_name, ConstraintKind,
-                };
-
-                let scope = self.tabs[i].current_parametric_scope();
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                let annotational = self.constraint_ui.constraint_form_annotational;
-                let mut table = self.tabs[i].scene.named_parameters().clone();
-                let mut conversions = Vec::new();
-                let mut refused = 0usize;
-                for handle in handles {
-                    if self.tabs[i].scene.is_layer_locked(handle) {
-                        refused += 1;
-                        continue;
-                    }
-                    // A dimension already driving a constraint is not converted
-                    // a second time.
-                    if crate::scene::parametric_constraints::dynamic_dimension_constraint(
-                        &self.tabs[i].scene.session.parametric_constraints,
-                        handle,
-                    )
-                    .is_some()
-                    {
-                        refused += 1;
-                        continue;
-                    }
-                    let Some((kind, refs, value)) =
-                        crate::scene::dimension_assoc::constraint_from_associative_dimension(
-                            &self.tabs[i].scene.session.document,
-                            handle,
-                        )
-                    else {
-                        refused += 1;
-                        continue;
-                    };
-                    let DrivingValue::Literal(measured) = value else {
-                        refused += 1;
-                        continue;
-                    };
-                    if self.tabs[i]
-                        .scene
-                        .validate_parametric_constraint(
-                            kind,
-                            &refs,
-                            Some(&DrivingValue::Literal(measured)),
-                        )
-                        .is_err()
-                    {
-                        refused += 1;
-                        continue;
-                    }
-                    // The parameter is named after the constraint it drives,
-                    // as a constraint made by hand would be.
-                    let name = match kind {
-                        ConstraintKind::Radius => next_radial_parameter_name(&table, false),
-                        ConstraintKind::Diameter => next_radial_parameter_name(&table, true),
-                        ConstraintKind::Angle | ConstraintKind::Angle3Point => {
-                            next_angular_parameter_name(&table)
-                        }
-                        _ => next_dimensional_parameter_name(&table),
-                    };
-                    let expression =
-                        crate::scene::parametric_constraints::measured_expression(measured);
-                    if table.set(&name, &expression).is_err() {
-                        refused += 1;
-                        continue;
-                    }
-                    conversions.push((handle, kind, refs, name, expression, measured));
-                }
-                if conversions.is_empty() {
-                    self.command_line
-                        .push_output(crate::t!("0 associative dimensions converted").as_ref());
-                    self.command_line.push_output(
-                        crate::tf!("{refused} associative dimension(s) could not be converted")
-                            .as_ref(),
-                    );
-                    self.tabs[i].scene.session.deselect_all();
-                    self.refresh_properties();
-                    return None;
-                }
-                let constraints_before = self.tabs[i]
-                    .scene
-                    .parametric_constraint_set(scope)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        crate::scene::parametric_constraints::ParametricConstraintSet::new(scope)
-                    });
-                let mut touched: Vec<_> = conversions
-                    .iter()
-                    .flat_map(|(_, _, refs, _, _, _)| refs.iter().map(|r| r.entity))
-                    .collect();
-                touched.sort_unstable();
-                touched.dedup();
-                // The constraints layer is made before the recording opens: a
-                // new layer inside it would cost the delta its entity undo.
-                if !annotational {
-                    self.tabs[i].scene.ensure_dynamic_dimension_layer();
-                }
-                let pending = self.begin_undo(
-                    i,
-                    "Convert dimensions to constraints",
-                    touched.len() + conversions.len(),
-                    false,
-                );
-                self.tabs[i]
-                    .scene
-                    .record_undo_parametric_constraints_before(scope, constraints_before);
-                self.tabs[i].scene.session.record_undo_named_parameters_before();
-                self.tabs[i].scene.session.named_parameters = table;
-                let format = self.tabs[i].scene.parametrics.constraint_name_format;
-                let converted = conversions.len();
-                for (handle, kind, refs, name, expression, measured) in conversions {
-                    let angular =
-                        matches!(kind, ConstraintKind::Angle | ConstraintKind::Angle3Point);
-                    let decimals = angular.then(|| {
-                        crate::scene::parametric_constraints::angle_decimals(
-                            &self.tabs[i].scene.session.document,
-                            None,
-                        )
-                    });
-                    let text = dynamic_dimension_text(
-                        &name,
-                        measured,
-                        format,
-                        false,
-                        Some(&expression),
-                        annotational,
-                        decimals,
-                    );
-                    if let Some(document::EntityType::Dimension(mut dimension)) =
-                        self.tabs[i].scene.session.document.get_entity(handle).cloned()
-                    {
-                        let before = self.tabs[i].scene.session.document.get_entity_arc(handle);
-                        self.tabs[i].scene.record_undo_before(handle, before);
-                        crate::entities::dimension::set_dimension_text_override(
-                            dimension.base_mut(),
-                            Some(text),
-                        );
-                        // The dynamic form lives on the reference's hidden
-                        // constraints layer in the constraint grey; the
-                        // annotational form stays where the dimension is.
-                        if !annotational {
-                            dimension.base_mut().common.layer =
-                                crate::scene::parametric_constraints::DYNAMIC_DIMENSION_LAYER
-                                    .to_string();
-                            dimension.base_mut().common.color = document::types::Color::Rgb {
-                                r: 103,
-                                g: 109,
-                                b: 118,
-                            };
-                        }
-                        self.tabs[i]
-                            .scene
-                            .update_entity(document::EntityType::Dimension(dimension));
-                    }
-                    let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);
-                    let id = set.add(kind, refs, Some(DrivingValue::Named(name)));
-                    set.dimensions.insert(id, handle);
-                    self.tabs[i].scene.note_parametric_constraint_applied(
-                        scope,
-                        id,
-                        self.prefs.constraint_bar_display,
-                    );
-                }
-                let changes: Vec<_> = touched
-                    .into_iter()
-                    .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                    .collect();
-                self.tabs[i]
-                    .scene
-                    .bump_entities_after_constraint_added(&changes, &[], false, &[]);
-                self.tabs[i].scene.refresh_hidden_dynamic_dimensions();
-                self.tabs[i].scene.refresh_dynamic_dimension_scales(true);
-                self.tabs[i].scene.session.deselect_all();
-                self.tabs[i].dirty = true;
-                self.refresh_properties();
-                self.command_line.push_output(
-                    crate::tf!("{converted} associative dimensions converted").as_ref(),
-                );
-                self.command_line.push_output(
-                    crate::tf!("{refused} associative dimension(s) could not be converted")
-                        .as_ref(),
-                );
-                self.report_pending_network_moves(i);
-                if let Some(pd) = pending {
-                    self.commit_undo_delta(i, pd);
-                }
-            }
-
-            "QCONSTRAINT" | "GCPERPENDICULAR" => {
-                use crate::command::CmdResult;
-                use crate::modules::parametric::PerpendicularConstraintCommand;
-
-                self.constraint_ui.geom_constraint_last = "Perpendicular";
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                if handles.is_empty() {
-                    let command = PerpendicularConstraintCommand::new();
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                } else if handles.len() != 2 {
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line
-                        .push_error("Select exactly two perpendicular-compatible objects.");
-                } else {
-                    let picks = handles
-                        .iter()
-                        .filter_map(|handle| {
-                            let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
-                            PerpendicularConstraintCommand::preselected_reference(entity, *handle)
-                        })
-                        .collect::<Vec<_>>();
-                    if picks.len() == 2 && picks[0].reference != picks[1].reference {
-                        return Some(self.apply_cmd_result(
-                            CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint {
-                                first: picks[0].reference,
-                                second: picks[1].reference,
-                                first_fixed: picks[0].fixed_reference,
-                                second_start: picks[1].start_reference,
-                                label: "Perpendicular constraint",
-                            }),
-                        ));
-                    }
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_error(
-                        "Invalid selection for Perpendicular. Select a line segment, polyline segment, text, MText, major or minor axis of ellipse or elliptical arc.",
-                    );
-                }
-            }
-
-            "TCONSTRAINT" | "GCTANGENT" => {
-                use crate::command::CmdResult;
-                use crate::modules::parametric::TangentConstraintCommand;
-
-                self.constraint_ui.geom_constraint_last = "Tangent";
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                if handles.is_empty() {
-                    let command = TangentConstraintCommand::new();
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                } else if handles.len() != 2 {
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line
-                        .push_error("Select exactly two tangent-compatible objects.");
-                } else {
-                    let refs = handles
-                        .iter()
-                        .filter_map(|handle| {
-                            let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
-                            TangentConstraintCommand::preselected_reference(entity, *handle)
-                        })
-                        .collect::<Vec<_>>();
-                    if refs.len() == 2 && refs[0] != refs[1] {
-                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddTangentConstraint {
-                            first: refs[0],
-                            second: refs[1],
-                            label: "Tangent constraint",
-                        })));
-                    }
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_error(
-                        "Invalid selection for Tangent. Select a line, polyline segment, circle, arc or ellipse.",
-                    );
-                }
-            }
-
-            "ECONSTRAINT" | "GCEQUAL" => {
-                use crate::command::CmdResult;
-                use crate::modules::parametric::EqualConstraintCommand;
-                self.constraint_ui.geom_constraint_last = "Equal";
-                // A live selection is the set the constraint is about: the
-                // umbrella dispatches the type while the picks are still in
-                // place, and the reference consumes a pickfirst selection
-                // there too. The first object is the datum, as it is for a
-                // first-then-second pick; with nothing selected the command
-                // picks its own two objects.
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                if handles.len() >= 2 {
-                    let refs = handles
-                        .iter()
-                        .filter_map(|handle| {
-                            let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
-                            EqualConstraintCommand::preselected_reference(entity, *handle)
-                        })
-                        .collect::<Vec<_>>();
-                    if refs.len() == handles.len() {
-                        let (first, others) = refs.split_first().expect("checked len >= 2");
-                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddEqualConstraint {
-                            first: *first,
-                            others: others.to_vec(),
-                            multiple: false,
-                            label: "Equal constraint",
-                        })));
-                    }
-                    self.command_line
-                        .push_error(EqualConstraintCommand::INVALID_OBJECT);
-                }
-                self.tabs[i].scene.session.deselect_all();
-                let command = EqualConstraintCommand::new();
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
             }
 
             "PCONSTRAINT" | "LCONSTRAINT" | "NRCONSTRAINT" | "GCPARALLEL" | "GCCOLLINEAR" => {
@@ -985,299 +608,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "GCCONCENTRIC" => {
-                use crate::command::CmdResult;
-                use crate::modules::parametric::ConcentricConstraintCommand;
-
-                self.constraint_ui.geom_constraint_last = "Concentric";
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                if handles.is_empty() {
-                    let command = ConcentricConstraintCommand::new();
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                } else {
-                    let refs = handles
-                        .iter()
-                        .filter_map(|handle| {
-                            let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
-                            ConcentricConstraintCommand::preselected_reference(entity, *handle)
-                        })
-                        .collect::<Vec<_>>();
-                    if handles.len() == 2 && refs.len() == 2 && refs[0] != refs[1] {
-                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddConcentricConstraint {
-                            first: refs[0],
-                            second: refs[1],
-                            label: "Concentric constraint",
-                        })));
-                    }
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_error(
-                        "Invalid selection for Concentric. Select a circle, arc, ellipse or polyline arc segment.",
-                    );
-                    let command = refs
-                        .first()
-                        // Unlike the perpendicular and tangent refusals, this
-                        // one keeps a pick that did convert: the command asks
-                        // for the partner of a circle it already holds.
-                        .copied()
-                        .map(ConcentricConstraintCommand::with_first)
-                        .unwrap_or_else(ConcentricConstraintCommand::new);
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                }
-            }
-
-            "SYCONSTRAINT" | "GCSYMMETRIC" => {
-                self.constraint_ui.geom_constraint_last = "Symmetric";
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                if handles.is_empty() {
-                    use crate::modules::parametric::SymmetricConstraintCommand;
-                    let command = SymmetricConstraintCommand::new();
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                } else {
-                    use crate::command::{CmdResult, SymmetricConstraintSelection};
-                    use crate::modules::parametric::SymmetricConstraintCommand;
-
-                    let refs = (handles.len() == 3)
-                        .then(|| {
-                            let first = self.tabs[i].scene.session.document.get_entity(handles[0])?;
-                            let second = self.tabs[i].scene.session.document.get_entity(handles[1])?;
-                            let axis = self.tabs[i].scene.session.document.get_entity(handles[2])?;
-                            SymmetricConstraintCommand::preselected_refs(
-                                (first, handles[0]),
-                                (second, handles[1]),
-                                (axis, handles[2]),
-                            )
-                        })
-                        .flatten();
-                    if let Some([first, second, axis]) = refs {
-                        return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddSymmetricConstraint {
-                            selection: SymmetricConstraintSelection::Objects(first, second),
-                            axis,
-                            label: "Symmetric constraint",
-                        })));
-                    }
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_error(
-                        "Symmetric: select two compatible objects followed by a line axis.",
-                    );
-                }
-            }
-
-            "CPCONSTRAINT" | "MPCONSTRAINT" | "OCCONSTRAINT" => {
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let sel = SelectObjectsCommand::new(cmd);
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else if handles.len() != 1 {
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_error(
-                        "Select exactly one entity (the circle or line the point should attach to), then run this constraint again.",
-                    );
-                } else {
-                    use crate::modules::parametric::PointOnEntityConstraintCommand;
-                    use crate::scene::parametric_constraints::ConstraintKind;
-                    let (name, kind, label) = match cmd {
-                        "CPCONSTRAINT" => (
-                            "CPCONSTRAINT",
-                            ConstraintKind::CenterPoint,
-                            "Center point constraint",
-                        ),
-                        "MPCONSTRAINT" => (
-                            "MPCONSTRAINT",
-                            ConstraintKind::Midpoint,
-                            "Midpoint constraint",
-                        ),
-                        _ => (
-                            "OCCONSTRAINT",
-                            ConstraintKind::PointOnCurve,
-                            "Point on curve constraint",
-                        ),
-                    };
-                    let new_cmd =
-                        PointOnEntityConstraintCommand::new(name, kind, handles[0], label);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
-            "DCLINEAR" | "DCHORIZONTAL" | "DCVERTICAL" | "DCALIGNED" => {
-                use crate::modules::parametric::{DimConstraintAxis, DimConstraintCommand};
-                use crate::scene::parametric_constraints::next_dimensional_parameter_name;
-                let axis = match cmd {
-                    "DCHORIZONTAL" => DimConstraintAxis::Horizontal,
-                    "DCVERTICAL" => DimConstraintAxis::Vertical,
-                    "DCALIGNED" => DimConstraintAxis::Aligned,
-                    _ => DimConstraintAxis::Linear,
-                };
-                self.constraint_ui.dim_constraint_last = match cmd {
-                    "DCHORIZONTAL" => "Horizontal",
-                    "DCVERTICAL" => "Vertical",
-                    "DCALIGNED" => "Aligned",
-                    _ => "Linear",
-                };
-                let name = next_dimensional_parameter_name(self.tabs[i].scene.named_parameters());
-                // Both constraint points are picked inside the command.
-                self.tabs[i].scene.session.deselect_all();
-                let command = DimConstraintCommand::new(axis, name);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            "BOX" | "WEDGE" | "CONE" | "SPHERE" | "PYRAMID" | "PYR" | "TORUS" => {
-                use crate::modules::model::primitive_cmd::PrimitiveCommand;
-                let new_cmd = PrimitiveCommand::new(cmd);
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            // REGION — convert exact closed planar profiles into regions.
-            "REGION" | "REG" => {
-                if self.tabs[i].scene.selected_entities().is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let command = SelectObjectsCommand::new("REGION");
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(iced::Task::none());
-                }
-                use document::entities::Region;
-                use document::types::Vector3;
-                let mut regions = Vec::new();
-                let mut sources = Vec::new();
-                for (handle, e) in self.tabs[i].scene.selected_entities().iter() {
-                    if !matches!(e, document::EntityType::Region(_)) {
-                        let Some((plane, loops, true)) =
-                            crate::scene::model::presspull_model::profile_geometry(e)
-                        else {
-                            continue;
-                        };
-                        let Some(body) = ocs_solid::model::planar_region(plane, &loops) else {
-                            continue;
-                        };
-                        let mut region = Region::new();
-                        region.point_of_reference =
-                            Vector3::new(plane.origin[0], plane.origin[1], plane.origin[2]);
-                        region.common.layer = self.tabs[i].active_layer.clone();
-                        regions.push((region, body));
-                        sources.push(*handle);
-                    }
-                }
-                // Open inputs must share one geometric plane, independently of the UCS.
-                let open_curves: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(handle, _)| !sources.contains(handle))
-                    .filter_map(|(_, entity)| crate::entities::curve::entity_curve(entity))
-                    .collect();
-                let open_plane = ocs_geom::space::common_curve_plane(&open_curves, 1.0e-6);
-                let open_plane_rejected = !open_curves.is_empty() && open_plane.is_none();
-                if let Some(plane) = open_plane {
-                    let working_plane = crate::command::WorkingPlane::new(
-                        glam::DVec3::from_array(plane.origin),
-                        glam::DVec3::from_array(plane.x_axis),
-                        glam::DVec3::from_array(plane.y_axis),
-                    );
-                    let selected_handles: rustc_hash::FxHashSet<_> = self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .iter()
-                        .map(|(handle, _)| *handle)
-                        .collect();
-                    let mut boundary_sources = self.tabs[i]
-                        .scene
-                        .boundary_sources_on_plane(working_plane, 1.0e-6);
-                    boundary_sources.retain(|handle, _| {
-                        selected_handles.contains(handle) && !sources.contains(handle)
-                    });
-                    for ring in crate::scene::boundary_faces(&boundary_sources, 1.0e-6) {
-                        let paths = crate::scene::exact_hatch_paths(
-                            std::slice::from_ref(&ring),
-                            &[true],
-                            &boundary_sources,
-                            1.0e-6,
-                        );
-                        let Some(path) = paths.first() else {
-                            continue;
-                        };
-                        let Some(curves) = path
-                            .edges
-                            .iter()
-                            .map(crate::entities::hatch::edge_curve)
-                            .collect::<Option<Vec<_>>>()
-                        else {
-                            continue;
-                        };
-                        let Some(body) = ocs_solid::model::planar_region(plane, &[curves]) else {
-                            continue;
-                        };
-                        let mut region = Region::new();
-                        region.point_of_reference =
-                            Vector3::new(plane.origin[0], plane.origin[1], plane.origin[2]);
-                        region.common.layer = self.tabs[i].active_layer.clone();
-                        regions.push((region, body));
-                        sources.extend(crate::scene::ring_source_handles(&ring, &boundary_sources));
-                    }
-                } else if open_plane_rejected {
-                    self.command_line.push_error(
-                        "REGION: open objects must form coplanar, noncollinear boundaries.",
-                    );
-                }
-                if regions.is_empty() {
-                    if !open_plane_rejected {
-                        self.command_line.push_error(
-                            "REGION: select closed planar profiles or connected coplanar edges.",
-                        );
-                    }
-                } else {
-                    self.push_undo_snapshot(i, "REGION");
-                    let count = regions.len();
-                    let mut created = Vec::with_capacity(count);
-                    for (region, body) in regions {
-                        let handle = self.add_region_model(region, body);
-                        if handle.is_null() {
-                            self.tabs[i].scene.rollback_new_entities(&created);
-                            self.discard_last_undo_entry(i);
-                            return Some(iced::Task::none());
-                        }
-                        created.push(handle);
-                    }
-                    if self.prefs.delete_objects != 0 {
-                        sources.sort_by_key(|handle| handle.value());
-                        sources.dedup();
-                        self.tabs[i].scene.erase_entities(&sources);
-                        self.refresh_properties();
-                    }
-                    // The command consumes the selection, kept sources included.
-                    self.tabs[i].scene.session.deselect_all();
-                    self.refresh_properties();
-                    self.tabs[i].dirty = true;
-                    self.command_line
-                        .push_output(crate::tf!("REGION: created {count} region(s).").as_ref());
-                }
-            }
-
-            // SECTION [X|Y|Z] <value> — draw the cross-section outline of the solid.
-            "SECTION" => {
-                use crate::command::SelectThenKeywordCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenKeywordCommand::new(
-                    "SECTION",
-                    "SECTION  cutting-plane axis  [X / Y / Z]:",
-                    vec![
-                        ("X", "X", Some("SECTION  offset along X:")),
-                        ("Y", "Y", Some("SECTION  offset along Y:")),
-                        ("Z", "Z", Some("SECTION  offset along Z:")),
-                    ],
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
             // 3DALIGN <18 numbers> — align the selected solid by 3 source→3 dest points.
             cmd if cmd == "3DALIGN"
                 || cmd == "ALIGN3D"
@@ -1301,118 +631,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(
                     crate::t!("Usage: 3DALIGN <sx1 sy1 sz1 … sx3 sy3 sz3  dx1 dy1 dz1 … dx3 dy3 dz3>  (18 numbers: 3 source then 3 destination points)").as_ref(),
                 );
-            }
-
-            // 3DMIRROR [X|Y|Z] — add a mirror of the selected solid across a plane.
-            "3DMIRROR" | "MIRROR3D" => {
-                use crate::command::SelectThenKeywordCommand;
-                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
-                let c = SelectThenKeywordCommand::new(
-                    "3DMIRROR",
-                    "3DMIRROR  mirror plane  [X / Y / Z]:",
-                    vec![("X", "X", None), ("Y", "Y", None), ("Z", "Z", None)],
-                    has_sel,
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            // 3DROTATE [X|Y|Z] <angle> — rotate the selected solid about an axis.
-            // 3DROTATE — any objects about an axis through a base point.
-            "3DROTATE" | "ROTATE3D" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("3DROTATE");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::rotate::RotateCommand;
-                    let wires = self.tabs[i].scene.wire_models_for(&handles);
-                    let new_cmd = RotateCommand::new_3d(handles, wires);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
-            "SLICE" | "SL" => {
-                use crate::modules::model::slice_cmd::SliceCommand;
-                let (targets, centre, radius, view_normal) = {
-                    let scene = &mut self.tabs[i].scene;
-                    let mut targets = scene
-                        .selected_handles_in_order()
-                        .into_iter()
-                        .filter(|handle| !scene.is_layer_locked(*handle))
-                        .filter(|handle| {
-                            matches!(
-                                scene.session.document.get_entity(*handle),
-                                Some(
-                                    document::EntityType::Solid3D(_)
-                                        | document::EntityType::Surface(_)
-                                        | document::EntityType::Mesh(_)
-                                        | document::EntityType::PolygonMesh(_)
-                                        | document::EntityType::PolyfaceMesh(_)
-                                )
-                            )
-                        })
-                        .collect::<Vec<_>>();
-                    scene.restore_solid_models(&targets);
-                    let mesh_extent = |handle: &document::Handle| {
-                        let entity = scene.session.document.get_entity(*handle)?;
-                        let (vertices, _) = crate::entities::mesh::mesh_polygons(entity)?;
-                        vertices.iter().fold(None, |bounds, point| {
-                            let (mut min, mut max) = bounds.unwrap_or((*point, *point));
-                            for axis in 0..3 {
-                                min[axis] = f64::min(min[axis], point[axis]);
-                                max[axis] = f64::max(max[axis], point[axis]);
-                            }
-                            Some((min, max))
-                        })
-                    };
-                    targets.retain(|handle| {
-                        scene.models.solid_models.contains_key(handle) || mesh_extent(handle).is_some()
-                    });
-                    let bounds = targets
-                        .iter()
-                        .filter_map(|handle| match scene.models.solid_models.get(handle) {
-                            Some(body) => crate::scene::model::solid_model::extent(body),
-                            None => mesh_extent(handle),
-                        })
-                        .fold(None::<([f64; 3], [f64; 3])>, |bounds, (low, high)| {
-                            Some(match bounds {
-                                None => (low, high),
-                                Some((mut min, mut max)) => {
-                                    for axis in 0..3 {
-                                        min[axis] = min[axis].min(low[axis]);
-                                        max[axis] = max[axis].max(high[axis]);
-                                    }
-                                    (min, max)
-                                }
-                            })
-                        });
-                    let (centre, radius) =
-                        bounds.map_or((glam::DVec3::ZERO, 10.0), |(min, max)| {
-                            let min = glam::DVec3::from_array(min);
-                            let max = glam::DVec3::from_array(max);
-                            ((min + max) * 0.5, (max - min).length().max(2.0) * 0.65)
-                        });
-                    (targets, centre, radius, scene.active_gaze_dir().as_dvec3())
-                };
-                let c = SliceCommand::new(targets, view_normal, centre, radius);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            "TEXTEDITMODE" => {
-                use crate::modules::annotate::textedit::TexteditmodeCommand;
-                let cmd = TexteditmodeCommand::new(self.prefs.texteditmode);
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
             }
 
             _ => return None,
@@ -4409,4 +3627,911 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "SL ",
     start: start_slice_args,
+});
+
+/// ATTDISP sets ATTMODE: 0 hides every attribute, 1 shows the
+/// visible ones, 2 shows them all. The definitions are not touched.
+fn start_attdisp(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let command = crate::modules::draw::draw::attdef::AttdispCommand::new(
+        app.tabs[i].scene.session.document.header.attribute_visibility,
+    );
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTDISP"],
+    start: start_attdisp,
+});
+
+fn start_circle(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::draw::circle::CircleCommand;
+    let new_cmd = CircleCommand::new();
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CIRCLE"],
+    start: start_circle,
+});
+
+fn start_dcdisplay(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::command::ValuePromptCommand;
+    use crate::modules::draw::select::SelectObjectsCommand;
+    if app.tabs[i].scene.selected_handles_in_order().is_empty() {
+        let sel = SelectObjectsCommand::new(cmd);
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else {
+        let c = ValuePromptCommand::new(
+            "DCDISPLAY",
+            "DCDISPLAY  Enter an option [Show/Hide] <Show>:",
+        );
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DCDISPLAY"],
+    start: start_dcdisplay,
+});
+
+/// The gathered dimensions become dimensional constraints: each one
+/// keeps its dimension, which turns into the constraint's dynamic
+/// (or annotational) dimension driven by a new parameter.
+fn start_dcconvertapply(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::scene::named_parameters::DrivingValue;
+    use crate::scene::parametric_constraints::{
+        dynamic_dimension_text, next_angular_parameter_name,
+        next_dimensional_parameter_name, next_radial_parameter_name, ConstraintKind,
+    };
+
+    let scope = app.tabs[i].current_parametric_scope();
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    let annotational = app.constraint_ui.constraint_form_annotational;
+    let mut table = app.tabs[i].scene.named_parameters().clone();
+    let mut conversions = Vec::new();
+    let mut refused = 0usize;
+    for handle in handles {
+        if app.tabs[i].scene.is_layer_locked(handle) {
+            refused += 1;
+            continue;
+        }
+        // A dimension already driving a constraint is not converted
+        // a second time.
+        if crate::scene::parametric_constraints::dynamic_dimension_constraint(
+            &app.tabs[i].scene.session.parametric_constraints,
+            handle,
+        )
+        .is_some()
+        {
+            refused += 1;
+            continue;
+        }
+        let Some((kind, refs, value)) =
+            crate::scene::dimension_assoc::constraint_from_associative_dimension(
+                &app.tabs[i].scene.session.document,
+                handle,
+            )
+        else {
+            refused += 1;
+            continue;
+        };
+        let DrivingValue::Literal(measured) = value else {
+            refused += 1;
+            continue;
+        };
+        if app.tabs[i]
+            .scene
+            .validate_parametric_constraint(
+                kind,
+                &refs,
+                Some(&DrivingValue::Literal(measured)),
+            )
+            .is_err()
+        {
+            refused += 1;
+            continue;
+        }
+        // The parameter is named after the constraint it drives,
+        // as a constraint made by hand would be.
+        let name = match kind {
+            ConstraintKind::Radius => next_radial_parameter_name(&table, false),
+            ConstraintKind::Diameter => next_radial_parameter_name(&table, true),
+            ConstraintKind::Angle | ConstraintKind::Angle3Point => {
+                next_angular_parameter_name(&table)
+            }
+            _ => next_dimensional_parameter_name(&table),
+        };
+        let expression =
+            crate::scene::parametric_constraints::measured_expression(measured);
+        if table.set(&name, &expression).is_err() {
+            refused += 1;
+            continue;
+        }
+        conversions.push((handle, kind, refs, name, expression, measured));
+    }
+    if conversions.is_empty() {
+        app.command_line
+            .push_output(crate::t!("0 associative dimensions converted").as_ref());
+        app.command_line.push_output(
+            crate::tf!("{refused} associative dimension(s) could not be converted")
+                .as_ref(),
+        );
+        app.tabs[i].scene.session.deselect_all();
+        app.refresh_properties();
+        return None;
+    }
+    let constraints_before = app.tabs[i]
+        .scene
+        .parametric_constraint_set(scope)
+        .cloned()
+        .unwrap_or_else(|| {
+            crate::scene::parametric_constraints::ParametricConstraintSet::new(scope)
+        });
+    let mut touched: Vec<_> = conversions
+        .iter()
+        .flat_map(|(_, _, refs, _, _, _)| refs.iter().map(|r| r.entity))
+        .collect();
+    touched.sort_unstable();
+    touched.dedup();
+    // The constraints layer is made before the recording opens: a
+    // new layer inside it would cost the delta its entity undo.
+    if !annotational {
+        app.tabs[i].scene.ensure_dynamic_dimension_layer();
+    }
+    let pending = app.begin_undo(
+        i,
+        "Convert dimensions to constraints",
+        touched.len() + conversions.len(),
+        false,
+    );
+    app.tabs[i]
+        .scene
+        .record_undo_parametric_constraints_before(scope, constraints_before);
+    app.tabs[i].scene.session.record_undo_named_parameters_before();
+    app.tabs[i].scene.session.named_parameters = table;
+    let format = app.tabs[i].scene.parametrics.constraint_name_format;
+    let converted = conversions.len();
+    for (handle, kind, refs, name, expression, measured) in conversions {
+        let angular =
+            matches!(kind, ConstraintKind::Angle | ConstraintKind::Angle3Point);
+        let decimals = angular.then(|| {
+            crate::scene::parametric_constraints::angle_decimals(
+                &app.tabs[i].scene.session.document,
+                None,
+            )
+        });
+        let text = dynamic_dimension_text(
+            &name,
+            measured,
+            format,
+            false,
+            Some(&expression),
+            annotational,
+            decimals,
+        );
+        if let Some(document::EntityType::Dimension(mut dimension)) =
+            app.tabs[i].scene.session.document.get_entity(handle).cloned()
+        {
+            let before = app.tabs[i].scene.session.document.get_entity_arc(handle);
+            app.tabs[i].scene.record_undo_before(handle, before);
+            crate::entities::dimension::set_dimension_text_override(
+                dimension.base_mut(),
+                Some(text),
+            );
+            // The dynamic form lives on the reference's hidden
+            // constraints layer in the constraint grey; the
+            // annotational form stays where the dimension is.
+            if !annotational {
+                dimension.base_mut().common.layer =
+                    crate::scene::parametric_constraints::DYNAMIC_DIMENSION_LAYER
+                        .to_string();
+                dimension.base_mut().common.color = document::types::Color::Rgb {
+                    r: 103,
+                    g: 109,
+                    b: 118,
+                };
+            }
+            app.tabs[i]
+                .scene
+                .update_entity(document::EntityType::Dimension(dimension));
+        }
+        let set = app.tabs[i].scene.parametric_constraint_set_mut(scope);
+        let id = set.add(kind, refs, Some(DrivingValue::Named(name)));
+        set.dimensions.insert(id, handle);
+        app.tabs[i].scene.note_parametric_constraint_applied(
+            scope,
+            id,
+            app.prefs.constraint_bar_display,
+        );
+    }
+    let changes: Vec<_> = touched
+        .into_iter()
+        .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+        .collect();
+    app.tabs[i]
+        .scene
+        .bump_entities_after_constraint_added(&changes, &[], false, &[]);
+    app.tabs[i].scene.refresh_hidden_dynamic_dimensions();
+    app.tabs[i].scene.refresh_dynamic_dimension_scales(true);
+    app.tabs[i].scene.session.deselect_all();
+    app.tabs[i].dirty = true;
+    app.refresh_properties();
+    app.command_line.push_output(
+        crate::tf!("{converted} associative dimensions converted").as_ref(),
+    );
+    app.command_line.push_output(
+        crate::tf!("{refused} associative dimension(s) could not be converted")
+            .as_ref(),
+    );
+    app.report_pending_network_moves(i);
+    if let Some(pd) = pending {
+        app.commit_undo_delta(i, pd);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DCCONVERTAPPLY"],
+    start: start_dcconvertapply,
+});
+
+fn start_qconstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CmdResult;
+    use crate::modules::parametric::PerpendicularConstraintCommand;
+
+    app.constraint_ui.geom_constraint_last = "Perpendicular";
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    if handles.is_empty() {
+        let command = PerpendicularConstraintCommand::new();
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    } else if handles.len() != 2 {
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line
+            .push_error("Select exactly two perpendicular-compatible objects.");
+    } else {
+        let picks = handles
+            .iter()
+            .filter_map(|handle| {
+                let entity = app.tabs[i].scene.session.document.get_entity(*handle)?;
+                PerpendicularConstraintCommand::preselected_reference(entity, *handle)
+            })
+            .collect::<Vec<_>>();
+        if picks.len() == 2 && picks[0].reference != picks[1].reference {
+            return Some(app.apply_cmd_result(
+                CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint {
+                    first: picks[0].reference,
+                    second: picks[1].reference,
+                    first_fixed: picks[0].fixed_reference,
+                    second_start: picks[1].start_reference,
+                    label: "Perpendicular constraint",
+                }),
+            ));
+        }
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_error(
+            "Invalid selection for Perpendicular. Select a line segment, polyline segment, text, MText, major or minor axis of ellipse or elliptical arc.",
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["QCONSTRAINT", "GCPERPENDICULAR"],
+    start: start_qconstraint,
+});
+
+fn start_tconstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CmdResult;
+    use crate::modules::parametric::TangentConstraintCommand;
+
+    app.constraint_ui.geom_constraint_last = "Tangent";
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    if handles.is_empty() {
+        let command = TangentConstraintCommand::new();
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    } else if handles.len() != 2 {
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line
+            .push_error("Select exactly two tangent-compatible objects.");
+    } else {
+        let refs = handles
+            .iter()
+            .filter_map(|handle| {
+                let entity = app.tabs[i].scene.session.document.get_entity(*handle)?;
+                TangentConstraintCommand::preselected_reference(entity, *handle)
+            })
+            .collect::<Vec<_>>();
+        if refs.len() == 2 && refs[0] != refs[1] {
+            return Some(app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddTangentConstraint {
+                first: refs[0],
+                second: refs[1],
+                label: "Tangent constraint",
+            })));
+        }
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_error(
+            "Invalid selection for Tangent. Select a line, polyline segment, circle, arc or ellipse.",
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TCONSTRAINT", "GCTANGENT"],
+    start: start_tconstraint,
+});
+
+fn start_econstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CmdResult;
+    use crate::modules::parametric::EqualConstraintCommand;
+    app.constraint_ui.geom_constraint_last = "Equal";
+    // A live selection is the set the constraint is about: the
+    // umbrella dispatches the type while the picks are still in
+    // place, and the reference consumes a pickfirst selection
+    // there too. The first object is the datum, as it is for a
+    // first-then-second pick; with nothing selected the command
+    // picks its own two objects.
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    if handles.len() >= 2 {
+        let refs = handles
+            .iter()
+            .filter_map(|handle| {
+                let entity = app.tabs[i].scene.session.document.get_entity(*handle)?;
+                EqualConstraintCommand::preselected_reference(entity, *handle)
+            })
+            .collect::<Vec<_>>();
+        if refs.len() == handles.len() {
+            let (first, others) = refs.split_first().expect("checked len >= 2");
+            return Some(app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddEqualConstraint {
+                first: *first,
+                others: others.to_vec(),
+                multiple: false,
+                label: "Equal constraint",
+            })));
+        }
+        app.command_line
+            .push_error(EqualConstraintCommand::INVALID_OBJECT);
+    }
+    app.tabs[i].scene.session.deselect_all();
+    let command = EqualConstraintCommand::new();
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ECONSTRAINT", "GCEQUAL"],
+    start: start_econstraint,
+});
+
+fn start_gcconcentric(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CmdResult;
+    use crate::modules::parametric::ConcentricConstraintCommand;
+
+    app.constraint_ui.geom_constraint_last = "Concentric";
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    if handles.is_empty() {
+        let command = ConcentricConstraintCommand::new();
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    } else {
+        let refs = handles
+            .iter()
+            .filter_map(|handle| {
+                let entity = app.tabs[i].scene.session.document.get_entity(*handle)?;
+                ConcentricConstraintCommand::preselected_reference(entity, *handle)
+            })
+            .collect::<Vec<_>>();
+        if handles.len() == 2 && refs.len() == 2 && refs[0] != refs[1] {
+            return Some(app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddConcentricConstraint {
+                first: refs[0],
+                second: refs[1],
+                label: "Concentric constraint",
+            })));
+        }
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_error(
+            "Invalid selection for Concentric. Select a circle, arc, ellipse or polyline arc segment.",
+        );
+        let command = refs
+            .first()
+            // Unlike the perpendicular and tangent refusals, this
+            // one keeps a pick that did convert: the command asks
+            // for the partner of a circle it already holds.
+            .copied()
+            .map(ConcentricConstraintCommand::with_first)
+            .unwrap_or_else(ConcentricConstraintCommand::new);
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["GCCONCENTRIC"],
+    start: start_gcconcentric,
+});
+
+fn start_syconstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.constraint_ui.geom_constraint_last = "Symmetric";
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    if handles.is_empty() {
+        use crate::modules::parametric::SymmetricConstraintCommand;
+        let command = SymmetricConstraintCommand::new();
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    } else {
+        use crate::command::{CmdResult, SymmetricConstraintSelection};
+        use crate::modules::parametric::SymmetricConstraintCommand;
+
+        let refs = (handles.len() == 3)
+            .then(|| {
+                let first = app.tabs[i].scene.session.document.get_entity(handles[0])?;
+                let second = app.tabs[i].scene.session.document.get_entity(handles[1])?;
+                let axis = app.tabs[i].scene.session.document.get_entity(handles[2])?;
+                SymmetricConstraintCommand::preselected_refs(
+                    (first, handles[0]),
+                    (second, handles[1]),
+                    (axis, handles[2]),
+                )
+            })
+            .flatten();
+        if let Some([first, second, axis]) = refs {
+            return Some(app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddSymmetricConstraint {
+                selection: SymmetricConstraintSelection::Objects(first, second),
+                axis,
+                label: "Symmetric constraint",
+            })));
+        }
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_error(
+            "Symmetric: select two compatible objects followed by a line axis.",
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SYCONSTRAINT", "GCSYMMETRIC"],
+    start: start_syconstraint,
+});
+
+fn start_box(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::model::primitive_cmd::PrimitiveCommand;
+    let new_cmd = PrimitiveCommand::new(cmd);
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BOX", "WEDGE", "CONE", "SPHERE", "PYRAMID", "PYR", "TORUS"],
+    start: start_box,
+});
+
+/// REGION — convert exact closed planar profiles into regions.
+fn start_region(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].scene.selected_entities().is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let command = SelectObjectsCommand::new("REGION");
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(iced::Task::none());
+    }
+    use document::entities::Region;
+    use document::types::Vector3;
+    let mut regions = Vec::new();
+    let mut sources = Vec::new();
+    for (handle, e) in app.tabs[i].scene.selected_entities().iter() {
+        if !matches!(e, document::EntityType::Region(_)) {
+            let Some((plane, loops, true)) =
+                crate::scene::model::presspull_model::profile_geometry(e)
+            else {
+                continue;
+            };
+            let Some(body) = ocs_solid::model::planar_region(plane, &loops) else {
+                continue;
+            };
+            let mut region = Region::new();
+            region.point_of_reference =
+                Vector3::new(plane.origin[0], plane.origin[1], plane.origin[2]);
+            region.common.layer = app.tabs[i].active_layer.clone();
+            regions.push((region, body));
+            sources.push(*handle);
+        }
+    }
+    // Open inputs must share one geometric plane, independently of the UCS.
+    let open_curves: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(handle, _)| !sources.contains(handle))
+        .filter_map(|(_, entity)| crate::entities::curve::entity_curve(entity))
+        .collect();
+    let open_plane = ocs_geom::space::common_curve_plane(&open_curves, 1.0e-6);
+    let open_plane_rejected = !open_curves.is_empty() && open_plane.is_none();
+    if let Some(plane) = open_plane {
+        let working_plane = crate::command::WorkingPlane::new(
+            glam::DVec3::from_array(plane.origin),
+            glam::DVec3::from_array(plane.x_axis),
+            glam::DVec3::from_array(plane.y_axis),
+        );
+        let selected_handles: rustc_hash::FxHashSet<_> = app.tabs[i]
+            .scene
+            .selected_entities()
+            .iter()
+            .map(|(handle, _)| *handle)
+            .collect();
+        let mut boundary_sources = app.tabs[i]
+            .scene
+            .boundary_sources_on_plane(working_plane, 1.0e-6);
+        boundary_sources.retain(|handle, _| {
+            selected_handles.contains(handle) && !sources.contains(handle)
+        });
+        for ring in crate::scene::boundary_faces(&boundary_sources, 1.0e-6) {
+            let paths = crate::scene::exact_hatch_paths(
+                std::slice::from_ref(&ring),
+                &[true],
+                &boundary_sources,
+                1.0e-6,
+            );
+            let Some(path) = paths.first() else {
+                continue;
+            };
+            let Some(curves) = path
+                .edges
+                .iter()
+                .map(crate::entities::hatch::edge_curve)
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            let Some(body) = ocs_solid::model::planar_region(plane, &[curves]) else {
+                continue;
+            };
+            let mut region = Region::new();
+            region.point_of_reference =
+                Vector3::new(plane.origin[0], plane.origin[1], plane.origin[2]);
+            region.common.layer = app.tabs[i].active_layer.clone();
+            regions.push((region, body));
+            sources.extend(crate::scene::ring_source_handles(&ring, &boundary_sources));
+        }
+    } else if open_plane_rejected {
+        app.command_line.push_error(
+            "REGION: open objects must form coplanar, noncollinear boundaries.",
+        );
+    }
+    if regions.is_empty() {
+        if !open_plane_rejected {
+            app.command_line.push_error(
+                "REGION: select closed planar profiles or connected coplanar edges.",
+            );
+        }
+    } else {
+        app.push_undo_snapshot(i, "REGION");
+        let count = regions.len();
+        let mut created = Vec::with_capacity(count);
+        for (region, body) in regions {
+            let handle = app.add_region_model(region, body);
+            if handle.is_null() {
+                app.tabs[i].scene.rollback_new_entities(&created);
+                app.discard_last_undo_entry(i);
+                return Some(iced::Task::none());
+            }
+            created.push(handle);
+        }
+        if app.prefs.delete_objects != 0 {
+            sources.sort_by_key(|handle| handle.value());
+            sources.dedup();
+            app.tabs[i].scene.erase_entities(&sources);
+            app.refresh_properties();
+        }
+        // The command consumes the selection, kept sources included.
+        app.tabs[i].scene.session.deselect_all();
+        app.refresh_properties();
+        app.tabs[i].dirty = true;
+        app.command_line
+            .push_output(crate::tf!("REGION: created {count} region(s).").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REGION", "REG"],
+    start: start_region,
+});
+
+/// SECTION [X|Y|Z] <value> — draw the cross-section outline of the solid.
+fn start_section(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenKeywordCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenKeywordCommand::new(
+        "SECTION",
+        "SECTION  cutting-plane axis  [X / Y / Z]:",
+        vec![
+            ("X", "X", Some("SECTION  offset along X:")),
+            ("Y", "Y", Some("SECTION  offset along Y:")),
+            ("Z", "Z", Some("SECTION  offset along Z:")),
+        ],
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SECTION"],
+    start: start_section,
+});
+
+/// 3DMIRROR [X|Y|Z] — add a mirror of the selected solid across a plane.
+fn start_3dmirror(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::SelectThenKeywordCommand;
+    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
+    let c = SelectThenKeywordCommand::new(
+        "3DMIRROR",
+        "3DMIRROR  mirror plane  [X / Y / Z]:",
+        vec![("X", "X", None), ("Y", "Y", None), ("Z", "Z", None)],
+        has_sel,
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["3DMIRROR", "MIRROR3D"],
+    start: start_3dmirror,
+});
+
+/// 3DROTATE [X|Y|Z] <angle> — rotate the selected solid about an axis.
+/// 3DROTATE — any objects about an axis through a base point.
+fn start_3drotate(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("3DROTATE");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::rotate::RotateCommand;
+        let wires = app.tabs[i].scene.wire_models_for(&handles);
+        let new_cmd = RotateCommand::new_3d(handles, wires);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["3DROTATE", "ROTATE3D"],
+    start: start_3drotate,
+});
+
+fn start_slice(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::model::slice_cmd::SliceCommand;
+    let (targets, centre, radius, view_normal) = {
+        let scene = &mut app.tabs[i].scene;
+        let mut targets = scene
+            .selected_handles_in_order()
+            .into_iter()
+            .filter(|handle| !scene.is_layer_locked(*handle))
+            .filter(|handle| {
+                matches!(
+                    scene.session.document.get_entity(*handle),
+                    Some(
+                        document::EntityType::Solid3D(_)
+                            | document::EntityType::Surface(_)
+                            | document::EntityType::Mesh(_)
+                            | document::EntityType::PolygonMesh(_)
+                            | document::EntityType::PolyfaceMesh(_)
+                    )
+                )
+            })
+            .collect::<Vec<_>>();
+        scene.restore_solid_models(&targets);
+        let mesh_extent = |handle: &document::Handle| {
+            let entity = scene.session.document.get_entity(*handle)?;
+            let (vertices, _) = crate::entities::mesh::mesh_polygons(entity)?;
+            vertices.iter().fold(None, |bounds, point| {
+                let (mut min, mut max) = bounds.unwrap_or((*point, *point));
+                for axis in 0..3 {
+                    min[axis] = f64::min(min[axis], point[axis]);
+                    max[axis] = f64::max(max[axis], point[axis]);
+                }
+                Some((min, max))
+            })
+        };
+        targets.retain(|handle| {
+            scene.models.solid_models.contains_key(handle) || mesh_extent(handle).is_some()
+        });
+        let bounds = targets
+            .iter()
+            .filter_map(|handle| match scene.models.solid_models.get(handle) {
+                Some(body) => crate::scene::model::solid_model::extent(body),
+                None => mesh_extent(handle),
+            })
+            .fold(None::<([f64; 3], [f64; 3])>, |bounds, (low, high)| {
+                Some(match bounds {
+                    None => (low, high),
+                    Some((mut min, mut max)) => {
+                        for axis in 0..3 {
+                            min[axis] = min[axis].min(low[axis]);
+                            max[axis] = max[axis].max(high[axis]);
+                        }
+                        (min, max)
+                    }
+                })
+            });
+        let (centre, radius) =
+            bounds.map_or((glam::DVec3::ZERO, 10.0), |(min, max)| {
+                let min = glam::DVec3::from_array(min);
+                let max = glam::DVec3::from_array(max);
+                ((min + max) * 0.5, (max - min).length().max(2.0) * 0.65)
+            });
+        (targets, centre, radius, scene.active_gaze_dir().as_dvec3())
+    };
+    let c = SliceCommand::new(targets, view_normal, centre, radius);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SLICE", "SL"],
+    start: start_slice,
+});
+
+fn start_texteditmode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::annotate::textedit::TexteditmodeCommand;
+    let cmd = TexteditmodeCommand::new(app.prefs.texteditmode);
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TEXTEDITMODE"],
+    start: start_texteditmode,
+});
+
+fn start_measuregeom(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::draw::inquiry::measuregeom::MeasureGeomCommand;
+    let new_cmd = match cmd {
+        "MEASURERADIUS" => MeasureGeomCommand::radius(),
+        "MEASUREANGLE" => MeasureGeomCommand::angle(),
+        // A first arc or length segment leaves where the
+        // drawing's last line or arc ended.
+        _ => MeasureGeomCommand::new()
+            .with_last_direction(app.point_input.cont_anchor.map(|(_, direction)| direction)),
+    };
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MEASUREGEOM", "MEASURERADIUS", "MEASUREANGLE"],
+    start: start_measuregeom,
+});
+
+fn start_copy(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("COPY");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::copy::CopyCommand;
+        let wires = app.tabs[i].scene.wire_models_for(&handles);
+        let new_cmd = CopyCommand::new(handles, wires);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["COPY"],
+    start: start_copy,
+});
+
+fn start_cpconstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let sel = SelectObjectsCommand::new(cmd);
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else if handles.len() != 1 {
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_error(
+            "Select exactly one entity (the circle or line the point should attach to), then run this constraint again.",
+        );
+    } else {
+        use crate::modules::parametric::PointOnEntityConstraintCommand;
+        use crate::scene::parametric_constraints::ConstraintKind;
+        let (name, kind, label) = match cmd {
+            "CPCONSTRAINT" => (
+                "CPCONSTRAINT",
+                ConstraintKind::CenterPoint,
+                "Center point constraint",
+            ),
+            "MPCONSTRAINT" => (
+                "MPCONSTRAINT",
+                ConstraintKind::Midpoint,
+                "Midpoint constraint",
+            ),
+            _ => (
+                "OCCONSTRAINT",
+                ConstraintKind::PointOnCurve,
+                "Point on curve constraint",
+            ),
+        };
+        let new_cmd =
+            PointOnEntityConstraintCommand::new(name, kind, handles[0], label);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CPCONSTRAINT", "MPCONSTRAINT", "OCCONSTRAINT"],
+    start: start_cpconstraint,
+});
+
+fn start_dclinear(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::parametric::{DimConstraintAxis, DimConstraintCommand};
+    use crate::scene::parametric_constraints::next_dimensional_parameter_name;
+    let axis = match cmd {
+        "DCHORIZONTAL" => DimConstraintAxis::Horizontal,
+        "DCVERTICAL" => DimConstraintAxis::Vertical,
+        "DCALIGNED" => DimConstraintAxis::Aligned,
+        _ => DimConstraintAxis::Linear,
+    };
+    app.constraint_ui.dim_constraint_last = match cmd {
+        "DCHORIZONTAL" => "Horizontal",
+        "DCVERTICAL" => "Vertical",
+        "DCALIGNED" => "Aligned",
+        _ => "Linear",
+    };
+    let name = next_dimensional_parameter_name(app.tabs[i].scene.named_parameters());
+    // Both constraint points are picked inside the command.
+    app.tabs[i].scene.session.deselect_all();
+    let command = DimConstraintCommand::new(axis, name);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DCLINEAR", "DCHORIZONTAL", "DCVERTICAL", "DCALIGNED"],
+    start: start_dclinear,
 });

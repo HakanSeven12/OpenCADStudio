@@ -1828,6 +1828,8 @@ impl OpenCADStudio {
 mod prop_pointer_tests;
 
 #[cfg(test)]
+mod anno_object_scale_keys_tests;
+#[cfg(test)]
 mod anno_scale_toggle_tests;
 #[cfg(test)]
 mod autosnap_magnet_tests;

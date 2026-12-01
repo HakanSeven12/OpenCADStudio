@@ -70,7 +70,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "ea605412a71e3692a6d341fef045afeda56d0251", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "f1a3b680237697bb71ef0873b8ec2f147f5971a5", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -206,10 +206,6 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b630
 # others once the input pauses, so a second window no longer takes the main
 # window's WM_PAINTs on Windows.
 # Drop the upstream picks when iced is bumped past them.
-# Point group queries read back (acadrust PR 828).
-[patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "aa70f020529c9a8a63c9a2ec046fd48171e8f765" }
-
 [patch."https://github.com/iced-rs/iced.git"]
 iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
 iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }

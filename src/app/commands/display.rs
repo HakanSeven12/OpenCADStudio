@@ -400,71 +400,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── UCSICON — toggle UCS icon visibility on all viewports ────────────
-            // UCSICON ON       — show UCS icon in all viewports
-            // UCSICON OFF      — hide UCS icon in all viewports
-            // UCSICON NOORIGIN — show icon but not at origin (show at corner)
-            // UCSICON ORIGIN   — show icon at UCS origin
-            cmd if cmd.starts_with("UCSICON ") => {
-                let sub = cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase();
-                match sub.as_str() {
-                    "ON" | "OFF" | "NOORIGIN" | "ORIGIN" => {
-                        self.push_undo_snapshot(i, "UCSICON");
-                        let visible = sub != "OFF";
-                        let at_origin = sub == "ORIGIN";
-                        // Update model-space icon flags.
-                        self.prefs.show_ucs_icon = visible;
-                        self.ribbon.set_ucs_icon(visible);
-                        if sub == "NOORIGIN" || sub == "ORIGIN" {
-                            self.prefs.ucs_icon_at_origin = at_origin;
-                        }
-                        self.tabs[i]
-                            .scene
-                            .session.set_active_vport_ucs_icon(self.prefs.show_ucs_icon, self.prefs.ucs_icon_at_origin);
-                        let mut count = 0usize;
-                        for entity in self.tabs[i].scene.session.document.entities_mut() {
-                            if let document::EntityType::Viewport(vp) = entity {
-                                vp.status.ucs_icon_visible = visible;
-                                if sub == "NOORIGIN" || sub == "ORIGIN" {
-                                    vp.status.ucs_icon_at_origin = at_origin;
-                                }
-                                count += 1;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!("UCSICON {sub}: updated {count} viewport(s) + model space.")
-                                .as_ref(),
-                        );
-                    }
-                    "" | "TOGGLE" => {
-                        // Bare UCSICON toggles visibility; the ribbon button
-                        // sends TOGGLE instead of opening the prompt.
-                        self.push_undo_snapshot(i, "UCSICON");
-                        let visible = !self.prefs.show_ucs_icon;
-                        self.prefs.show_ucs_icon = visible;
-                        self.ribbon.set_ucs_icon(visible);
-                        self.tabs[i]
-                            .scene
-                            .session.set_active_vport_ucs_icon(visible, self.prefs.ucs_icon_at_origin);
-                        for entity in self.tabs[i].scene.session.document.entities_mut() {
-                            if let document::EntityType::Viewport(vp) = entity {
-                                vp.status.ucs_icon_visible = visible;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        let state = if visible { "ON" } else { "OFF" };
-                        self.command_line
-                            .push_output(crate::tf!("UCSICON {state}").as_ref());
-                    }
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!("Usage: UCSICON ON | OFF | NOORIGIN | ORIGIN").as_ref(),
-                        );
-                    }
-                }
-            }
-
             // ── LIMITS — drawing/grid boundary for the active space ─────────────
             "LIMITS" => {
                 use crate::modules::view::limits::LimitsCommand;
@@ -492,83 +427,14 @@ impl OpenCADStudio {
                     .as_ref(),
                 );
             }
-            cmd if cmd.starts_with("LIMITS SET ") => {
-                let tokens: Vec<&str> = cmd["LIMITS SET ".len()..].split_whitespace().collect();
-                let values: Result<Vec<f64>, _> =
-                    tokens.iter().map(|value| value.parse()).collect();
-                let Ok(values) = values else {
-                    self.command_line.push_error(
-                        crate::t!("LIMITS: four numeric coordinates required.").as_ref(),
-                    );
-                    return Some(Task::none());
-                };
-                if tokens.len() != 4 || !values.iter().all(|value| value.is_finite()) {
-                    self.command_line.push_error(
-                        crate::t!("LIMITS: four finite numeric coordinates required.").as_ref(),
-                    );
-                } else {
-                    let first = glam::DVec2::new(values[0], values[1]);
-                    let opposite = glam::DVec2::new(values[2], values[3]);
-                    let min = first.min(opposite);
-                    let max = first.max(opposite);
-                    if min.x == max.x || min.y == max.y {
-                        self.command_line.push_error(
-                            crate::t!("LIMITS: corners must define a non-zero area.").as_ref(),
-                        );
-                    } else {
-                        self.push_undo_snapshot(i, "LIMITS");
-                        self.tabs[i].scene.set_current_drawing_limits(min, max);
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "Drawing limits: {:.4},{:.4} to {:.4},{:.4}.",
-                                min.x,
-                                min.y,
-                                max.x,
-                                max.y
-                            )
-                            .as_ref(),
-                        );
-                    }
-                }
-            }
 
             // ISOPLANE — cycle the isometric drafting axis pair (F5).
             "ISOPLANE" => {
                 return Some(Task::done(Message::StatusBar(StatusBarMsg::CycleIsoPlane)));
             }
-            cmd if cmd.starts_with("ISOPLANE ") => {
-                let plane = match cmd.trim_start_matches("ISOPLANE").trim() {
-                    "LEFT" | "L" => Some(crate::app::settings::IsoPlane::Left),
-                    "TOP" | "T" => Some(crate::app::settings::IsoPlane::Top),
-                    "RIGHT" | "R" => Some(crate::app::settings::IsoPlane::Right),
-                    _ => None,
-                };
-                if let Some(plane) = plane {
-                    return Some(Task::done(Message::StatusBar(StatusBarMsg::SetIsoPlane(plane))));
-                }
-                self.command_line
-                    .push_error(crate::t!("ISOPLANE: expected Left, Top, or Right.").as_ref());
-            }
             // ISODRAFT — enable or disable isometric drafting.
             "ISODRAFT" => {
                 return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
-            }
-            cmd if cmd.starts_with("ISODRAFT ") => {
-                let requested = match cmd.trim_start_matches("ISODRAFT").trim() {
-                    "1" | "ON" => Some(true),
-                    "0" | "OFF" => Some(false),
-                    _ => None,
-                };
-                match requested {
-                    Some(value) if value != self.prefs.isometric_drafting => {
-                        return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
-                    }
-                    Some(_) => {}
-                    None => self
-                        .command_line
-                        .push_error(crate::t!("ISODRAFT: expected On or Off.").as_ref()),
-                }
             }
 
             // ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
@@ -727,135 +593,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("XDATA ") => {
-                use document::xdata::{ExtendedDataRecord, XDataValue};
-                let rest = cmd.trim_start_matches("XDATA").trim();
-                let parts: Vec<&str> = rest.splitn(3, char::is_whitespace).collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                let selected_handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .collect();
-                if selected_handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("XDATA: select entities first.").as_ref());
-                } else {
-                    match sub.as_str() {
-                        "LIST" | "" => {
-                            for sh in &selected_handles {
-                                if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*sh) {
-                                    let xd = &entity.common().extended_data;
-                                    if xd.is_empty() {
-                                        self.command_line.push_output(
-                                            crate::tf!("  {:x}: no xdata.", sh.value()).as_ref(),
-                                        );
-                                    } else {
-                                        for rec in xd.records() {
-                                            self.command_line.push_output(
-                                                crate::tf!(
-                                                    "  {:x} [{}]: {} value(s)",
-                                                    sh.value(),
-                                                    rec.application_name,
-                                                    rec.values.len()
-                                                )
-                                                .as_ref(),
-                                            );
-                                            for v in &rec.values {
-                                                self.command_line.push_output(
-                                                    crate::tf!("    {:?}", v).as_ref(),
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        "SET" => {
-                            let app = parts.get(1).copied().unwrap_or("OpenCADStudio");
-                            let val = parts.get(2).copied().unwrap_or("");
-                            let editable: Vec<_> = selected_handles
-                                .iter()
-                                .copied()
-                                .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                                .collect();
-                            if editable.is_empty() {
-                                self.command_line.push_error(
-                                    crate::t!("XDATA: selected entities are on locked layers.")
-                                        .as_ref(),
-                                );
-                                return Some(Task::none());
-                            }
-                            self.push_undo_snapshot(i, "XDATA SET");
-                            for sh in &editable {
-                                if let Some(entity) =
-                                    self.tabs[i].scene.session.document.get_entity_mut(*sh)
-                                {
-                                    let mut rec = ExtendedDataRecord::new(app);
-                                    rec.add_value(XDataValue::String(val.to_string()));
-                                    entity.common_mut().extended_data.add_record(rec);
-                                }
-                            }
-                            self.tabs[i].dirty = true;
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "XDATA: set [{app}] = \"{val}\" on {} entity/entities.",
-                                    editable.len()
-                                )
-                                .as_ref(),
-                            );
-                        }
-                        "CLEAR" => {
-                            let app_filter = parts.get(1).copied();
-                            let editable: Vec<_> = selected_handles
-                                .iter()
-                                .copied()
-                                .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                                .collect();
-                            if editable.is_empty() {
-                                self.command_line.push_error(
-                                    crate::t!("XDATA: selected entities are on locked layers.")
-                                        .as_ref(),
-                                );
-                                return Some(Task::none());
-                            }
-                            self.push_undo_snapshot(i, "XDATA CLEAR");
-                            for sh in &editable {
-                                if let Some(entity) =
-                                    self.tabs[i].scene.session.document.get_entity_mut(*sh)
-                                {
-                                    let xd = &mut entity.common_mut().extended_data;
-                                    if let Some(app) = app_filter {
-                                        // Rebuild without the matching app.
-                                        let kept: Vec<_> = xd
-                                            .records()
-                                            .iter()
-                                            .filter(|r| r.application_name != app)
-                                            .cloned()
-                                            .collect();
-                                        xd.clear();
-                                        for r in kept {
-                                            xd.add_record(r);
-                                        }
-                                    } else {
-                                        xd.clear();
-                                    }
-                                }
-                            }
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::t!("XDATA: cleared.").as_ref());
-                        }
-                        _ => {
-                            self.command_line.push_info(
-                                crate::t!("Usage: XDATA LIST | SET <app> <value> | CLEAR [app]")
-                                    .as_ref(),
-                            );
-                        }
-                    }
-                }
-            }
 
             // STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
             // to STEP, exact B-reps where they have one (AP214 by default).
@@ -895,15 +632,6 @@ impl OpenCADStudio {
             // a user pastes into a bug report instead of a screenshot.
             "PRINTERS" => {
                 for line in crate::output::print_to_printer::printer_report() {
-                    self.command_line.push_output(&line);
-                }
-            }
-            // PRINTERS <name> — what that printer reports about its sheets
-            // and printable area (asks the driver; may take a moment for an
-            // offline network queue).
-            cmd if cmd.starts_with("PRINTERS ") => {
-                let name = cmd["PRINTERS ".len()..].trim();
-                for line in crate::output::print_to_printer::printer_media_report(name) {
                     self.command_line.push_output(&line);
                 }
             }
@@ -1079,37 +807,6 @@ impl OpenCADStudio {
                 self.plot_ui.plot_dialog.file_image = false;
                 return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
-            // EXPORTDWF <file.dwf> [ALL] — the direct form of EXPORTPDF,
-            // writing a DWF with one sheet for each page.
-            cmd if cmd.starts_with("EXPORTDWF ") => {
-                let rest = cmd
-                    .split_once(' ')
-                    .map(|(_, rest)| rest.trim())
-                    .unwrap_or("");
-                let (path_text, all_layouts) = match rest.rsplit_once(char::is_whitespace) {
-                    Some((head, tail)) if tail.eq_ignore_ascii_case("ALL") => (head.trim(), true),
-                    _ => (rest, false),
-                };
-                let path_text = path_text.trim().trim_matches('"');
-                if path_text.is_empty() {
-                    self.command_line
-                        .push_info(crate::t!("Usage: EXPORTDWF <file.dwf> [ALL]").as_ref());
-                    return Some(Task::none());
-                }
-                let path = std::path::PathBuf::from(path_text);
-                match self.export_dwf_direct(&path, all_layouts) {
-                    Ok((sheets, bytes, (width, height))) => {
-                        self.command_line.push_output(&crate::tf!(
-                            "Exported: {}  {sheets} sheet(s), {bytes} bytes, {width:.1}×{height:.1} mm",
-                            path.display()
-                        ));
-                    }
-                    Err(error) => {
-                        self.command_line.push_error(&error);
-                    }
-                }
-                return Some(Task::none());
-            }
             // EXPORTDWF — the same direct export, with the save dialog
             // proposing `stem.dwf`.
             "EXPORTDWF" => {
@@ -1237,105 +934,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("UNDERLAY ") => {
-                let sub = cmd
-                    .split_once(' ')
-                    .map(|(_, r)| r.trim().to_uppercase())
-                    .unwrap_or_default();
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("UNDERLAY: select underlay entities first.").as_ref(),
-                    );
-                } else {
-                    let parts: Vec<&str> = sub.splitn(2, char::is_whitespace).collect();
-                    let action = parts.first().copied().unwrap_or("");
-                    let arg = parts.get(1).copied().unwrap_or("").trim();
-                    let mut changed = 0usize;
-                    self.push_undo_snapshot(i, "UNDERLAY");
-                    for h in &handles {
-                        if let Some(document::EntityType::Underlay(ul)) = self.tabs[i]
-                            .scene
-                            .session.document
-                            .entities_mut()
-                            .find(|e| e.common().handle == *h)
-                        {
-                            match action {
-                                "FADE" => {
-                                    if let Ok(v) = arg.parse::<u8>() {
-                                        ul.set_fade(v);
-                                        changed += 1;
-                                    }
-                                }
-                                "CONTRAST" => {
-                                    if let Ok(v) = arg.parse::<u8>() {
-                                        ul.set_contrast(v);
-                                        changed += 1;
-                                    }
-                                }
-                                "ON" => {
-                                    ul.set_on(true);
-                                    changed += 1;
-                                }
-                                "OFF" => {
-                                    ul.set_on(false);
-                                    changed += 1;
-                                }
-                                "CLIP" => match arg {
-                                    "ON" => {
-                                        ul.flags |=
-                                            document::entities::UnderlayDisplayFlags::CLIPPING;
-                                        changed += 1;
-                                    }
-                                    "OFF" => {
-                                        ul.clear_clip();
-                                        changed += 1;
-                                    }
-                                    _ => {}
-                                },
-                                "MONO" => match arg {
-                                    "ON" => {
-                                        ul.set_monochrome(true);
-                                        changed += 1;
-                                    }
-                                    "OFF" => {
-                                        ul.set_monochrome(false);
-                                        changed += 1;
-                                    }
-                                    _ => {}
-                                },
-                                _ => {
-                                    // No sub-command: print status.
-                                    self.command_line.push_output(crate::tf!(
-                                        "Underlay {:x}: fade={}, contrast={}, on={}, clip={}, mono={}",
-                                        h.value(),
-                                        ul.fade,
-                                        ul.contrast,
-                                        ul.is_on(),
-                                        ul.is_clipping(),
-                                        ul.is_monochrome(),
-                                    ).as_ref());
-                                }
-                            }
-                        }
-                    }
-                    if changed > 0 {
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_info(crate::tf!("Updated {changed} underlay(s).").as_ref());
-                    } else if !action.is_empty() {
-                        self.command_line.push_error(
-                            crate::t!("Usage: UNDERLAY [FADE <n>|CONTRAST <n>|ON|OFF|CLIP ON|OFF|MONO ON|OFF]").as_ref()
-                        );
-                    }
-                }
             }
 
             // PAGESETUP is folded into the unified plot dialog. Its scriptable
@@ -1651,94 +1249,6 @@ impl OpenCADStudio {
                 }
                 self.start_adjust_selection(i, cmd, mode);
             }
-            // The gathered objects: one kind at a time, then the option.
-            c if c.starts_with("_ADJUSTSEL ") => {
-                use crate::command::CadCommand;
-                use crate::modules::insert::xadjust::{self, AdjustCommand};
-                let mode = c["_ADJUSTSEL ".len()..].trim().to_string();
-                let keep = xadjust::keeps(&mode);
-                let name = xadjust::command_name(&mode);
-                let objects: Vec<(document::Handle, document::EntityType)> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(h, e)| keep(e) && !self.tabs[i].scene.is_layer_locked(*h))
-                    .map(|(h, e)| (h, e.clone()))
-                    .collect();
-                match AdjustCommand::for_objects(&objects) {
-                    None => {}
-                    Some(Err(message)) => {
-                        self.command_line.push_error(crate::t!(message).as_ref());
-                        self.start_adjust_selection(i, name, &mode);
-                    }
-                    Some(Ok(command)) => {
-                        self.command_line.push_info(&command.prompt());
-                        self.command_line.set_step_options(command.options());
-                        self.tabs[i].active_cmd = Some(Box::new(command));
-                    }
-                }
-                // Repeating runs the command, not this step.
-                return Some(self.finish_dispatch(name));
-            }
-            // `_ADJUSTAPPLY <BRIGHTNESS|CONTRAST|FADE|MONOCHROME> <value> <handles…>`
-            // writes the value to every listed image or underlay, one undo step.
-            c if c.starts_with("_ADJUSTAPPLY ") => {
-                let mut parts = c.split_whitespace().skip(1);
-                let prop = parts.next().unwrap_or("").to_string();
-                let value: u8 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-                let handles: Vec<document::Handle> = parts
-                    .filter_map(|h| u64::from_str_radix(h, 16).ok())
-                    .map(document::Handle::new)
-                    .collect();
-                self.push_undo_snapshot(i, "ADJUST");
-                let mut changed = Vec::new();
-                for h in &handles {
-                    let done = match self.tabs[i].scene.session.document.get_entity_mut(*h) {
-                        Some(document::EntityType::RasterImage(img)) => match prop.as_str() {
-                            "BRIGHTNESS" => {
-                                img.brightness = value;
-                                true
-                            }
-                            "CONTRAST" => {
-                                img.contrast = value;
-                                true
-                            }
-                            "FADE" => {
-                                img.fade = value;
-                                true
-                            }
-                            _ => false,
-                        },
-                        Some(document::EntityType::Underlay(u)) => match prop.as_str() {
-                            "CONTRAST" => {
-                                u.set_contrast(value);
-                                true
-                            }
-                            "FADE" => {
-                                u.set_fade(value);
-                                true
-                            }
-                            "MONOCHROME" => {
-                                u.set_monochrome(value != 0);
-                                true
-                            }
-                            _ => false,
-                        },
-                        _ => false,
-                    };
-                    if done {
-                        self.tabs[i].scene.reseed_derived_caches(*h);
-                        changed.push((*h, crate::scene::ChangeKind::Modified));
-                    }
-                }
-                if !changed.is_empty() {
-                    self.tabs[i].scene.bump_entities(&changed);
-                    self.tabs[i].dirty = true;
-                }
-                // The command used the set up; nothing stays chosen.
-                self.tabs[i].scene.session.deselect_all();
-                self.refresh_properties();
-            }
 
             // ANNOSCALE / CANNOSCALE <ratio> — set the current annotation scale
             // (e.g. 1:50, 2:1, or a plain factor). Drives annotative-object size
@@ -1750,37 +1260,12 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("ANNOALLVISIBLE ") => {
-                let value = cmd.split_whitespace().nth(1).unwrap_or("");
-                match value {
-                    "0" | "OFF" | "FALSE" => {
-                        self.tabs[i].scene.set_annotation_all_visible(false);
-                        self.tabs[i].dirty = true;
-                    }
-                    "1" | "ON" | "TRUE" => {
-                        self.tabs[i].scene.set_annotation_all_visible(true);
-                        self.tabs[i].dirty = true;
-                    }
-                    _ => self
-                        .command_line
-                        .push_error(crate::t!("ANNOALLVISIBLE: enter 0 or 1.").as_ref()),
-                }
-            }
             "ANNOAUTOSCALE" => {
                 use crate::command::ValuePromptCommand;
                 let c =
                     ValuePromptCommand::new("ANNOAUTOSCALE", "ANNOAUTOSCALE  new value [-4..4]:");
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("ANNOAUTOSCALE ") => {
-                let value = cmd.split_whitespace().nth(1).unwrap_or("");
-                match value.parse::<i8>() {
-                    Ok(mode @ -4..=4) => self.annotation_auto_scale = mode,
-                    _ => self.command_line.push_error(
-                        crate::t!("ANNOAUTOSCALE: enter an integer from -4 through 4.").as_ref(),
-                    ),
-                }
             }
             "ANNOUPDATE" => {
                 let handles: Vec<_> = self.tabs[i]
@@ -2084,37 +1569,6 @@ impl OpenCADStudio {
             "DATALINK" => {
                 self.open_data_link_manager(false);
             }
-            cmd if cmd.starts_with("DATALINK ") => {
-                let path = cmd.trim_start_matches("DATALINK").trim();
-                if path.is_empty() {
-                    self.command_line
-                        .push_info(crate::t!("Usage: DATALINK <path-to-.csv>").as_ref());
-                    return Some(Task::none());
-                }
-                // Web: nothing is behind a typed path — pick the .csv through
-                // the browser, read its bytes at pick time, and register them
-                // in the picked-source registry; the same table-insert path
-                // then runs from `DataLinkCsvPicked`.
-                #[cfg(target_arch = "wasm32")]
-                {
-                    // Say the typed argument is superseded — a silent
-                    // redirect looks like the input was lost.
-                    if !path.trim().is_empty() {
-                        self.command_line.push_info(
-                            crate::t!(
-                                "The browser cannot open a typed path; pick the file instead."
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    return Some(Task::perform(
-                        crate::io::pick_datalink_csv_web(),
-                        |v0| Message::DataLink(DataLinkMsg::CsvPicked(v0)),
-                    ));
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                return Some(self.read_data_link_csv(i, cmd, path));
-            }
 
             "DATALINKUPDATE" => {
                 let names =
@@ -2278,20 +1732,6 @@ impl OpenCADStudio {
                 self.command_line.push_output(
                     crate::tf!("{} object(s) updated successfully.", updated).as_ref(),
                 );
-            }
-
-            cmd if cmd.starts_with("LANDXMLIMPORT ") => {
-                let path = cmd.trim_start_matches("LANDXMLIMPORT").trim();
-                if path.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!(
-                            "Usage: LANDXMLIMPORT <path-to-.xml>  (imports CgPoint survey points)"
-                        )
-                        .as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                return Some(self.read_landxml(i, path));
             }
 
             "ULAYERS" => self.open_underlay_layers_dialog(i),
@@ -3616,6 +3056,672 @@ fn start_imageadjustsel(app: &mut OpenCADStudio, _command_text: &str, i: usize) 
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["_IMAGEADJUSTSEL"],
     start: start_imageadjustsel,
+});
+
+/// ── UCSICON — toggle UCS icon visibility on all viewports ────────────
+/// UCSICON ON       — show UCS icon in all viewports
+/// UCSICON OFF      — hide UCS icon in all viewports
+/// UCSICON NOORIGIN — show icon but not at origin (show at corner)
+/// UCSICON ORIGIN   — show icon at UCS origin
+fn start_ucsicon_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let sub = cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase();
+    match sub.as_str() {
+        "ON" | "OFF" | "NOORIGIN" | "ORIGIN" => {
+            app.push_undo_snapshot(i, "UCSICON");
+            let visible = sub != "OFF";
+            let at_origin = sub == "ORIGIN";
+            // Update model-space icon flags.
+            app.prefs.show_ucs_icon = visible;
+            app.ribbon.set_ucs_icon(visible);
+            if sub == "NOORIGIN" || sub == "ORIGIN" {
+                app.prefs.ucs_icon_at_origin = at_origin;
+            }
+            app.tabs[i]
+                .scene
+                .session.set_active_vport_ucs_icon(app.prefs.show_ucs_icon, app.prefs.ucs_icon_at_origin);
+            let mut count = 0usize;
+            for entity in app.tabs[i].scene.session.document.entities_mut() {
+                if let document::EntityType::Viewport(vp) = entity {
+                    vp.status.ucs_icon_visible = visible;
+                    if sub == "NOORIGIN" || sub == "ORIGIN" {
+                        vp.status.ucs_icon_at_origin = at_origin;
+                    }
+                    count += 1;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!("UCSICON {sub}: updated {count} viewport(s) + model space.")
+                    .as_ref(),
+            );
+        }
+        "" | "TOGGLE" => {
+            // Bare UCSICON toggles visibility; the ribbon button
+            // sends TOGGLE instead of opening the prompt.
+            app.push_undo_snapshot(i, "UCSICON");
+            let visible = !app.prefs.show_ucs_icon;
+            app.prefs.show_ucs_icon = visible;
+            app.ribbon.set_ucs_icon(visible);
+            app.tabs[i]
+                .scene
+                .session.set_active_vport_ucs_icon(visible, app.prefs.ucs_icon_at_origin);
+            for entity in app.tabs[i].scene.session.document.entities_mut() {
+                if let document::EntityType::Viewport(vp) = entity {
+                    vp.status.ucs_icon_visible = visible;
+                }
+            }
+            app.tabs[i].dirty = true;
+            let state = if visible { "ON" } else { "OFF" };
+            app.command_line
+                .push_output(crate::tf!("UCSICON {state}").as_ref());
+        }
+        _ => {
+            app.command_line.push_info(
+                crate::t!("Usage: UCSICON ON | OFF | NOORIGIN | ORIGIN").as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "UCSICON ",
+    start: start_ucsicon_args,
+});
+
+fn start_limits_set_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let tokens: Vec<&str> = cmd["LIMITS SET ".len()..].split_whitespace().collect();
+    let values: Result<Vec<f64>, _> =
+        tokens.iter().map(|value| value.parse()).collect();
+    let Ok(values) = values else {
+        app.command_line.push_error(
+            crate::t!("LIMITS: four numeric coordinates required.").as_ref(),
+        );
+        return Some(Task::none());
+    };
+    if tokens.len() != 4 || !values.iter().all(|value| value.is_finite()) {
+        app.command_line.push_error(
+            crate::t!("LIMITS: four finite numeric coordinates required.").as_ref(),
+        );
+    } else {
+        let first = glam::DVec2::new(values[0], values[1]);
+        let opposite = glam::DVec2::new(values[2], values[3]);
+        let min = first.min(opposite);
+        let max = first.max(opposite);
+        if min.x == max.x || min.y == max.y {
+            app.command_line.push_error(
+                crate::t!("LIMITS: corners must define a non-zero area.").as_ref(),
+            );
+        } else {
+            app.push_undo_snapshot(i, "LIMITS");
+            app.tabs[i].scene.set_current_drawing_limits(min, max);
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!(
+                    "Drawing limits: {:.4},{:.4} to {:.4},{:.4}.",
+                    min.x,
+                    min.y,
+                    max.x,
+                    max.y
+                )
+                .as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LIMITS SET ",
+    start: start_limits_set_args,
+});
+
+fn start_isoplane_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let plane = match cmd.trim_start_matches("ISOPLANE").trim() {
+        "LEFT" | "L" => Some(crate::app::settings::IsoPlane::Left),
+        "TOP" | "T" => Some(crate::app::settings::IsoPlane::Top),
+        "RIGHT" | "R" => Some(crate::app::settings::IsoPlane::Right),
+        _ => None,
+    };
+    if let Some(plane) = plane {
+        return Some(Task::done(Message::StatusBar(StatusBarMsg::SetIsoPlane(plane))));
+    }
+    app.command_line
+        .push_error(crate::t!("ISOPLANE: expected Left, Top, or Right.").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ISOPLANE ",
+    start: start_isoplane_args,
+});
+
+fn start_isodraft_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let requested = match cmd.trim_start_matches("ISODRAFT").trim() {
+        "1" | "ON" => Some(true),
+        "0" | "OFF" => Some(false),
+        _ => None,
+    };
+    match requested {
+        Some(value) if value != app.prefs.isometric_drafting => {
+            return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
+        }
+        Some(_) => {}
+        None => app
+            .command_line
+            .push_error(crate::t!("ISODRAFT: expected On or Off.").as_ref()),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ISODRAFT ",
+    start: start_isodraft_args,
+});
+
+fn start_xdata_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::xdata::{ExtendedDataRecord, XDataValue};
+    let rest = cmd.trim_start_matches("XDATA").trim();
+    let parts: Vec<&str> = rest.splitn(3, char::is_whitespace).collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    let selected_handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(h, _)| *h)
+        .collect();
+    if selected_handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("XDATA: select entities first.").as_ref());
+    } else {
+        match sub.as_str() {
+            "LIST" | "" => {
+                for sh in &selected_handles {
+                    if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*sh) {
+                        let xd = &entity.common().extended_data;
+                        if xd.is_empty() {
+                            app.command_line.push_output(
+                                crate::tf!("  {:x}: no xdata.", sh.value()).as_ref(),
+                            );
+                        } else {
+                            for rec in xd.records() {
+                                app.command_line.push_output(
+                                    crate::tf!(
+                                        "  {:x} [{}]: {} value(s)",
+                                        sh.value(),
+                                        rec.application_name,
+                                        rec.values.len()
+                                    )
+                                    .as_ref(),
+                                );
+                                for v in &rec.values {
+                                    app.command_line.push_output(
+                                        crate::tf!("    {:?}", v).as_ref(),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "SET" => {
+                let app_name = parts.get(1).copied().unwrap_or("OpenCADStudio");
+                let val = parts.get(2).copied().unwrap_or("");
+                let editable: Vec<_> = selected_handles
+                    .iter()
+                    .copied()
+                    .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+                    .collect();
+                if editable.is_empty() {
+                    app.command_line.push_error(
+                        crate::t!("XDATA: selected entities are on locked layers.")
+                            .as_ref(),
+                    );
+                    return Some(Task::none());
+                }
+                app.push_undo_snapshot(i, "XDATA SET");
+                for sh in &editable {
+                    if let Some(entity) =
+                        app.tabs[i].scene.session.document.get_entity_mut(*sh)
+                    {
+                        let mut rec = ExtendedDataRecord::new(app_name);
+                        rec.add_value(XDataValue::String(val.to_string()));
+                        entity.common_mut().extended_data.add_record(rec);
+                    }
+                }
+                app.tabs[i].dirty = true;
+                app.command_line.push_output(
+                    crate::tf!(
+                        "XDATA: set [{app_name}] = \"{val}\" on {} entity/entities.",
+                        editable.len()
+                    )
+                    .as_ref(),
+                );
+            }
+            "CLEAR" => {
+                let app_filter = parts.get(1).copied();
+                let editable: Vec<_> = selected_handles
+                    .iter()
+                    .copied()
+                    .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+                    .collect();
+                if editable.is_empty() {
+                    app.command_line.push_error(
+                        crate::t!("XDATA: selected entities are on locked layers.")
+                            .as_ref(),
+                    );
+                    return Some(Task::none());
+                }
+                app.push_undo_snapshot(i, "XDATA CLEAR");
+                for sh in &editable {
+                    if let Some(entity) =
+                        app.tabs[i].scene.session.document.get_entity_mut(*sh)
+                    {
+                        let xd = &mut entity.common_mut().extended_data;
+                        if let Some(app_name) = app_filter {
+                            // Rebuild without the matching app_name.
+                            let kept: Vec<_> = xd
+                                .records()
+                                .iter()
+                                .filter(|r| r.application_name != app_name)
+                                .cloned()
+                                .collect();
+                            xd.clear();
+                            for r in kept {
+                                xd.add_record(r);
+                            }
+                        } else {
+                            xd.clear();
+                        }
+                    }
+                }
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::t!("XDATA: cleared.").as_ref());
+            }
+            _ => {
+                app.command_line.push_info(
+                    crate::t!("Usage: XDATA LIST | SET <app_name> <value> | CLEAR [app_name]")
+                        .as_ref(),
+                );
+            }
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "XDATA ",
+    start: start_xdata_args,
+});
+
+/// PRINTERS <name> — what that printer reports about its sheets
+/// and printable area (asks the driver; may take a moment for an
+/// offline network queue).
+fn start_printers_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let name = cmd["PRINTERS ".len()..].trim();
+    for line in crate::output::print_to_printer::printer_media_report(name) {
+        app.command_line.push_output(&line);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PRINTERS ",
+    start: start_printers_args,
+});
+
+/// EXPORTDWF <file.dwf> [ALL] — the direct form of EXPORTPDF,
+/// writing a DWF with one sheet for each page.
+fn start_exportdwf_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .split_once(' ')
+        .map(|(_, rest)| rest.trim())
+        .unwrap_or("");
+    let (path_text, all_layouts) = match rest.rsplit_once(char::is_whitespace) {
+        Some((head, tail)) if tail.eq_ignore_ascii_case("ALL") => (head.trim(), true),
+        _ => (rest, false),
+    };
+    let path_text = path_text.trim().trim_matches('"');
+    if path_text.is_empty() {
+        app.command_line
+            .push_info(crate::t!("Usage: EXPORTDWF <file.dwf> [ALL]").as_ref());
+        return Some(Task::none());
+    }
+    let path = std::path::PathBuf::from(path_text);
+    match app.export_dwf_direct(&path, all_layouts) {
+        Ok((sheets, bytes, (width, height))) => {
+            app.command_line.push_output(&crate::tf!(
+                "Exported: {}  {sheets} sheet(s), {bytes} bytes, {width:.1}×{height:.1} mm",
+                path.display()
+            ));
+        }
+        Err(error) => {
+            app.command_line.push_error(&error);
+        }
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "EXPORTDWF ",
+    start: start_exportdwf_args,
+});
+
+fn start_underlay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let sub = cmd
+        .split_once(' ')
+        .map(|(_, r)| r.trim().to_uppercase())
+        .unwrap_or_default();
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line.push_error(
+            crate::t!("UNDERLAY: select underlay entities first.").as_ref(),
+        );
+    } else {
+        let parts: Vec<&str> = sub.splitn(2, char::is_whitespace).collect();
+        let action = parts.first().copied().unwrap_or("");
+        let arg = parts.get(1).copied().unwrap_or("").trim();
+        let mut changed = 0usize;
+        app.push_undo_snapshot(i, "UNDERLAY");
+        for h in &handles {
+            if let Some(document::EntityType::Underlay(ul)) = app.tabs[i]
+                .scene
+                .session.document
+                .entities_mut()
+                .find(|e| e.common().handle == *h)
+            {
+                match action {
+                    "FADE" => {
+                        if let Ok(v) = arg.parse::<u8>() {
+                            ul.set_fade(v);
+                            changed += 1;
+                        }
+                    }
+                    "CONTRAST" => {
+                        if let Ok(v) = arg.parse::<u8>() {
+                            ul.set_contrast(v);
+                            changed += 1;
+                        }
+                    }
+                    "ON" => {
+                        ul.set_on(true);
+                        changed += 1;
+                    }
+                    "OFF" => {
+                        ul.set_on(false);
+                        changed += 1;
+                    }
+                    "CLIP" => match arg {
+                        "ON" => {
+                            ul.flags |=
+                                document::entities::UnderlayDisplayFlags::CLIPPING;
+                            changed += 1;
+                        }
+                        "OFF" => {
+                            ul.clear_clip();
+                            changed += 1;
+                        }
+                        _ => {}
+                    },
+                    "MONO" => match arg {
+                        "ON" => {
+                            ul.set_monochrome(true);
+                            changed += 1;
+                        }
+                        "OFF" => {
+                            ul.set_monochrome(false);
+                            changed += 1;
+                        }
+                        _ => {}
+                    },
+                    _ => {
+                        // No sub-command: print status.
+                        app.command_line.push_output(crate::tf!(
+                            "Underlay {:x}: fade={}, contrast={}, on={}, clip={}, mono={}",
+                            h.value(),
+                            ul.fade,
+                            ul.contrast,
+                            ul.is_on(),
+                            ul.is_clipping(),
+                            ul.is_monochrome(),
+                        ).as_ref());
+                    }
+                }
+            }
+        }
+        if changed > 0 {
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_info(crate::tf!("Updated {changed} underlay(s).").as_ref());
+        } else if !action.is_empty() {
+            app.command_line.push_error(
+                crate::t!("Usage: UNDERLAY [FADE <n>|CONTRAST <n>|ON|OFF|CLIP ON|OFF|MONO ON|OFF]").as_ref()
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "UNDERLAY ",
+    start: start_underlay_args,
+});
+
+/// The gathered objects: one kind at a time, then the option.
+fn start_adjustsel_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = command_text;
+    use crate::command::CadCommand;
+    use crate::modules::insert::xadjust::{self, AdjustCommand};
+    let mode = c["_ADJUSTSEL ".len()..].trim().to_string();
+    let keep = xadjust::keeps(&mode);
+    let name = xadjust::command_name(&mode);
+    let objects: Vec<(document::Handle, document::EntityType)> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter(|(h, e)| keep(e) && !app.tabs[i].scene.is_layer_locked(*h))
+        .map(|(h, e)| (h, e.clone()))
+        .collect();
+    match AdjustCommand::for_objects(&objects) {
+        None => {}
+        Some(Err(message)) => {
+            app.command_line.push_error(crate::t!(message).as_ref());
+            app.start_adjust_selection(i, name, &mode);
+        }
+        Some(Ok(command)) => {
+            app.command_line.push_info(&command.prompt());
+            app.command_line.set_step_options(command.options());
+            app.tabs[i].active_cmd = Some(Box::new(command));
+        }
+    }
+    // Repeating runs the command, not this step.
+    return Some(app.finish_dispatch(name));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_ADJUSTSEL ",
+    start: start_adjustsel_args,
+});
+
+/// `_ADJUSTAPPLY <BRIGHTNESS|CONTRAST|FADE|MONOCHROME> <value> <handles…>`
+/// writes the value to every listed image or underlay, one undo step.
+fn start_adjustapply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = command_text;
+    let mut parts = c.split_whitespace().skip(1);
+    let prop = parts.next().unwrap_or("").to_string();
+    let value: u8 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let handles: Vec<document::Handle> = parts
+        .filter_map(|h| u64::from_str_radix(h, 16).ok())
+        .map(document::Handle::new)
+        .collect();
+    app.push_undo_snapshot(i, "ADJUST");
+    let mut changed = Vec::new();
+    for h in &handles {
+        let done = match app.tabs[i].scene.session.document.get_entity_mut(*h) {
+            Some(document::EntityType::RasterImage(img)) => match prop.as_str() {
+                "BRIGHTNESS" => {
+                    img.brightness = value;
+                    true
+                }
+                "CONTRAST" => {
+                    img.contrast = value;
+                    true
+                }
+                "FADE" => {
+                    img.fade = value;
+                    true
+                }
+                _ => false,
+            },
+            Some(document::EntityType::Underlay(u)) => match prop.as_str() {
+                "CONTRAST" => {
+                    u.set_contrast(value);
+                    true
+                }
+                "FADE" => {
+                    u.set_fade(value);
+                    true
+                }
+                "MONOCHROME" => {
+                    u.set_monochrome(value != 0);
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if done {
+            app.tabs[i].scene.reseed_derived_caches(*h);
+            changed.push((*h, crate::scene::ChangeKind::Modified));
+        }
+    }
+    if !changed.is_empty() {
+        app.tabs[i].scene.bump_entities(&changed);
+        app.tabs[i].dirty = true;
+    }
+    // The command used the set up; nothing stays chosen.
+    app.tabs[i].scene.session.deselect_all();
+    app.refresh_properties();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_ADJUSTAPPLY ",
+    start: start_adjustapply_args,
+});
+
+fn start_annoallvisible_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let value = cmd.split_whitespace().nth(1).unwrap_or("");
+    match value {
+        "0" | "OFF" | "FALSE" => {
+            app.tabs[i].scene.set_annotation_all_visible(false);
+            app.tabs[i].dirty = true;
+        }
+        "1" | "ON" | "TRUE" => {
+            app.tabs[i].scene.set_annotation_all_visible(true);
+            app.tabs[i].dirty = true;
+        }
+        _ => app
+            .command_line
+            .push_error(crate::t!("ANNOALLVISIBLE: enter 0 or 1.").as_ref()),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ANNOALLVISIBLE ",
+    start: start_annoallvisible_args,
+});
+
+fn start_annoautoscale_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let value = cmd.split_whitespace().nth(1).unwrap_or("");
+    match value.parse::<i8>() {
+        Ok(mode @ -4..=4) => app.annotation_auto_scale = mode,
+        _ => app.command_line.push_error(
+            crate::t!("ANNOAUTOSCALE: enter an integer from -4 through 4.").as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ANNOAUTOSCALE ",
+    start: start_annoautoscale_args,
+});
+
+fn start_datalink_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = cmd.trim_start_matches("DATALINK").trim();
+    if path.is_empty() {
+        app.command_line
+            .push_info(crate::t!("Usage: DATALINK <path-to-.csv>").as_ref());
+        return Some(Task::none());
+    }
+    // Web: nothing is behind a typed path — pick the .csv through
+    // the browser, read its bytes at pick time, and register them
+    // in the picked-source registry; the same table-insert path
+    // then runs from `DataLinkCsvPicked`.
+    #[cfg(target_arch = "wasm32")]
+    {
+        // Say the typed argument is superseded — a silent
+        // redirect looks like the input was lost.
+        if !path.trim().is_empty() {
+            app.command_line.push_info(
+                crate::t!(
+                    "The browser cannot open a typed path; pick the file instead."
+                )
+                .as_ref(),
+            );
+        }
+        return Some(Task::perform(
+            crate::io::pick_datalink_csv_web(),
+            |v0| Message::DataLink(DataLinkMsg::CsvPicked(v0)),
+        ));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    return Some(app.read_data_link_csv(i, cmd, path));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DATALINK ",
+    start: start_datalink_args,
+});
+
+fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = cmd.trim_start_matches("LANDXMLIMPORT").trim();
+    if path.is_empty() {
+        app.command_line.push_info(
+            crate::t!(
+                "Usage: LANDXMLIMPORT <path-to-.xml>  (imports CgPoint survey points)"
+            )
+            .as_ref(),
+        );
+        return Some(Task::none());
+    }
+    return Some(app.read_landxml(i, path));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LANDXMLIMPORT ",
+    start: start_landxmlimport_args,
 });
 
 #[cfg(test)]

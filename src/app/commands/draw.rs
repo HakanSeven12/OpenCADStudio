@@ -12,25 +12,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_draw(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            // WIPEOUT's Frames option: a new mode regenerates twice (the
-            // reference prints it twice); the current mode changes nothing.
-            cmd if cmd.starts_with("_WIPEOUT_FRAMES ") => {
-                let mode = cmd["_WIPEOUT_FRAMES ".len()..]
-                    .trim()
-                    .parse::<i16>()
-                    .unwrap_or(1);
-                let current = crate::modules::draw::draw::wipeout::wipeout_frame_mode(
-                    &self.tabs[i].scene.session.document,
-                );
-                if mode != current {
-                    let task = self.dispatch_command(&format!("WIPEOUTFRAME {mode}"));
-                    self.command_line
-                        .push_output(crate::t!("Regenerating model.").as_ref());
-                    return Some(task);
-                }
-                return Some(Task::none());
-            }
-
             cmd if cmd == "WIPEOUT" || cmd.starts_with("WIPEOUT ") => {
                 use crate::modules::draw::draw::wipeout::WipeoutCommand;
                 let args = cmd
@@ -466,24 +447,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
-            cmd if cmd.starts_with("ATTDISP ") => {
-                let mode = match cmd[8..].trim().to_ascii_uppercase().as_str() {
-                    "OFF" => 0,
-                    "ON" => 2,
-                    "NORMAL" | "N" => 1,
-                    _ => {
-                        self.command_line.push_rejection("Invalid option keyword.");
-                        return Some(Task::none());
-                    }
-                };
-                if self.tabs[i].scene.session.document.header.attribute_visibility != mode {
-                    self.push_undo_snapshot(i, "ATTDISP");
-                    self.tabs[i].scene.session.document.header.attribute_visibility = mode;
-                    self.tabs[i].dirty = true;
-                    self.tabs[i].scene.bump_geometry();
-                }
-                self.command_line.push_output("Regenerating model.");
-            }
 
             "CIRCLE" => {
                 use crate::modules::draw::draw::circle::CircleCommand;
@@ -692,32 +655,6 @@ impl OpenCADStudio {
                 }
             }
 
-            cmd if cmd.starts_with("DCDISPLAY ") => {
-                let visible = match cmd["DCDISPLAY ".len()..]
-                    .trim()
-                    .to_ascii_uppercase()
-                    .as_str()
-                {
-                    "" | "S" | "SHOW" => true,
-                    "H" | "HIDE" => false,
-                    _ => {
-                        self.command_line
-                            .push_error(crate::t!("Usage: DCDISPLAY [Show|Hide]").as_ref());
-                        return Some(self.finish_dispatch(cmd));
-                    }
-                };
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                let scope = self.tabs[i].current_parametric_scope();
-                let count = self.tabs[i].scene.set_parametric_constraint_visibility(
-                    scope,
-                    Some(&handles),
-                    true,
-                    visible,
-                );
-                self.command_line
-                    .push_output(crate::tf!("{} constraint indicator(s) updated.", count).as_ref());
-            }
-
             // The gathered dimensions become dimensional constraints: each one
             // keeps its dimension, which turns into the constraint's dynamic
             // (or annotational) dimension driven by a new parameter.
@@ -910,176 +847,6 @@ impl OpenCADStudio {
                 self.report_pending_network_moves(i);
                 if let Some(pd) = pending {
                     self.commit_undo_delta(i, pd);
-                }
-            }
-
-            // DCFORM's answer: convert the selected dimensional constraints,
-            // or, with nothing selected, set the form new ones will use.
-            cmd if cmd.starts_with("DCFORM_SET ") => {
-                use crate::modules::parametric::DimConstraintMenuCommand;
-                let annotational = cmd
-                    .trim_start_matches("DCFORM_SET ")
-                    .trim()
-                    .eq_ignore_ascii_case("Annotational");
-                let dimensions = self.tabs[i]
-                    .scene
-                    .selected_dimensional_constraint_dimensions();
-                if !dimensions.is_empty() {
-                    let form = self.constraint_form_name();
-                    let changing: Vec<_> = dimensions
-                        .iter()
-                        .copied()
-                        .filter(|handle| {
-                            self.tabs[i].scene.dimension_is_annotational(*handle) != annotational
-                        })
-                        .collect();
-                    if changing.is_empty() {
-                        self.constraint_ui.constraint_form_annotational = annotational;
-                        self.command_line.push_output(&format!(
-                            "The selected dimensional constraint already uses the {form} form."
-                        ));
-                        self.tabs[i].active_cmd = None;
-                        self.tabs[i].snap_result = None;
-                        return Some(self.finish_dispatch(cmd));
-                    }
-                    let layer = self.tabs[i].active_layer.clone();
-                    let pending = self.begin_undo(i, "Constraint form", changing.len(), false);
-                    let mut converted = 0;
-                    for handle in &changing {
-                        if self.tabs[i].scene.set_dimensional_constraint_form(
-                            *handle,
-                            annotational,
-                            &layer,
-                        ) {
-                            converted += 1;
-                        }
-                    }
-                    if converted > 0 {
-                        self.constraint_ui.constraint_form_annotational = annotational;
-                        self.tabs[i].scene.refresh_dynamic_dimension_texts();
-                        self.tabs[i].scene.refresh_dynamic_dimension_scales(true);
-                        self.tabs[i].scene.refresh_hidden_dynamic_dimensions();
-                        self.tabs[i].dirty = true;
-                        self.refresh_properties();
-                    }
-                    let failed = changing.len() - converted;
-                    if failed > 0 {
-                        self.command_line.push_error(&format!(
-                            "{failed} of {} dimensional constraints could not be changed; a locked layer or a read-only dimension blocks them.",
-                            changing.len()
-                        ));
-                    } else {
-                        self.command_line.push_output(&format!(
-                            "{converted} dimensional constraint{} converted to the {form} form.",
-                            if converted == 1 { "" } else { "s" }
-                        ));
-                    }
-                    self.tabs[i].active_cmd = None;
-                    self.tabs[i].snap_result = None;
-                    if let Some(pd) = pending {
-                        if converted > 0 {
-                            self.commit_undo_delta(i, pd);
-                        } else {
-                            // Nothing changed, so the recording must not
-                            // become an empty history step.
-                            let _ = self.tabs[i].scene.session.take_undo_recording();
-                        }
-                    }
-                    return Some(self.finish_dispatch(cmd));
-                }
-                if !self.tabs[i].scene.selected_handles_in_order().is_empty() {
-                    self.command_line.push_error(
-                        "No dimensional constraint is selected; select its dimension and run DCFORM again.",
-                    );
-                    self.tabs[i].active_cmd = None;
-                    self.tabs[i].snap_result = None;
-                    return Some(self.finish_dispatch(cmd));
-                }
-                self.constraint_ui.constraint_form_annotational = annotational;
-                self.command_line.push_output(&format!(
-                    "Current settings:  Constraint form = {} (used by new dimensional constraints).",
-                    self.constraint_form_name()
-                ));
-                let new_cmd = DimConstraintMenuCommand::new(self.constraint_ui.dim_constraint_last);
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            // A dynamic dimension's value prompt (double-click).
-            cmd if cmd.starts_with("DCVALUE ") => {
-                let rest = cmd.trim_start_matches("DCVALUE ").trim();
-                if let Some((name, input)) = rest.split_once(' ') {
-                    self.apply_parameter_input(i, name.trim(), input);
-                }
-            }
-
-            cmd if cmd.starts_with("-PARAMETERS ") => {
-                let rest = cmd.trim_start_matches("-PARAMETERS ").trim();
-                let (op, args) = rest.split_once(' ').unwrap_or((rest, ""));
-                match op {
-                    "LIST" => {
-                        let rule = "-".repeat(74);
-                        let rows: Vec<String> = {
-                            let table = self.tabs[i].scene.named_parameters();
-                            table
-                                .iter()
-                                .map(|parameter| {
-                                    let value =
-                                        self.tabs[i].scene.parameter_value_text(&parameter.name);
-                                    format!(
-                                        "Parameter: {:<12} Expression: {:<21} Value: {value}",
-                                        parameter.name, parameter.source
-                                    )
-                                })
-                                .collect()
-                        };
-                        self.command_line.push_output(&rule);
-                        for row in rows {
-                            self.command_line.push_output(&row);
-                        }
-                        self.command_line.push_output(&rule);
-                    }
-                    "NEW" => {
-                        if let Some((name, expression)) = args.split_once(' ') {
-                            self.create_parameter(i, name.trim(), expression.trim());
-                        }
-                    }
-                    "EDIT" => {
-                        use crate::modules::parametric::ParametersCliCommand;
-                        let name = args.trim().to_string();
-                        let old = {
-                            let table = self.tabs[i].scene.named_parameters();
-                            table.get(&name).map(|parameter| {
-                                let value = self.tabs[i].scene.parameter_value_text(&name);
-                                format!("Old Expression = {}, Value = {value}", parameter.source)
-                            })
-                        };
-                        match old {
-                            Some(line) => {
-                                self.command_line.push_output(&line);
-                                let new_cmd = ParametersCliCommand::edit_expression(name);
-                                self.command_line.push_info(&new_cmd.prompt());
-                                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                            }
-                            None => self
-                                .command_line
-                                .push_error(&format!("Parameter {name} not found.")),
-                        }
-                    }
-                    "SET" => {
-                        if let Some((name, expression)) = args.split_once(' ') {
-                            self.apply_parameter_input(i, name.trim(), expression.trim());
-                        }
-                    }
-                    "RENAME" => {
-                        if let Some((old, new)) = args.split_once(' ') {
-                            if let Err(error) = self.rename_parameter(i, old.trim(), new.trim()) {
-                                self.command_line.push_error(&error);
-                            }
-                        }
-                    }
-                    "DELETE" => self.delete_parameter(i, args.trim()),
-                    _ => {}
                 }
             }
 
@@ -1555,28 +1322,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("SECTION ") => {
-                let parts: Vec<String> = cmd
-                    .split_whitespace()
-                    .skip(1)
-                    .map(|s| s.to_uppercase())
-                    .collect();
-                let (axis, val_idx) = match parts.first().map(String::as_str) {
-                    Some("X") => (0, 1),
-                    Some("Y") => (1, 1),
-                    Some("Z") => (2, 1),
-                    _ => (2, 0),
-                };
-                match parts.get(val_idx).and_then(|s| s.parse::<f64>().ok()) {
-                    Some(v) => return Some(self.solid_section(axis, v)),
-                    None => self.command_line.push_info(
-                        crate::t!(
-                            "Usage: SECTION [X|Y|Z] <value>   (cross-sections the selected solid)"
-                        )
-                        .as_ref(),
-                    ),
-                }
             }
 
             // 3DALIGN <18 numbers> — align the selected solid by 3 source→3 dest points.
@@ -4285,4 +4030,309 @@ fn start_textedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["TEXTEDIT", "TEDIT"],
     start: start_textedit,
+});
+
+/// WIPEOUT's Frames option: a new mode regenerates twice (the
+/// reference prints it twice); the current mode changes nothing.
+fn start_wipeout_frames_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mode = cmd["_WIPEOUT_FRAMES ".len()..]
+        .trim()
+        .parse::<i16>()
+        .unwrap_or(1);
+    let current = crate::modules::draw::draw::wipeout::wipeout_frame_mode(
+        &app.tabs[i].scene.session.document,
+    );
+    if mode != current {
+        let task = app.dispatch_command(&format!("WIPEOUTFRAME {mode}"));
+        app.command_line
+            .push_output(crate::t!("Regenerating model.").as_ref());
+        return Some(task);
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_WIPEOUT_FRAMES ",
+    start: start_wipeout_frames_args,
+});
+
+fn start_attdisp_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mode = match cmd[8..].trim().to_ascii_uppercase().as_str() {
+        "OFF" => 0,
+        "ON" => 2,
+        "NORMAL" | "N" => 1,
+        _ => {
+            app.command_line.push_rejection("Invalid option keyword.");
+            return Some(Task::none());
+        }
+    };
+    if app.tabs[i].scene.session.document.header.attribute_visibility != mode {
+        app.push_undo_snapshot(i, "ATTDISP");
+        app.tabs[i].scene.session.document.header.attribute_visibility = mode;
+        app.tabs[i].dirty = true;
+        app.tabs[i].scene.bump_geometry();
+    }
+    app.command_line.push_output("Regenerating model.");
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ATTDISP ",
+    start: start_attdisp_args,
+});
+
+fn start_dcdisplay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let visible = match cmd["DCDISPLAY ".len()..]
+        .trim()
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "" | "S" | "SHOW" => true,
+        "H" | "HIDE" => false,
+        _ => {
+            app.command_line
+                .push_error(crate::t!("Usage: DCDISPLAY [Show|Hide]").as_ref());
+            return Some(app.finish_dispatch(cmd));
+        }
+    };
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    let scope = app.tabs[i].current_parametric_scope();
+    let count = app.tabs[i].scene.set_parametric_constraint_visibility(
+        scope,
+        Some(&handles),
+        true,
+        visible,
+    );
+    app.command_line
+        .push_output(crate::tf!("{} constraint indicator(s) updated.", count).as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DCDISPLAY ",
+    start: start_dcdisplay_args,
+});
+
+/// DCFORM's answer: convert the selected dimensional constraints,
+/// or, with nothing selected, set the form new ones will use.
+fn start_dcform_set_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::parametric::DimConstraintMenuCommand;
+    let annotational = cmd
+        .trim_start_matches("DCFORM_SET ")
+        .trim()
+        .eq_ignore_ascii_case("Annotational");
+    let dimensions = app.tabs[i]
+        .scene
+        .selected_dimensional_constraint_dimensions();
+    if !dimensions.is_empty() {
+        let form = app.constraint_form_name();
+        let changing: Vec<_> = dimensions
+            .iter()
+            .copied()
+            .filter(|handle| {
+                app.tabs[i].scene.dimension_is_annotational(*handle) != annotational
+            })
+            .collect();
+        if changing.is_empty() {
+            app.constraint_ui.constraint_form_annotational = annotational;
+            app.command_line.push_output(&format!(
+                "The selected dimensional constraint already uses the {form} form."
+            ));
+            app.tabs[i].active_cmd = None;
+            app.tabs[i].snap_result = None;
+            return Some(app.finish_dispatch(cmd));
+        }
+        let layer = app.tabs[i].active_layer.clone();
+        let pending = app.begin_undo(i, "Constraint form", changing.len(), false);
+        let mut converted = 0;
+        for handle in &changing {
+            if app.tabs[i].scene.set_dimensional_constraint_form(
+                *handle,
+                annotational,
+                &layer,
+            ) {
+                converted += 1;
+            }
+        }
+        if converted > 0 {
+            app.constraint_ui.constraint_form_annotational = annotational;
+            app.tabs[i].scene.refresh_dynamic_dimension_texts();
+            app.tabs[i].scene.refresh_dynamic_dimension_scales(true);
+            app.tabs[i].scene.refresh_hidden_dynamic_dimensions();
+            app.tabs[i].dirty = true;
+            app.refresh_properties();
+        }
+        let failed = changing.len() - converted;
+        if failed > 0 {
+            app.command_line.push_error(&format!(
+                "{failed} of {} dimensional constraints could not be changed; a locked layer or a read-only dimension blocks them.",
+                changing.len()
+            ));
+        } else {
+            app.command_line.push_output(&format!(
+                "{converted} dimensional constraint{} converted to the {form} form.",
+                if converted == 1 { "" } else { "s" }
+            ));
+        }
+        app.tabs[i].active_cmd = None;
+        app.tabs[i].snap_result = None;
+        if let Some(pd) = pending {
+            if converted > 0 {
+                app.commit_undo_delta(i, pd);
+            } else {
+                // Nothing changed, so the recording must not
+                // become an empty history step.
+                let _ = app.tabs[i].scene.session.take_undo_recording();
+            }
+        }
+        return Some(app.finish_dispatch(cmd));
+    }
+    if !app.tabs[i].scene.selected_handles_in_order().is_empty() {
+        app.command_line.push_error(
+            "No dimensional constraint is selected; select its dimension and run DCFORM again.",
+        );
+        app.tabs[i].active_cmd = None;
+        app.tabs[i].snap_result = None;
+        return Some(app.finish_dispatch(cmd));
+    }
+    app.constraint_ui.constraint_form_annotational = annotational;
+    app.command_line.push_output(&format!(
+        "Current settings:  Constraint form = {} (used by new dimensional constraints).",
+        app.constraint_form_name()
+    ));
+    let new_cmd = DimConstraintMenuCommand::new(app.constraint_ui.dim_constraint_last);
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DCFORM_SET ",
+    start: start_dcform_set_args,
+});
+
+/// A dynamic dimension's value prompt (double-click).
+fn start_dcvalue_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.trim_start_matches("DCVALUE ").trim();
+    if let Some((name, input)) = rest.split_once(' ') {
+        app.apply_parameter_input(i, name.trim(), input);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DCVALUE ",
+    start: start_dcvalue_args,
+});
+
+fn start_parameters_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.trim_start_matches("-PARAMETERS ").trim();
+    let (op, args) = rest.split_once(' ').unwrap_or((rest, ""));
+    match op {
+        "LIST" => {
+            let rule = "-".repeat(74);
+            let rows: Vec<String> = {
+                let table = app.tabs[i].scene.named_parameters();
+                table
+                    .iter()
+                    .map(|parameter| {
+                        let value =
+                            app.tabs[i].scene.parameter_value_text(&parameter.name);
+                        format!(
+                            "Parameter: {:<12} Expression: {:<21} Value: {value}",
+                            parameter.name, parameter.source
+                        )
+                    })
+                    .collect()
+            };
+            app.command_line.push_output(&rule);
+            for row in rows {
+                app.command_line.push_output(&row);
+            }
+            app.command_line.push_output(&rule);
+        }
+        "NEW" => {
+            if let Some((name, expression)) = args.split_once(' ') {
+                app.create_parameter(i, name.trim(), expression.trim());
+            }
+        }
+        "EDIT" => {
+            use crate::modules::parametric::ParametersCliCommand;
+            let name = args.trim().to_string();
+            let old = {
+                let table = app.tabs[i].scene.named_parameters();
+                table.get(&name).map(|parameter| {
+                    let value = app.tabs[i].scene.parameter_value_text(&name);
+                    format!("Old Expression = {}, Value = {value}", parameter.source)
+                })
+            };
+            match old {
+                Some(line) => {
+                    app.command_line.push_output(&line);
+                    let new_cmd = ParametersCliCommand::edit_expression(name);
+                    app.command_line.push_info(&new_cmd.prompt());
+                    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+                }
+                None => app
+                    .command_line
+                    .push_error(&format!("Parameter {name} not found.")),
+            }
+        }
+        "SET" => {
+            if let Some((name, expression)) = args.split_once(' ') {
+                app.apply_parameter_input(i, name.trim(), expression.trim());
+            }
+        }
+        "RENAME" => {
+            if let Some((old, new)) = args.split_once(' ') {
+                if let Err(error) = app.rename_parameter(i, old.trim(), new.trim()) {
+                    app.command_line.push_error(&error);
+                }
+            }
+        }
+        "DELETE" => app.delete_parameter(i, args.trim()),
+        _ => {}
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-PARAMETERS ",
+    start: start_parameters_args,
+});
+
+fn start_section_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let parts: Vec<String> = cmd
+        .split_whitespace()
+        .skip(1)
+        .map(|s| s.to_uppercase())
+        .collect();
+    let (axis, val_idx) = match parts.first().map(String::as_str) {
+        Some("X") => (0, 1),
+        Some("Y") => (1, 1),
+        Some("Z") => (2, 1),
+        _ => (2, 0),
+    };
+    match parts.get(val_idx).and_then(|s| s.parse::<f64>().ok()) {
+        Some(v) => return Some(app.solid_section(axis, v)),
+        None => app.command_line.push_info(
+            crate::t!(
+                "Usage: SECTION [X|Y|Z] <value>   (cross-sections the selected solid)"
+            )
+            .as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SECTION ",
+    start: start_section_args,
 });

@@ -131,10 +131,6 @@ impl OpenCADStudio {
                     crate::app::filter_dialog::FilterMsg::Open(None),
                 )));
             }
-            // FILTER <name>: a saved filter, applied without the dialog.
-            other if other.starts_with("FILTER ") => {
-                return Some(self.apply_saved_filter(&cmd["FILTER ".len()..]));
-            }
 
             // CAL <expression> — evaluate an expression on the
             //   shared calculator engine (`calc`): arithmetic, points,
@@ -254,45 +250,6 @@ impl OpenCADStudio {
                 }
             }
 
-            cmd if cmd.starts_with("BEDIT_NEW:") => {
-                if self.tabs[i].refedit_session.is_some() {
-                    self.command_line.push_error(
-                        crate::t!("BEDIT: finish the active REFEDIT (REFCLOSE) first.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let raw_name = &cmd["BEDIT_NEW:".len()..];
-                let block_name = match crate::scene::block_service::validate_block_name(raw_name) {
-                    Ok(n) => n,
-                    Err(e) => {
-                        self.command_line.push_error(&e.to_string());
-                        return Some(Task::none());
-                    }
-                };
-                if let Some(br) = self.tabs[i].scene.session.document.block_records.get(&block_name) {
-                    let real_name = br.name.clone();
-                    return Some(self.dispatch_command(&format!("BEDIT_OPEN:{real_name}")));
-                }
-                if self.tabs[i].active_block_edit_session().is_some() {
-                    return Some(self.request_block_edit_close(
-                        i,
-                        crate::app::block_editor::BlockEditContinuation::Create(block_name),
-                    ));
-                }
-                let pre_doc = self.tabs[i].scene.session.document.clone();
-                self.tabs[i].scene.define_block_raw(
-                    &block_name,
-                    document::types::Vector3::ZERO,
-                    vec![],
-                );
-                let Some(record) = self.tabs[i].scene.session.document.block_records.get(&block_name)
-                else {
-                    return Some(Task::none());
-                };
-                let br_handle = record.handle;
-                self.start_block_edit_session(i, block_name, br_handle, Some(pre_doc));
-            }
-
             cmd if cmd.starts_with("BEDIT_BEGIN:") || cmd.starts_with("BEDIT_OPEN:") => {
                 if self.tabs[i].refedit_session.is_some() {
                     self.command_line.push_error(
@@ -366,9 +323,6 @@ impl OpenCADStudio {
             "BCLOSETESTBLOCK" => return Some(self.close_block_test(i)),
             "BSAVEAS" => {
                 self.open_block_save_as_dialog(i);
-            }
-            cmd if cmd.starts_with("BSAVEAS:") => {
-                self.save_block_edit_as(i, &cmd["BSAVEAS:".len()..]);
             }
 
             "ALIGN" => {
@@ -532,14 +486,6 @@ impl OpenCADStudio {
 
             "DATAEXTRACTION" | "EATTEXT" | "ATTEXT" => {
                 self.open_data_extraction();
-            }
-
-            cmd if cmd.starts_with("-DATAEXTRACTION _RUN ") => {
-                let path = cmd
-                    .trim_start_matches("-DATAEXTRACTION _RUN ")
-                    .trim()
-                    .to_string();
-                self.run_extraction_template(&path);
             }
 
             // ── Find / Replace ────────────────────────────────────────────────
@@ -2096,4 +2042,87 @@ fn start_find_objects_gathered(app: &mut OpenCADStudio, command_text: &str, i: u
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["FIND_OBJECTS_GATHERED"],
     start: start_find_objects_gathered,
+});
+
+/// FILTER <name>: a saved filter, applied without the dialog.
+fn start_filter_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    return Some(app.apply_saved_filter(&cmd["FILTER ".len()..]));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "FILTER ",
+    start: start_filter_args,
+});
+
+fn start_bedit_new_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.tabs[i].refedit_session.is_some() {
+        app.command_line.push_error(
+            crate::t!("BEDIT: finish the active REFEDIT (REFCLOSE) first.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let raw_name = &cmd["BEDIT_NEW:".len()..];
+    let block_name = match crate::scene::block_service::validate_block_name(raw_name) {
+        Ok(n) => n,
+        Err(e) => {
+            app.command_line.push_error(&e.to_string());
+            return Some(Task::none());
+        }
+    };
+    if let Some(br) = app.tabs[i].scene.session.document.block_records.get(&block_name) {
+        let real_name = br.name.clone();
+        return Some(app.dispatch_command(&format!("BEDIT_OPEN:{real_name}")));
+    }
+    if app.tabs[i].active_block_edit_session().is_some() {
+        return Some(app.request_block_edit_close(
+            i,
+            crate::app::block_editor::BlockEditContinuation::Create(block_name),
+        ));
+    }
+    let pre_doc = app.tabs[i].scene.session.document.clone();
+    app.tabs[i].scene.define_block_raw(
+        &block_name,
+        document::types::Vector3::ZERO,
+        vec![],
+    );
+    let Some(record) = app.tabs[i].scene.session.document.block_records.get(&block_name)
+    else {
+        return Some(Task::none());
+    };
+    let br_handle = record.handle;
+    app.start_block_edit_session(i, block_name, br_handle, Some(pre_doc));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BEDIT_NEW:",
+    start: start_bedit_new_args,
+});
+
+fn start_bsaveas_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.save_block_edit_as(i, &cmd["BSAVEAS:".len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BSAVEAS:",
+    start: start_bsaveas_args,
+});
+
+fn start_dataextraction_run_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = cmd
+        .trim_start_matches("-DATAEXTRACTION _RUN ")
+        .trim()
+        .to_string();
+    app.run_extraction_template(&path);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-DATAEXTRACTION _RUN ",
+    start: start_dataextraction_run_args,
 });

@@ -157,75 +157,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("TCASE ") => {
-                let opt = cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase();
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TCASE: select text objects first.").as_ref());
-                    return Some(Task::none());
-                }
-                if !matches!(
-                    opt.as_str(),
-                    "U" | "UPPER"
-                        | "UPPERCASE"
-                        | "L"
-                        | "LOWER"
-                        | "LOWERCASE"
-                        | "S"
-                        | "SENTENCE"
-                        | "T"
-                        | "TITLE"
-                ) {
-                    self.command_line
-                        .push_info(crate::t!("Usage: TCASE <Upper|Lower|Sentence|Title>").as_ref());
-                    return Some(Task::none());
-                }
-                let conv = move |s: &str| -> String {
-                    match opt.as_str() {
-                        "U" | "UPPER" | "UPPERCASE" => s.to_uppercase(),
-                        "L" | "LOWER" | "LOWERCASE" => s.to_lowercase(),
-                        "S" | "SENTENCE" => sentence_case(s),
-                        _ => title_case(s),
-                    }
-                };
-                self.push_undo_snapshot(i, "TCASE");
-                let mut n = 0usize;
-                for h in &handles {
-                    if let Some(e) = self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities_mut()
-                        .find(|e| e.common().handle == *h)
-                    {
-                        match e {
-                            document::EntityType::Text(t) => {
-                                t.value = conv(&t.value);
-                                n += 1;
-                            }
-                            document::EntityType::MText(m) => {
-                                m.value = conv(&m.value);
-                                n += 1;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                self.tabs[i].dirty = true;
-                let changes: Vec<_> = handles
-                    .into_iter()
-                    .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                    .collect();
-                self.tabs[i].scene.bump_entities(&changes);
-                self.command_line
-                    .push_output(crate::tf!("TCASE: updated {n} text object(s).").as_ref());
-            }
 
             // TEXTMASK — place a wipeout mask sized to each selected text object's
             // extent and bring the text in front, so the mask hides whatever is
@@ -342,51 +273,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("TCIRCLE ") => {
-                let mut shape = TCircleShape::Circle;
-                let mut factor = 0.35;
-                let mut constant = false;
-                for token in cmd["TCIRCLE ".len()..].split_whitespace() {
-                    match token.to_ascii_uppercase().as_str() {
-                        "C" | "CIRCLE" | "CIRCLES" => shape = TCircleShape::Circle,
-                        "S" | "SLOT" | "SLOTS" => shape = TCircleShape::Slot,
-                        "R" | "RECTANGLE" | "RECTANGLES" => shape = TCircleShape::Rectangle,
-                        "CO" | "CONSTANT" => constant = true,
-                        "V" | "VARIABLE" => constant = false,
-                        other => match other.parse::<f64>() {
-                            Ok(value) if value.is_finite() && value >= 0.0 => factor = value,
-                            _ => {
-                                self.command_line.push_info(
-                                    crate::t!("Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]").as_ref(),
-                                );
-                                return Some(Task::none());
-                            }
-                        },
-                    }
-                }
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| {
-                        matches!(
-                            e,
-                            document::EntityType::Text(_) | document::EntityType::MText(_)
-                        )
-                    })
-                    .map(|(h, _)| *h)
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TCIRCLE: select text objects first.").as_ref());
-                    return Some(Task::none());
-                }
-                self.push_undo_snapshot(i, "TCIRCLE");
-                let n = self.tcircle_enclose(&handles, shape, factor, constant);
-                self.tabs[i].dirty = true;
-                self.command_line
-                    .push_output(crate::tf!("TCIRCLE: enclosed {n} text object(s).").as_ref());
-            }
 
             // (text width fit)
             // TEXTFIT <width> — adjust the width factor of selected single-line
@@ -474,102 +360,9 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("TCOUNT ") => {
-                let mut args = cmd.split_whitespace().skip(1);
-
-                let start: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
-
-                let increment: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
-
-                let placement = args.next().unwrap_or("O").to_uppercase();
-
-                let placement = match placement.as_str() {
-                    "O" | "OVERWRITE" => "O",
-                    "P" | "PREFIX" => "P",
-                    "S" | "SUFFIX" => "S",
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("TCOUNT: placement must be Overwrite, Prefix, or Suffix.")
-                                .as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                };
-
-                let mut texts: Vec<(document::Handle, f64, f64)> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter_map(|(h, e)| match e {
-                        document::EntityType::Text(t)
-                            if !self.tabs[i].scene.is_layer_locked(*h) =>
-                        {
-                            Some((*h, t.insertion_point.x, t.insertion_point.y))
-                        }
-                        _ => None,
-                    })
-                    .collect();
-
-                if texts.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TCOUNT: select single-line text first.").as_ref());
-                    return Some(Task::none());
-                }
-
-                // Keep the existing reading order:
-                // higher Y first, then smaller X.
-                texts.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.total_cmp(&b.1)));
-
-                self.push_undo_snapshot(i, "TCOUNT");
-
-                let mut num = start;
-
-                for (h, _, _) in &texts {
-                    if let Some(document::EntityType::Text(t)) = self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities_mut()
-                        .find(|e| e.common().handle == *h)
-                    {
-                        t.value = match placement {
-                            "P" => format!("{num} {}", t.value),
-                            "S" => format!("{} {num}", t.value),
-                            _ => num.to_string(),
-                        };
-
-                        num += increment;
-                    }
-                }
-
-                self.tabs[i].dirty = true;
-
-                let changes: Vec<_> = texts
-                    .iter()
-                    .map(|(handle, _, _)| (*handle, crate::scene::ChangeKind::Modified))
-                    .collect();
-
-                self.tabs[i].scene.bump_entities(&changes);
-
-                let placement_name = crate::t!(match placement {
-                    "P" => "Prefix",
-                    "S" => "Suffix",
-                    _ => "Overwrite",
-                });
-                let n = texts.len();
-                self.command_line.push_output(
-                    crate::tf!(
-                        "TCOUNT: numbered {n} text object(s) from {start} by {increment} ({placement_name})."
-                    )
-                    .as_ref(),
-                );
-            }
 
             "TABLE" => {
                 self.open_table_insert();
-            }
-
-            cmd if cmd.starts_with("-TABLE _LINK ") => {
-                self.place_command_line_link_table(&cmd["-TABLE _LINK ".len()..]);
             }
 
             // The Dimensions panel's text buttons: pick, then the option.
@@ -721,32 +514,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ZOOM CENTER x y z <nX | height>: the view centred on the point,
-            // magnified by n or showing `height` drawing units top to bottom.
-            cmd if cmd.starts_with("ZOOM CENTER ") => {
-                let words: Vec<&str> = cmd["ZOOM CENTER ".len()..].split_whitespace().collect();
-                let coord = |k: usize| words.get(k).and_then(|w| w.parse::<f32>().ok());
-                let (Some(x), Some(y), Some(z), Some(value)) =
-                    (coord(0), coord(1), coord(2), words.get(3))
-                else {
-                    return Some(Task::none());
-                };
-                let current = 2.0 * self.tabs[i].scene.navigation_camera().ortho_size();
-                let value = value.to_ascii_uppercase();
-                let height = match value.strip_suffix('X') {
-                    Some(n) => crate::app::expr_eval::eval_number(n.trim())
-                        .map(|n| current / n as f32),
-                    None => crate::app::expr_eval::eval_number(&value).map(|h| h as f32),
-                }
-                .filter(|h| h.is_finite() && *h > 0.0);
-                if let Some(h) = height {
-                    let half = glam::Vec3::new(h, h, 0.0) * 0.5;
-                    let c = glam::Vec3::new(x, y, z);
-                    self.tabs[i].scene.remember_current_view();
-                    self.tabs[i].scene.zoom_to_window(c - half, c + half);
-                }
-            }
-
             "ZOOM" | "ZOOM WINDOW" | "ZOOM W" | "ZW" => {
                 use crate::modules::view::zoom_window::ZoomWindowCommand;
                 let new_cmd = ZoomWindowCommand::new();
@@ -821,12 +588,6 @@ impl OpenCADStudio {
             // properties named on the command line.
             "XPLODE" => {
                 self.xplode_selection(i, &XplodeOverrides::default());
-            }
-            cmd if cmd.starts_with("XPLODE ") => {
-                match XplodeOverrides::parse(&cmd["XPLODE ".len()..]) {
-                    Ok(overrides) => self.xplode_selection(i, &overrides),
-                    Err(message) => self.command_line.push_error(&message),
-                }
             }
 
             "TRIM" => {
@@ -912,63 +673,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("ARCTEXT ") => {
-                use document::entities::Text;
-                use document::types::Vector3;
-                let text = cmd.strip_prefix("ARCTEXT").unwrap_or("").trim().to_string();
-                if text.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!(
-                            "Usage: ARCTEXT <text>   (select an arc first; the text follows it)"
-                        )
-                        .as_ref(),
-                    );
-                    return None;
-                }
-                let arc =
-                    self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .iter()
-                        .find_map(|(_, e)| match e {
-                            document::EntityType::Arc(a) => Some(a.clone()),
-                            _ => None,
-                        });
-                let Some(arc) = arc else {
-                    self.command_line
-                        .push_error(crate::t!("ARCTEXT: select an arc first.").as_ref());
-                    return None;
-                };
-                let chars: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
-                if chars.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("ARCTEXT: no printable text.").as_ref());
-                    return None;
-                }
-                let n = chars.len();
-                let mut span = arc.end_angle - arc.start_angle;
-                if span <= 0.0 {
-                    span += std::f64::consts::TAU;
-                }
-                let height = (arc.radius * 0.12).max(0.1);
-                self.push_undo_snapshot(i, "ARCTEXT");
-                for (k, ch) in chars.iter().enumerate() {
-                    let ang = arc.start_angle + span * (k as f64 + 0.5) / n as f64;
-                    let pos = Vector3::new(
-                        arc.center.x + arc.radius * ang.cos(),
-                        arc.center.y + arc.radius * ang.sin(),
-                        arc.center.z,
-                    );
-                    let t = Text::with_value(ch.to_string(), pos)
-                        .with_height(height)
-                        .with_rotation(ang + std::f64::consts::FRAC_PI_2);
-                    self.tabs[i].scene.add_entity(document::EntityType::Text(t));
-                }
-                self.tabs[i].dirty = true;
-                self.command_line.push_output(
-                    crate::tf!("ARCTEXT: placed {n} character(s) along the arc.").as_ref(),
-                );
             }
 
             // Apply the current dimension style to the selected dimensions.
@@ -1116,103 +820,6 @@ impl OpenCADStudio {
                         .push_output(crate::t!("No overrides.").as_ref());
                 }
                 return Some(self.finish_dispatch(cmd));
-            }
-
-            cmd if cmd.starts_with("DIMOVERRIDE_APPLY ") => {
-                let spec = cmd.trim_start_matches("DIMOVERRIDE_APPLY ").trim();
-                // Arrowhead blocks and the text style are written as handles,
-                // resolved (a standard arrowhead's block made) once here.
-                use crate::modules::annotate::dimoverride::NAMED_VALUE_VARS;
-                let mut handle_values = Vec::new();
-                let spec: String = spec
-                    .split(';')
-                    .filter(|entry| {
-                        let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
-                        let name = name.trim().to_ascii_uppercase();
-                        if !NAMED_VALUE_VARS.contains(&name.as_str()) {
-                            return true;
-                        }
-                        handle_values.push((name, value.trim().to_string()));
-                        false
-                    })
-                    .collect::<Vec<_>>()
-                    .join(";");
-                let spec = spec.as_str();
-                let mut resolved_handles = Vec::new();
-                for (name, value) in handle_values {
-                    use crate::entities::dim_override as dov;
-                    let doc = &mut self.tabs[i].scene.session.document;
-                    let (code, handle) = if name == "DIMTXSTY" {
-                        let found = doc
-                            .text_styles
-                            .iter()
-                            .find(|style| style.name.eq_ignore_ascii_case(&value))
-                            .map(|style| style.handle);
-                        (dov::DIMTXSTY, found)
-                    } else {
-                        let code = match name.as_str() {
-                            "DIMBLK" => dov::DIMBLK,
-                            "DIMBLK1" => dov::DIMBLK1,
-                            "DIMBLK2" => dov::DIMBLK2,
-                            _ => dov::DIMLDRBLK,
-                        };
-                        let block = crate::entities::arrowheads::typed_standard_block(&value)
-                            .map(str::to_string)
-                            .unwrap_or(value.clone());
-                        (code, crate::entities::arrowheads::resolve(doc, &block))
-                    };
-                    if let Some(handle) = handle {
-                        resolved_handles.push((code, document::xdata::XDataValue::Handle(handle)));
-                    }
-                }
-                let values = if spec.eq_ignore_ascii_case("CLEAR") {
-                    Vec::new()
-                } else if spec.trim().is_empty() {
-                    resolved_handles.clone()
-                } else {
-                    match crate::modules::annotate::dimoverride::parse_spec(spec) {
-                        Ok(mut values) if !values.is_empty() || !resolved_handles.is_empty() => {
-                            values.extend(resolved_handles.iter().cloned());
-                            values
-                        }
-                        Ok(_) => return Some(self.finish_dispatch(cmd)),
-                        Err(entry) => {
-                            self.command_line.push_error(
-                                crate::tf!("DIMOVERRIDE: invalid override \"{entry}\".").as_ref(),
-                            );
-                            return Some(self.finish_dispatch(cmd));
-                        }
-                    }
-                };
-                let handles = self.selected_editable_dimensions(i);
-                if self.tabs[i].scene.selected_handles_in_order().is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let sel = SelectObjectsCommand::routed("DIMOVERRIDE", cmd);
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else if handles.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("DIMOVERRIDE: no editable dimensions were selected.").as_ref(),
-                    );
-                } else {
-                    use crate::entities::dim_override as dov;
-                    self.push_undo_snapshot(i, "DIMOVERRIDE");
-                    for &handle in &handles {
-                        let doc = &mut self.tabs[i].scene.session.document;
-                        if values.is_empty() {
-                            dov::replace(doc, handle, Vec::new());
-                        }
-                        for (code, value) in &values {
-                            dov::set(doc, handle, *code, Some(value.clone()));
-                        }
-                    }
-                    self.invalidate_property_targets(i, &handles);
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                    self.command_line.push_output(
-                        crate::tf!("DIMOVERRIDE: updated {} dimension(s).", handles.len()).as_ref(),
-                    );
-                }
             }
 
             "DIMDISASSOCIATE" | "DIMREASSOCIATE" => {
@@ -2730,4 +2337,458 @@ fn start_dimregen(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["DIMREGEN"],
     start: start_dimregen,
+});
+
+fn start_tcase_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let opt = cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase();
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TCASE: select text objects first.").as_ref());
+        return Some(Task::none());
+    }
+    if !matches!(
+        opt.as_str(),
+        "U" | "UPPER"
+            | "UPPERCASE"
+            | "L"
+            | "LOWER"
+            | "LOWERCASE"
+            | "S"
+            | "SENTENCE"
+            | "T"
+            | "TITLE"
+    ) {
+        app.command_line
+            .push_info(crate::t!("Usage: TCASE <Upper|Lower|Sentence|Title>").as_ref());
+        return Some(Task::none());
+    }
+    let conv = move |s: &str| -> String {
+        match opt.as_str() {
+            "U" | "UPPER" | "UPPERCASE" => s.to_uppercase(),
+            "L" | "LOWER" | "LOWERCASE" => s.to_lowercase(),
+            "S" | "SENTENCE" => sentence_case(s),
+            _ => title_case(s),
+        }
+    };
+    app.push_undo_snapshot(i, "TCASE");
+    let mut n = 0usize;
+    for h in &handles {
+        if let Some(e) = app.tabs[i]
+            .scene
+            .session.document
+            .entities_mut()
+            .find(|e| e.common().handle == *h)
+        {
+            match e {
+                document::EntityType::Text(t) => {
+                    t.value = conv(&t.value);
+                    n += 1;
+                }
+                document::EntityType::MText(m) => {
+                    m.value = conv(&m.value);
+                    n += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    app.tabs[i].dirty = true;
+    let changes: Vec<_> = handles
+        .into_iter()
+        .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+        .collect();
+    app.tabs[i].scene.bump_entities(&changes);
+    app.command_line
+        .push_output(crate::tf!("TCASE: updated {n} text object(s).").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TCASE ",
+    start: start_tcase_args,
+});
+
+fn start_tcircle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mut shape = TCircleShape::Circle;
+    let mut factor = 0.35;
+    let mut constant = false;
+    for token in cmd["TCIRCLE ".len()..].split_whitespace() {
+        match token.to_ascii_uppercase().as_str() {
+            "C" | "CIRCLE" | "CIRCLES" => shape = TCircleShape::Circle,
+            "S" | "SLOT" | "SLOTS" => shape = TCircleShape::Slot,
+            "R" | "RECTANGLE" | "RECTANGLES" => shape = TCircleShape::Rectangle,
+            "CO" | "CONSTANT" => constant = true,
+            "V" | "VARIABLE" => constant = false,
+            other => match other.parse::<f64>() {
+                Ok(value) if value.is_finite() && value >= 0.0 => factor = value,
+                _ => {
+                    app.command_line.push_info(
+                        crate::t!("Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]").as_ref(),
+                    );
+                    return Some(Task::none());
+                }
+            },
+        }
+    }
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| {
+            matches!(
+                e,
+                document::EntityType::Text(_) | document::EntityType::MText(_)
+            )
+        })
+        .map(|(h, _)| *h)
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TCIRCLE: select text objects first.").as_ref());
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "TCIRCLE");
+    let n = app.tcircle_enclose(&handles, shape, factor, constant);
+    app.tabs[i].dirty = true;
+    app.command_line
+        .push_output(crate::tf!("TCIRCLE: enclosed {n} text object(s).").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TCIRCLE ",
+    start: start_tcircle_args,
+});
+
+fn start_tcount_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mut args = cmd.split_whitespace().skip(1);
+
+    let start: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+
+    let increment: i64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+
+    let placement = args.next().unwrap_or("O").to_uppercase();
+
+    let placement = match placement.as_str() {
+        "O" | "OVERWRITE" => "O",
+        "P" | "PREFIX" => "P",
+        "S" | "SUFFIX" => "S",
+        _ => {
+            app.command_line.push_error(
+                crate::t!("TCOUNT: placement must be Overwrite, Prefix, or Suffix.")
+                    .as_ref(),
+            );
+            return Some(Task::none());
+        }
+    };
+
+    let mut texts: Vec<(document::Handle, f64, f64)> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter_map(|(h, e)| match e {
+            document::EntityType::Text(t)
+                if !app.tabs[i].scene.is_layer_locked(*h) =>
+            {
+                Some((*h, t.insertion_point.x, t.insertion_point.y))
+            }
+            _ => None,
+        })
+        .collect();
+
+    if texts.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TCOUNT: select single-line text first.").as_ref());
+        return Some(Task::none());
+    }
+
+    // Keep the existing reading order:
+    // higher Y first, then smaller X.
+    texts.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.total_cmp(&b.1)));
+
+    app.push_undo_snapshot(i, "TCOUNT");
+
+    let mut num = start;
+
+    for (h, _, _) in &texts {
+        if let Some(document::EntityType::Text(t)) = app.tabs[i]
+            .scene
+            .session.document
+            .entities_mut()
+            .find(|e| e.common().handle == *h)
+        {
+            t.value = match placement {
+                "P" => format!("{num} {}", t.value),
+                "S" => format!("{} {num}", t.value),
+                _ => num.to_string(),
+            };
+
+            num += increment;
+        }
+    }
+
+    app.tabs[i].dirty = true;
+
+    let changes: Vec<_> = texts
+        .iter()
+        .map(|(handle, _, _)| (*handle, crate::scene::ChangeKind::Modified))
+        .collect();
+
+    app.tabs[i].scene.bump_entities(&changes);
+
+    let placement_name = crate::t!(match placement {
+        "P" => "Prefix",
+        "S" => "Suffix",
+        _ => "Overwrite",
+    });
+    let n = texts.len();
+    app.command_line.push_output(
+        crate::tf!(
+            "TCOUNT: numbered {n} text object(s) from {start} by {increment} ({placement_name})."
+        )
+        .as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TCOUNT ",
+    start: start_tcount_args,
+});
+
+fn start_table_link_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.place_command_line_link_table(&cmd["-TABLE _LINK ".len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-TABLE _LINK ",
+    start: start_table_link_args,
+});
+
+/// ZOOM CENTER x y z <nX | height>: the view centred on the point,
+/// magnified by n or showing `height` drawing units top to bottom.
+fn start_zoom_center_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let words: Vec<&str> = cmd["ZOOM CENTER ".len()..].split_whitespace().collect();
+    let coord = |k: usize| words.get(k).and_then(|w| w.parse::<f32>().ok());
+    let (Some(x), Some(y), Some(z), Some(value)) =
+        (coord(0), coord(1), coord(2), words.get(3))
+    else {
+        return Some(Task::none());
+    };
+    let current = 2.0 * app.tabs[i].scene.navigation_camera().ortho_size();
+    let value = value.to_ascii_uppercase();
+    let height = match value.strip_suffix('X') {
+        Some(n) => crate::app::expr_eval::eval_number(n.trim())
+            .map(|n| current / n as f32),
+        None => crate::app::expr_eval::eval_number(&value).map(|h| h as f32),
+    }
+    .filter(|h| h.is_finite() && *h > 0.0);
+    if let Some(h) = height {
+        let half = glam::Vec3::new(h, h, 0.0) * 0.5;
+        let c = glam::Vec3::new(x, y, z);
+        app.tabs[i].scene.remember_current_view();
+        app.tabs[i].scene.zoom_to_window(c - half, c + half);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ZOOM CENTER ",
+    start: start_zoom_center_args,
+});
+
+fn start_xplode_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    match XplodeOverrides::parse(&cmd["XPLODE ".len()..]) {
+        Ok(overrides) => app.xplode_selection(i, &overrides),
+        Err(message) => app.command_line.push_error(&message),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "XPLODE ",
+    start: start_xplode_args,
+});
+
+fn start_arctext_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::entities::Text;
+    use document::types::Vector3;
+    let text = cmd.strip_prefix("ARCTEXT").unwrap_or("").trim().to_string();
+    if text.is_empty() {
+        app.command_line.push_info(
+            crate::t!(
+                "Usage: ARCTEXT <text>   (select an arc first; the text follows it)"
+            )
+            .as_ref(),
+        );
+        return None;
+    }
+    let arc =
+        app.tabs[i]
+            .scene
+            .selected_entities()
+            .iter()
+            .find_map(|(_, e)| match e {
+                document::EntityType::Arc(a) => Some(a.clone()),
+                _ => None,
+            });
+    let Some(arc) = arc else {
+        app.command_line
+            .push_error(crate::t!("ARCTEXT: select an arc first.").as_ref());
+        return None;
+    };
+    let chars: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
+    if chars.is_empty() {
+        app.command_line
+            .push_error(crate::t!("ARCTEXT: no printable text.").as_ref());
+        return None;
+    }
+    let n = chars.len();
+    let mut span = arc.end_angle - arc.start_angle;
+    if span <= 0.0 {
+        span += std::f64::consts::TAU;
+    }
+    let height = (arc.radius * 0.12).max(0.1);
+    app.push_undo_snapshot(i, "ARCTEXT");
+    for (k, ch) in chars.iter().enumerate() {
+        let ang = arc.start_angle + span * (k as f64 + 0.5) / n as f64;
+        let pos = Vector3::new(
+            arc.center.x + arc.radius * ang.cos(),
+            arc.center.y + arc.radius * ang.sin(),
+            arc.center.z,
+        );
+        let t = Text::with_value(ch.to_string(), pos)
+            .with_height(height)
+            .with_rotation(ang + std::f64::consts::FRAC_PI_2);
+        app.tabs[i].scene.add_entity(document::EntityType::Text(t));
+    }
+    app.tabs[i].dirty = true;
+    app.command_line.push_output(
+        crate::tf!("ARCTEXT: placed {n} character(s) along the arc.").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ARCTEXT ",
+    start: start_arctext_args,
+});
+
+fn start_dimoverride_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let spec = cmd.trim_start_matches("DIMOVERRIDE_APPLY ").trim();
+    // Arrowhead blocks and the text style are written as handles,
+    // resolved (a standard arrowhead's block made) once here.
+    use crate::modules::annotate::dimoverride::NAMED_VALUE_VARS;
+    let mut handle_values = Vec::new();
+    let spec: String = spec
+        .split(';')
+        .filter(|entry| {
+            let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
+            let name = name.trim().to_ascii_uppercase();
+            if !NAMED_VALUE_VARS.contains(&name.as_str()) {
+                return true;
+            }
+            handle_values.push((name, value.trim().to_string()));
+            false
+        })
+        .collect::<Vec<_>>()
+        .join(";");
+    let spec = spec.as_str();
+    let mut resolved_handles = Vec::new();
+    for (name, value) in handle_values {
+        use crate::entities::dim_override as dov;
+        let doc = &mut app.tabs[i].scene.session.document;
+        let (code, handle) = if name == "DIMTXSTY" {
+            let found = doc
+                .text_styles
+                .iter()
+                .find(|style| style.name.eq_ignore_ascii_case(&value))
+                .map(|style| style.handle);
+            (dov::DIMTXSTY, found)
+        } else {
+            let code = match name.as_str() {
+                "DIMBLK" => dov::DIMBLK,
+                "DIMBLK1" => dov::DIMBLK1,
+                "DIMBLK2" => dov::DIMBLK2,
+                _ => dov::DIMLDRBLK,
+            };
+            let block = crate::entities::arrowheads::typed_standard_block(&value)
+                .map(str::to_string)
+                .unwrap_or(value.clone());
+            (code, crate::entities::arrowheads::resolve(doc, &block))
+        };
+        if let Some(handle) = handle {
+            resolved_handles.push((code, document::xdata::XDataValue::Handle(handle)));
+        }
+    }
+    let values = if spec.eq_ignore_ascii_case("CLEAR") {
+        Vec::new()
+    } else if spec.trim().is_empty() {
+        resolved_handles.clone()
+    } else {
+        match crate::modules::annotate::dimoverride::parse_spec(spec) {
+            Ok(mut values) if !values.is_empty() || !resolved_handles.is_empty() => {
+                values.extend(resolved_handles.iter().cloned());
+                values
+            }
+            Ok(_) => return Some(app.finish_dispatch(cmd)),
+            Err(entry) => {
+                app.command_line.push_error(
+                    crate::tf!("DIMOVERRIDE: invalid override \"{entry}\".").as_ref(),
+                );
+                return Some(app.finish_dispatch(cmd));
+            }
+        }
+    };
+    let handles = app.selected_editable_dimensions(i);
+    if app.tabs[i].scene.selected_handles_in_order().is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let sel = SelectObjectsCommand::routed("DIMOVERRIDE", cmd);
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else if handles.is_empty() {
+        app.command_line.push_error(
+            crate::t!("DIMOVERRIDE: no editable dimensions were selected.").as_ref(),
+        );
+    } else {
+        use crate::entities::dim_override as dov;
+        app.push_undo_snapshot(i, "DIMOVERRIDE");
+        for &handle in &handles {
+            let doc = &mut app.tabs[i].scene.session.document;
+            if values.is_empty() {
+                dov::replace(doc, handle, Vec::new());
+            }
+            for (code, value) in &values {
+                dov::set(doc, handle, *code, Some(value.clone()));
+            }
+        }
+        app.invalidate_property_targets(i, &handles);
+        app.tabs[i].dirty = true;
+        app.refresh_properties();
+        app.command_line.push_output(
+            crate::tf!("DIMOVERRIDE: updated {} dimension(s).", handles.len()).as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DIMOVERRIDE_APPLY ",
+    start: start_dimoverride_apply_args,
 });

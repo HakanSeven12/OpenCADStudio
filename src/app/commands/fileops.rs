@@ -184,22 +184,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
             "SAVEAS" => return Some(Task::done(Message::Save(SaveMsg::As))),
-            cmd if cmd.starts_with("SAVEAS ") => {
-                return Some(self.save_as_from_command_line(i, cmd["SAVEAS ".len()..].trim()));
-            }
-            // UNDO <n> — step back n operations at once; bare UNDO / U is one step.
-            cmd if cmd.starts_with("UNDO ") => {
-                let arg = cmd["UNDO ".len()..].trim();
-                match arg.parse::<usize>() {
-                    Ok(0) => return Some(Task::none()),
-                    Ok(n) => return Some(Task::done(Message::History(HistoryMsg::UndoMany(n)))),
-                    Err(_) => {
-                        self.command_line
-                            .push_error(crate::t!("Usage: UNDO [number of steps]").as_ref());
-                        return Some(Task::none());
-                    }
-                }
-            }
             "UNDO" => return Some(Task::done(Message::History(HistoryMsg::Undo))),
             // MULTIPLE — repeat the next command until it is cancelled.
             "MULTIPLE" => {
@@ -210,14 +194,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
                 return Some(Task::none());
-            }
-            cmd if cmd.starts_with("MULTIPLE ") => {
-                let name = cmd["MULTIPLE ".len()..].trim().to_string();
-                if name.is_empty() || name.eq_ignore_ascii_case("MULTIPLE") {
-                    return Some(Task::none());
-                }
-                self.tabs[i].multiple_cmd = Some(name.clone());
-                return Some(self.dispatch_command(&name));
             }
             "REDO" => return Some(Task::done(Message::History(HistoryMsg::Redo))),
             "CLEAR" | "CLR" => return Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene))),
@@ -331,100 +307,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("BACKGROUND ") => {
-                let args = cmd.split_whitespace().skip(1).collect::<Vec<_>>();
-                let is_paper = self.tabs[i].scene.session.current_layout != "Model";
-                let first_arg = args.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                if first_arg == "THEME" || first_arg == "AUTO" {
-                    self.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                    self.command_line.push_output(
-                        crate::t!("Model space background set to Match Theme.").as_ref(),
-                    );
-                } else if first_arg == "CLASSIC" {
-                    self.theme.model_space.mode = crate::app::config::ModelSpaceMode::ClassicDark;
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                    self.command_line.push_output(
-                        crate::t!("Model space background set to Classic CAD Dark.").as_ref(),
-                    );
-                } else if first_arg == "DEFAULT" || first_arg == "RESET" {
-                    if is_paper {
-                        self.theme.model_space.custom_paper_bg = None;
-                        self.theme.paper_bg_input.clear();
-                    } else {
-                        self.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
-                        self.theme.model_space.custom_bg = None;
-                        self.theme.model_bg_input.clear();
-                    }
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                    self.command_line
-                        .push_output(crate::t!("Background reset to default.").as_ref());
-                } else if first_arg == "DESK" {
-                    let sub_args = &args[1..];
-                    let sub_first = sub_args
-                        .first()
-                        .map(|s| s.to_uppercase())
-                        .unwrap_or_default();
-                    if sub_first == "DEFAULT" || sub_first == "RESET" {
-                        self.theme.model_space.custom_desk_bg = None;
-                        self.sync_model_space_theme(false);
-                        self.persist_settings_if_changed();
-                        self.command_line.push_output(
-                            crate::t!("Paper desk surround background reset to default.").as_ref(),
-                        );
-                    } else if let Some(rgba) = parse_background_color(sub_args) {
-                        let [r, g, b, _] = rgba;
-                        let rgb = [
-                            (r * 255.0).round() as u8,
-                            (g * 255.0).round() as u8,
-                            (b * 255.0).round() as u8,
-                        ];
-                        self.theme.model_space.custom_desk_bg = Some(rgb);
-                        self.sync_model_space_theme(false);
-                        self.persist_settings_if_changed();
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "Desk surround background: rgb({}, {}, {})",
-                                rgb[0],
-                                rgb[1],
-                                rgb[2]
-                            )
-                            .as_ref(),
-                        );
-                    } else {
-                        self.command_line.push_info(
-                            crate::t!("Usage: BACKGROUND DESK <r> <g> <b> | DEFAULT").as_ref(),
-                        );
-                    }
-                } else if let Some(rgba) = parse_background_color(&args) {
-                    let [r, g, b, _] = rgba;
-                    let rgb = [
-                        (r * 255.0).round() as u8,
-                        (g * 255.0).round() as u8,
-                        (b * 255.0).round() as u8,
-                    ];
-                    if is_paper {
-                        self.theme.model_space.custom_paper_bg = Some(rgb);
-                        self.theme.paper_bg_input = crate::app::config::rgb_to_hex(rgb);
-                    } else {
-                        self.theme.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
-                        self.theme.model_space.custom_bg = Some(rgb);
-                        self.theme.model_bg_input = crate::app::config::rgb_to_hex(rgb);
-                    }
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                    self.command_line.push_output(
-                        crate::tf!("Background: rgb({}, {}, {})", rgb[0], rgb[1], rgb[2]).as_ref(),
-                    );
-                } else {
-                    self.command_line.push_info(
-                        crate::t!("Usage: BACKGROUND <r> <g> <b> (0–255) | THEME|CLASSIC|DEFAULT|DESK|BLACK|DARKGRAY|GRAY|LIGHTGRAY|WHITE").as_ref(),
-                    );
-                }
             }
             // ORTHO toggles the orthogonal cursor constraint — the standard
             // drafting aid, the same state the status-bar pill drives. Camera
@@ -1339,6 +1221,153 @@ fn start_perf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["PERF"],
     start: start_perf,
+});
+
+fn start_saveas_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    return Some(app.save_as_from_command_line(i, cmd["SAVEAS ".len()..].trim()));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SAVEAS ",
+    start: start_saveas_args,
+});
+
+/// UNDO <n> — step back n operations at once; bare UNDO / U is one step.
+fn start_undo_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let arg = cmd["UNDO ".len()..].trim();
+    match arg.parse::<usize>() {
+        Ok(0) => return Some(Task::none()),
+        Ok(n) => return Some(Task::done(Message::History(HistoryMsg::UndoMany(n)))),
+        Err(_) => {
+            app.command_line
+                .push_error(crate::t!("Usage: UNDO [number of steps]").as_ref());
+            return Some(Task::none());
+        }
+    }
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "UNDO ",
+    start: start_undo_args,
+});
+
+fn start_multiple_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let name = cmd["MULTIPLE ".len()..].trim().to_string();
+    if name.is_empty() || name.eq_ignore_ascii_case("MULTIPLE") {
+        return Some(Task::none());
+    }
+    app.tabs[i].multiple_cmd = Some(name.clone());
+    return Some(app.dispatch_command(&name));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "MULTIPLE ",
+    start: start_multiple_args,
+});
+
+fn start_background_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let args = cmd.split_whitespace().skip(1).collect::<Vec<_>>();
+    let is_paper = app.tabs[i].scene.session.current_layout != "Model";
+    let first_arg = args.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    if first_arg == "THEME" || first_arg == "AUTO" {
+        app.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
+        app.sync_model_space_theme(true);
+        app.persist_settings_if_changed();
+        app.command_line.push_output(
+            crate::t!("Model space background set to Match Theme.").as_ref(),
+        );
+    } else if first_arg == "CLASSIC" {
+        app.theme.model_space.mode = crate::app::config::ModelSpaceMode::ClassicDark;
+        app.sync_model_space_theme(true);
+        app.persist_settings_if_changed();
+        app.command_line.push_output(
+            crate::t!("Model space background set to Classic CAD Dark.").as_ref(),
+        );
+    } else if first_arg == "DEFAULT" || first_arg == "RESET" {
+        if is_paper {
+            app.theme.model_space.custom_paper_bg = None;
+            app.theme.paper_bg_input.clear();
+        } else {
+            app.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
+            app.theme.model_space.custom_bg = None;
+            app.theme.model_bg_input.clear();
+        }
+        app.sync_model_space_theme(true);
+        app.persist_settings_if_changed();
+        app.command_line
+            .push_output(crate::t!("Background reset to default.").as_ref());
+    } else if first_arg == "DESK" {
+        let sub_args = &args[1..];
+        let sub_first = sub_args
+            .first()
+            .map(|s| s.to_uppercase())
+            .unwrap_or_default();
+        if sub_first == "DEFAULT" || sub_first == "RESET" {
+            app.theme.model_space.custom_desk_bg = None;
+            app.sync_model_space_theme(false);
+            app.persist_settings_if_changed();
+            app.command_line.push_output(
+                crate::t!("Paper desk surround background reset to default.").as_ref(),
+            );
+        } else if let Some(rgba) = parse_background_color(sub_args) {
+            let [r, g, b, _] = rgba;
+            let rgb = [
+                (r * 255.0).round() as u8,
+                (g * 255.0).round() as u8,
+                (b * 255.0).round() as u8,
+            ];
+            app.theme.model_space.custom_desk_bg = Some(rgb);
+            app.sync_model_space_theme(false);
+            app.persist_settings_if_changed();
+            app.command_line.push_output(
+                crate::tf!(
+                    "Desk surround background: rgb({}, {}, {})",
+                    rgb[0],
+                    rgb[1],
+                    rgb[2]
+                )
+                .as_ref(),
+            );
+        } else {
+            app.command_line.push_info(
+                crate::t!("Usage: BACKGROUND DESK <r> <g> <b> | DEFAULT").as_ref(),
+            );
+        }
+    } else if let Some(rgba) = parse_background_color(&args) {
+        let [r, g, b, _] = rgba;
+        let rgb = [
+            (r * 255.0).round() as u8,
+            (g * 255.0).round() as u8,
+            (b * 255.0).round() as u8,
+        ];
+        if is_paper {
+            app.theme.model_space.custom_paper_bg = Some(rgb);
+            app.theme.paper_bg_input = crate::app::config::rgb_to_hex(rgb);
+        } else {
+            app.theme.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
+            app.theme.model_space.custom_bg = Some(rgb);
+            app.theme.model_bg_input = crate::app::config::rgb_to_hex(rgb);
+        }
+        app.sync_model_space_theme(true);
+        app.persist_settings_if_changed();
+        app.command_line.push_output(
+            crate::tf!("Background: rgb({}, {}, {})", rgb[0], rgb[1], rgb[2]).as_ref(),
+        );
+    } else {
+        app.command_line.push_info(
+            crate::t!("Usage: BACKGROUND <r> <g> <b> (0–255) | THEME|CLASSIC|DEFAULT|DESK|BLACK|DARKGRAY|GRAY|LIGHTGRAY|WHITE").as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BACKGROUND ",
+    start: start_background_args,
 });
 
 #[cfg(test)]

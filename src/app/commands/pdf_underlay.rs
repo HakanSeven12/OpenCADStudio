@@ -318,15 +318,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
-            c if c.starts_with("_PCSTYLIZEAPPLY ") => {
-                let mut parts = c.split_whitespace().skip(1);
-                let stylization: i16 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1);
-                let handles: Vec<document::Handle> = parts
-                    .filter_map(|h| u64::from_str_radix(h, 16).ok())
-                    .map(document::Handle::new)
-                    .collect();
-                self.stylize_point_clouds(i, &handles, stylization);
-            }
             "_PCCROPINVERT" => self.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
                 for crop in &mut data.croppings {
                     crop.inverted = !crop.inverted;
@@ -580,4 +571,21 @@ fn start_pdfulimport(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["_PDFULIMPORT"],
     start: start_pdfulimport,
+});
+
+fn start_pcstylizeapply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = command_text;
+    let mut parts = c.split_whitespace().skip(1);
+    let stylization: i16 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let handles: Vec<document::Handle> = parts
+        .filter_map(|h| u64::from_str_radix(h, 16).ok())
+        .map(document::Handle::new)
+        .collect();
+    app.stylize_point_clouds(i, &handles, stylization);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_PCSTYLIZEAPPLY ",
+    start: start_pcstylizeapply_args,
 });

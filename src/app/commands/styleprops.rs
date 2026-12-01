@@ -89,9 +89,6 @@ impl OpenCADStudio {
                 return Some(self.finish_dispatch(cmd));
             }
             "CETRANSPARENCY" => return self.dispatch_styleprops("SETVAR CETRANSPARENCY", i),
-            cmd if cmd.starts_with("CETRANSPARENCY ") => {
-                return self.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
-            }
             "FRAMES0" => return self.dispatch_styleprops("SETVAR FRAME 0", i),
             "FRAMES1" => return self.dispatch_styleprops("SETVAR FRAME 1", i),
             "FRAMES2" => return self.dispatch_styleprops("SETVAR FRAME 2", i),
@@ -527,182 +524,13 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("CHPROP ") => {
-                // Usage: CHPROP <property> <value>
-                // Applies to currently selected entities.
-                // Properties: LAYER, COLOR, LINETYPE, LTSCALE
-                let parts: Vec<&str> = cmd.split_whitespace().collect();
-                let prop = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
-                let value = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
 
-                if prop.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!(
-                            "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE)"
-                        )
-                        .as_ref(),
-                    );
-                } else {
-                    let handles: Vec<_> = self.tabs[i]
-                        .scene
-                        .selected_entities()
-                        .into_iter()
-                        .map(|(h, _)| h)
-                        .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                        .collect();
-                    if handles.is_empty() {
-                        self.command_line
-                            .push_error(crate::t!("CHPROP: no entities selected.").as_ref());
-                    } else {
-                        // Validate value early to give clear errors
-                        let color_val: Option<document::types::Color> =
-                            if prop == "COLOR" { command_color(&value) } else { None };
-                        let ltscale_val: Option<f64> = if prop == "LTSCALE" {
-                            value.parse().ok()
-                        } else {
-                            None
-                        };
-                        let transparency_val: Option<document::types::Transparency> =
-                            if prop == "TRANSPARENCY" {
-                                value
-                                    .parse::<f64>()
-                                    .ok()
-                                    .map(document::types::Transparency::from_percent)
-                            } else {
-                                None
-                            };
-
-                        if (prop == "COLOR" && color_val.is_none())
-                            || (prop == "LTSCALE" && ltscale_val.is_none())
-                            || (prop == "TRANSPARENCY" && transparency_val.is_none())
-                        {
-                            self.command_line.push_error(
-                                crate::tf!("CHPROP: invalid value '{}' for {}.", value, prop)
-                                    .as_ref(),
-                            );
-                        } else {
-                            let known = matches!(
-                                prop.as_str(),
-                                "LAYER" | "LINETYPE" | "LT" | "LTSCALE" | "COLOR" | "TRANSPARENCY"
-                            );
-                            if !known {
-                                self.command_line.push_error(crate::tf!(
-                                "CHPROP: unknown property '{}'. Use: LAYER COLOR LINETYPE LTSCALE TRANSPARENCY", prop
-                            ).as_ref());
-                            } else {
-                                let mut changed = 0usize;
-                                self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
-                                    if let Some(entity) =
-                                        app.tabs[i].scene.session.document.get_entity_mut(handle)
-                                    {
-                                        let common = entity.common_mut();
-                                        match prop.as_str() {
-                                            "LAYER" => {
-                                                common.layer = value.clone();
-                                                changed += 1;
-                                            }
-                                            "LINETYPE" | "LT" => {
-                                                common.linetype = value.clone();
-                                                changed += 1;
-                                            }
-                                            "LTSCALE" => {
-                                                common.linetype_scale = ltscale_val.unwrap();
-                                                changed += 1;
-                                            }
-                                            "COLOR" => {
-                                                common.color = color_val.unwrap();
-                                                common.color_name = None;
-                                                common.color_book_handle = None;
-                                                changed += 1;
-                                            }
-                                            "TRANSPARENCY" => {
-                                                common.transparency = transparency_val.unwrap();
-                                                changed += 1;
-                                            }
-                                            _ => unreachable!(),
-                                        }
-                                    }
-                                });
-                                // Colour / linetype / ltscale / transparency /
-                                // layer are baked into the cached wire geometry —
-                                // re-tessellate the changed entities so they
-                                // repaint immediately (issue #231 class).
-                                self.command_line.push_output(
-                                    crate::tf!("CHPROP: {} entity/entities updated.", changed)
-                                        .as_ref(),
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── SETBYLAYER — clear color/linetype/lineweight overrides ────
-            // Resets the selected entities' direct property overrides back to
-            // ByLayer so they follow their layer again.
-            value if value.starts_with("SETBYLAYERMODE ") => {
-                if let Ok(mode) = value
-                    .trim_start_matches("SETBYLAYERMODE ")
-                    .trim()
-                    .parse::<u8>()
-                {
-                    crate::modules::draw::modify::setbylayer::set_mode(mode);
-                } else {
-                    self.command_line
-                        .push_rejection("SETBYLAYERMODE requires an integer from 0 to 255.");
-                }
-            }
             "SETBYLAYER" => {
                 let command = crate::modules::draw::modify::setbylayer::SetByLayerCommand::new(
                     self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
                 );
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            cmd if cmd.starts_with("-SETBYLAYER ") => {
-                // One-line script form: `-SETBYLAYER [COLOR] [LTYPE]`...
-                // `-SETBYLAYER BYBLOCK BLOCKS` sets every property with ByBlock
-                // and nested blocks honoured. No selection → an error, not a
-                // silent no-op.
-                let tokens = cmd["-SETBYLAYER ".len()..]
-                    .split_whitespace()
-                    .collect::<Vec<_>>();
-                let mut mask = 0;
-                let mut byblock = false;
-                let mut blocks = false;
-                for key in &tokens {
-                    match key.to_ascii_uppercase().as_str() {
-                        "COLOR" | "C" | "COLOUR" => mask |= 1,
-                        "LTYPE" | "LT" | "LINETYPE" => mask |= 2,
-                        "LINEWEIGHT" | "LW" => mask |= 4,
-                        "TRANSPARENCY" | "T" => mask |= 128,
-                        "MATERIAL" | "M" => mask |= 8,
-                        "PLOTSTYLE" | "PS" => mask |= 16,
-                        "BYBLOCK" | "CB" | "ALL" => byblock = true,
-                        "BLOCKS" | "INCL" => blocks = true,
-                        "" => {}
-                        _ => {
-                            self.command_line.push_error(
-                                crate::tf!("SETBYLAYER: unknown property \"{key}\".").as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                    }
-                }
-                if mask == 0 {
-                    // No property named: fall back to the current mask, the
-                    // same default the interactive `Settings` round offers.
-                    mask = crate::modules::draw::modify::setbylayer::mode();
-                }
-                self.apply_bylayer(i, mask, byblock, blocks);
-            }
-            cmd if cmd.starts_with("SETBYLAYER_APPLY ") => {
-                let flags: Vec<_> = cmd.split_whitespace().skip(1).collect();
-                if flags.len() != 2 || flags.iter().any(|flag| !matches!(*flag, "0" | "1")) {
-                    return Some(Task::none());
-                }
-                let mask = crate::modules::draw::modify::setbylayer::mode();
-                self.apply_bylayer(i, mask, flags[0] == "1", flags[1] == "1");
             }
 
             value if value.starts_with("OVERKILL_APPLY ") => {
@@ -1078,115 +906,12 @@ impl OpenCADStudio {
                     },
                 ));
             }
-            cmd if cmd.starts_with("COMPARE ") => {
-                let path = std::path::PathBuf::from(cmd.trim_start_matches("COMPARE").trim());
-                match crate::io::load_file(&path) {
-                    Ok(other) => {
-                        let theme = &self.theme.model_space;
-                        let settings = crate::scene::compare::CompareSettings {
-                            colors: [
-                                theme.compare_added,
-                                theme.compare_removed,
-                                theme.compare_modified,
-                            ],
-                            tolerance: theme.compare_tolerance,
-                        };
-                        let comparison =
-                            crate::scene::compare::compare(&self.tabs[i].scene, other, settings);
-                        let current = self.tabs[i].current_path.clone();
-                        let name = |p: Option<&std::path::Path>| {
-                            p.map(|p| p.display().to_string())
-                                .unwrap_or_else(|| "drawing".into())
-                        };
-                        let names = (name(current.as_deref()), name(Some(&path)));
-                        let stem = current
-                            .as_deref()
-                            .and_then(|p| p.file_stem())
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "drawing".into());
-                        let report = current
-                            .as_deref()
-                            .and_then(|p| p.parent())
-                            .map(std::path::Path::to_path_buf)
-                            .unwrap_or_else(std::env::temp_dir)
-                            .join(format!("{stem}-compare.csv"));
-                        // The overlay shows at once, before the cursor moves.
-                        self.tabs[i]
-                            .scene
-                            .set_preview_wires(comparison.overlay.clone());
-                        let command = crate::modules::manage::compare::CompareCommand::new(
-                            comparison, names, report,
-                        );
-                        self.command_line.push_info(&command.prompt());
-                        self.tabs[i].active_cmd = Some(Box::new(command));
-                    }
-                    Err(error) => self
-                        .command_line
-                        .push_error(crate::tf!("COMPARE: {error}").as_ref()),
-                }
-            }
-            // AUDIT runs the codec's audit; `AUDIT Yes` also applies its
-            // repair, undoable as one step.
-            cmd if cmd.starts_with("AUDIT ") => {
-                // Report as other CAD auditors do: "N objects audited" and
-                // "Total errors found X fixed Y".
-                let fix = cmd[6..].trim().to_uppercase().starts_with('Y');
-                let report = self.tabs[i].scene.session.document.audit();
-                // ponytail: first 50 issues only; the totals below cover the rest.
-                for issue in report.issues.iter().take(50) {
-                    self.command_line
-                        .push_info(&format!("  {:?}: {}", issue.code, issue.message));
-                }
-                let mut fixed = 0;
-                if fix && !report.is_clean() {
-                    self.push_undo_snapshot(i, "AUDIT");
-                    let repair = self.tabs[i].scene.session.document.repair();
-                    fixed = report
-                        .error_count()
-                        .saturating_sub(repair.after.error_count());
-                    if !repair.actions.is_empty() {
-                        self.tabs[i].dirty = true;
-                        self.tabs[i].scene.rebuild_derived_caches();
-                        self.refresh_layer_panel();
-                    }
-                }
-                self.command_line.push_output(
-                    crate::tf!("{} objects audited", report.scanned_records).as_ref(),
-                );
-                let total = crate::tf!(
-                    "Total errors found {} fixed {}",
-                    report.error_count(),
-                    fixed
-                );
-                if report.error_count() == 0 {
-                    self.command_line.push_output(total.as_ref());
-                } else {
-                    self.command_line.push_error(total.as_ref());
-                }
-            }
 
             // ── RENAME table entries ──────────────────────────────────────
             // Bare RENAME prompts step by step (type → old → new); the argument
             // form below both handles a fully-typed line and is the target the
             // stepped front-end dispatches to.
             "RENAME" => self.open_rename_dialog(),
-            cmd if cmd.starts_with("RENAME ") => {
-                // Usage: RENAME <type> <old_name> <new_name>
-                // Types: LAYER BLOCK STYLE DIMSTYLE LINETYPE UCS VIEW
-                // Quoted names may hold spaces; RenameCommand quotes them too.
-                let parts = dash::split_quoted(cmd);
-                let type_str = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
-                let old_name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                let new_name = parts.get(3).map(|s| s.trim()).unwrap_or("").to_string();
-
-                if type_str.is_empty() || old_name.is_empty() || new_name.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!("Usage: RENAME <type> <old> <new>  (types: LAYER BLOCK STYLE DIMSTYLE LINETYPE UCS VIEW)").as_ref()
-                    );
-                } else {
-                    self.rename_named_object(i, &type_str, &old_name, &new_name);
-                }
-            }
 
             // ── System variable getters/setters ──────────────────────────────────
             // CLAYER [name]    — get or set current layer
@@ -1198,23 +923,6 @@ impl OpenCADStudio {
                 let c = ValuePromptCommand::new("CLAYER", "CLAYER  new current layer name:");
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("CLAYER ") => {
-                let name_arg = cmd.trim_start_matches("CLAYER").trim();
-                if name_arg.is_empty() {
-                    let cur = &self.tabs[i].scene.session.document.header.current_layer_name;
-                    self.command_line
-                        .push_output(crate::tf!("CLAYER = \"{cur}\"").as_ref());
-                } else {
-                    if self.set_current_layer_name(i, name_arg).is_ok() {
-                        self.command_line
-                            .push_output(crate::tf!("CLAYER set to \"{name_arg}\"").as_ref());
-                    } else {
-                        self.command_line.push_error(
-                            crate::tf!("CLAYER: layer '{}' not found.", name_arg).as_ref(),
-                        );
-                    }
-                }
             }
             cmd if cmd.starts_with("CDIMSTY ") || cmd.starts_with("DIMCURRENT ") => {
                 let name_arg = cmd.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
@@ -1262,30 +970,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("LTSCALE ") => {
-                let val_str = cmd.trim_start_matches("LTSCALE").trim();
-                if val_str.is_empty() {
-                    let v = self.tabs[i].scene.session.document.header.linetype_scale;
-                    self.command_line
-                        .push_output(crate::tf!("LTSCALE = {v:.4}").as_ref());
-                } else if let Ok(v) = val_str.parse::<f64>() {
-                    if v > 0.0 {
-                        self.push_undo_snapshot(i, "LTSCALE");
-                        self.tabs[i].scene.session.document.header.linetype_scale = v;
-                        // LTSCALE affects the cached linetype geometry of the whole drawing.
-                        self.tabs[i].scene.bump_geometry();
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::tf!("LTSCALE set to {v:.4}").as_ref());
-                    } else {
-                        self.command_line
-                            .push_rejection(crate::t!("LTSCALE: value must be positive.").as_ref());
-                    }
-                } else {
-                    self.command_line
-                        .push_error(crate::t!("Usage: LTSCALE [value]").as_ref());
-                }
-            }
             "PDMODE" => {
                 use crate::command::ValuePromptCommand;
                 let c = ValuePromptCommand::new(
@@ -1294,109 +978,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("PDMODE ") => {
-                let val_str = cmd.trim_start_matches("PDMODE").trim();
-                if val_str.is_empty() {
-                    let v = self.tabs[i].scene.session.document.header.point_display_mode;
-                    self.command_line
-                        .push_output(crate::tf!("PDMODE = {v}").as_ref());
-                } else if let Ok(v) = val_str.parse::<i16>() {
-                    self.push_undo_snapshot(i, "PDMODE");
-                    self.tabs[i].scene.session.document.header.point_display_mode = v;
-                    // Point glyphs are built at tessellation time — rebuild them.
-                    self.tabs[i].scene.invalidate_point_dependencies();
-                    self.tabs[i].dirty = true;
-                    self.command_line
-                        .push_output(crate::tf!("PDMODE set to {v}").as_ref());
-                } else {
-                    self.command_line.push_error(
-                        crate::t!("Usage: PDMODE [value]  (0=dot 1=none 2=+ 3=x 4=tick; +32 circle, +64 square)").as_ref(),
-                    );
-                }
-            }
-            cmd if cmd.starts_with("TEXTEDITMODE ") => {
-                let val_str = cmd.trim_start_matches("TEXTEDITMODE").trim().to_lowercase();
-                if val_str.is_empty() {
-                    let v = if self.prefs.texteditmode { 1 } else { 0 };
-                    self.command_line
-                        .push_output(crate::tf!("TEXTEDITMODE = {v}").as_ref());
-                } else if let Some(v) =
-                    crate::modules::annotate::textedit::parse_texteditmode(&val_str)
-                {
-                    self.prefs.texteditmode = v;
-                    let n = if v { 1 } else { 0 };
-                    self.command_line
-                        .push_output(crate::tf!("TEXTEDITMODE set to {n}").as_ref());
-                } else {
-                    self.command_line.push_rejection(
-                        crate::t!("Requires 0 OR 1 OR MULTIPLE OR SINGLE").as_ref(),
-                    );
-                }
-            }
-            cmd if cmd.starts_with("ISAVEBAK ") => {
-                match cmd.trim_start_matches("ISAVEBAK").trim() {
-                    "" => {
-                        let v = if self.prefs.backup_on_save { 1 } else { 0 };
-                        self.command_line
-                            .push_output(crate::tf!("ISAVEBAK = {v}").as_ref());
-                    }
-                    "0" => {
-                        self.prefs.backup_on_save = false;
-                        self.persist_settings_if_changed();
-                        self.command_line
-                            .push_output(crate::t!("ISAVEBAK set to 0").as_ref());
-                    }
-                    "1" => {
-                        self.prefs.backup_on_save = true;
-                        self.persist_settings_if_changed();
-                        self.command_line
-                            .push_output(crate::t!("ISAVEBAK set to 1").as_ref());
-                    }
-                    _ => self
-                        .command_line
-                        .push_rejection(crate::t!("Requires 0 or 1").as_ref()),
-                }
-            }
-            cmd if cmd.starts_with("FILEASSOC ") => {
-                match cmd.trim_start_matches("FILEASSOC").trim() {
-                    "" => {
-                        let v = if self.prefs.file_assoc_enabled { 1 } else { 0 };
-                        self.command_line
-                            .push_output(crate::tf!("FILEASSOC = {v}").as_ref());
-                    }
-                    "1" => {
-                        self.prefs.file_assoc_enabled = true;
-                        self.persist_settings_if_changed();
-                        match crate::io::file_association::register_as_handler() {
-                            Ok(()) => self.command_line.push_output(
-                                crate::t!(
-                                    "FILEASSOC set to 1 — registered as a .dwg/.dxf/.bak handler"
-                                )
-                                .as_ref(),
-                            ),
-                            Err(e) => self.command_line.push_error(
-                                crate::tf!("FILEASSOC: registration failed: {e}").as_ref(),
-                            ),
-                        }
-                    }
-                    "0" => {
-                        self.prefs.file_assoc_enabled = false;
-                        self.persist_settings_if_changed();
-                        match crate::io::file_association::unregister_handler() {
-                            Ok(()) => self.command_line.push_output(
-                                crate::t!("FILEASSOC set to 0 — unregistered as a file handler")
-                                    .as_ref(),
-                            ),
-                            Err(e) => self.command_line.push_error(
-                                crate::tf!("FILEASSOC: unregister failed: {e}").as_ref(),
-                            ),
-                        }
-                    }
-                    _ => self
-                        .command_line
-                        .push_rejection(crate::t!("Requires 0 or 1").as_ref()),
-                }
             }
             cmd if cmd == "SCRIPTCOMMANDS" || cmd.starts_with("SCRIPTCOMMANDS ") => {
                 // A user setting, deliberately outside the script's reach: it is refused by
@@ -1421,132 +1002,8 @@ impl OpenCADStudio {
                 self.command_line
                     .push_output(crate::tf!("SCRIPTCOMMANDS = {state}").as_ref());
             }
-            cmd if cmd.starts_with("SAVETIME ") => {
-                let arg = cmd.trim_start_matches("SAVETIME").trim();
-                if arg.is_empty() {
-                    self.command_line
-                        .push_output(crate::tf!("SAVETIME = {}", self.prefs.savetime_min).as_ref());
-                    return Some(Task::none());
-                }
-                match arg.parse::<i32>() {
-                    Ok(v) if v >= 0 => {
-                        self.prefs.savetime_min = v;
-                        self.persist_settings_if_changed();
-                        let msg = if v == 0 {
-                            "SAVETIME set to 0 (autosave off)".to_string()
-                        } else {
-                            crate::tf!("SAVETIME set to {v} minute(s)").into_owned()
-                        };
-                        self.command_line.push_output(&msg);
-                    }
-                    _ => self.command_line.push_rejection(
-                        crate::t!("Requires a non-negative number of minutes (0 = off)").as_ref(),
-                    ),
-                }
-            }
-            cmd if cmd.starts_with("PDSIZE ") => {
-                let val_str = cmd.trim_start_matches("PDSIZE").trim();
-                if val_str.is_empty() {
-                    let v = self.tabs[i].scene.session.document.header.point_display_size;
-                    self.command_line
-                        .push_output(crate::tf!("PDSIZE = {v:.4}").as_ref());
-                } else if let Ok(v) = val_str.parse::<f64>() {
-                    self.push_undo_snapshot(i, "PDSIZE");
-                    self.tabs[i].scene.session.document.header.point_display_size = v;
-                    self.tabs[i].scene.invalidate_point_dependencies();
-                    self.tabs[i].dirty = true;
-                    self.command_line
-                        .push_output(crate::tf!("PDSIZE set to {v:.4}").as_ref());
-                } else {
-                    self.command_line.push_error(
-                        crate::t!("Usage: PDSIZE [value]  (>0 absolute size, <0 percent of viewport, 0 default)").as_ref(),
-                    );
-                }
-            }
             cmd if cmd == "DDPTYPE" || cmd == "PTYPE" => {
                 self.begin_point_style_dialog();
-            }
-            cmd if cmd.starts_with("LWDISPLAY ") => {
-                let val_str = cmd.trim_start_matches("LWDISPLAY").trim();
-                let parsed: Result<Option<bool>, ()> = match val_str.to_ascii_uppercase().as_str() {
-                    "" => Ok(None),
-                    "ON" | "1" | "TRUE" => Ok(Some(true)),
-                    "OFF" | "0" | "FALSE" => Ok(Some(false)),
-                    _ => Err(()),
-                };
-                match parsed {
-                    Err(_) => self
-                        .command_line
-                        .push_error(crate::t!("Usage: LWDISPLAY [ON|OFF]").as_ref()),
-                    Ok(Some(v)) => {
-                        self.push_undo_snapshot(i, "LWDISPLAY");
-                        self.tabs[i].scene.session.document.header.lineweight_display = v;
-                        // No retessellate — the wire shader honours the flag via uniforms.
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!("LWDISPLAY {}", if v { "ON" } else { "OFF" }).as_ref(),
-                        );
-                    }
-                    Ok(None) => {
-                        let v = self.tabs[i].scene.session.document.header.lineweight_display;
-                        self.command_line.push_output(
-                            crate::tf!("LWDISPLAY = {}", if v { "ON" } else { "OFF" }).as_ref(),
-                        );
-                    }
-                }
-            }
-            cmd if cmd.starts_with("LWEIGHT ") => {
-                use crate::ui::window::attman_dialog::{lineweight_label, parse_lineweight};
-                let value = cmd.trim_start_matches("LWEIGHT").trim();
-                if value.is_empty() {
-                    let current = document::types::LineWeight::from_value(
-                        self.tabs[i].scene.session.document.header.current_line_weight,
-                    );
-                    self.command_line.push_output(
-                        crate::tf!("LWEIGHT = {}", lineweight_label(current)).as_ref(),
-                    );
-                } else if let Some(lw) = parse_lineweight(value) {
-                    self.tabs[i].scene.session.document.header.current_line_weight = lw.value();
-                    self.tabs[i].dirty = true;
-                    self.ribbon.active_lineweight = lw;
-                    self.refresh_properties();
-                    self.command_line.push_output(
-                        crate::tf!("LWEIGHT = {}", lineweight_label(lw)).as_ref(),
-                    );
-                } else {
-                    self.command_line
-                        .push_error(crate::t!("LWEIGHT: invalid lineweight.").as_ref());
-                }
-            }
-            cmd if cmd.starts_with("CELTSCALE ") => {
-                let val_str = cmd.trim_start_matches("CELTSCALE").trim();
-                if val_str.is_empty() {
-                    let v = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_entity_linetype_scale;
-                    self.command_line
-                        .push_output(crate::tf!("CELTSCALE = {v:.4}").as_ref());
-                } else if let Ok(v) = val_str.parse::<f64>() {
-                    if v > 0.0 {
-                        self.tabs[i]
-                            .scene
-                            .session.document
-                            .header
-                            .current_entity_linetype_scale = v;
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::tf!("CELTSCALE set to {v:.4}").as_ref());
-                    } else {
-                        self.command_line.push_rejection(
-                            crate::t!("CELTSCALE: value must be positive.").as_ref(),
-                        );
-                    }
-                } else {
-                    self.command_line
-                        .push_error(crate::t!("Usage: CELTSCALE [value]").as_ref());
-                }
             }
 
             _ => return None,
@@ -2061,6 +1518,700 @@ fn start_snapang(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["SNAPANG"],
     start: start_snapang,
+});
+
+fn start_cetransparency_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    return app.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CETRANSPARENCY ",
+    start: start_cetransparency_args,
+});
+
+fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    // Usage: CHPROP <property> <value>
+    // Applies to currently selected entities.
+    // Properties: LAYER, COLOR, LINETYPE, LTSCALE
+    let parts: Vec<&str> = cmd.split_whitespace().collect();
+    let prop = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
+    let value = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+
+    if prop.is_empty() {
+        app.command_line.push_info(
+            crate::t!(
+                "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE)"
+            )
+            .as_ref(),
+        );
+    } else {
+        let handles: Vec<_> = app.tabs[i]
+            .scene
+            .selected_entities()
+            .into_iter()
+            .map(|(h, _)| h)
+            .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+            .collect();
+        if handles.is_empty() {
+            app.command_line
+                .push_error(crate::t!("CHPROP: no entities selected.").as_ref());
+        } else {
+            // Validate value early to give clear errors
+            let color_val: Option<document::types::Color> =
+                if prop == "COLOR" { command_color(&value) } else { None };
+            let ltscale_val: Option<f64> = if prop == "LTSCALE" {
+                value.parse().ok()
+            } else {
+                None
+            };
+            let transparency_val: Option<document::types::Transparency> =
+                if prop == "TRANSPARENCY" {
+                    value
+                        .parse::<f64>()
+                        .ok()
+                        .map(document::types::Transparency::from_percent)
+                } else {
+                    None
+                };
+
+            if (prop == "COLOR" && color_val.is_none())
+                || (prop == "LTSCALE" && ltscale_val.is_none())
+                || (prop == "TRANSPARENCY" && transparency_val.is_none())
+            {
+                app.command_line.push_error(
+                    crate::tf!("CHPROP: invalid value '{}' for {}.", value, prop)
+                        .as_ref(),
+                );
+            } else {
+                let known = matches!(
+                    prop.as_str(),
+                    "LAYER" | "LINETYPE" | "LT" | "LTSCALE" | "COLOR" | "TRANSPARENCY"
+                );
+                if !known {
+                    app.command_line.push_error(crate::tf!(
+                    "CHPROP: unknown property '{}'. Use: LAYER COLOR LINETYPE LTSCALE TRANSPARENCY", prop
+                ).as_ref());
+                } else {
+                    let mut changed = 0usize;
+                    app.apply_property_op(i, "CHPROP", &handles, |app_name, handle| {
+                        if let Some(entity) =
+                            app_name.tabs[i].scene.session.document.get_entity_mut(handle)
+                        {
+                            let common = entity.common_mut();
+                            match prop.as_str() {
+                                "LAYER" => {
+                                    common.layer = value.clone();
+                                    changed += 1;
+                                }
+                                "LINETYPE" | "LT" => {
+                                    common.linetype = value.clone();
+                                    changed += 1;
+                                }
+                                "LTSCALE" => {
+                                    common.linetype_scale = ltscale_val.unwrap();
+                                    changed += 1;
+                                }
+                                "COLOR" => {
+                                    common.color = color_val.unwrap();
+                                    common.color_name = None;
+                                    common.color_book_handle = None;
+                                    changed += 1;
+                                }
+                                "TRANSPARENCY" => {
+                                    common.transparency = transparency_val.unwrap();
+                                    changed += 1;
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                    });
+                    // Colour / linetype / ltscale / transparency /
+                    // layer are baked into the cached wire geometry —
+                    // re-tessellate the changed entities so they
+                    // repaint immediately (issue #231 class).
+                    app.command_line.push_output(
+                        crate::tf!("CHPROP: {} entity/entities updated.", changed)
+                            .as_ref(),
+                    );
+                }
+            }
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CHPROP ",
+    start: start_chprop_args,
+});
+
+/// ── SETBYLAYER — clear color/linetype/lineweight overrides ────
+/// Resets the selected entities' direct property overrides back to
+/// ByLayer so they follow their layer again.
+fn start_setbylayermode_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let value = command_text;
+    if let Ok(mode) = value
+        .trim_start_matches("SETBYLAYERMODE ")
+        .trim()
+        .parse::<u8>()
+    {
+        crate::modules::draw::modify::setbylayer::set_mode(mode);
+    } else {
+        app.command_line
+            .push_rejection("SETBYLAYERMODE requires an integer from 0 to 255.");
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SETBYLAYERMODE ",
+    start: start_setbylayermode_args,
+});
+
+fn start_setbylayer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    // One-line script form: `-SETBYLAYER [COLOR] [LTYPE]`...
+    // `-SETBYLAYER BYBLOCK BLOCKS` sets every property with ByBlock
+    // and nested blocks honoured. No selection → an error, not a
+    // silent no-op.
+    let tokens = cmd["-SETBYLAYER ".len()..]
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    let mut mask = 0;
+    let mut byblock = false;
+    let mut blocks = false;
+    for key in &tokens {
+        match key.to_ascii_uppercase().as_str() {
+            "COLOR" | "C" | "COLOUR" => mask |= 1,
+            "LTYPE" | "LT" | "LINETYPE" => mask |= 2,
+            "LINEWEIGHT" | "LW" => mask |= 4,
+            "TRANSPARENCY" | "T" => mask |= 128,
+            "MATERIAL" | "M" => mask |= 8,
+            "PLOTSTYLE" | "PS" => mask |= 16,
+            "BYBLOCK" | "CB" | "ALL" => byblock = true,
+            "BLOCKS" | "INCL" => blocks = true,
+            "" => {}
+            _ => {
+                app.command_line.push_error(
+                    crate::tf!("SETBYLAYER: unknown property \"{key}\".").as_ref(),
+                );
+                return Some(Task::none());
+            }
+        }
+    }
+    if mask == 0 {
+        // No property named: fall back to the current mask, the
+        // same default the interactive `Settings` round offers.
+        mask = crate::modules::draw::modify::setbylayer::mode();
+    }
+    app.apply_bylayer(i, mask, byblock, blocks);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-SETBYLAYER ",
+    start: start_setbylayer_args,
+});
+
+fn start_setbylayer_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let flags: Vec<_> = cmd.split_whitespace().skip(1).collect();
+    if flags.len() != 2 || flags.iter().any(|flag| !matches!(*flag, "0" | "1")) {
+        return Some(Task::none());
+    }
+    let mask = crate::modules::draw::modify::setbylayer::mode();
+    app.apply_bylayer(i, mask, flags[0] == "1", flags[1] == "1");
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SETBYLAYER_APPLY ",
+    start: start_setbylayer_apply_args,
+});
+
+fn start_compare_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = std::path::PathBuf::from(cmd.trim_start_matches("COMPARE").trim());
+    match crate::io::load_file(&path) {
+        Ok(other) => {
+            let theme = &app.theme.model_space;
+            let settings = crate::scene::compare::CompareSettings {
+                colors: [
+                    theme.compare_added,
+                    theme.compare_removed,
+                    theme.compare_modified,
+                ],
+                tolerance: theme.compare_tolerance,
+            };
+            let comparison =
+                crate::scene::compare::compare(&app.tabs[i].scene, other, settings);
+            let current = app.tabs[i].current_path.clone();
+            let name = |p: Option<&std::path::Path>| {
+                p.map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "drawing".into())
+            };
+            let names = (name(current.as_deref()), name(Some(&path)));
+            let stem = current
+                .as_deref()
+                .and_then(|p| p.file_stem())
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "drawing".into());
+            let report = current
+                .as_deref()
+                .and_then(|p| p.parent())
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_else(std::env::temp_dir)
+                .join(format!("{stem}-compare.csv"));
+            // The overlay shows at once, before the cursor moves.
+            app.tabs[i]
+                .scene
+                .set_preview_wires(comparison.overlay.clone());
+            let command = crate::modules::manage::compare::CompareCommand::new(
+                comparison, names, report,
+            );
+            app.command_line.push_info(&command.prompt());
+            app.tabs[i].active_cmd = Some(Box::new(command));
+        }
+        Err(error) => app
+            .command_line
+            .push_error(crate::tf!("COMPARE: {error}").as_ref()),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "COMPARE ",
+    start: start_compare_args,
+});
+
+/// AUDIT runs the codec's audit; `AUDIT Yes` also applies its
+/// repair, undoable as one step.
+fn start_audit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    // Report as other CAD auditors do: "N objects audited" and
+    // "Total errors found X fixed Y".
+    let fix = cmd[6..].trim().to_uppercase().starts_with('Y');
+    let report = app.tabs[i].scene.session.document.audit();
+    // ponytail: first 50 issues only; the totals below cover the rest.
+    for issue in report.issues.iter().take(50) {
+        app.command_line
+            .push_info(&format!("  {:?}: {}", issue.code, issue.message));
+    }
+    let mut fixed = 0;
+    if fix && !report.is_clean() {
+        app.push_undo_snapshot(i, "AUDIT");
+        let repair = app.tabs[i].scene.session.document.repair();
+        fixed = report
+            .error_count()
+            .saturating_sub(repair.after.error_count());
+        if !repair.actions.is_empty() {
+            app.tabs[i].dirty = true;
+            app.tabs[i].scene.rebuild_derived_caches();
+            app.refresh_layer_panel();
+        }
+    }
+    app.command_line.push_output(
+        crate::tf!("{} objects audited", report.scanned_records).as_ref(),
+    );
+    let total = crate::tf!(
+        "Total errors found {} fixed {}",
+        report.error_count(),
+        fixed
+    );
+    if report.error_count() == 0 {
+        app.command_line.push_output(total.as_ref());
+    } else {
+        app.command_line.push_error(total.as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "AUDIT ",
+    start: start_audit_args,
+});
+
+fn start_rename_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    // Usage: RENAME <type> <old_name> <new_name>
+    // Types: LAYER BLOCK STYLE DIMSTYLE LINETYPE UCS VIEW
+    // Quoted names may hold spaces; RenameCommand quotes them too.
+    let parts = dash::split_quoted(cmd);
+    let type_str = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
+    let old_name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+    let new_name = parts.get(3).map(|s| s.trim()).unwrap_or("").to_string();
+
+    if type_str.is_empty() || old_name.is_empty() || new_name.is_empty() {
+        app.command_line.push_info(
+            crate::t!("Usage: RENAME <type> <old> <new>  (types: LAYER BLOCK STYLE DIMSTYLE LINETYPE UCS VIEW)").as_ref()
+        );
+    } else {
+        app.rename_named_object(i, &type_str, &old_name, &new_name);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "RENAME ",
+    start: start_rename_args,
+});
+
+fn start_clayer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let name_arg = cmd.trim_start_matches("CLAYER").trim();
+    if name_arg.is_empty() {
+        let cur = &app.tabs[i].scene.session.document.header.current_layer_name;
+        app.command_line
+            .push_output(crate::tf!("CLAYER = \"{cur}\"").as_ref());
+    } else {
+        if app.set_current_layer_name(i, name_arg).is_ok() {
+            app.command_line
+                .push_output(crate::tf!("CLAYER set to \"{name_arg}\"").as_ref());
+        } else {
+            app.command_line.push_error(
+                crate::tf!("CLAYER: layer '{}' not found.", name_arg).as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CLAYER ",
+    start: start_clayer_args,
+});
+
+fn start_ltscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let val_str = cmd.trim_start_matches("LTSCALE").trim();
+    if val_str.is_empty() {
+        let v = app.tabs[i].scene.session.document.header.linetype_scale;
+        app.command_line
+            .push_output(crate::tf!("LTSCALE = {v:.4}").as_ref());
+    } else if let Ok(v) = val_str.parse::<f64>() {
+        if v > 0.0 {
+            app.push_undo_snapshot(i, "LTSCALE");
+            app.tabs[i].scene.session.document.header.linetype_scale = v;
+            // LTSCALE affects the cached linetype geometry of the whole drawing.
+            app.tabs[i].scene.bump_geometry();
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::tf!("LTSCALE set to {v:.4}").as_ref());
+        } else {
+            app.command_line
+                .push_rejection(crate::t!("LTSCALE: value must be positive.").as_ref());
+        }
+    } else {
+        app.command_line
+            .push_error(crate::t!("Usage: LTSCALE [value]").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LTSCALE ",
+    start: start_ltscale_args,
+});
+
+fn start_pdmode_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let val_str = cmd.trim_start_matches("PDMODE").trim();
+    if val_str.is_empty() {
+        let v = app.tabs[i].scene.session.document.header.point_display_mode;
+        app.command_line
+            .push_output(crate::tf!("PDMODE = {v}").as_ref());
+    } else if let Ok(v) = val_str.parse::<i16>() {
+        app.push_undo_snapshot(i, "PDMODE");
+        app.tabs[i].scene.session.document.header.point_display_mode = v;
+        // Point glyphs are built at tessellation time — rebuild them.
+        app.tabs[i].scene.invalidate_point_dependencies();
+        app.tabs[i].dirty = true;
+        app.command_line
+            .push_output(crate::tf!("PDMODE set to {v}").as_ref());
+    } else {
+        app.command_line.push_error(
+            crate::t!("Usage: PDMODE [value]  (0=dot 1=none 2=+ 3=x 4=tick; +32 circle, +64 square)").as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PDMODE ",
+    start: start_pdmode_args,
+});
+
+fn start_texteditmode_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let val_str = cmd.trim_start_matches("TEXTEDITMODE").trim().to_lowercase();
+    if val_str.is_empty() {
+        let v = if app.prefs.texteditmode { 1 } else { 0 };
+        app.command_line
+            .push_output(crate::tf!("TEXTEDITMODE = {v}").as_ref());
+    } else if let Some(v) =
+        crate::modules::annotate::textedit::parse_texteditmode(&val_str)
+    {
+        app.prefs.texteditmode = v;
+        let n = if v { 1 } else { 0 };
+        app.command_line
+            .push_output(crate::tf!("TEXTEDITMODE set to {n}").as_ref());
+    } else {
+        app.command_line.push_rejection(
+            crate::t!("Requires 0 OR 1 OR MULTIPLE OR SINGLE").as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTEDITMODE ",
+    start: start_texteditmode_args,
+});
+
+fn start_isavebak_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    match cmd.trim_start_matches("ISAVEBAK").trim() {
+        "" => {
+            let v = if app.prefs.backup_on_save { 1 } else { 0 };
+            app.command_line
+                .push_output(crate::tf!("ISAVEBAK = {v}").as_ref());
+        }
+        "0" => {
+            app.prefs.backup_on_save = false;
+            app.persist_settings_if_changed();
+            app.command_line
+                .push_output(crate::t!("ISAVEBAK set to 0").as_ref());
+        }
+        "1" => {
+            app.prefs.backup_on_save = true;
+            app.persist_settings_if_changed();
+            app.command_line
+                .push_output(crate::t!("ISAVEBAK set to 1").as_ref());
+        }
+        _ => app
+            .command_line
+            .push_rejection(crate::t!("Requires 0 or 1").as_ref()),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ISAVEBAK ",
+    start: start_isavebak_args,
+});
+
+fn start_fileassoc_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    match cmd.trim_start_matches("FILEASSOC").trim() {
+        "" => {
+            let v = if app.prefs.file_assoc_enabled { 1 } else { 0 };
+            app.command_line
+                .push_output(crate::tf!("FILEASSOC = {v}").as_ref());
+        }
+        "1" => {
+            app.prefs.file_assoc_enabled = true;
+            app.persist_settings_if_changed();
+            match crate::io::file_association::register_as_handler() {
+                Ok(()) => app.command_line.push_output(
+                    crate::t!(
+                        "FILEASSOC set to 1 — registered as a .dwg/.dxf/.bak handler"
+                    )
+                    .as_ref(),
+                ),
+                Err(e) => app.command_line.push_error(
+                    crate::tf!("FILEASSOC: registration failed: {e}").as_ref(),
+                ),
+            }
+        }
+        "0" => {
+            app.prefs.file_assoc_enabled = false;
+            app.persist_settings_if_changed();
+            match crate::io::file_association::unregister_handler() {
+                Ok(()) => app.command_line.push_output(
+                    crate::t!("FILEASSOC set to 0 — unregistered as a file handler")
+                        .as_ref(),
+                ),
+                Err(e) => app.command_line.push_error(
+                    crate::tf!("FILEASSOC: unregister failed: {e}").as_ref(),
+                ),
+            }
+        }
+        _ => app
+            .command_line
+            .push_rejection(crate::t!("Requires 0 or 1").as_ref()),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "FILEASSOC ",
+    start: start_fileassoc_args,
+});
+
+fn start_savetime_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let arg = cmd.trim_start_matches("SAVETIME").trim();
+    if arg.is_empty() {
+        app.command_line
+            .push_output(crate::tf!("SAVETIME = {}", app.prefs.savetime_min).as_ref());
+        return Some(Task::none());
+    }
+    match arg.parse::<i32>() {
+        Ok(v) if v >= 0 => {
+            app.prefs.savetime_min = v;
+            app.persist_settings_if_changed();
+            let msg = if v == 0 {
+                "SAVETIME set to 0 (autosave off)".to_string()
+            } else {
+                crate::tf!("SAVETIME set to {v} minute(s)").into_owned()
+            };
+            app.command_line.push_output(&msg);
+        }
+        _ => app.command_line.push_rejection(
+            crate::t!("Requires a non-negative number of minutes (0 = off)").as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SAVETIME ",
+    start: start_savetime_args,
+});
+
+fn start_pdsize_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let val_str = cmd.trim_start_matches("PDSIZE").trim();
+    if val_str.is_empty() {
+        let v = app.tabs[i].scene.session.document.header.point_display_size;
+        app.command_line
+            .push_output(crate::tf!("PDSIZE = {v:.4}").as_ref());
+    } else if let Ok(v) = val_str.parse::<f64>() {
+        app.push_undo_snapshot(i, "PDSIZE");
+        app.tabs[i].scene.session.document.header.point_display_size = v;
+        app.tabs[i].scene.invalidate_point_dependencies();
+        app.tabs[i].dirty = true;
+        app.command_line
+            .push_output(crate::tf!("PDSIZE set to {v:.4}").as_ref());
+    } else {
+        app.command_line.push_error(
+            crate::t!("Usage: PDSIZE [value]  (>0 absolute size, <0 percent of viewport, 0 default)").as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PDSIZE ",
+    start: start_pdsize_args,
+});
+
+fn start_lwdisplay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let val_str = cmd.trim_start_matches("LWDISPLAY").trim();
+    let parsed: Result<Option<bool>, ()> = match val_str.to_ascii_uppercase().as_str() {
+        "" => Ok(None),
+        "ON" | "1" | "TRUE" => Ok(Some(true)),
+        "OFF" | "0" | "FALSE" => Ok(Some(false)),
+        _ => Err(()),
+    };
+    match parsed {
+        Err(_) => app
+            .command_line
+            .push_error(crate::t!("Usage: LWDISPLAY [ON|OFF]").as_ref()),
+        Ok(Some(v)) => {
+            app.push_undo_snapshot(i, "LWDISPLAY");
+            app.tabs[i].scene.session.document.header.lineweight_display = v;
+            // No retessellate — the wire shader honours the flag via uniforms.
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!("LWDISPLAY {}", if v { "ON" } else { "OFF" }).as_ref(),
+            );
+        }
+        Ok(None) => {
+            let v = app.tabs[i].scene.session.document.header.lineweight_display;
+            app.command_line.push_output(
+                crate::tf!("LWDISPLAY = {}", if v { "ON" } else { "OFF" }).as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LWDISPLAY ",
+    start: start_lwdisplay_args,
+});
+
+fn start_lweight_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::ui::window::attman_dialog::{lineweight_label, parse_lineweight};
+    let value = cmd.trim_start_matches("LWEIGHT").trim();
+    if value.is_empty() {
+        let current = document::types::LineWeight::from_value(
+            app.tabs[i].scene.session.document.header.current_line_weight,
+        );
+        app.command_line.push_output(
+            crate::tf!("LWEIGHT = {}", lineweight_label(current)).as_ref(),
+        );
+    } else if let Some(lw) = parse_lineweight(value) {
+        app.tabs[i].scene.session.document.header.current_line_weight = lw.value();
+        app.tabs[i].dirty = true;
+        app.ribbon.active_lineweight = lw;
+        app.refresh_properties();
+        app.command_line.push_output(
+            crate::tf!("LWEIGHT = {}", lineweight_label(lw)).as_ref(),
+        );
+    } else {
+        app.command_line
+            .push_error(crate::t!("LWEIGHT: invalid lineweight.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LWEIGHT ",
+    start: start_lweight_args,
+});
+
+fn start_celtscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let val_str = cmd.trim_start_matches("CELTSCALE").trim();
+    if val_str.is_empty() {
+        let v = app.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_entity_linetype_scale;
+        app.command_line
+            .push_output(crate::tf!("CELTSCALE = {v:.4}").as_ref());
+    } else if let Ok(v) = val_str.parse::<f64>() {
+        if v > 0.0 {
+            app.tabs[i]
+                .scene
+                .session.document
+                .header
+                .current_entity_linetype_scale = v;
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::tf!("CELTSCALE set to {v:.4}").as_ref());
+        } else {
+            app.command_line.push_rejection(
+                crate::t!("CELTSCALE: value must be positive.").as_ref(),
+            );
+        }
+    } else {
+        app.command_line
+            .push_error(crate::t!("Usage: CELTSCALE [value]").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CELTSCALE ",
+    start: start_celtscale_args,
 });
 
 #[cfg(test)]

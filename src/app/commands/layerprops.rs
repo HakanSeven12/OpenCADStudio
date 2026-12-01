@@ -757,54 +757,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("PLAN ") => {
-                let parts: Vec<&str> = cmd.splitn(3, ' ').collect();
-                let sub = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "CURRENT" | "C" => {
-                        let r = self.tabs[i].scene.viewcube_ucs_mat();
-                        self.plan_snap(i, r);
-                        self.command_line
-                            .push_output(crate::t!("PLAN: current UCS plan view.").as_ref());
-                    }
-                    "WORLD" | "W" => {
-                        self.plan_snap(i, glam::Mat4::IDENTITY);
-                        self.command_line
-                            .push_output(crate::t!("PLAN: world plan view.").as_ref());
-                    }
-                    "UCS" | "U" => {
-                        let name = parts.get(2).map(|s| s.trim()).unwrap_or("");
-                        if name.is_empty() {
-                            self.command_line
-                                .push_info(crate::t!("Usage: PLAN UCS <name>").as_ref());
-                        } else {
-                            let ucs = self.tabs[i]
-                                .scene
-                                .session.document
-                                .ucss
-                                .iter()
-                                .find(|u| u.name.eq_ignore_ascii_case(name))
-                                .cloned();
-                            match ucs {
-                                Some(u) => {
-                                    let r =
-                                        crate::app::helpers::UcsXform::from_ucs(&u).rotation_mat();
-                                    self.plan_snap(i, r);
-                                    self.command_line.push_output(
-                                        crate::tf!("PLAN: plan view of UCS '{}'.", u.name).as_ref(),
-                                    );
-                                }
-                                None => self
-                                    .command_line
-                                    .push_error(crate::tf!("UCS '{name}' not found.").as_ref()),
-                            }
-                        }
-                    }
-                    _ => self.command_line.push_info(
-                        crate::t!("Usage: PLAN [CURRENT / UCS <name> / WORLD]").as_ref(),
-                    ),
-                }
-            }
 
             cmd if cmd.starts_with("-VIEW >") => {
                 return Some(self.run_dash_view(&cmd["-VIEW >".len()..], i));
@@ -826,145 +778,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("VIEW ") => {
-                let parts: Vec<&str> = cmd.splitn(3, ' ').collect();
-                let sub = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "LIST" | "?" => {
-                        let views: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .views
-                            .iter()
-                            .map(|v| v.name.clone())
-                            .collect();
-                        if views.is_empty() {
-                            self.command_line
-                                .push_output(crate::t!("No named views saved.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("Named views: {}", views.join(", ")).as_ref(),
-                            );
-                        }
-                    }
-                    "SAVE" | "S" => {
-                        let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: VIEW SAVE <name>").as_ref());
-                        } else {
-                            let new_view = self.tabs[i].scene.current_as_named_view(&name);
-                            self.tabs[i].scene.session.document.views.add_or_replace(new_view);
-                            self.command_line
-                                .push_output(crate::tf!("View '{}' saved.", name).as_ref());
-                        }
-                    }
-                    "WINDOW" | "W" => {
-                        // A plan view of the window between two corners.
-                        let args: Vec<&str> = parts
-                            .get(2)
-                            .map(|s| s.split_whitespace().collect())
-                            .unwrap_or_default();
-                        let corner = |s: &str| {
-                            let mut c = s.split(',');
-                            Some((
-                                c.next()?.trim().parse::<f64>().ok()?,
-                                c.next()?.trim().parse::<f64>().ok()?,
-                            ))
-                        };
-                        match (
-                            args.first(),
-                            args.get(1).and_then(|s| corner(s)),
-                            args.get(2).and_then(|s| corner(s)),
-                        ) {
-                            (Some(name), Some(a), Some(b)) if a.0 != b.0 && a.1 != b.1 => {
-                                use document::types::Vector3;
-                                let mut view = self.tabs[i].scene.current_as_named_view(name);
-                                view.target = Vector3 {
-                                    x: (a.0 + b.0) / 2.0,
-                                    y: (a.1 + b.1) / 2.0,
-                                    z: 0.0,
-                                };
-                                view.direction = Vector3 {
-                                    x: 0.0,
-                                    y: 0.0,
-                                    z: 1.0,
-                                };
-                                view.width = (b.0 - a.0).abs();
-                                view.height = (b.1 - a.1).abs();
-                                self.tabs[i].scene.session.document.views.add_or_replace(view);
-                                self.command_line
-                                    .push_output(crate::tf!("View '{}' saved.", name).as_ref());
-                            }
-                            _ => self.command_line.push_error(
-                                crate::t!("Usage: VIEW WINDOW <name> <x1,y1> <x2,y2>").as_ref(),
-                            ),
-                        }
-                    }
-                    "DELETE" | "DEL" | "D" => {
-                        let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: VIEW DELETE <name>").as_ref());
-                        } else {
-                            if let Some(view) = self.tabs[i].scene.session.document.views.remove(&name) {
-                                crate::scene::erase_background(
-                                    &mut self.tabs[i].scene.session.document,
-                                    view.background_handle,
-                                );
-                                self.command_line
-                                    .push_output(crate::tf!("View '{}' deleted.", name).as_ref());
-                            } else {
-                                self.command_line
-                                    .push_error(crate::tf!("View '{}' not found.", name).as_ref());
-                            }
-                        }
-                    }
-                    "RESTORE" | "R" => {
-                        let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: VIEW RESTORE <name>").as_ref());
-                        } else {
-                            let found = self.tabs[i].scene.session.document.views.get(&name).cloned();
-                            if let Some(v) = found {
-                                self.tabs[i].scene.restore_named_view(&v);
-                                self.apply_view_render_mode(i, &v);
-                                self.command_line.push_output(
-                                    crate::tf!("View '{}' restored.", v.name).as_ref(),
-                                );
-                            } else {
-                                self.command_line
-                                    .push_error(crate::tf!("View '{}' not found.", name).as_ref());
-                            }
-                        }
-                    }
-                    // Standard orientation presets: the world views -VIEW sets,
-                    // with the orthographic UCS while UCSORTHO is on. These
-                    // names take precedence over a same-named saved view.
-                    "TOP" | "FRONT" | "BACK" | "LEFT" | "RIGHT" | "BOTTOM" | "SWISO" | "SEISO"
-                    | "NEISO" | "NWISO" => {
-                        return Some(self.apply_view_preset(&sub));
-                    }
-                    // ISO alone is the south-west one.
-                    "ISO" | "ISOMETRIC" => return Some(self.apply_view_preset("SWISO")),
-                    // VIEW <name> shortcut for restore
-                    _ => {
-                        let name = sub.clone();
-                        let found = self.tabs[i].scene.session.document.views.get(&name).cloned();
-                        if let Some(v) = found {
-                            self.tabs[i].scene.restore_named_view(&v);
-                            self.apply_view_render_mode(i, &v);
-                            self.command_line
-                                .push_output(crate::tf!("View '{}' restored.", v.name).as_ref());
-                        } else {
-                            self.command_line.push_error(
-                                crate::t!("Usage: VIEW LIST | VIEW SAVE <name> | VIEW RESTORE <name> | VIEW DELETE <name>").as_ref()
-                            );
-                        }
-                    }
-                }
             }
 
             // ── DimStyle management ───────────────────────────────────────
@@ -2439,6 +2252,209 @@ fn start_mleaderstyle_text(app: &mut OpenCADStudio, _command_text: &str, _i: usi
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["_MLEADERSTYLE_TEXT"],
     start: start_mleaderstyle_text,
+});
+
+fn start_plan_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let parts: Vec<&str> = cmd.splitn(3, ' ').collect();
+    let sub = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "CURRENT" | "C" => {
+            let r = app.tabs[i].scene.viewcube_ucs_mat();
+            app.plan_snap(i, r);
+            app.command_line
+                .push_output(crate::t!("PLAN: current UCS plan view.").as_ref());
+        }
+        "WORLD" | "W" => {
+            app.plan_snap(i, glam::Mat4::IDENTITY);
+            app.command_line
+                .push_output(crate::t!("PLAN: world plan view.").as_ref());
+        }
+        "UCS" | "U" => {
+            let name = parts.get(2).map(|s| s.trim()).unwrap_or("");
+            if name.is_empty() {
+                app.command_line
+                    .push_info(crate::t!("Usage: PLAN UCS <name>").as_ref());
+            } else {
+                let ucs = app.tabs[i]
+                    .scene
+                    .session.document
+                    .ucss
+                    .iter()
+                    .find(|u| u.name.eq_ignore_ascii_case(name))
+                    .cloned();
+                match ucs {
+                    Some(u) => {
+                        let r =
+                            crate::app::helpers::UcsXform::from_ucs(&u).rotation_mat();
+                        app.plan_snap(i, r);
+                        app.command_line.push_output(
+                            crate::tf!("PLAN: plan view of UCS '{}'.", u.name).as_ref(),
+                        );
+                    }
+                    None => app
+                        .command_line
+                        .push_error(crate::tf!("UCS '{name}' not found.").as_ref()),
+                }
+            }
+        }
+        _ => app.command_line.push_info(
+            crate::t!("Usage: PLAN [CURRENT / UCS <name> / WORLD]").as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PLAN ",
+    start: start_plan_args,
+});
+
+fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let parts: Vec<&str> = cmd.splitn(3, ' ').collect();
+    let sub = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "LIST" | "?" => {
+            let views: Vec<String> = app.tabs[i]
+                .scene
+                .session.document
+                .views
+                .iter()
+                .map(|v| v.name.clone())
+                .collect();
+            if views.is_empty() {
+                app.command_line
+                    .push_output(crate::t!("No named views saved.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("Named views: {}", views.join(", ")).as_ref(),
+                );
+            }
+        }
+        "SAVE" | "S" => {
+            let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: VIEW SAVE <name>").as_ref());
+            } else {
+                let new_view = app.tabs[i].scene.current_as_named_view(&name);
+                app.tabs[i].scene.session.document.views.add_or_replace(new_view);
+                app.command_line
+                    .push_output(crate::tf!("View '{}' saved.", name).as_ref());
+            }
+        }
+        "WINDOW" | "W" => {
+            // A plan view of the window between two corners.
+            let args: Vec<&str> = parts
+                .get(2)
+                .map(|s| s.split_whitespace().collect())
+                .unwrap_or_default();
+            let corner = |s: &str| {
+                let mut c = s.split(',');
+                Some((
+                    c.next()?.trim().parse::<f64>().ok()?,
+                    c.next()?.trim().parse::<f64>().ok()?,
+                ))
+            };
+            match (
+                args.first(),
+                args.get(1).and_then(|s| corner(s)),
+                args.get(2).and_then(|s| corner(s)),
+            ) {
+                (Some(name), Some(a), Some(b)) if a.0 != b.0 && a.1 != b.1 => {
+                    use document::types::Vector3;
+                    let mut view = app.tabs[i].scene.current_as_named_view(name);
+                    view.target = Vector3 {
+                        x: (a.0 + b.0) / 2.0,
+                        y: (a.1 + b.1) / 2.0,
+                        z: 0.0,
+                    };
+                    view.direction = Vector3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 1.0,
+                    };
+                    view.width = (b.0 - a.0).abs();
+                    view.height = (b.1 - a.1).abs();
+                    app.tabs[i].scene.session.document.views.add_or_replace(view);
+                    app.command_line
+                        .push_output(crate::tf!("View '{}' saved.", name).as_ref());
+                }
+                _ => app.command_line.push_error(
+                    crate::t!("Usage: VIEW WINDOW <name> <x1,y1> <x2,y2>").as_ref(),
+                ),
+            }
+        }
+        "DELETE" | "DEL" | "D" => {
+            let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: VIEW DELETE <name>").as_ref());
+            } else {
+                if let Some(view) = app.tabs[i].scene.session.document.views.remove(&name) {
+                    crate::scene::erase_background(
+                        &mut app.tabs[i].scene.session.document,
+                        view.background_handle,
+                    );
+                    app.command_line
+                        .push_output(crate::tf!("View '{}' deleted.", name).as_ref());
+                } else {
+                    app.command_line
+                        .push_error(crate::tf!("View '{}' not found.", name).as_ref());
+                }
+            }
+        }
+        "RESTORE" | "R" => {
+            let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: VIEW RESTORE <name>").as_ref());
+            } else {
+                let found = app.tabs[i].scene.session.document.views.get(&name).cloned();
+                if let Some(v) = found {
+                    app.tabs[i].scene.restore_named_view(&v);
+                    app.apply_view_render_mode(i, &v);
+                    app.command_line.push_output(
+                        crate::tf!("View '{}' restored.", v.name).as_ref(),
+                    );
+                } else {
+                    app.command_line
+                        .push_error(crate::tf!("View '{}' not found.", name).as_ref());
+                }
+            }
+        }
+        // Standard orientation presets: the world views -VIEW sets,
+        // with the orthographic UCS while UCSORTHO is on. These
+        // names take precedence over a same-named saved view.
+        "TOP" | "FRONT" | "BACK" | "LEFT" | "RIGHT" | "BOTTOM" | "SWISO" | "SEISO"
+        | "NEISO" | "NWISO" => {
+            return Some(app.apply_view_preset(&sub));
+        }
+        // ISO alone is the south-west one.
+        "ISO" | "ISOMETRIC" => return Some(app.apply_view_preset("SWISO")),
+        // VIEW <name> shortcut for restore
+        _ => {
+            let name = sub.clone();
+            let found = app.tabs[i].scene.session.document.views.get(&name).cloned();
+            if let Some(v) = found {
+                app.tabs[i].scene.restore_named_view(&v);
+                app.apply_view_render_mode(i, &v);
+                app.command_line
+                    .push_output(crate::tf!("View '{}' restored.", v.name).as_ref());
+            } else {
+                app.command_line.push_error(
+                    crate::t!("Usage: VIEW LIST | VIEW SAVE <name> | VIEW RESTORE <name> | VIEW DELETE <name>").as_ref()
+                );
+            }
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "VIEW ",
+    start: start_view_args,
 });
 
 #[cfg(test)]

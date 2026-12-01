@@ -141,6 +141,16 @@ pub(crate) struct AppCommandStart {
 
 inventory::collect!(AppCommandStart);
 
+/// An application command written with its arguments on the line, such as
+/// `VSCURRENT FLAT` or `DRAWORDER FRONT`: registered by the text it starts
+/// with, and started like an [`AppCommandStart`] with the whole line.
+pub(crate) struct AppCommandPrefix {
+    pub prefix: &'static str,
+    pub start: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+}
+
+inventory::collect!(AppCommandPrefix);
+
 /// A point modifier a toolbar button sends (`_ENDP`, `_FROM`, ...): only
 /// these macro words, so a button running INSERT or INTERSECT stays a command.
 pub(in crate::app) fn is_point_modifier_token(cmd: &str) -> bool {
@@ -878,6 +888,15 @@ impl OpenCADStudio {
         if let Some(start) = inventory::iter::<AppCommandStart>
             .into_iter()
             .find(|start| start.names.contains(&cmd))
+        {
+            return (start.start)(self, cmd, i);
+        }
+        // Application commands that take their arguments on the line
+        // (`AppCommandPrefix`); the longest registered prefix wins.
+        if let Some(start) = inventory::iter::<AppCommandPrefix>
+            .into_iter()
+            .filter(|start| cmd.starts_with(start.prefix))
+            .max_by_key(|start| start.prefix.len())
         {
             return (start.start)(self, cmd, i);
         }

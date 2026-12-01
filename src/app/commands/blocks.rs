@@ -350,45 +350,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
 
-            cmd if cmd == "-WBLOCK"
-                || cmd == "-WB"
-                || cmd.starts_with("-WBLOCK ")
-                || cmd.starts_with("-WB ")
-                || cmd.starts_with("WBLOCK ")
-                || cmd.starts_with("WB ") =>
-            {
-                if self.lifecycle.read_only {
-                    self.command_line.push_error(
-                        crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let rest = if let Some(r) = cmd.strip_prefix("-WBLOCK") {
-                    r.trim()
-                } else if let Some(r) = cmd.strip_prefix("-WB") {
-                    r.trim()
-                } else if let Some(r) = cmd.strip_prefix("WBLOCK") {
-                    r.trim()
-                } else if let Some(r) = cmd.strip_prefix("WB") {
-                    r.trim()
-                } else {
-                    ""
-                };
-                if rest.is_empty() {
-                    // No argument: use selected entities (*) if any, else ask.
-                    let sel: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-                    if sel.is_empty() {
-                        self.command_line.push_error(
-                            crate::t!("WBLOCK  Select entities first, or: WBLOCK <block name>  or  WBLOCK *").as_ref(),
-                        );
-                    } else {
-                        return Some(Task::done(Message::Wblock(WblockMsg::Save("*".to_string()))));
-                    }
-                } else {
-                    return Some(Task::done(Message::Wblock(WblockMsg::Save(rest.to_string()))));
-                }
-            }
-
             // ERSTATE (read only): whether the panel is open.
             cmd if cmd
                 .strip_prefix("SETVAR ")
@@ -2558,6 +2519,61 @@ fn start_externalreferencesclose(app: &mut OpenCADStudio, command_text: &str, _i
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["EXTERNALREFERENCESCLOSE"],
     start: start_externalreferencesclose,
+});
+
+fn start_wblock_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.lifecycle.read_only {
+        app.command_line.push_error(
+            crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let rest = if let Some(r) = cmd.strip_prefix("-WBLOCK") {
+        r.trim()
+    } else if let Some(r) = cmd.strip_prefix("-WB") {
+        r.trim()
+    } else if let Some(r) = cmd.strip_prefix("WBLOCK") {
+        r.trim()
+    } else if let Some(r) = cmd.strip_prefix("WB") {
+        r.trim()
+    } else {
+        ""
+    };
+    if rest.is_empty() {
+        // No argument: use selected entities (*) if any, else ask.
+        let sel: Vec<_> = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        if sel.is_empty() {
+            app.command_line.push_error(
+                crate::t!("WBLOCK  Select entities first, or: WBLOCK <block name>  or  WBLOCK *").as_ref(),
+            );
+        } else {
+            return Some(Task::done(Message::Wblock(WblockMsg::Save("*".to_string()))));
+        }
+    } else {
+        return Some(Task::done(Message::Wblock(WblockMsg::Save(rest.to_string()))));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-WBLOCK ",
+    start: start_wblock_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-WB ",
+    start: start_wblock_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WBLOCK ",
+    start: start_wblock_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WB ",
+    start: start_wblock_args,
 });
 
 #[cfg(test)]

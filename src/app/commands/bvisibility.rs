@@ -680,27 +680,6 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         match cmd {
-            cmd if cmd == "BACTION"
-                || cmd.starts_with("BACTION ")
-                || cmd == "BACTIONTOOL"
-                || cmd.starts_with("BACTIONTOOL ")
-                || cmd == "BARRAY"
-                || cmd.starts_with("BARRAY ") =>
-            {
-                Some(
-                    self.start_block_action(if cmd == "BARRAY" || cmd.starts_with("BARRAY ") {
-                        "ARRAY"
-                    } else {
-                        cmd.split_once(' ').map_or("", |(_, args)| args.trim())
-                    }),
-                )
-            }
-            cmd if cmd == "BTABLE"
-                || cmd == "BPROPERTIESTABLE"
-                || cmd.starts_with("BPROPERTIESTABLE ") =>
-            {
-                Some(self.open_block_properties_table())
-            }
             _ => None,
         }
     }
@@ -1174,4 +1153,49 @@ fn start_bassociate(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["BASSOCIATE"],
     start: start_bassociate,
+});
+
+fn start_baction_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    Some(
+        app.start_block_action(if cmd == "BARRAY" || cmd.starts_with("BARRAY ") {
+            "ARRAY"
+        } else {
+            cmd.split_once(' ').map_or("", |(_, args)| args.trim())
+        }),
+    )
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BACTION", "BACTIONTOOL", "BARRAY"],
+    start: start_baction_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BACTION ",
+    start: start_baction_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BACTIONTOOL ",
+    start: start_baction_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BARRAY ",
+    start: start_baction_args,
+});
+
+fn start_bpropertiestable_args(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.open_block_properties_table())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BTABLE", "BPROPERTIESTABLE"],
+    start: start_bpropertiestable_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BPROPERTIESTABLE ",
+    start: start_bpropertiestable_args,
 });

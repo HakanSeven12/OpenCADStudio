@@ -15,25 +15,9 @@ use crate::ui::window::wblock::WblockMsg;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["INSBASE"]));
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_block_cmdline(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_block_cmdline(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         use crate::command::CadCommand;
         match cmd {
-            cmd if cmd == "ATTMAN"
-                || cmd == "BATTMAN"
-                || cmd.starts_with("ATTMAN ")
-                || cmd.starts_with("BATTMAN ") =>
-            {
-                if BlockTable::of(&self.tabs[i].scene.session.document)
-                    .attributed
-                    .is_empty()
-                {
-                    self.command_line
-                        .push_output("This drawing contains no attributed blocks.");
-                    return Some(Task::none());
-                }
-                let preselected = self.tabs[i].scene.selected_handles_in_order();
-                return Some(self.open_attman(i, &preselected));
-            }
             _ => return None,
         }
     }
@@ -706,4 +690,32 @@ fn start_attsync(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["ATTSYNC"],
     start: start_attsync,
+});
+
+fn start_attman_args(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    if BlockTable::of(&app.tabs[i].scene.session.document)
+        .attributed
+        .is_empty()
+    {
+        app.command_line
+            .push_output("This drawing contains no attributed blocks.");
+        return Some(Task::none());
+    }
+    let preselected = app.tabs[i].scene.selected_handles_in_order();
+    return Some(app.open_attman(i, &preselected));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTMAN", "BATTMAN"],
+    start: start_attman_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ATTMAN ",
+    start: start_attman_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BATTMAN ",
+    start: start_attman_args,
 });

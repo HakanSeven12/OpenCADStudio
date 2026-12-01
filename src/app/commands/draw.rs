@@ -9,7 +9,7 @@ use crate::ui::messages::SelectionEditMsg;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["ATTDISP"]));
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_draw(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_draw(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
 
             // IMAGE / IMAGEATTACH / -IMAGEATTACH / IM [path]
@@ -42,411 +42,8 @@ impl OpenCADStudio {
                 return Some(Task::done(Message::Image(ImageMsg::EmbedPick)));
             }
 
-            // Command-line attribute editing on selected Insert entities. Bare
-            // ATTEDIT and the ATE alias launch the interactive editor instead
-            // (see the ATTEDIT arm in the inquiry family); the dash form is the
-            // command-line entry point.
-            // Usage:
-            //   -ATTEDIT                        — ask the measured question flow
-            //   -ATTEDIT REPLACE <old> <new> [block] [tag] [value]
-            //                                   — swap one string inside matching values
-            //   ATTEDIT <tag> <v>               — quick-set attribute <tag> to <v>
-            cmd if cmd.starts_with("ATTEDIT ")
-                || cmd == "-ATTEDIT"
-                || cmd.starts_with("-ATTEDIT ") =>
-            {
-                let rest = cmd
-                    .strip_prefix("-ATTEDIT")
-                    .or_else(|| cmd.strip_prefix("ATTEDIT"))
-                    .unwrap_or("")
-                    .trim();
-                if rest.is_empty() {
-                    use crate::modules::draw::modify::attedit::{
-                        AttributeCandidate, DashAtteditCommand,
-                    };
-                    let candidates: Vec<AttributeCandidate> = self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities()
-                        .filter_map(|entity| match entity {
-                            document::EntityType::Insert(insert) => Some(insert),
-                            _ => None,
-                        })
-                        .flat_map(|insert| {
-                            let on_screen = self.typed_point_in_view(
-                                i,
-                                glam::DVec3::new(
-                                    insert.insert_point.x,
-                                    insert.insert_point.y,
-                                    insert.insert_point.z,
-                                ),
-                            );
-                            let handle = insert.common.handle;
-                            insert
-                                .attributes
-                                .iter()
-                                .map(move |attr| AttributeCandidate {
-                                    handle,
-                                    block: insert.block_name.clone(),
-                                    tag: attr.tag.clone(),
-                                    value: attr.get_value().to_string(),
-                                    on_screen,
-                                })
-                        })
-                        .collect();
-                    let command = DashAtteditCommand::new(candidates);
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-                let tokens: Vec<&str> = rest.split_whitespace().collect();
-                let selection: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .collect();
-                // A leading token names a block reference when the drawing has
-                // an Insert with that handle; otherwise it is a tag filter.
-                let first_handle = tokens.first().and_then(|token| {
-                    let hex = token
-                        .strip_prefix("0x")
-                        .or_else(|| token.strip_prefix("0X"))
-                        .unwrap_or(token);
-                    let value = u64::from_str_radix(hex, 16).ok()?;
-                    let handle = document::Handle::new(value);
-                    self.tabs[i]
-                        .scene
-                        .session.document
-                        .get_entity(handle)
-                        .filter(|entity| matches!(entity, document::EntityType::Insert(_)))
-                        .map(|_| handle)
-                });
-                let mut targets: Vec<document::Handle> = match first_handle {
-                    Some(handle) => vec![handle],
-                    None => selection.clone(),
-                };
-                let args: &[&str] = if first_handle.is_some() {
-                    &tokens[1..]
-                } else {
-                    &tokens[..]
-                };
-                let option = args.first().map(|arg| arg.to_ascii_uppercase());
-
-                if option.as_deref() == Some("RENAME") {
-                    let (Some(old), Some(new)) = (args.get(1), args.get(2)) else {
-                        self.command_line.push_error(
-                            crate::t!("ATTEDIT: usage is -ATTEDIT RENAME <old tag> <new tag>.")
-                                .as_ref(),
-                        );
-                        return Some(Task::none());
-                    };
-                    // No handle and no selection means the whole drawing: the
-                    // global rename every reference sees.
-                    if targets.is_empty() {
-                        targets = self.tabs[i]
-                            .scene
-                            .session.document
-                            .entities()
-                            .filter_map(|entity| match entity {
-                                document::EntityType::Insert(_) => Some(entity.common().handle),
-                                _ => None,
-                            })
-                            .collect();
-                    }
-                    let old_up = old.to_uppercase();
-                    let mut reports = Vec::new();
-                    let mut changed = 0usize;
-                    let mut refs = 0usize;
-                    self.push_undo_snapshot(i, "ATTEDIT RENAME");
-                    for handle in &targets {
-                        if self.tabs[i].scene.is_layer_locked(*handle) {
-                            continue;
-                        }
-                        if let Some(document::EntityType::Insert(ins)) = self.tabs[i]
-                            .scene
-                            .session.document
-                            .entities_mut()
-                            .find(|e| e.common().handle == *handle)
-                        {
-                            let mut renamed_here = 0usize;
-                            for attr in &mut ins.attributes {
-                                if attr.tag.to_uppercase() == old_up {
-                                    let previous = attr.tag.clone();
-                                    attr.tag = (*new).to_string();
-                                    reports.push(format!(
-                                        "  Insert {handle:x}: [{previous}] -> [{new}]"
-                                    ));
-                                    changed += 1;
-                                    renamed_here += 1;
-                                }
-                            }
-                            if renamed_here > 0 {
-                                refs += 1;
-                            }
-                        }
-                    }
-                    if changed > 0 {
-                        self.tabs[i].dirty = true;
-                        for line in &reports {
-                            self.command_line.push_output(line);
-                        }
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "ATTEDIT: renamed {changed} attribute(s) [{old_up}] -> [{new}] in {refs} reference(s)."
-                            )
-                            .as_ref(),
-                        );
-                    } else {
-                        self.command_line
-                            .push_error(crate::tf!("ATTEDIT: tag '{old_up}' not found.").as_ref());
-                    }
-                } else if option.as_deref() == Some("REPLACE") {
-                    let (Some(old), Some(new)) = (args.get(1).copied(), args.get(2).copied())
-                    else {
-                        self.command_line.push_error(
-                            crate::t!(
-                                "ATTEDIT: usage is -ATTEDIT REPLACE <old string> <new string>."
-                            )
-                            .as_ref(),
-                        );
-                        return Some(Task::none());
-                    };
-                    // No handle and no selection means the whole drawing.
-                    if targets.is_empty() {
-                        targets = self.tabs[i]
-                            .scene
-                            .session.document
-                            .entities()
-                            .filter_map(|entity| match entity {
-                                document::EntityType::Insert(_) => Some(entity.common().handle),
-                                _ => None,
-                            })
-                            .collect();
-                    }
-                    // The reference narrows the global edit with block-name,
-                    // tag and value specifications, in that order.
-                    let block_spec = args.get(3).copied().unwrap_or("*");
-                    let tag_spec = args.get(4).copied().unwrap_or("*");
-                    let value_spec = args.get(5).copied().unwrap_or("*");
-                    // The global question flow appends its on-screen answer.
-                    let visible_only = args
-                        .get(6)
-                        .is_some_and(|flag| flag.eq_ignore_ascii_case("VISIBLE"));
-                    let on_screen: std::collections::HashSet<document::Handle> = if visible_only {
-                        self.tabs[i]
-                            .scene
-                            .session.document
-                            .entities()
-                            .filter_map(|entity| match entity {
-                                document::EntityType::Insert(insert)
-                                    if self.typed_point_in_view(
-                                        i,
-                                        glam::DVec3::new(
-                                            insert.insert_point.x,
-                                            insert.insert_point.y,
-                                            insert.insert_point.z,
-                                        ),
-                                    ) =>
-                                {
-                                    Some(entity.common().handle)
-                                }
-                                _ => None,
-                            })
-                            .collect()
-                    } else {
-                        std::collections::HashSet::new()
-                    };
-                    let mut changed = 0usize;
-                    let mut occurrences = 0usize;
-                    self.push_undo_snapshot(i, "ATTEDIT REPLACE");
-                    for handle in &targets {
-                        if self.tabs[i].scene.is_layer_locked(*handle) {
-                            continue;
-                        }
-                        if visible_only && !on_screen.contains(handle) {
-                            continue;
-                        }
-                        if let Some(document::EntityType::Insert(ins)) = self.tabs[i]
-                            .scene
-                            .session.document
-                            .entities_mut()
-                            .find(|e| e.common().handle == *handle)
-                        {
-                            if !crate::wildcard::wildcard_match(&ins.block_name, block_spec) {
-                                continue;
-                            }
-                            for attr in &mut ins.attributes {
-                                if !crate::wildcard::wildcard_match(&attr.tag, tag_spec) {
-                                    continue;
-                                }
-                                let value = attr.get_value().to_string();
-                                if crate::wildcard::wildcard_match(&value, value_spec)
-                                    && value.contains(old)
-                                {
-                                    occurrences += value.matches(old).count();
-                                    attr.set_value(value.replace(old, new));
-                                    changed += 1;
-                                }
-                            }
-                        }
-                    }
-                    if changed > 0 {
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "ATTEDIT: replaced {occurrences} occurrence(s) of '{old}' with '{new}' in {changed} attribute(s)."
-                            )
-                            .as_ref(),
-                        );
-                    } else {
-                        self.command_line
-                            .push_error(crate::tf!("ATTEDIT: string '{old}' not found.").as_ref());
-                    }
-                } else if targets.is_empty() {
-                    // No handle and nothing selected: ask for the reference
-                    // instead of refusing to start.
-                    if args.is_empty() {
-                        use crate::modules::draw::modify::attedit::AtteditCommand;
-                        let command = AtteditCommand::new(
-                            crate::modules::draw::modify::attedit::AtteditKind::Classic,
-                            None,
-                        );
-                        self.command_line.push_info(&command.prompt());
-                        self.tabs[i].active_cmd = Some(Box::new(command));
-                    } else {
-                        self.command_line.push_error(
-                            crate::t!("ATTEDIT: no Insert entities in selection.").as_ref(),
-                        );
-                    }
-                } else {
-                    let mut lines = Vec::new();
-                    let mut found_any = false;
-                    for handle in &targets {
-                        if let Some(document::EntityType::Insert(ins)) =
-                            self.tabs[i].scene.session.document.get_entity(*handle)
-                        {
-                            found_any = true;
-                            if args.is_empty() {
-                                if ins.attributes.is_empty() {
-                                    lines.push(format!(
-                                        "  Insert {:x}: no attributes.",
-                                        handle.value()
-                                    ));
-                                } else {
-                                    for attr in &ins.attributes {
-                                        lines.push(format!(
-                                            "  [{}] = {}",
-                                            attr.tag,
-                                            attr.get_value()
-                                        ));
-                                    }
-                                }
-                            } else if args.len() == 1 {
-                                // Individual mode: list the one tag asked for.
-                                let tag_up = args[0].to_uppercase();
-                                for attr in &ins.attributes {
-                                    if attr.tag.to_uppercase() == tag_up {
-                                        lines.push(format!(
-                                            "  [{}] = {}",
-                                            attr.tag,
-                                            attr.get_value()
-                                        ));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if !found_any {
-                        self.command_line.push_error(
-                            crate::t!("ATTEDIT: no Insert entities in selection.").as_ref(),
-                        );
-                    }
-                    for line in lines {
-                        self.command_line.push_output(&line);
-                    }
-                    // Tag and value supplied: set it on every target.
-                    if args.len() >= 2 {
-                        let tag_up = args[0].to_uppercase();
-                        let new_val = args[1];
-                        let mut changed = 0usize;
-                        let mut reports = Vec::new();
-                        self.push_undo_snapshot(i, "ATTEDIT");
-                        for handle in &targets {
-                            if self.tabs[i].scene.is_layer_locked(*handle) {
-                                continue;
-                            }
-                            if let Some(document::EntityType::Insert(ins)) = self.tabs[i]
-                                .scene
-                                .session.document
-                                .entities_mut()
-                                .find(|e| e.common().handle == *handle)
-                            {
-                                for attr in &mut ins.attributes {
-                                    if attr.tag.to_uppercase() == tag_up {
-                                        let previous = attr.get_value().to_string();
-                                        attr.set_value(new_val);
-                                        reports.push(format!(
-                                            "  Insert {:x}: [{}] '{}' -> '{}'",
-                                            handle.value(),
-                                            attr.tag,
-                                            previous,
-                                            new_val
-                                        ));
-                                        changed += 1;
-                                    }
-                                }
-                            }
-                        }
-                        if changed > 0 {
-                            self.tabs[i].dirty = true;
-                            for line in &reports {
-                                self.command_line.push_output(line);
-                            }
-                            self.command_line.push_output(
-                                crate::tf!(
-                                "ATTEDIT: updated {changed} attribute(s) [{tag_up}] = {new_val}."
-                            )
-                                .as_ref(),
-                            );
-                        } else {
-                            self.command_line.push_error(
-                                crate::tf!("ATTEDIT: tag '{tag_up}' not found in selection.")
-                                    .as_ref(),
-                            );
-                        }
-                    }
-                }
-            }
-
-            // 3DALIGN <18 numbers> — align the selected solid by 3 source→3 dest points.
-            cmd if cmd == "3DALIGN"
-                || cmd == "ALIGN3D"
-                || cmd.starts_with("3DALIGN ")
-                || cmd.starts_with("ALIGN3D ") =>
-            {
-                let n: Vec<f64> = cmd
-                    .split_whitespace()
-                    .skip(1)
-                    .filter_map(|s| s.parse::<f64>().ok())
-                    .collect();
-                if n.len() >= 18 {
-                    let src = [[n[0], n[1], n[2]], [n[3], n[4], n[5]], [n[6], n[7], n[8]]];
-                    let dst = [
-                        [n[9], n[10], n[11]],
-                        [n[12], n[13], n[14]],
-                        [n[15], n[16], n[17]],
-                    ];
-                    return Some(self.solid_align3d(src, dst));
-                }
-                self.command_line.push_info(
-                    crate::t!("Usage: 3DALIGN <sx1 sy1 sz1 … sx3 sy3 sz3  dx1 dy1 dz1 … dx3 dy3 dz3>  (18 numbers: 3 source then 3 destination points)").as_ref(),
-                );
-            }
-
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 
     /// CENTERRESET / CENTERDISASSOCIATE with no centre object preselected:
@@ -4561,4 +4158,433 @@ fn start_arc_cont(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["ARC_CONT"],
     start: start_arc_cont,
+});
+
+/// Command-line attribute editing on selected Insert entities. Bare
+/// ATTEDIT and the ATE alias launch the interactive editor instead
+/// (see the ATTEDIT arm in the inquiry family); the dash form is the
+/// command-line entry point.
+/// Usage:
+/// -ATTEDIT                        — ask the measured question flow
+/// -ATTEDIT REPLACE <old> <new> [block] [tag] [value]
+/// — swap one string inside matching values
+/// ATTEDIT <tag> <v>               — quick-set attribute <tag> to <v>
+fn start_attedit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .strip_prefix("-ATTEDIT")
+        .or_else(|| cmd.strip_prefix("ATTEDIT"))
+        .unwrap_or("")
+        .trim();
+    if rest.is_empty() {
+        use crate::modules::draw::modify::attedit::{
+            AttributeCandidate, DashAtteditCommand,
+        };
+        let candidates: Vec<AttributeCandidate> = app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Insert(insert) => Some(insert),
+                _ => None,
+            })
+            .flat_map(|insert| {
+                let on_screen = app.typed_point_in_view(
+                    i,
+                    glam::DVec3::new(
+                        insert.insert_point.x,
+                        insert.insert_point.y,
+                        insert.insert_point.z,
+                    ),
+                );
+                let handle = insert.common.handle;
+                insert
+                    .attributes
+                    .iter()
+                    .map(move |attr| AttributeCandidate {
+                        handle,
+                        block: insert.block_name.clone(),
+                        tag: attr.tag.clone(),
+                        value: attr.get_value().to_string(),
+                        on_screen,
+                    })
+            })
+            .collect();
+        let command = DashAtteditCommand::new(candidates);
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    let tokens: Vec<&str> = rest.split_whitespace().collect();
+    let selection: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(h, _)| *h)
+        .collect();
+    // A leading token names a block reference when the drawing has
+    // an Insert with that handle; otherwise it is a tag filter.
+    let first_handle = tokens.first().and_then(|token| {
+        let hex = token
+            .strip_prefix("0x")
+            .or_else(|| token.strip_prefix("0X"))
+            .unwrap_or(token);
+        let value = u64::from_str_radix(hex, 16).ok()?;
+        let handle = document::Handle::new(value);
+        app.tabs[i]
+            .scene
+            .session.document
+            .get_entity(handle)
+            .filter(|entity| matches!(entity, document::EntityType::Insert(_)))
+            .map(|_| handle)
+    });
+    let mut targets: Vec<document::Handle> = match first_handle {
+        Some(handle) => vec![handle],
+        None => selection.clone(),
+    };
+    let args: &[&str] = if first_handle.is_some() {
+        &tokens[1..]
+    } else {
+        &tokens[..]
+    };
+    let option = args.first().map(|arg| arg.to_ascii_uppercase());
+
+    if option.as_deref() == Some("RENAME") {
+        let (Some(old), Some(new)) = (args.get(1), args.get(2)) else {
+            app.command_line.push_error(
+                crate::t!("ATTEDIT: usage is -ATTEDIT RENAME <old tag> <new tag>.")
+                    .as_ref(),
+            );
+            return Some(Task::none());
+        };
+        // No handle and no selection means the whole drawing: the
+        // global rename every reference sees.
+        if targets.is_empty() {
+            targets = app.tabs[i]
+                .scene
+                .session.document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::Insert(_) => Some(entity.common().handle),
+                    _ => None,
+                })
+                .collect();
+        }
+        let old_up = old.to_uppercase();
+        let mut reports = Vec::new();
+        let mut changed = 0usize;
+        let mut refs = 0usize;
+        app.push_undo_snapshot(i, "ATTEDIT RENAME");
+        for handle in &targets {
+            if app.tabs[i].scene.is_layer_locked(*handle) {
+                continue;
+            }
+            if let Some(document::EntityType::Insert(ins)) = app.tabs[i]
+                .scene
+                .session.document
+                .entities_mut()
+                .find(|e| e.common().handle == *handle)
+            {
+                let mut renamed_here = 0usize;
+                for attr in &mut ins.attributes {
+                    if attr.tag.to_uppercase() == old_up {
+                        let previous = attr.tag.clone();
+                        attr.tag = (*new).to_string();
+                        reports.push(format!(
+                            "  Insert {handle:x}: [{previous}] -> [{new}]"
+                        ));
+                        changed += 1;
+                        renamed_here += 1;
+                    }
+                }
+                if renamed_here > 0 {
+                    refs += 1;
+                }
+            }
+        }
+        if changed > 0 {
+            app.tabs[i].dirty = true;
+            for line in &reports {
+                app.command_line.push_output(line);
+            }
+            app.command_line.push_output(
+                crate::tf!(
+                    "ATTEDIT: renamed {changed} attribute(s) [{old_up}] -> [{new}] in {refs} reference(s)."
+                )
+                .as_ref(),
+            );
+        } else {
+            app.command_line
+                .push_error(crate::tf!("ATTEDIT: tag '{old_up}' not found.").as_ref());
+        }
+    } else if option.as_deref() == Some("REPLACE") {
+        let (Some(old), Some(new)) = (args.get(1).copied(), args.get(2).copied())
+        else {
+            app.command_line.push_error(
+                crate::t!(
+                    "ATTEDIT: usage is -ATTEDIT REPLACE <old string> <new string>."
+                )
+                .as_ref(),
+            );
+            return Some(Task::none());
+        };
+        // No handle and no selection means the whole drawing.
+        if targets.is_empty() {
+            targets = app.tabs[i]
+                .scene
+                .session.document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::Insert(_) => Some(entity.common().handle),
+                    _ => None,
+                })
+                .collect();
+        }
+        // The reference narrows the global edit with block-name,
+        // tag and value specifications, in that order.
+        let block_spec = args.get(3).copied().unwrap_or("*");
+        let tag_spec = args.get(4).copied().unwrap_or("*");
+        let value_spec = args.get(5).copied().unwrap_or("*");
+        // The global question flow appends its on-screen answer.
+        let visible_only = args
+            .get(6)
+            .is_some_and(|flag| flag.eq_ignore_ascii_case("VISIBLE"));
+        let on_screen: std::collections::HashSet<document::Handle> = if visible_only {
+            app.tabs[i]
+                .scene
+                .session.document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::Insert(insert)
+                        if app.typed_point_in_view(
+                            i,
+                            glam::DVec3::new(
+                                insert.insert_point.x,
+                                insert.insert_point.y,
+                                insert.insert_point.z,
+                            ),
+                        ) =>
+                    {
+                        Some(entity.common().handle)
+                    }
+                    _ => None,
+                })
+                .collect()
+        } else {
+            std::collections::HashSet::new()
+        };
+        let mut changed = 0usize;
+        let mut occurrences = 0usize;
+        app.push_undo_snapshot(i, "ATTEDIT REPLACE");
+        for handle in &targets {
+            if app.tabs[i].scene.is_layer_locked(*handle) {
+                continue;
+            }
+            if visible_only && !on_screen.contains(handle) {
+                continue;
+            }
+            if let Some(document::EntityType::Insert(ins)) = app.tabs[i]
+                .scene
+                .session.document
+                .entities_mut()
+                .find(|e| e.common().handle == *handle)
+            {
+                if !crate::wildcard::wildcard_match(&ins.block_name, block_spec) {
+                    continue;
+                }
+                for attr in &mut ins.attributes {
+                    if !crate::wildcard::wildcard_match(&attr.tag, tag_spec) {
+                        continue;
+                    }
+                    let value = attr.get_value().to_string();
+                    if crate::wildcard::wildcard_match(&value, value_spec)
+                        && value.contains(old)
+                    {
+                        occurrences += value.matches(old).count();
+                        attr.set_value(value.replace(old, new));
+                        changed += 1;
+                    }
+                }
+            }
+        }
+        if changed > 0 {
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!(
+                    "ATTEDIT: replaced {occurrences} occurrence(s) of '{old}' with '{new}' in {changed} attribute(s)."
+                )
+                .as_ref(),
+            );
+        } else {
+            app.command_line
+                .push_error(crate::tf!("ATTEDIT: string '{old}' not found.").as_ref());
+        }
+    } else if targets.is_empty() {
+        // No handle and nothing selected: ask for the reference
+        // instead of refusing to start.
+        if args.is_empty() {
+            use crate::modules::draw::modify::attedit::AtteditCommand;
+            let command = AtteditCommand::new(
+                crate::modules::draw::modify::attedit::AtteditKind::Classic,
+                None,
+            );
+            app.command_line.push_info(&command.prompt());
+            app.tabs[i].active_cmd = Some(Box::new(command));
+        } else {
+            app.command_line.push_error(
+                crate::t!("ATTEDIT: no Insert entities in selection.").as_ref(),
+            );
+        }
+    } else {
+        let mut lines = Vec::new();
+        let mut found_any = false;
+        for handle in &targets {
+            if let Some(document::EntityType::Insert(ins)) =
+                app.tabs[i].scene.session.document.get_entity(*handle)
+            {
+                found_any = true;
+                if args.is_empty() {
+                    if ins.attributes.is_empty() {
+                        lines.push(format!(
+                            "  Insert {:x}: no attributes.",
+                            handle.value()
+                        ));
+                    } else {
+                        for attr in &ins.attributes {
+                            lines.push(format!(
+                                "  [{}] = {}",
+                                attr.tag,
+                                attr.get_value()
+                            ));
+                        }
+                    }
+                } else if args.len() == 1 {
+                    // Individual mode: list the one tag asked for.
+                    let tag_up = args[0].to_uppercase();
+                    for attr in &ins.attributes {
+                        if attr.tag.to_uppercase() == tag_up {
+                            lines.push(format!(
+                                "  [{}] = {}",
+                                attr.tag,
+                                attr.get_value()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        if !found_any {
+            app.command_line.push_error(
+                crate::t!("ATTEDIT: no Insert entities in selection.").as_ref(),
+            );
+        }
+        for line in lines {
+            app.command_line.push_output(&line);
+        }
+        // Tag and value supplied: set it on every target.
+        if args.len() >= 2 {
+            let tag_up = args[0].to_uppercase();
+            let new_val = args[1];
+            let mut changed = 0usize;
+            let mut reports = Vec::new();
+            app.push_undo_snapshot(i, "ATTEDIT");
+            for handle in &targets {
+                if app.tabs[i].scene.is_layer_locked(*handle) {
+                    continue;
+                }
+                if let Some(document::EntityType::Insert(ins)) = app.tabs[i]
+                    .scene
+                    .session.document
+                    .entities_mut()
+                    .find(|e| e.common().handle == *handle)
+                {
+                    for attr in &mut ins.attributes {
+                        if attr.tag.to_uppercase() == tag_up {
+                            let previous = attr.get_value().to_string();
+                            attr.set_value(new_val);
+                            reports.push(format!(
+                                "  Insert {:x}: [{}] '{}' -> '{}'",
+                                handle.value(),
+                                attr.tag,
+                                previous,
+                                new_val
+                            ));
+                            changed += 1;
+                        }
+                    }
+                }
+            }
+            if changed > 0 {
+                app.tabs[i].dirty = true;
+                for line in &reports {
+                    app.command_line.push_output(line);
+                }
+                app.command_line.push_output(
+                    crate::tf!(
+                    "ATTEDIT: updated {changed} attribute(s) [{tag_up}] = {new_val}."
+                )
+                    .as_ref(),
+                );
+            } else {
+                app.command_line.push_error(
+                    crate::tf!("ATTEDIT: tag '{tag_up}' not found in selection.")
+                        .as_ref(),
+                );
+            }
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["-ATTEDIT"],
+    start: start_attedit_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ATTEDIT ",
+    start: start_attedit_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-ATTEDIT ",
+    start: start_attedit_args,
+});
+
+/// 3DALIGN <18 numbers> — align the selected solid by 3 source→3 dest points.
+fn start_3dalign_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let n: Vec<f64> = cmd
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|s| s.parse::<f64>().ok())
+        .collect();
+    if n.len() >= 18 {
+        let src = [[n[0], n[1], n[2]], [n[3], n[4], n[5]], [n[6], n[7], n[8]]];
+        let dst = [
+            [n[9], n[10], n[11]],
+            [n[12], n[13], n[14]],
+            [n[15], n[16], n[17]],
+        ];
+        return Some(app.solid_align3d(src, dst));
+    }
+    app.command_line.push_info(
+        crate::t!("Usage: 3DALIGN <sx1 sy1 sz1 … sx3 sy3 sz3  dx1 dy1 dz1 … dx3 dy3 dz3>  (18 numbers: 3 source then 3 destination points)").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["3DALIGN", "ALIGN3D"],
+    start: start_3dalign_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "3DALIGN ",
+    start: start_3dalign_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ALIGN3D ",
+    start: start_3dalign_args,
 });

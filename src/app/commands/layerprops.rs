@@ -5,360 +5,11 @@ use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::style::mleaderstyle::MLeaderMsg;
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_layerprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_layerprops(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-
-            cmd if cmd == "DIMSTYLE"
-                || cmd == "DDIM"
-                || cmd.starts_with("DIMSTYLE ")
-                || cmd.starts_with("DDIM ") =>
-            {
-                use document::tables::DimStyle;
-                let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-                let parts: Vec<&str> = raw_rest.split_whitespace().collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    // No sub-command or "DIALOG" → open the DimStyle Manager dialog
-                    "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::DimStyleDialogOpen));
-                    }
-                    "LIST" | "?" => {
-                        let styles: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .dim_styles
-                            .iter()
-                            .map(|s| {
-                                crate::tf!("{}(txt:{:.2} asz:{:.2})", s.name, s.dimtxt, s.dimasz)
-                                    .into_owned()
-                            })
-                            .collect();
-                        if styles.is_empty() {
-                            self.command_line
-                                .push_output(crate::t!("No dim styles defined.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("DimStyles: {}", styles.join(", ")).as_ref(),
-                            );
-                        }
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: DIMSTYLE NEW <name>").as_ref());
-                        } else if self.tabs[i].scene.session.document.dim_styles.contains(&name) {
-                            self.command_line.push_error(
-                                crate::tf!("DIMSTYLE: '{}' already exists.", name).as_ref(),
-                            );
-                        } else {
-                            let undo = self.begin_dim_style_undo(
-                                i,
-                                "DIMSTYLE NEW",
-                                std::slice::from_ref(&name),
-                            );
-                            let style = DimStyle::new(&name);
-                            let _ = self.tabs[i].scene.session.document.dim_styles.add(style);
-                            self.tabs[i].dirty = true;
-                            self.commit_dim_style_undo(i, undo);
-                            self.command_line
-                                .push_output(crate::tf!("DIMSTYLE: '{}' created.", name).as_ref());
-                        }
-                    }
-                    "SET" | "S" => {
-                        // DIMSTYLE SET <name> <property> <value>
-                        // e.g. DIMSTYLE SET Standard dimtxt 2.5
-                        let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        let prop = parts.get(2).map(|s| s.to_lowercase()).unwrap_or_default();
-                        let val_str = parts.get(3).map(|s| s.trim()).unwrap_or("");
-                        if let Ok(val) = val_str.parse::<f64>() {
-                            let undo = self.begin_dim_style_undo(
-                                i,
-                                "DIMSTYLE SET",
-                                std::slice::from_ref(&style_name),
-                            );
-                            if let Some(ds) =
-                                self.tabs[i].scene.session.document.dim_styles.get_mut(&style_name)
-                            {
-                                match prop.as_str() {
-                                    "dimtxt" => {
-                                        ds.dimtxt = val;
-                                    }
-                                    "dimasz" => {
-                                        ds.dimasz = val;
-                                    }
-                                    "dimdli" => {
-                                        ds.dimdli = val;
-                                    }
-                                    "dimexo" => {
-                                        ds.dimexo = val;
-                                    }
-                                    "dimexe" => {
-                                        ds.dimexe = val;
-                                    }
-                                    "dimgap" => {
-                                        ds.dimgap = val;
-                                    }
-                                    "dimscale" => {
-                                        ds.dimscale = val;
-                                    }
-                                    "dimlfac" => {
-                                        ds.dimlfac = val;
-                                    }
-                                    "dimdle" => {
-                                        ds.dimdle = val;
-                                    }
-                                    "dimtvp" => {
-                                        ds.dimtvp = val;
-                                    }
-                                    "dimcen" => {
-                                        ds.dimcen = val;
-                                    }
-                                    "dimtsz" => {
-                                        ds.dimtsz = val;
-                                    }
-                                    "dimfxl" => {
-                                        ds.dimfxl = val;
-                                    }
-                                    _ => {
-                                        self.command_line.push_error(crate::tf!(
-                                            "DIMSTYLE: unknown property '{}'. Try: dimtxt dimasz dimdli dimexo dimexe dimgap dimscale dimlfac dimdle dimcen dimtsz", prop
-                                        ).as_ref());
-                                        return Some(Task::none());
-                                    }
-                                }
-                                self.tabs[i].dirty = true;
-                                self.tabs[i]
-                                    .scene
-                                    .invalidate_dim_style_dependencies(&style_name);
-                                self.commit_dim_style_undo(i, undo);
-                                self.command_line.push_output(
-                                    crate::tf!("DIMSTYLE: '{style_name}'.{prop} = {val:.3}")
-                                        .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("DIMSTYLE: '{}' not found.", style_name).as_ref(),
-                                );
-                            }
-                        } else {
-                            self.command_line.push_error(
-                                crate::t!("Usage: DIMSTYLE SET <name> <property> <value>").as_ref(),
-                            );
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!(
-                                "Usage: DIMSTYLE LIST | NEW <name> | SET <name> <prop> <val>"
-                            )
-                            .as_ref(),
-                        );
-                    }
-                }
-            }
-
-            // ── TextStyle / Style management ──────────────────────────────
-            cmd if cmd == "STYLE"
-                || cmd == "TEXTSTYLE"
-                || cmd.starts_with("STYLE ")
-                || cmd.starts_with("TEXTSTYLE ") =>
-            {
-                let (prefix, rest) = if cmd.starts_with("TEXTSTYLE") {
-                    ("TEXTSTYLE", cmd.trim_start_matches("TEXTSTYLE").trim())
-                } else {
-                    ("STYLE", cmd.trim_start_matches("STYLE").trim())
-                };
-                let parts: Vec<&str> = rest.splitn(3, ' ').collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::TextStyle(TextStyleMsg::DialogOpen)));
-                    }
-                    "LIST" | "?" => {
-                        let styles: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .text_styles
-                            .iter()
-                            .map(|s| {
-                                crate::tf!(
-                                    "{} (font: {}, w: {:.2}, oblique: {:.1}°)",
-                                    s.name,
-                                    s.font_file,
-                                    s.width_factor,
-                                    s.oblique_angle.to_degrees()
-                                )
-                                .into_owned()
-                            })
-                            .collect();
-                        if styles.is_empty() {
-                            self.command_line
-                                .push_output(crate::t!("No text styles defined.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("Text styles: {}", styles.join(" | ")).as_ref(),
-                            );
-                        }
-                    }
-                    "SET" | "S" => {
-                        // STYLE SET <name> — set active text style (for future text commands)
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("");
-                        if self.tabs[i].scene.session.document.text_styles.get(name).is_some() {
-                            self.command_line.push_output(
-                                crate::tf!("{prefix}: active style set to '{name}'.").as_ref(),
-                            );
-                        } else {
-                            self.command_line.push_error(
-                                crate::tf!("{prefix}: style '{name}' not found.").as_ref(),
-                            );
-                        }
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::tf!("Usage: {prefix} NEW <name>").as_ref());
-                        } else if self.tabs[i].scene.session.document.text_styles.contains(&name) {
-                            self.command_line.push_error(
-                                crate::tf!("{prefix}: style '{name}' already exists.").as_ref(),
-                            );
-                        } else {
-                            let undo = self.begin_text_style_undo(
-                                i,
-                                "STYLE NEW",
-                                std::slice::from_ref(&name),
-                            );
-                            let style = document::tables::TextStyle::new(&name);
-                            let _ = self.tabs[i].scene.session.document.text_styles.add(style);
-                            self.tabs[i].dirty = true;
-                            self.commit_text_style_undo(i, undo);
-                            self.command_line.push_output(
-                                crate::tf!("{prefix}: style '{name}' created.").as_ref(),
-                            );
-                        }
-                    }
-                    "FONT" | "F" => {
-                        // STYLE FONT <name> <font_file>
-                        let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        let font = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                        if style_name.is_empty() || font.is_empty() {
-                            self.command_line.push_error(
-                                crate::tf!("Usage: {prefix} FONT <style> <font_file>").as_ref(),
-                            );
-                        } else {
-                            let undo = self.begin_text_style_undo(
-                                i,
-                                "STYLE FONT",
-                                std::slice::from_ref(&style_name),
-                            );
-                            if let Some(style) =
-                                self.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
-                            {
-                                style.font_file = font.clone();
-                                self.tabs[i].dirty = true;
-                                self.tabs[i]
-                                    .scene
-                                    .invalidate_text_style_dependencies(&style_name);
-                                self.commit_text_style_undo(i, undo);
-                                self.command_line.push_output(
-                                    crate::tf!("{prefix}: '{style_name}' font set to '{font}'.")
-                                        .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("{prefix}: style '{style_name}' not found.")
-                                        .as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "WIDTH" | "W" => {
-                        // STYLE WIDTH <name> <factor>
-                        let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        let factor_str = parts.get(2).map(|s| s.trim()).unwrap_or("");
-                        if let Ok(factor) = factor_str.parse::<f64>() {
-                            let undo = self.begin_text_style_undo(
-                                i,
-                                "STYLE WIDTH",
-                                std::slice::from_ref(&style_name),
-                            );
-                            if let Some(style) =
-                                self.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
-                            {
-                                style.width_factor = factor;
-                                self.tabs[i].dirty = true;
-                                self.tabs[i]
-                                    .scene
-                                    .invalidate_text_style_dependencies(&style_name);
-                                self.commit_text_style_undo(i, undo);
-                                self.command_line.push_output(
-                                    crate::tf!(
-                                        "{prefix}: '{style_name}' width factor set to {factor:.3}."
-                                    )
-                                    .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("{prefix}: style '{style_name}' not found.")
-                                        .as_ref(),
-                                );
-                            }
-                        } else {
-                            self.command_line.push_error(
-                                crate::tf!("Usage: {prefix} WIDTH <style> <factor>").as_ref(),
-                            );
-                        }
-                    }
-                    "OBLIQUE" => {
-                        // STYLE OBLIQUE <name> <angle_degrees>
-                        let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        let angle_str = parts.get(2).map(|s| s.trim()).unwrap_or("");
-                        if let Ok(deg) = angle_str.parse::<f64>() {
-                            let undo = self.begin_text_style_undo(
-                                i,
-                                "STYLE OBLIQUE",
-                                std::slice::from_ref(&style_name),
-                            );
-                            if let Some(style) =
-                                self.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
-                            {
-                                style.oblique_angle = deg.to_radians();
-                                self.tabs[i].dirty = true;
-                                self.tabs[i]
-                                    .scene
-                                    .invalidate_text_style_dependencies(&style_name);
-                                self.commit_text_style_undo(i, undo);
-                                self.command_line.push_output(
-                                    crate::tf!(
-                                        "{prefix}: '{style_name}' oblique angle set to {deg:.1}°."
-                                    )
-                                    .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("{prefix}: style '{style_name}' not found.")
-                                        .as_ref(),
-                                );
-                            }
-                        } else {
-                            self.command_line.push_error(
-                                crate::tf!("Usage: {prefix} OBLIQUE <style> <angle_degrees>")
-                                    .as_ref(),
-                            );
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_info(crate::tf!(
-                            "Usage: {prefix} LIST | NEW <name> | FONT <style> <file> | WIDTH <style> <factor> | OBLIQUE <style> <angle>"
-                        ).as_ref());
-                    }
-                }
-            }
 
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 
     /// Snap to the plan view of the UCS whose rotation is `r_ucs`, straight —
@@ -2561,6 +2212,380 @@ fn start_view_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["VIEW"],
     start: start_view_2,
+});
+
+fn start_dimstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::tables::DimStyle;
+    let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+    let parts: Vec<&str> = raw_rest.split_whitespace().collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        // No sub-command or "DIALOG" → open the DimStyle Manager dialog
+        "" | "DIALOG" | "UI" => {
+            return Some(Task::done(Message::DimStyleDialogOpen));
+        }
+        "LIST" | "?" => {
+            let styles: Vec<String> = app.tabs[i]
+                .scene
+                .session.document
+                .dim_styles
+                .iter()
+                .map(|s| {
+                    crate::tf!("{}(txt:{:.2} asz:{:.2})", s.name, s.dimtxt, s.dimasz)
+                        .into_owned()
+                })
+                .collect();
+            if styles.is_empty() {
+                app.command_line
+                    .push_output(crate::t!("No dim styles defined.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("DimStyles: {}", styles.join(", ")).as_ref(),
+                );
+            }
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: DIMSTYLE NEW <name>").as_ref());
+            } else if app.tabs[i].scene.session.document.dim_styles.contains(&name) {
+                app.command_line.push_error(
+                    crate::tf!("DIMSTYLE: '{}' already exists.", name).as_ref(),
+                );
+            } else {
+                let undo = app.begin_dim_style_undo(
+                    i,
+                    "DIMSTYLE NEW",
+                    std::slice::from_ref(&name),
+                );
+                let style = DimStyle::new(&name);
+                let _ = app.tabs[i].scene.session.document.dim_styles.add(style);
+                app.tabs[i].dirty = true;
+                app.commit_dim_style_undo(i, undo);
+                app.command_line
+                    .push_output(crate::tf!("DIMSTYLE: '{}' created.", name).as_ref());
+            }
+        }
+        "SET" | "S" => {
+            // DIMSTYLE SET <name> <property> <value>
+            // e.g. DIMSTYLE SET Standard dimtxt 2.5
+            let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let prop = parts.get(2).map(|s| s.to_lowercase()).unwrap_or_default();
+            let val_str = parts.get(3).map(|s| s.trim()).unwrap_or("");
+            if let Ok(val) = val_str.parse::<f64>() {
+                let undo = app.begin_dim_style_undo(
+                    i,
+                    "DIMSTYLE SET",
+                    std::slice::from_ref(&style_name),
+                );
+                if let Some(ds) =
+                    app.tabs[i].scene.session.document.dim_styles.get_mut(&style_name)
+                {
+                    match prop.as_str() {
+                        "dimtxt" => {
+                            ds.dimtxt = val;
+                        }
+                        "dimasz" => {
+                            ds.dimasz = val;
+                        }
+                        "dimdli" => {
+                            ds.dimdli = val;
+                        }
+                        "dimexo" => {
+                            ds.dimexo = val;
+                        }
+                        "dimexe" => {
+                            ds.dimexe = val;
+                        }
+                        "dimgap" => {
+                            ds.dimgap = val;
+                        }
+                        "dimscale" => {
+                            ds.dimscale = val;
+                        }
+                        "dimlfac" => {
+                            ds.dimlfac = val;
+                        }
+                        "dimdle" => {
+                            ds.dimdle = val;
+                        }
+                        "dimtvp" => {
+                            ds.dimtvp = val;
+                        }
+                        "dimcen" => {
+                            ds.dimcen = val;
+                        }
+                        "dimtsz" => {
+                            ds.dimtsz = val;
+                        }
+                        "dimfxl" => {
+                            ds.dimfxl = val;
+                        }
+                        _ => {
+                            app.command_line.push_error(crate::tf!(
+                                "DIMSTYLE: unknown property '{}'. Try: dimtxt dimasz dimdli dimexo dimexe dimgap dimscale dimlfac dimdle dimcen dimtsz", prop
+                            ).as_ref());
+                            return Some(Task::none());
+                        }
+                    }
+                    app.tabs[i].dirty = true;
+                    app.tabs[i]
+                        .scene
+                        .invalidate_dim_style_dependencies(&style_name);
+                    app.commit_dim_style_undo(i, undo);
+                    app.command_line.push_output(
+                        crate::tf!("DIMSTYLE: '{style_name}'.{prop} = {val:.3}")
+                            .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("DIMSTYLE: '{}' not found.", style_name).as_ref(),
+                    );
+                }
+            } else {
+                app.command_line.push_error(
+                    crate::t!("Usage: DIMSTYLE SET <name> <property> <value>").as_ref(),
+                );
+            }
+        }
+        _ => {
+            app.command_line.push_info(
+                crate::t!(
+                    "Usage: DIMSTYLE LIST | NEW <name> | SET <name> <prop> <val>"
+                )
+                .as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMSTYLE", "DDIM"],
+    start: start_dimstyle_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DIMSTYLE ",
+    start: start_dimstyle_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DDIM ",
+    start: start_dimstyle_args,
+});
+
+/// ── TextStyle / Style management ──────────────────────────────
+fn start_style_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let (prefix, rest) = if cmd.starts_with("TEXTSTYLE") {
+        ("TEXTSTYLE", cmd.trim_start_matches("TEXTSTYLE").trim())
+    } else {
+        ("STYLE", cmd.trim_start_matches("STYLE").trim())
+    };
+    let parts: Vec<&str> = rest.splitn(3, ' ').collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "DIALOG" | "UI" => {
+            return Some(Task::done(Message::TextStyle(TextStyleMsg::DialogOpen)));
+        }
+        "LIST" | "?" => {
+            let styles: Vec<String> = app.tabs[i]
+                .scene
+                .session.document
+                .text_styles
+                .iter()
+                .map(|s| {
+                    crate::tf!(
+                        "{} (font: {}, w: {:.2}, oblique: {:.1}°)",
+                        s.name,
+                        s.font_file,
+                        s.width_factor,
+                        s.oblique_angle.to_degrees()
+                    )
+                    .into_owned()
+                })
+                .collect();
+            if styles.is_empty() {
+                app.command_line
+                    .push_output(crate::t!("No text styles defined.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("Text styles: {}", styles.join(" | ")).as_ref(),
+                );
+            }
+        }
+        "SET" | "S" => {
+            // STYLE SET <name> — set active text style (for future text commands)
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("");
+            if app.tabs[i].scene.session.document.text_styles.get(name).is_some() {
+                app.command_line.push_output(
+                    crate::tf!("{prefix}: active style set to '{name}'.").as_ref(),
+                );
+            } else {
+                app.command_line.push_error(
+                    crate::tf!("{prefix}: style '{name}' not found.").as_ref(),
+                );
+            }
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::tf!("Usage: {prefix} NEW <name>").as_ref());
+            } else if app.tabs[i].scene.session.document.text_styles.contains(&name) {
+                app.command_line.push_error(
+                    crate::tf!("{prefix}: style '{name}' already exists.").as_ref(),
+                );
+            } else {
+                let undo = app.begin_text_style_undo(
+                    i,
+                    "STYLE NEW",
+                    std::slice::from_ref(&name),
+                );
+                let style = document::tables::TextStyle::new(&name);
+                let _ = app.tabs[i].scene.session.document.text_styles.add(style);
+                app.tabs[i].dirty = true;
+                app.commit_text_style_undo(i, undo);
+                app.command_line.push_output(
+                    crate::tf!("{prefix}: style '{name}' created.").as_ref(),
+                );
+            }
+        }
+        "FONT" | "F" => {
+            // STYLE FONT <name> <font_file>
+            let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let font = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+            if style_name.is_empty() || font.is_empty() {
+                app.command_line.push_error(
+                    crate::tf!("Usage: {prefix} FONT <style> <font_file>").as_ref(),
+                );
+            } else {
+                let undo = app.begin_text_style_undo(
+                    i,
+                    "STYLE FONT",
+                    std::slice::from_ref(&style_name),
+                );
+                if let Some(style) =
+                    app.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
+                {
+                    style.font_file = font.clone();
+                    app.tabs[i].dirty = true;
+                    app.tabs[i]
+                        .scene
+                        .invalidate_text_style_dependencies(&style_name);
+                    app.commit_text_style_undo(i, undo);
+                    app.command_line.push_output(
+                        crate::tf!("{prefix}: '{style_name}' font set to '{font}'.")
+                            .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("{prefix}: style '{style_name}' not found.")
+                            .as_ref(),
+                    );
+                }
+            }
+        }
+        "WIDTH" | "W" => {
+            // STYLE WIDTH <name> <factor>
+            let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let factor_str = parts.get(2).map(|s| s.trim()).unwrap_or("");
+            if let Ok(factor) = factor_str.parse::<f64>() {
+                let undo = app.begin_text_style_undo(
+                    i,
+                    "STYLE WIDTH",
+                    std::slice::from_ref(&style_name),
+                );
+                if let Some(style) =
+                    app.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
+                {
+                    style.width_factor = factor;
+                    app.tabs[i].dirty = true;
+                    app.tabs[i]
+                        .scene
+                        .invalidate_text_style_dependencies(&style_name);
+                    app.commit_text_style_undo(i, undo);
+                    app.command_line.push_output(
+                        crate::tf!(
+                            "{prefix}: '{style_name}' width factor set to {factor:.3}."
+                        )
+                        .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("{prefix}: style '{style_name}' not found.")
+                            .as_ref(),
+                    );
+                }
+            } else {
+                app.command_line.push_error(
+                    crate::tf!("Usage: {prefix} WIDTH <style> <factor>").as_ref(),
+                );
+            }
+        }
+        "OBLIQUE" => {
+            // STYLE OBLIQUE <name> <angle_degrees>
+            let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let angle_str = parts.get(2).map(|s| s.trim()).unwrap_or("");
+            if let Ok(deg) = angle_str.parse::<f64>() {
+                let undo = app.begin_text_style_undo(
+                    i,
+                    "STYLE OBLIQUE",
+                    std::slice::from_ref(&style_name),
+                );
+                if let Some(style) =
+                    app.tabs[i].scene.session.document.text_styles.get_mut(&style_name)
+                {
+                    style.oblique_angle = deg.to_radians();
+                    app.tabs[i].dirty = true;
+                    app.tabs[i]
+                        .scene
+                        .invalidate_text_style_dependencies(&style_name);
+                    app.commit_text_style_undo(i, undo);
+                    app.command_line.push_output(
+                        crate::tf!(
+                            "{prefix}: '{style_name}' oblique angle set to {deg:.1}°."
+                        )
+                        .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("{prefix}: style '{style_name}' not found.")
+                            .as_ref(),
+                    );
+                }
+            } else {
+                app.command_line.push_error(
+                    crate::tf!("Usage: {prefix} OBLIQUE <style> <angle_degrees>")
+                        .as_ref(),
+                );
+            }
+        }
+        _ => {
+            app.command_line.push_info(crate::tf!(
+                "Usage: {prefix} LIST | NEW <name> | FONT <style> <file> | WIDTH <style> <factor> | OBLIQUE <style> <angle>"
+            ).as_ref());
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["STYLE", "TEXTSTYLE"],
+    start: start_style_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "STYLE ",
+    start: start_style_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTSTYLE ",
+    start: start_style_args,
 });
 
 #[cfg(test)]

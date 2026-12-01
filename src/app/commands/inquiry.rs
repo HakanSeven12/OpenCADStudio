@@ -88,34 +88,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_inquiry(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            cmd if cmd.starts_with("CAL ")
-                || cmd.starts_with("QUICKCALC ")
-                || cmd.starts_with("QC ") =>
-            {
-                let expr = cmd
-                    .split_once(char::is_whitespace)
-                    .map(|x| x.1)
-                    .unwrap_or("")
-                    .trim();
-                if expr.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!("Usage: CAL <expression>   e.g. CAL (2+3)*4").as_ref(),
-                    );
-                } else {
-                    self.cal_context.base_unit = crate::app::quick_calc::base_unit(&self.tabs[i]);
-                    self.cal_context.sysvars = Some(crate::app::quick_calc::sysvars(&self.tabs[i]));
-                    match crate::calc::evaluate(expr, &mut self.cal_context) {
-                        Ok(v) => {
-                            let v = v.display();
-                            self.command_line.push_output(crate::tf!("= {v}").as_ref())
-                        }
-                        Err(e) => self
-                            .command_line
-                            .push_error(crate::tf!("CAL: {e}").as_ref()),
-                    }
-                }
-            }
-
             crate::modules::draw::select::IMPLIED_PATH_DONE => {
                 self.tabs[i].prev_selection = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
             }
@@ -2272,4 +2244,46 @@ fn start_bclosetestblock(app: &mut OpenCADStudio, _command_text: &str, i: usize)
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["BCLOSETESTBLOCK"],
     start: start_bclosetestblock,
+});
+
+fn start_cal_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let expr = cmd
+        .split_once(char::is_whitespace)
+        .map(|x| x.1)
+        .unwrap_or("")
+        .trim();
+    if expr.is_empty() {
+        app.command_line.push_info(
+            crate::t!("Usage: CAL <expression>   e.g. CAL (2+3)*4").as_ref(),
+        );
+    } else {
+        app.cal_context.base_unit = crate::app::quick_calc::base_unit(&app.tabs[i]);
+        app.cal_context.sysvars = Some(crate::app::quick_calc::sysvars(&app.tabs[i]));
+        match crate::calc::evaluate(expr, &mut app.cal_context) {
+            Ok(v) => {
+                let v = v.display();
+                app.command_line.push_output(crate::tf!("= {v}").as_ref())
+            }
+            Err(e) => app
+                .command_line
+                .push_error(crate::tf!("CAL: {e}").as_ref()),
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CAL ",
+    start: start_cal_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "QUICKCALC ",
+    start: start_cal_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "QC ",
+    start: start_cal_args,
 });

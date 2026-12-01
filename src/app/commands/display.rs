@@ -19,89 +19,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            // ── TOOLBAR — the ribbon's panels as floating toolbars ──────────────
-            // TOOLBAR lists them; TOOLBAR / -TOOLBAR <tab/panel | panel>
-            // [Show|Hide|Left|Right|Float] shows one over the drawing, docks
-            // it at a window side or puts it back (a bare name toggles it).
-            // They stay while the ribbon is closed.
-            cmd if cmd == "TOOLBAR"
-                || cmd == "-TOOLBAR"
-                || cmd.starts_with("TOOLBAR ")
-                || cmd.starts_with("-TOOLBAR ") =>
-            {
-                let rest = cmd
-                    .trim_start_matches('-')
-                    .trim_start_matches("TOOLBAR")
-                    .trim();
-                if rest.is_empty() {
-                    let list: Vec<String> = self
-                        .ribbon
-                        .toolbars()
-                        .into_iter()
-                        .map(|(module, title, shown)| {
-                            format!("{}{module}/{title}", if shown { "● " } else { "  " })
-                        })
-                        .collect();
-                    self.command_line
-                        .push_output(&crate::tr!("toolbar", "list"));
-                    for line in list {
-                        self.command_line.push_output(&line);
-                    }
-                    return Some(Task::none());
-                }
-                let words: Vec<&str> = rest.split_whitespace().collect();
-                let (name, action) = match words.last().map(|w| w.to_ascii_uppercase()) {
-                    Some(last)
-                        if words.len() > 1
-                            && matches!(
-                                last.as_str(),
-                                "SHOW" | "S" | "HIDE" | "H" | "LEFT" | "L" | "RIGHT" | "R"
-                                    | "FLOAT" | "F"
-                            ) =>
-                    {
-                        (words[..words.len() - 1].join(" "), Some(last))
-                    }
-                    _ => (words.join(" "), None),
-                };
-                // A name with spaces may come quoted, as in a script.
-                let name = name.trim_matches('"').to_string();
-                match self.ribbon.find_toolbar(&name) {
-                    Some((module, title)) => {
-                        let shown = self
-                            .ribbon
-                            .toolbars()
-                            .into_iter()
-                            .any(|(m, t, shown)| m == module && t == title && shown);
-                        let origin = self.toolbar_origin();
-                        use crate::ui::ribbon::ToolbarEdge;
-                        let changed = match action.as_deref().and_then(|a| a.chars().next()) {
-                            Some('L') => {
-                                self.ribbon.dock_toolbar(module, title, ToolbarEdge::Left)
-                            }
-                            Some('R') => {
-                                self.ribbon.dock_toolbar(module, title, ToolbarEdge::Right)
-                            }
-                            // Show keeps a docked toolbar where it is.
-                            Some('S') if shown => false,
-                            Some('S' | 'F') => {
-                                self.ribbon.show_toolbar(module, title, true, origin)
-                            }
-                            Some(_) => self.ribbon.show_toolbar(module, title, false, origin),
-                            None => self.ribbon.show_toolbar(module, title, !shown, origin),
-                        };
-                        if changed {
-                            self.save_config();
-                        }
-                    }
-                    None => self.command_line.push_error(&crate::tr!(
-                        "toolbar",
-                        "not-found",
-                        name = name.clone()
-                    )),
-                }
-                return Some(Task::none());
-            }
-
             // STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
             // to STEP, exact B-reps where they have one (AP214 by default).
             cmd if ["STEPOUT", "EXPORTSTEP", "STPOUT"]
@@ -122,172 +39,6 @@ impl OpenCADStudio {
                     }
                 }
                 return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)));
-            }
-
-            // PREVIEW [path] — render the plot page to SVG through the plot
-            // pipeline, including the plot style, and report its paper size and
-            // scale before committing to paper.
-            cmd if cmd == "PREVIEW"
-                || cmd == "-PREVIEW"
-                || cmd.starts_with("PREVIEW ")
-                || cmd.starts_with("-PREVIEW ") =>
-            {
-                let rest = cmd
-                    .trim_start_matches('-')
-                    .trim_start_matches("PREVIEW")
-                    .trim();
-                let path = if rest.is_empty() {
-                    std::env::temp_dir().join(format!("ocs-preview-{}.svg", std::process::id()))
-                } else {
-                    std::path::PathBuf::from(rest.trim_matches('"'))
-                };
-                match self.export_preview_svg(&path) {
-                    Ok((pages, bytes, (width, height), scale, style)) => {
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "Preview: {}  {pages} page(s), {width:.1}×{height:.1} mm, \
-                                 scale {scale:.4}, style {style}, {bytes} bytes",
-                                path.display()
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    Err(error) => self.command_line.push_error(&error),
-                }
-                return Some(Task::none());
-            }
-
-            // Add or remove a scale on the selected annotative objects. With
-            // no preselection, gather one through the regular selection engine
-            // before applying the action; a bare ADD/DELETE acts on the drawing's
-            // active annotation scale, `ADD|DELETE <scale>` on that named scale.
-            cmd if cmd == "OBJECTSCALE ADD"
-                || cmd == "OBJECTSCALE DELETE"
-                || cmd.starts_with("OBJECTSCALE ADD ")
-                || cmd.starts_with("OBJECTSCALE DELETE ") =>
-            {
-                let adding = cmd == "OBJECTSCALE ADD" || cmd.starts_with("OBJECTSCALE ADD ");
-                let explicit: Option<String> = if adding {
-                    cmd.strip_prefix("OBJECTSCALE ADD")
-                        .map(|r| r.trim().to_string())
-                } else {
-                    cmd.strip_prefix("OBJECTSCALE DELETE")
-                        .map(|r| r.trim().to_string())
-                };
-                let explicit_scale = explicit
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_string);
-                let scale = if let Some(name) = explicit_scale.as_deref() {
-                    self.tabs[i].scene.scale_handle_ensuring(name)
-                } else {
-                    self.tabs[i].scene.creation_annotation_scale_handle()
-                };
-                let Some(scale) = scale else {
-                    self.command_line.push_error(
-                        crate::t!("OBJECTSCALE: the active annotation scale is unavailable.")
-                            .as_ref(),
-                    );
-                    return Some(Task::none());
-                };
-                let scale_label: &str = explicit_scale
-                    .as_deref()
-                    .unwrap_or("the current annotation scale");
-
-                let selected: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if selected.is_empty() {
-                    let command = crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
-                        "OBJECTSCALE",
-                        if adding { "OBJECTSCALE ADD" } else { "OBJECTSCALE DELETE" },
-                    );
-                    self.command_line
-                        .push_info(&crate::command::CadCommand::prompt(&command));
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-
-                let handles: Vec<_> = selected
-                    .into_iter()
-                    .filter(|handle| {
-                        let memberships = crate::scene::annotative::object_scale_memberships(
-                            &self.tabs[i].scene.session.document,
-                            *handle,
-                        );
-                        let member = memberships.iter().any(|(_, current)| *current == scale);
-                        if adding {
-                            !member
-                                && self.tabs[i].scene.session.document.get_entity(*handle).is_some_and(
-                                    crate::scene::annotative::supports_annotation_context,
-                                )
-                        } else {
-                            member
-                        }
-                    })
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line.push_info(
-                        if adding {
-                            crate::t!("OBJECTSCALE: the selected objects already have the current scale, or do not support annotation scales.")
-                        } else {
-                            crate::t!("OBJECTSCALE: the selected objects do not have the current scale.")
-                        }
-                        .as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-
-                self.push_undo_snapshot(i, "OBJECTSCALE");
-                let mut changed = Vec::new();
-                for handle in handles {
-                    let ok = if adding {
-                        let created = crate::scene::annotative::create_annotation_context(
-                            &mut self.tabs[i].scene.session.document,
-                            handle,
-                            scale,
-                        );
-                        if created {
-                            crate::scene::annotative::set_entity_annotative(
-                                &mut self.tabs[i].scene.session.document,
-                                handle,
-                                true,
-                            );
-                        }
-                        created
-                    } else {
-                        crate::scene::annotative::remove_annotation_context_for_scale(
-                            &mut self.tabs[i].scene.session.document,
-                            handle,
-                            scale,
-                        )
-                    };
-                    if ok {
-                        changed.push(handle);
-                    }
-                }
-                let changes: Vec<_> = changed
-                    .iter()
-                    .copied()
-                    .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                    .collect();
-                self.tabs[i].scene.bump_entities(&changes);
-                self.tabs[i].dirty = true;
-                self.command_line.push_output(
-                    crate::tf!(
-                        "OBJECTSCALE: {} the scale on {} object(s) ({}).",
-                        if adding { "added" } else { "removed" },
-                        changed.len(),
-                        scale_label
-                    )
-                    .as_ref(),
-                );
-                return Some(Task::none());
             }
 
             cmd if cmd.eq_ignore_ascii_case("ANNOUPDATE ALL")
@@ -4240,6 +3991,291 @@ fn start_createptgeodeticdir(app: &mut OpenCADStudio, command_text: &str, i: usi
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["CREATEPTGEODETICDIR"],
     start: start_createptgeodeticdir,
+});
+
+/// ── TOOLBAR — the ribbon's panels as floating toolbars ──────────────
+/// TOOLBAR lists them; TOOLBAR / -TOOLBAR <tab/panel | panel>
+/// [Show|Hide|Left|Right|Float] shows one over the drawing, docks
+/// it at a window side or puts it back (a bare name toggles it).
+/// They stay while the ribbon is closed.
+fn start_toolbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .trim_start_matches('-')
+        .trim_start_matches("TOOLBAR")
+        .trim();
+    if rest.is_empty() {
+        let list: Vec<String> = app
+            .ribbon
+            .toolbars()
+            .into_iter()
+            .map(|(module, title, shown)| {
+                format!("{}{module}/{title}", if shown { "● " } else { "  " })
+            })
+            .collect();
+        app.command_line
+            .push_output(&crate::tr!("toolbar", "list"));
+        for line in list {
+            app.command_line.push_output(&line);
+        }
+        return Some(Task::none());
+    }
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let (name, action) = match words.last().map(|w| w.to_ascii_uppercase()) {
+        Some(last)
+            if words.len() > 1
+                && matches!(
+                    last.as_str(),
+                    "SHOW" | "S" | "HIDE" | "H" | "LEFT" | "L" | "RIGHT" | "R"
+                        | "FLOAT" | "F"
+                ) =>
+        {
+            (words[..words.len() - 1].join(" "), Some(last))
+        }
+        _ => (words.join(" "), None),
+    };
+    // A name with spaces may come quoted, as in a script.
+    let name = name.trim_matches('"').to_string();
+    match app.ribbon.find_toolbar(&name) {
+        Some((module, title)) => {
+            let shown = app
+                .ribbon
+                .toolbars()
+                .into_iter()
+                .any(|(m, t, shown)| m == module && t == title && shown);
+            let origin = app.toolbar_origin();
+            use crate::ui::ribbon::ToolbarEdge;
+            let changed = match action.as_deref().and_then(|a| a.chars().next()) {
+                Some('L') => {
+                    app.ribbon.dock_toolbar(module, title, ToolbarEdge::Left)
+                }
+                Some('R') => {
+                    app.ribbon.dock_toolbar(module, title, ToolbarEdge::Right)
+                }
+                // Show keeps a docked toolbar where it is.
+                Some('S') if shown => false,
+                Some('S' | 'F') => {
+                    app.ribbon.show_toolbar(module, title, true, origin)
+                }
+                Some(_) => app.ribbon.show_toolbar(module, title, false, origin),
+                None => app.ribbon.show_toolbar(module, title, !shown, origin),
+            };
+            if changed {
+                app.save_config();
+            }
+        }
+        None => app.command_line.push_error(&crate::tr!(
+            "toolbar",
+            "not-found",
+            name = name.clone()
+        )),
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TOOLBAR", "-TOOLBAR"],
+    start: start_toolbar_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TOOLBAR ",
+    start: start_toolbar_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-TOOLBAR ",
+    start: start_toolbar_args,
+});
+
+/// PREVIEW [path] — render the plot page to SVG through the plot
+/// pipeline, including the plot style, and report its paper size and
+/// scale before committing to paper.
+fn start_preview_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .trim_start_matches('-')
+        .trim_start_matches("PREVIEW")
+        .trim();
+    let path = if rest.is_empty() {
+        std::env::temp_dir().join(format!("ocs-preview-{}.svg", std::process::id()))
+    } else {
+        std::path::PathBuf::from(rest.trim_matches('"'))
+    };
+    match app.export_preview_svg(&path) {
+        Ok((pages, bytes, (width, height), scale, style)) => {
+            app.command_line.push_output(
+                crate::tf!(
+                    "Preview: {}  {pages} page(s), {width:.1}×{height:.1} mm, \
+                     scale {scale:.4}, style {style}, {bytes} bytes",
+                    path.display()
+                )
+                .as_ref(),
+            );
+        }
+        Err(error) => app.command_line.push_error(&error),
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PREVIEW", "-PREVIEW"],
+    start: start_preview_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PREVIEW ",
+    start: start_preview_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-PREVIEW ",
+    start: start_preview_args,
+});
+
+/// Add or remove a scale on the selected annotative objects. With
+/// no preselection, gather one through the regular selection engine
+/// before applying the action; a bare ADD/DELETE acts on the drawing's
+/// active annotation scale, `ADD|DELETE <scale>` on that named scale.
+fn start_objectscale_add_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let adding = cmd == "OBJECTSCALE ADD" || cmd.starts_with("OBJECTSCALE ADD ");
+    let explicit: Option<String> = if adding {
+        cmd.strip_prefix("OBJECTSCALE ADD")
+            .map(|r| r.trim().to_string())
+    } else {
+        cmd.strip_prefix("OBJECTSCALE DELETE")
+            .map(|r| r.trim().to_string())
+    };
+    let explicit_scale = explicit
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string);
+    let scale = if let Some(name) = explicit_scale.as_deref() {
+        app.tabs[i].scene.scale_handle_ensuring(name)
+    } else {
+        app.tabs[i].scene.creation_annotation_scale_handle()
+    };
+    let Some(scale) = scale else {
+        app.command_line.push_error(
+            crate::t!("OBJECTSCALE: the active annotation scale is unavailable.")
+                .as_ref(),
+        );
+        return Some(Task::none());
+    };
+    let scale_label: &str = explicit_scale
+        .as_deref()
+        .unwrap_or("the current annotation scale");
+
+    let selected: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if selected.is_empty() {
+        let command = crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
+            "OBJECTSCALE",
+            if adding { "OBJECTSCALE ADD" } else { "OBJECTSCALE DELETE" },
+        );
+        app.command_line
+            .push_info(&crate::command::CadCommand::prompt(&command));
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+
+    let handles: Vec<_> = selected
+        .into_iter()
+        .filter(|handle| {
+            let memberships = crate::scene::annotative::object_scale_memberships(
+                &app.tabs[i].scene.session.document,
+                *handle,
+            );
+            let member = memberships.iter().any(|(_, current)| *current == scale);
+            if adding {
+                !member
+                    && app.tabs[i].scene.session.document.get_entity(*handle).is_some_and(
+                        crate::scene::annotative::supports_annotation_context,
+                    )
+            } else {
+                member
+            }
+        })
+        .collect();
+    if handles.is_empty() {
+        app.command_line.push_info(
+            if adding {
+                crate::t!("OBJECTSCALE: the selected objects already have the current scale, or do not support annotation scales.")
+            } else {
+                crate::t!("OBJECTSCALE: the selected objects do not have the current scale.")
+            }
+            .as_ref(),
+        );
+        return Some(Task::none());
+    }
+
+    app.push_undo_snapshot(i, "OBJECTSCALE");
+    let mut changed = Vec::new();
+    for handle in handles {
+        let ok = if adding {
+            let created = crate::scene::annotative::create_annotation_context(
+                &mut app.tabs[i].scene.session.document,
+                handle,
+                scale,
+            );
+            if created {
+                crate::scene::annotative::set_entity_annotative(
+                    &mut app.tabs[i].scene.session.document,
+                    handle,
+                    true,
+                );
+            }
+            created
+        } else {
+            crate::scene::annotative::remove_annotation_context_for_scale(
+                &mut app.tabs[i].scene.session.document,
+                handle,
+                scale,
+            )
+        };
+        if ok {
+            changed.push(handle);
+        }
+    }
+    let changes: Vec<_> = changed
+        .iter()
+        .copied()
+        .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+        .collect();
+    app.tabs[i].scene.bump_entities(&changes);
+    app.tabs[i].dirty = true;
+    app.command_line.push_output(
+        crate::tf!(
+            "OBJECTSCALE: {} the scale on {} object(s) ({}).",
+            if adding { "added" } else { "removed" },
+            changed.len(),
+            scale_label
+        )
+        .as_ref(),
+    );
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["OBJECTSCALE ADD", "OBJECTSCALE DELETE"],
+    start: start_objectscale_add_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "OBJECTSCALE ADD ",
+    start: start_objectscale_add_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "OBJECTSCALE DELETE ",
+    start: start_objectscale_add_args,
 });
 
 #[cfg(test)]

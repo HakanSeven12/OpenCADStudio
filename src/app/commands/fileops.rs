@@ -51,23 +51,6 @@ impl OpenCADStudio {
 
     pub(super) fn dispatch_fileops(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            // A style by name: `VSCURRENT FLAT`, and what the picker dispatches.
-            cmd if cmd.starts_with("VSCURRENT ")
-                || cmd.starts_with("SHADEMODE ")
-                || cmd.starts_with("VS ") =>
-            {
-                use crate::modules::view::visual_style;
-                let style = cmd.split_whitespace().nth(1).unwrap_or("");
-                let Some(mode) = visual_style::mode_for_keyword(style) else {
-                    self.command_line
-                        .push_error(crate::t!(visual_style::keyword_prompt()).as_ref());
-                    return Some(Task::none());
-                };
-                let label = crate::t!(visual_style::label_for(mode));
-                self.command_line
-                    .push_output(crate::tf!("Visual style: {label}.").as_ref());
-                return Some(Task::done(Message::SetRenderMode(mode)));
-            }
 
             _ => return None,
         }
@@ -1554,6 +1537,37 @@ fn start_persp(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opti
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["PERSP"],
     start: start_persp,
+});
+
+/// A style by name: `VSCURRENT FLAT`, and what the picker dispatches.
+fn start_vscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::view::visual_style;
+    let style = cmd.split_whitespace().nth(1).unwrap_or("");
+    let Some(mode) = visual_style::mode_for_keyword(style) else {
+        app.command_line
+            .push_error(crate::t!(visual_style::keyword_prompt()).as_ref());
+        return Some(Task::none());
+    };
+    let label = crate::t!(visual_style::label_for(mode));
+    app.command_line
+        .push_output(crate::tf!("Visual style: {label}.").as_ref());
+    return Some(Task::done(Message::SetRenderMode(mode)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "VSCURRENT ",
+    start: start_vscurrent_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SHADEMODE ",
+    start: start_vscurrent_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "VS ",
+    start: start_vscurrent_args,
 });
 
 #[cfg(test)]

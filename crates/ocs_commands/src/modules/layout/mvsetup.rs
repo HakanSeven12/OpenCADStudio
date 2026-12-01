@@ -232,10 +232,6 @@ impl CadCommand for MvsetupCommand {
         matches!(self.step, Step::Delete | Step::Viewports)
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if !handle.is_null() && !self.picked.contains(&handle) {
             self.picked.push(handle);
@@ -373,6 +369,20 @@ impl CadCommand for MvsetupCommand {
             Step::Option | Step::Width | Step::Height | Step::SecondCorner => CmdResult::Cancel,
             _ => self.on_text_input("").unwrap_or(CmdResult::NeedPoint),
         }
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for MvsetupCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

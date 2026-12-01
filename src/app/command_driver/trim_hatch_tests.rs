@@ -228,7 +228,7 @@ fn request(app: &mut OpenCADStudio, id: &str, mut req: Value) -> Value {
 fn install_trim(app: &mut OpenCADStudio, command: TrimCommand) {
     assert!(command.needs_entity_pick());
     assert!(
-        command.entity_pick_includes_fills(),
+        command.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()),
         "HATCH interior picks must not require hitting a pattern stroke"
     );
     app.tabs[app.active_tab].active_cmd = Some(Box::new(command));
@@ -270,7 +270,7 @@ fn trim_hatch_quick_interior_pick_preserves_metadata_and_undo_redo() {
         "waiting_input"
     );
     let command = app.tabs[app.active_tab].active_cmd.as_ref().unwrap();
-    assert!(command.entity_pick_includes_fills());
+    assert!(command.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()));
     assert!(!command.options().iter().any(|option| option.keyword == "E"));
     assert_eq!(
         request(

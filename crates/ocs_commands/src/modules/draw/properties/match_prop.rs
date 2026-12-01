@@ -76,26 +76,6 @@ impl CadCommand for MatchPropCommand {
         !self.phase1_done()
     }
 
-    /// A typed coordinate at the source prompt picks the object there.
-    fn typed_point_picks_entity(&self) -> bool {
-        !self.phase1_done()
-    }
-
-    fn entity_pick_includes_fills(&self) -> bool {
-        !self.phase1_done()
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        !self.phase1_done()
-    }
-
-    fn entity_pick_acquire_previews(&self, scene: &Scene, handle: Handle) -> Vec<WireModel> {
-        if self.phase1_done() || handle.is_null() {
-            return vec![];
-        }
-        scene.matchprop_source_highlight_wires(handle)
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint; // nothing hit, keep waiting
@@ -151,16 +131,53 @@ impl CadCommand for MatchPropCommand {
         CmdResult::NeedPoint
     }
 
-    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        vec![]
-    }
-
     fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
         Some(self)
     }
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for MatchPropCommand {
+    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        vec![]
+    }
+}
+
+impl crate::command::EntityPickOptions for MatchPropCommand {
+    /// A typed coordinate at the source prompt picks the object there.
+    fn typed_point_picks_entity(&self) -> bool {
+        !self.phase1_done()
+    }
+    fn entity_pick_includes_fills(&self) -> bool {
+        !self.phase1_done()
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        !self.phase1_done()
+    }
+    fn entity_pick_acquire_previews(&self, scene: &Scene, handle: Handle) -> Vec<WireModel> {
+        if self.phase1_done() || handle.is_null() {
+            return vec![];
+        }
+        scene.matchprop_source_highlight_wires(handle)
     }
 }
 
@@ -244,7 +261,7 @@ mod tests {
         assert!(!cmd.selection_options().is_some_and(|c| c.selection_hover_preview_enabled()));
         assert!(cmd.selection_options().and_then(|c| c.selection_hover_preview(&scene, Some(right))).is_none());
         // Hover during the source pick only highlights the hovered object.
-        assert!(cmd.entity_pick_acquire_previews(&scene, right).len() > 0);
+        assert!(cmd.entity_pick_options().map_or(vec![], |c| c.entity_pick_acquire_previews(&scene, right)).len() > 0);
         let _ = left;
     }
 

@@ -561,10 +561,6 @@ impl CadCommand for DimBaselineCommand {
         self.base.is_none() && !self.offset_pending
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.base.is_none() && !self.offset_pending
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         true
     }
@@ -579,10 +575,6 @@ impl CadCommand for DimBaselineCommand {
         };
         let _ = self.install_base(&entity, Some(point));
         CmdResult::NeedPoint
-    }
-
-    fn entity_pick_accepts_points(&self) -> bool {
-        self.in_dim
     }
 
     fn on_point(&mut self, point: DVec3) -> CmdResult {
@@ -681,6 +673,23 @@ impl CadCommand for DimBaselineCommand {
 
     fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for DimBaselineCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.base.is_none() && !self.offset_pending
+    }
+    fn entity_pick_accepts_points(&self) -> bool {
+        self.in_dim
     }
 }
 

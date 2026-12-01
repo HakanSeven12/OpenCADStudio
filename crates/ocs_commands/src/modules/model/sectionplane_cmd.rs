@@ -436,22 +436,6 @@ impl CadCommand for SectionPlaneCommand {
         self.step == Step::Locate
     }
 
-    fn entity_pick_accepts_points(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
-    fn set_entity_pick_direction(&mut self, direction: Option<DVec3>) {
-        self.picked_direction = direction;
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() {
             self.first = Some(point);
@@ -520,6 +504,29 @@ impl CadCommand for SectionPlaneCommand {
                 false,
             )]
         }
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for SectionPlaneCommand {
+    fn entity_pick_accepts_points(&self) -> bool {
+        true
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
+    }
+    fn set_entity_pick_direction(&mut self, direction: Option<DVec3>) {
+        self.picked_direction = direction;
     }
 }
 

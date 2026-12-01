@@ -266,14 +266,6 @@ impl CadCommand for ExtrudeCommand {
     fn needs_entity_pick(&self) -> bool {
         self.step == ExtrudeStep::Path
     }
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        true
-    }
-    fn set_entity_pick_direction(&mut self, direction: Option<DVec3>) {
-        if self.step == ExtrudeStep::Pick {
-            self.profile_direction = direction.and_then(DVec3::try_normalize);
-        }
-    }
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -515,6 +507,25 @@ impl CadCommand for ExtrudeCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for ExtrudeCommand {
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        true
+    }
+    fn set_entity_pick_direction(&mut self, direction: Option<DVec3>) {
+        if self.step == ExtrudeStep::Pick {
+            self.profile_direction = direction.and_then(DVec3::try_normalize);
+        }
     }
 }
 
@@ -939,18 +950,6 @@ impl CadCommand for PresspullCommand {
         self.step != PresspullStep::Height || self.shift
     }
 
-    fn entity_pick_accepts_points(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_includes_fills(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        true
-    }
-
     fn set_ctrl(&mut self, ctrl: bool) {
         self.ctrl = ctrl;
     }
@@ -968,10 +967,6 @@ impl CadCommand for PresspullCommand {
 
     fn set_shift(&mut self, shift: bool) {
         self.shift = shift;
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
     }
 
     fn on_entity_pick(&mut self, handle: document::Handle, point: DVec3) -> CmdResult {
@@ -1088,6 +1083,29 @@ impl CadCommand for PresspullCommand {
 
     fn presspull_mut(&mut self) -> Option<&mut dyn crate::command::Presspull> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for PresspullCommand {
+    fn entity_pick_accepts_points(&self) -> bool {
+        true
+    }
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 
@@ -2041,10 +2059,6 @@ impl CadCommand for SweepCommand {
         self.step == SweepStep::PickPath
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.step == SweepStep::PickPath
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if self.step != SweepStep::PickPath || handle.is_null() || self.contains_profile(handle) {
             self.injected_path = None;
@@ -2290,6 +2304,32 @@ impl CadCommand for SweepCommand {
         }
     }
 
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for SweepCommand {
     fn wants_hover_entity(&self, handle: Handle) -> bool {
         self.step == SweepStep::PickPath
             && !handle.is_null()
@@ -2299,12 +2339,10 @@ impl CadCommand for SweepCommand {
                 .as_ref()
                 .is_none_or(|(hovered, _)| *hovered != handle)
     }
-
     fn inject_hover_entity(&mut self, handle: Handle, entity: EntityType) {
         self.hover_path = Some((handle, entity));
         self.preview_key = None;
     }
-
     fn on_hover_entity(&mut self, handle: Handle, _point: DVec3) -> Vec<WireModel> {
         if self.step != SweepStep::PickPath || handle.is_null() || self.contains_profile(handle) {
             return Vec::new();
@@ -2340,13 +2378,11 @@ impl CadCommand for SweepCommand {
             .collect();
         self.preview_cache.clone()
     }
+}
 
-    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
-        Some(self)
-    }
-
-    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
-        Some(self)
+impl crate::command::EntityPickOptions for SweepCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.step == SweepStep::PickPath
     }
 }
 
@@ -2883,9 +2919,6 @@ impl CadCommand for LoftCommand {
             LoftStep::Sections | LoftStep::Join | LoftStep::Guides | LoftStep::Path
         )
     }
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.needs_entity_pick()
-    }
     fn inject_before_entity_pick(&self) -> bool {
         self.needs_entity_pick()
     }
@@ -3133,6 +3166,37 @@ impl CadCommand for LoftCommand {
     fn on_undo_step(&mut self) -> Option<CmdResult> {
         Some(self.undo_selection())
     }
+    fn on_preview_wires(&mut self, point: DVec3) -> Vec<WireModel> {
+        let mut key = self.key();
+        if self.state.step == LoftStep::Point
+            && point.is_finite()
+            && !key.sections.is_empty()
+            && !self.point_ends().1
+        {
+            key.sections.push(LoftSectionSelection::Point(point));
+            key.options.closed = false;
+        }
+        self.cached_preview(key)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for LoftCommand {
     fn wants_hover_entity(&self, handle: Handle) -> bool {
         self.needs_entity_pick()
             && !handle.is_null()
@@ -3178,17 +3242,11 @@ impl CadCommand for LoftCommand {
         }
         self.cached_preview(key)
     }
-    fn on_preview_wires(&mut self, point: DVec3) -> Vec<WireModel> {
-        let mut key = self.key();
-        if self.state.step == LoftStep::Point
-            && point.is_finite()
-            && !key.sections.is_empty()
-            && !self.point_ends().1
-        {
-            key.sections.push(LoftSectionSelection::Point(point));
-            key.options.closed = false;
-        }
-        self.cached_preview(key)
+}
+
+impl crate::command::EntityPickOptions for LoftCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.needs_entity_pick()
     }
 }
 

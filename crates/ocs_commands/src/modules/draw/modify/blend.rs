@@ -181,10 +181,6 @@ impl CadCommand for BlendCommand {
         !matches!(self.step, BlendStep::Continuity { .. })
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, click: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -210,6 +206,39 @@ impl CadCommand for BlendCommand {
         }
     }
 
+    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        if let BlendStep::Continuity { resume } = self.step {
+            self.step = resume
+                .map(|(handle, endpoint)| BlendStep::Second { handle, endpoint })
+                .unwrap_or(BlendStep::First);
+            CmdResult::NeedPoint
+        } else {
+            CmdResult::Cancel
+        }
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for BlendCommand {
     fn on_hover_entity(&mut self, handle: Handle, click: DVec3) -> Vec<WireModel> {
         let BlendStep::Second {
             handle: first_handle,
@@ -228,20 +257,11 @@ impl CadCommand for BlendCommand {
             false,
         )]
     }
+}
 
-    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        if let BlendStep::Continuity { resume } = self.step {
-            self.step = resume
-                .map(|(handle, endpoint)| BlendStep::Second { handle, endpoint })
-                .unwrap_or(BlendStep::First);
-            CmdResult::NeedPoint
-        } else {
-            CmdResult::Cancel
-        }
+impl crate::command::EntityPickOptions for BlendCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

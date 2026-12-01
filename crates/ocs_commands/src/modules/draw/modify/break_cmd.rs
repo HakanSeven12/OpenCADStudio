@@ -307,10 +307,6 @@ impl CadCommand for BreakInteractiveCommand {
         self.target.is_none()
     }
 
-    fn typed_point_picks_entity(&self) -> bool {
-        true
-    }
-
     fn options(&self) -> Vec<crate::command::CmdOption> {
         if self.target.is_some() && self.p1.is_some() {
             vec![crate::command::CmdOption::new("First point", "F")]
@@ -366,6 +362,20 @@ impl CadCommand for BreakInteractiveCommand {
     fn on_mouse_move(&mut self, _pt: DVec3) -> Option<WireModel> {
         None
     }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for BreakInteractiveCommand {
+    fn typed_point_picks_entity(&self) -> bool {
+        true
+    }
 }
 
 // ── BREAKATPOINT (BAP) — split at a single point, no gap ──────────────────
@@ -403,10 +413,6 @@ impl CadCommand for BreakAtPointCommand {
         self.target.is_none()
     }
 
-    fn typed_point_picks_entity(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::ReportMeasurement(t!("No object found").into_owned());
@@ -428,6 +434,20 @@ impl CadCommand for BreakAtPointCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for BreakAtPointCommand {
+    fn typed_point_picks_entity(&self) -> bool {
+        true
     }
 }
 

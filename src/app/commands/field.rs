@@ -1267,7 +1267,7 @@ mod tests {
             .expect("the object pick runs");
         assert!(pick.needs_entity_pick());
         assert!(
-            pick.entity_pick_includes_fills(),
+            pick.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()),
             "a click inside a hatch must pick it"
         );
     }

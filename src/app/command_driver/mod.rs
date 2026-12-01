@@ -1745,7 +1745,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.entity_pick_highlights_hover())
+            .is_some_and(|c| c.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover()))
         {
             self.tabs[i].scene.set_hover_highlight(None);
         }

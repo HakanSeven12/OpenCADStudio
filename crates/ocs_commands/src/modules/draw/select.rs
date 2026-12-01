@@ -269,10 +269,6 @@ impl CadCommand for SelectObjectsCommand {
         self.pick.is_some()
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.pick.is_none()
-    }
-
     // Clickable selection keywords (#426, #596). Window and Crossing fix the
     // sense of the next box, which dragging would otherwise take from the
     // direction the corner travels; All takes the whole space; Add and Remove
@@ -445,9 +441,6 @@ impl CadCommand for SelectObjectsCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
-    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        vec![]
-    }
 
     fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
         Some(self)
@@ -455,6 +448,34 @@ impl CadCommand for SelectObjectsCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for SelectObjectsCommand {
+    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        vec![]
+    }
+}
+
+impl crate::command::EntityPickOptions for SelectObjectsCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.pick.is_none()
     }
 }
 

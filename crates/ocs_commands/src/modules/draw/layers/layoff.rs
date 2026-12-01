@@ -44,10 +44,6 @@ impl CadCommand for LayerOffCommand {
         true
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn inject_before_entity_pick(&self) -> bool {
         true
     }
@@ -84,5 +80,19 @@ impl CadCommand for LayerOffCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for LayerOffCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }

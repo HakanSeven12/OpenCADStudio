@@ -268,12 +268,6 @@ impl crate::command::CadCommand for FilterSampleCommand {
     fn needs_entity_pick(&self) -> bool {
         true
     }
-    fn entity_pick_includes_fills(&self) -> bool {
-        true
-    }
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
     fn on_entity_pick(&mut self, handle: Handle, _point: glam::DVec3) -> crate::command::CmdResult {
         if handle.is_null() {
             crate::command::CmdResult::NeedPoint
@@ -289,6 +283,23 @@ impl crate::command::CadCommand for FilterSampleCommand {
     }
     fn on_escape(&mut self) -> crate::command::CmdResult {
         self.finish(None)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for FilterSampleCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

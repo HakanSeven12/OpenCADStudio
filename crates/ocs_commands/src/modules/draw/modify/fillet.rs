@@ -2489,6 +2489,90 @@ impl CadCommand for FilletCommand {
         }
     }
 
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        match self.step {
+            FilletStep::WaitingForRadius => {
+                // First point of the temporary radius measurement.
+                self.step = FilletStep::RadiusSecondPoint { first: pt };
+                CmdResult::NeedPoint
+            }
+
+            FilletStep::RadiusSecondPoint { first } => {
+                let radius = first.distance(pt);
+
+                // Ignore an accidental zero-length measurement.
+                if radius > 1.0e-9 {
+                    self.radius = radius;
+                    defaults::set_fillet_radius(radius);
+                    self.resume_after_radius();
+                }
+
+                CmdResult::NeedPoint
+            }
+
+            _ => CmdResult::NeedPoint,
+        }
+    }
+    fn preserve_commit_layer(&self) -> bool {
+        // Derived no-trim geometry stays on the picked line's layer rather
+        // than being moved to the current creation layer.
+        true
+    }
+
+    fn on_entities_committed(&mut self, entities: &[EntityType]) {
+        let mut handles = entities.iter().map(|entity| entity.common().handle);
+        for entity in self
+            .all_entities
+            .iter_mut()
+            .filter(|entity| entity.common().handle.is_null())
+        {
+            let Some(handle) = handles.next() else {
+                break;
+            };
+            entity.common_mut().handle = handle;
+        }
+        self.entity_index = ModifyEntityIndex::build(&self.all_entities);
+    }
+
+    fn on_entity_replaced(&mut self, _old: Handle, new_handles: &[Handle]) {
+        let mut handles = new_handles.iter().copied();
+        for entity in self
+            .all_entities
+            .iter_mut()
+            .filter(|entity| entity.common().handle.is_null())
+        {
+            let Some(handle) = handles.next() else {
+                break;
+            };
+            entity.common_mut().handle = handle;
+        }
+        self.entity_index = ModifyEntityIndex::build(&self.all_entities);
+    }
+    fn on_enter(&mut self) -> CmdResult {
+        // Enter at the radius or trim prompt accepts its default.
+        if self.input_kind().wants_text() {
+            return self.on_text_input("").unwrap_or(CmdResult::NeedPoint);
+        }
+        CmdResult::Cancel
+    }
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for FilletCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
         if handle.is_null() {
             return vec![];
@@ -2609,80 +2693,6 @@ impl CadCommand for FilletCommand {
                 vec![]
             }
         }
-    }
-
-    fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match self.step {
-            FilletStep::WaitingForRadius => {
-                // First point of the temporary radius measurement.
-                self.step = FilletStep::RadiusSecondPoint { first: pt };
-                CmdResult::NeedPoint
-            }
-
-            FilletStep::RadiusSecondPoint { first } => {
-                let radius = first.distance(pt);
-
-                // Ignore an accidental zero-length measurement.
-                if radius > 1.0e-9 {
-                    self.radius = radius;
-                    defaults::set_fillet_radius(radius);
-                    self.resume_after_radius();
-                }
-
-                CmdResult::NeedPoint
-            }
-
-            _ => CmdResult::NeedPoint,
-        }
-    }
-    fn preserve_commit_layer(&self) -> bool {
-        // Derived no-trim geometry stays on the picked line's layer rather
-        // than being moved to the current creation layer.
-        true
-    }
-
-    fn on_entities_committed(&mut self, entities: &[EntityType]) {
-        let mut handles = entities.iter().map(|entity| entity.common().handle);
-        for entity in self
-            .all_entities
-            .iter_mut()
-            .filter(|entity| entity.common().handle.is_null())
-        {
-            let Some(handle) = handles.next() else {
-                break;
-            };
-            entity.common_mut().handle = handle;
-        }
-        self.entity_index = ModifyEntityIndex::build(&self.all_entities);
-    }
-
-    fn on_entity_replaced(&mut self, _old: Handle, new_handles: &[Handle]) {
-        let mut handles = new_handles.iter().copied();
-        for entity in self
-            .all_entities
-            .iter_mut()
-            .filter(|entity| entity.common().handle.is_null())
-        {
-            let Some(handle) = handles.next() else {
-                break;
-            };
-            entity.common_mut().handle = handle;
-        }
-        self.entity_index = ModifyEntityIndex::build(&self.all_entities);
-    }
-    fn on_enter(&mut self) -> CmdResult {
-        // Enter at the radius or trim prompt accepts its default.
-        if self.input_kind().wants_text() {
-            return self.on_text_input("").unwrap_or(CmdResult::NeedPoint);
-        }
-        CmdResult::Cancel
-    }
-    fn on_escape(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-
-    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
-        Some(self)
     }
 }
 
@@ -3308,6 +3318,34 @@ impl CadCommand for ChamferCommand {
         }
     }
 
+    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+    fn on_enter(&mut self) -> CmdResult {
+        // Enter at the distance prompts accepts its default.
+        if self.input_kind().wants_text() {
+            return self.on_text_input("").unwrap_or(CmdResult::NeedPoint);
+        }
+        CmdResult::Cancel
+    }
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for ChamferCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
         if handle.is_null() {
             return vec![];
@@ -3412,24 +3450,6 @@ impl CadCommand for ChamferCommand {
                 vec![]
             }
         }
-    }
-
-    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-    fn on_enter(&mut self) -> CmdResult {
-        // Enter at the distance prompts accepts its default.
-        if self.input_kind().wants_text() {
-            return self.on_text_input("").unwrap_or(CmdResult::NeedPoint);
-        }
-        CmdResult::Cancel
-    }
-    fn on_escape(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-
-    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
-        Some(self)
     }
 }
 
@@ -3960,7 +3980,7 @@ mod tests {
             command.trim = trim;
             command.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));
             assert!(matches!(command.step, ChamferStep::Second { .. }));
-            command.on_hover_entity(Handle::new(2), DVec3::new(0.0, 5.0, 0.0))
+            command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(Handle::new(2), DVec3::new(0.0, 5.0, 0.0)))
         };
         assert_eq!(
             wire_names(&preview(0.0, true)),

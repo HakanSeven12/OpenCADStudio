@@ -1956,7 +1956,7 @@ impl OpenCADStudio {
                 && self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.entity_pick_accepts_points());
+                    .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()));
             let wants_point = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                 !command.needs_entity_pick()
                     && !command.needs_tangent_pick()
@@ -2257,7 +2257,7 @@ impl OpenCADStudio {
                 && self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.entity_pick_accepts_points())
+                    .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()))
             {
                 cursor_world
             } else {
@@ -2414,7 +2414,7 @@ impl OpenCADStudio {
                 let include_fills = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .map(|c| c.entity_pick_includes_fills())
+                    .map(|c| c.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()))
                     .unwrap_or(false);
                 let candidate_handles = if include_fills {
                     self.tabs[i]
@@ -2478,7 +2478,7 @@ impl OpenCADStudio {
                 });
                 let preview_in_command = (self.model_space.selection_preview & 2) != 0;
                 let highlights_hover = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
-                    command.entity_pick_highlights_hover()
+                    command.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover())
                         && command.name() != "MATCHPROP"
                         && preview_in_command
                 });
@@ -2491,7 +2491,7 @@ impl OpenCADStudio {
                 let wants_entity = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.wants_hover_entity(hover_handle));
+                    .is_some_and(|command| command.hover_entity().is_some_and(|c| c.wants_hover_entity(hover_handle)));
                 if wants_entity {
                     if let Some(entity) = self.tabs[i]
                         .scene
@@ -2500,7 +2500,7 @@ impl OpenCADStudio {
                         .cloned()
                     {
                         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-                            command.inject_hover_entity(hover_handle, entity);
+                            command.hover_entity_mut().map(|c| c.inject_hover_entity(hover_handle, entity));
                         }
                     }
                 }
@@ -2512,7 +2512,7 @@ impl OpenCADStudio {
                         // Live shift state drives TRIM/EXTEND's
                         // shift-swap preview (#336).
                         c.set_shift(shift);
-                        c.on_hover_entity(hover_handle, effective_wcs)
+                        c.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(hover_handle, effective_wcs))
                     })
                     .unwrap_or_default();
                 // on_hover_entity returns WCS wires; shift to the
@@ -2530,7 +2530,7 @@ impl OpenCADStudio {
                 if !hover_handle.is_null() {
                     if let Some(cmd) = self.tabs[i].active_cmd.as_ref() {
                         p.extend(
-                            cmd.entity_pick_acquire_previews(&self.tabs[i].scene, hover_handle),
+                            cmd.entity_pick_options().map_or(vec![], |c| c.entity_pick_acquire_previews(&self.tabs[i].scene, hover_handle)),
                         );
                     }
                 }

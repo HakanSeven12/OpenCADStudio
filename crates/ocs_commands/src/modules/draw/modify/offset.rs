@@ -987,24 +987,6 @@ impl CadCommand for OffsetCommand {
         self.entity_index = ModifyEntityIndex::build(&self.all_entities);
     }
 
-    fn on_hover_entity(&mut self, handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        if handle.is_null() || !matches!(self.step, Step::SelectObject { .. }) {
-            return vec![];
-        }
-        if let Some(entity) = self.entity_index.get(&self.all_entities, handle) {
-            let pts = entity_wire_pts(entity);
-            if !pts.is_empty() {
-                return vec![WireModel::solid(
-                    "offset_hover".into(),
-                    pts,
-                    WireModel::CYAN,
-                    false,
-                )];
-            }
-        }
-        vec![]
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match &self.step {
             Step::Distance => {
@@ -1112,6 +1094,34 @@ impl CadCommand for OffsetCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for OffsetCommand {
+    fn on_hover_entity(&mut self, handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        if handle.is_null() || !matches!(self.step, Step::SelectObject { .. }) {
+            return vec![];
+        }
+        if let Some(entity) = self.entity_index.get(&self.all_entities, handle) {
+            let pts = entity_wire_pts(entity);
+            if !pts.is_empty() {
+                return vec![WireModel::solid(
+                    "offset_hover".into(),
+                    pts,
+                    WireModel::CYAN,
+                    false,
+                )];
+            }
+        }
+        vec![]
     }
 }
 

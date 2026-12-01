@@ -219,10 +219,6 @@ impl CadCommand for CenterMarkCommand {
         true
     }
 
-    fn typed_point_picks_entity(&self) -> bool {
-        true
-    }
-
     fn inject_picked_entity(&mut self, entity: EntityType) {
         if self.layer.active {
             self.layer.inject(entity);
@@ -280,6 +276,20 @@ impl CadCommand for CenterMarkCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for CenterMarkCommand {
+    fn typed_point_picks_entity(&self) -> bool {
+        true
+    }
 }
 
 /// CENTERREASSOCIATE: pick one centre mark or centre line, then the circle or
@@ -322,9 +332,6 @@ impl CadCommand for CenterReassociateCommand {
         true
     }
     fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-    fn typed_point_picks_entity(&self) -> bool {
         true
     }
     fn inject_picked_entity(&mut self, entity: EntityType) {
@@ -398,6 +405,20 @@ impl CadCommand for CenterReassociateCommand {
     }
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for CenterReassociateCommand {
+    fn typed_point_picks_entity(&self) -> bool {
+        true
     }
 }
 

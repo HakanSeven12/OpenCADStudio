@@ -238,20 +238,6 @@ impl CadCommand for UcsPickCommand {
         true
     }
 
-    fn entity_pick_includes_fills(&self) -> bool {
-        self.face
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        self.face
-    }
-
-    /// A face pick outlines the face under the cursor instead of the whole
-    /// solid (`refresh_ducs_face_highlight`).
-    fn entity_pick_highlights_hover(&self) -> bool {
-        !self.face
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -285,6 +271,28 @@ impl CadCommand for UcsPickCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for UcsPickCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        self.face
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        self.face
+    }
+    /// A face pick outlines the face under the cursor instead of the whole
+    /// solid (`refresh_ducs_face_highlight`).
+    fn entity_pick_highlights_hover(&self) -> bool {
+        !self.face
     }
 }
 
@@ -2353,49 +2361,19 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// Accept typed coordinates while object picking.
-    fn entity_pick_accepts_points(&self) -> bool {
-        false
+    /// How an entity pick takes its object: points, the last object, fills, a surface point, hover highlight and acquire previews.
+    fn entity_pick_options(&self) -> Option<&dyn EntityPickOptions> {
+        None
     }
 
-    /// Take a typed coordinate at an object prompt as a pick at that point,
-    /// as a click there would; a step that reads points itself keeps them.
-    fn typed_point_picks_entity(&self) -> bool {
-        !self.entity_pick_accepts_points()
-    }
-
-    /// Take `L` / `LAST` at an object prompt as a pick of the most recently
-    /// created object.
-    fn entity_pick_accepts_last(&self) -> bool {
-        false
+    /// [`Self::entity_pick_options`], for the steps that change the command.
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn EntityPickOptions> {
+        None
     }
 
     /// Dimensional constraints: a point or a parallel line picked for the constraint.
     fn constraint_pick_mut(&mut self) -> Option<&mut dyn ConstraintPick> {
         None
-    }
-
-    /// Include filled hatch / DXF SOLID regions in the entity hit-test.
-    ///
-    /// Most entity-pick commands operate on curve geometry and intentionally
-    /// keep the cheaper wire-only path. Commands that accept fill entities
-    /// override this so clicking inside a fill resolves its entity handle.
-    fn entity_pick_includes_fills(&self) -> bool {
-        false
-    }
-
-    /// Supply the mesh surface hit instead of the working-plane projection.
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        false
-    }
-
-    /// Supply the picked surface or profile direction when available.
-    fn set_entity_pick_direction(&mut self, _direction: Option<DVec3>) {}
-
-    /// Render the entity under the cursor through the normal rollover
-    /// highlight while this command is waiting for an entity pick.
-    fn entity_pick_highlights_hover(&self) -> bool {
-        false
     }
 
     /// A solid edit's solid and the face picks made so far: the picked
@@ -2481,11 +2459,6 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Extra acquisition previews during entity pick (besides `on_hover_entity`).
-    fn entity_pick_acquire_previews(&self, _scene: &Scene, _handle: Handle) -> Vec<WireModel> {
-        vec![]
-    }
-
     /// Called after `|v0, v1| CmdResult::Edit(DocumentEdit::ReplaceEntity(v0, v1))` is applied to the document.
     /// `old` is the erased handle; `new_handles` are the handles assigned to the replacement entities.
     /// Commands that stay active across replaces should update their internal snapshots here.
@@ -2519,20 +2492,15 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Called on every mouse-move when `needs_entity_pick()` is true.
-    /// Return preview wires showing the operation result under the cursor.
-    /// Default: empty (no preview).
-    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        vec![]
+    /// What a command does with the object under the cursor while it waits: previews from it and the hovered object handed in.
+    fn hover_entity(&self) -> Option<&dyn HoverEntity> {
+        None
     }
 
-    /// Request a source snapshot only when the hovered entity changes.
-    /// Commands can cache geometry across mouse moves without holding a scene.
-    fn wants_hover_entity(&self, _handle: Handle) -> bool {
-        false
+    /// [`Self::hover_entity`], for the steps that change the command.
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn HoverEntity> {
+        None
     }
-
-    fn inject_hover_entity(&mut self, _handle: Handle, _entity: EntityType) {}
 
     /// The step a QuickCalc pick is on (1-based), for the pallet's banner.
     fn quick_calc_step(&self) -> Option<u8> {
@@ -2897,6 +2865,65 @@ pub trait CadCommand: Send {
         None
     }
 
+}
+
+/// What a command does with the object under the cursor while it waits: previews from it and the hovered object handed in.
+/// A command without it answers `None` from [`CadCommand::hover_entity`].
+pub trait HoverEntity {
+    /// Called on every mouse-move when `needs_entity_pick()` is true.
+    /// Return preview wires showing the operation result under the cursor.
+    /// Default: empty (no preview).
+    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        vec![]
+    }
+    /// Request a source snapshot only when the hovered entity changes.
+    /// Commands can cache geometry across mouse moves without holding a scene.
+    fn wants_hover_entity(&self, _handle: Handle) -> bool {
+        false
+    }
+    fn inject_hover_entity(&mut self, _handle: Handle, _entity: EntityType) {}
+}
+
+/// How an entity pick takes its object: points, the last object, fills, a surface point, hover highlight and acquire previews.
+/// A command without it answers `None` from [`CadCommand::entity_pick_options`].
+pub trait EntityPickOptions {
+    /// Accept typed coordinates while object picking.
+    fn entity_pick_accepts_points(&self) -> bool {
+        false
+    }
+    /// Take a typed coordinate at an object prompt as a pick at that point,
+    /// as a click there would; a step that reads points itself keeps them.
+    fn typed_point_picks_entity(&self) -> bool {
+        !self.entity_pick_accepts_points()
+    }
+    /// Take `L` / `LAST` at an object prompt as a pick of the most recently
+    /// created object.
+    fn entity_pick_accepts_last(&self) -> bool {
+        false
+    }
+    /// Include filled hatch / DXF SOLID regions in the entity hit-test.
+    ///
+    /// Most entity-pick commands operate on curve geometry and intentionally
+    /// keep the cheaper wire-only path. Commands that accept fill entities
+    /// override this so clicking inside a fill resolves its entity handle.
+    fn entity_pick_includes_fills(&self) -> bool {
+        false
+    }
+    /// Supply the mesh surface hit instead of the working-plane projection.
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        false
+    }
+    /// Supply the picked surface or profile direction when available.
+    fn set_entity_pick_direction(&mut self, _direction: Option<DVec3>) {}
+    /// Render the entity under the cursor through the normal rollover
+    /// highlight while this command is waiting for an entity pick.
+    fn entity_pick_highlights_hover(&self) -> bool {
+        false
+    }
+    /// Extra acquisition previews during entity pick (besides `on_hover_entity`).
+    fn entity_pick_acquire_previews(&self, _scene: &Scene, _handle: Handle) -> Vec<WireModel> {
+        vec![]
+    }
 }
 
 /// The settings panel SKETCH and MLINE show while they run.

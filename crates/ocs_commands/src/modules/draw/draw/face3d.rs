@@ -368,18 +368,6 @@ impl CadCommand for FaceEdgeCommand {
         matches!(self.mode, EdgeMode::Toggle | EdgeMode::DisplaySelect)
     }
 
-    fn entity_pick_includes_fills(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, picked: DVec3) -> CmdResult {
         let Some(index) = self
             .faces
@@ -402,41 +390,6 @@ impl CadCommand for FaceEdgeCommand {
         } else {
             CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements))
         }
-    }
-
-    fn on_hover_entity(&mut self, handle: Handle, picked: DVec3) -> Vec<WireModel> {
-        let Some((_, face)) = self
-            .faces
-            .iter()
-            .find(|(candidate, _)| *candidate == handle)
-        else {
-            return Vec::new();
-        };
-        if self.mode == EdgeMode::DisplaySelect
-            || self.show_all_hidden
-            || self.displayed_faces.contains(&handle)
-        {
-            let mut points = Vec::new();
-            let corners = Self::corners(face);
-            for edge in 0..4 {
-                if corners[edge].distance(corners[(edge + 1) % 4]) > Tolerance::default().linear() {
-                    append_segment(
-                        &mut points,
-                        corners[edge].to_array(),
-                        corners[(edge + 1) % 4].to_array(),
-                    );
-                }
-            }
-            return vec![WireModel::solid_f64(
-                "face3d_edges".to_string(),
-                points,
-                WireModel::CYAN,
-                false,
-            )];
-        }
-        Self::nearest_edge(face, KernelVec3::from(picked.to_array()))
-            .map(|edge| vec![Self::edge_wire(face, edge, "face3d_edge")])
-            .unwrap_or_default()
     }
 
     fn on_text_input(&mut self, value: &str) -> Option<CmdResult> {
@@ -501,6 +454,71 @@ impl CadCommand for FaceEdgeCommand {
                 self.displayed_faces.insert(new_handle);
             }
         }
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for FaceEdgeCommand {
+    fn on_hover_entity(&mut self, handle: Handle, picked: DVec3) -> Vec<WireModel> {
+        let Some((_, face)) = self
+            .faces
+            .iter()
+            .find(|(candidate, _)| *candidate == handle)
+        else {
+            return Vec::new();
+        };
+        if self.mode == EdgeMode::DisplaySelect
+            || self.show_all_hidden
+            || self.displayed_faces.contains(&handle)
+        {
+            let mut points = Vec::new();
+            let corners = Self::corners(face);
+            for edge in 0..4 {
+                if corners[edge].distance(corners[(edge + 1) % 4]) > Tolerance::default().linear() {
+                    append_segment(
+                        &mut points,
+                        corners[edge].to_array(),
+                        corners[(edge + 1) % 4].to_array(),
+                    );
+                }
+            }
+            return vec![WireModel::solid_f64(
+                "face3d_edges".to_string(),
+                points,
+                WireModel::CYAN,
+                false,
+            )];
+        }
+        Self::nearest_edge(face, KernelVec3::from(picked.to_array()))
+            .map(|edge| vec![Self::edge_wire(face, edge, "face3d_edge")])
+            .unwrap_or_default()
+    }
+}
+
+impl crate::command::EntityPickOptions for FaceEdgeCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        true
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

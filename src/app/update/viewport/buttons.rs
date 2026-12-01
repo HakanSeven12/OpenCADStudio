@@ -1041,7 +1041,7 @@ impl OpenCADStudio {
                     .filter(|c| c.needs_entity_pick());
                 let needs_entity_click = entity_pick.is_some();
                 let entity_click_takes_points =
-                    entity_pick.is_some_and(|command| command.entity_pick_accepts_points());
+                    entity_pick.is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()));
                 let is_gathering = self.tabs[i]
                     .active_cmd
                     .as_ref()
@@ -1386,7 +1386,7 @@ impl OpenCADStudio {
                 let include_fills = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .map(|c| c.entity_pick_includes_fills())
+                    .map(|c| c.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()))
                     .unwrap_or(false);
                 let candidate_handles = if include_fills {
                     self.tabs[i]
@@ -1479,7 +1479,7 @@ impl OpenCADStudio {
                     let uses_surface_point = self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|command| command.entity_pick_uses_surface_point());
+                        .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point()));
                     let entity_pick_point = if uses_surface_point {
                         self.solid_pick_point(i, handle, &edit_cam, p, bounds, view_rot2, eye2)
                             .or_else(|| {
@@ -1597,7 +1597,7 @@ impl OpenCADStudio {
                     let result = self.tabs[i].active_cmd.as_mut().map(|c| {
                         // Shift-swap state for TRIM/EXTEND (#336).
                         c.set_shift(shift);
-                        c.set_entity_pick_direction(entity_pick_direction);
+                        c.entity_pick_options_mut().map(|c| c.set_entity_pick_direction(entity_pick_direction));
                         c.on_entity_pick(handle, entity_pick_point)
                     });
                     self.record_dimension_entity_points(i, None, handle, block_path);
@@ -1690,7 +1690,7 @@ impl OpenCADStudio {
                 } else if self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.entity_pick_accepts_points())
+                    .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()))
                 {
                     let pending = self.pending.pending_click_snap.take();
                     if !self.record_accepted_snap(

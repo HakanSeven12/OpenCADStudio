@@ -1,4 +1,4 @@
-use crate::command::DragSelection;
+use crate::command::{DragSelection, HoverEntity};
 use super::*;
 use std::f64::consts::PI;
 use crate::command::result::DocumentEdit;
@@ -261,9 +261,9 @@ fn trim_hatch_removes_clicked_side_and_detaches_association() {
     let boundary = xline_at(5.0, -2.0, 5.0, 12.0, 50);
     let all = vec![EntityType::Hatch(Box::new(hatch.clone())), boundary];
     let mut cmd = TrimCommand::new(all);
-    assert!(cmd.entity_pick_includes_fills());
+    assert!(cmd.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()));
     assert!(!cmd
-        .on_hover_entity(Handle::new(1), DVec3::new(2.0, 5.0, 0.0))
+        .hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(Handle::new(1), DVec3::new(2.0, 5.0, 0.0)))
         .is_empty());
     let CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, edited)) =
         cmd.on_entity_pick(Handle::new(1), DVec3::new(2.0, 5.0, 0.0))
@@ -370,7 +370,7 @@ fn trim_command_click_and_hover_accepts_circle_as_cutting_boundary() {
         EntityType::Circle(circle),
     ];
     let mut cmd = TrimCommand::with_cutting_edges(all, vec![Handle::new(70)]);
-    assert!(cmd.entity_pick_includes_fills());
+    assert!(cmd.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()));
     let preview = cmd.on_hover_entity(Handle::new(1), DVec3::new(5.0, 5.0, 0.0));
     assert!(
         !preview.is_empty(),
@@ -469,7 +469,7 @@ fn trim_click_erases_standalone_circular_hatch_not_plain_rectangle() {
     let mut cmd = TrimCommand::new(all);
     cmd.mode = TrimMode::Pick;
     assert!(!cmd
-        .on_hover_entity(Handle::new(90), DVec3::new(5.0, 5.0, 0.0))
+        .hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(Handle::new(90), DVec3::new(5.0, 5.0, 0.0)))
         .is_empty());
     assert!(matches!(
         cmd.on_entity_pick(Handle::new(90), DVec3::new(5.0, 5.0, 0.0)),
@@ -997,7 +997,7 @@ fn extend_shift_uses_quick_trim_full_erase_for_line_without_boundaries() {
     command.shift = true;
     let cursor = glam::DVec3::new(5.0, 0.0, 0.0);
 
-    assert!(!command.on_hover_entity(Handle::new(1), cursor).is_empty());
+    assert!(!command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(Handle::new(1), cursor)).is_empty());
     assert!(matches!(
         command.on_entity_pick(Handle::new(1), cursor),
         CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, entities))

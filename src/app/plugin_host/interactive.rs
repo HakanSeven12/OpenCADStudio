@@ -94,9 +94,6 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
         .map(plugin_step_to_result)
         .unwrap_or(crate::command::CmdResult::Cancel)
     }
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.needs_entity_pick() || self.is_selection_gathering()
-    }
     fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
         crate::plugin::guard("InteractiveCommand::modal_dialog", || {
             self.inner.modal_dialog()
@@ -162,6 +159,21 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
 
     fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for PluginInteractiveAdapter {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        crate::command::CadCommand::needs_entity_pick(self)
+            || crate::command::CadCommand::is_selection_gathering(self)
     }
 }
 
@@ -425,9 +437,6 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
         }
         result
     }
-    fn entity_pick_highlights_hover(&self) -> bool {
-        self.needs_entity_pick.unwrap_or(false) || self.is_selection_gathering.unwrap_or(false)
-    }
     fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
         self.process
             .get_modal_dialog(self.command_id)
@@ -521,6 +530,20 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
 
     fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
         Some(self)
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for PluginProcessInteractiveAdapter {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        self.needs_entity_pick.unwrap_or(false) || self.is_selection_gathering.unwrap_or(false)
     }
 }
 

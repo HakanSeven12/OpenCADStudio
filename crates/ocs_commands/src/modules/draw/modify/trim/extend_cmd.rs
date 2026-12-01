@@ -308,6 +308,131 @@ impl CadCommand for ExtendCommand {
             .collect()
     }
 
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        match &mut self.mode {
+            TrimMode::Fence(pick) => {
+                pick.push([pt.x, pt.y]);
+                CmdResult::NeedPoint
+            }
+            TrimMode::QuickFence(pick) => {
+                pick.push([pt.x, pt.y]);
+                let path = pick.path();
+                self.mode = TrimMode::Pick;
+                self.fence_run(&path, None)
+            }
+            TrimMode::CrossFirst => {
+                self.mode = TrimMode::CrossSecond([pt.x, pt.y]);
+                CmdResult::NeedPoint
+            }
+            TrimMode::CrossSecond(p1) => {
+                let p1 = *p1;
+                let p2 = [pt.x, pt.y];
+                self.mode = TrimMode::Pick;
+                let rect = [p1, [p1[0], p2[1]], p2, [p2[0], p1[1]], p1];
+                let window = CrossingWindow {
+                    min: [p1[0].min(p2[0]), p1[1].min(p2[1])],
+                    max: [p1[0].max(p2[0]), p1[1].max(p2[1])],
+                };
+                self.fence_run(&rect, Some(window))
+            }
+            _ => CmdResult::NeedPoint,
+        }
+    }
+
+    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
+        match &self.mode {
+            TrimMode::Fence(pick) | TrimMode::QuickFence(pick) if !pick.is_empty() => {
+                let mut out = vec![pick.preview([pt.x, pt.y], "extend_fence")];
+                let mut fpts = pick.path();
+                fpts.push([pt.x, pt.y]);
+                out.extend(fence_result_preview(
+                    &self.all_entities,
+                    &self.entity_index,
+                    &self.geos,
+                    &fpts,
+                    None,
+                    !self.shift,
+                    self.implied_edges,
+                ));
+                out
+            }
+            TrimMode::CrossSecond(p1) => {
+                let p1 = *p1;
+                let p2 = [pt.x, pt.y];
+                let mut out = vec![crossing_box_preview(p1, p2, "extend_cross")];
+                let rect = [p1, [p1[0], p2[1]], p2, [p2[0], p1[1]], p1];
+                let window = CrossingWindow {
+                    min: [p1[0].min(p2[0]), p1[1].min(p2[1])],
+                    max: [p1[0].max(p2[0]), p1[1].max(p2[1])],
+                };
+                out.extend(fence_result_preview(
+                    &self.all_entities,
+                    &self.entity_index,
+                    &self.geos,
+                    &rect,
+                    Some(window),
+                    !self.shift,
+                    self.implied_edges,
+                ));
+                out
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        match std::mem::replace(&mut self.mode, TrimMode::Pick) {
+            TrimMode::SelectEdges => {
+                self.selection_previous_quick = None;
+                self.rebuild_geos();
+                CmdResult::NeedPoint
+            }
+            TrimMode::Fence(pick) if pick.is_usable() => self.fence_run(&pick.path(), None),
+            TrimMode::Fence(_)
+            | TrimMode::QuickFence(_)
+            | TrimMode::CrossFirst
+            | TrimMode::CrossSecond(_)
+            | TrimMode::Erase
+            | TrimMode::ChooseMode => CmdResult::NeedPoint,
+            TrimMode::Pick => CmdResult::Cancel,
+        }
+    }
+    fn on_escape(&mut self) -> CmdResult {
+        match std::mem::replace(&mut self.mode, TrimMode::Pick) {
+            TrimMode::Pick => CmdResult::Cancel,
+            TrimMode::SelectEdges => {
+                self.edge_set.clear();
+                if let Some(previous_quick) = self.selection_previous_quick.take() {
+                    self.quick = previous_quick;
+                }
+                self.rebuild_geos();
+                CmdResult::NeedPoint
+            }
+            _ => {
+                self.selection_previous_quick = None;
+                CmdResult::NeedPoint
+            }
+        }
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for ExtendCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
         match self.mode {
             TrimMode::SelectEdges => {
@@ -473,121 +598,6 @@ impl CadCommand for ExtendCommand {
             _ => {}
         }
         vec![]
-    }
-
-    fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match &mut self.mode {
-            TrimMode::Fence(pick) => {
-                pick.push([pt.x, pt.y]);
-                CmdResult::NeedPoint
-            }
-            TrimMode::QuickFence(pick) => {
-                pick.push([pt.x, pt.y]);
-                let path = pick.path();
-                self.mode = TrimMode::Pick;
-                self.fence_run(&path, None)
-            }
-            TrimMode::CrossFirst => {
-                self.mode = TrimMode::CrossSecond([pt.x, pt.y]);
-                CmdResult::NeedPoint
-            }
-            TrimMode::CrossSecond(p1) => {
-                let p1 = *p1;
-                let p2 = [pt.x, pt.y];
-                self.mode = TrimMode::Pick;
-                let rect = [p1, [p1[0], p2[1]], p2, [p2[0], p1[1]], p1];
-                let window = CrossingWindow {
-                    min: [p1[0].min(p2[0]), p1[1].min(p2[1])],
-                    max: [p1[0].max(p2[0]), p1[1].max(p2[1])],
-                };
-                self.fence_run(&rect, Some(window))
-            }
-            _ => CmdResult::NeedPoint,
-        }
-    }
-
-    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
-        match &self.mode {
-            TrimMode::Fence(pick) | TrimMode::QuickFence(pick) if !pick.is_empty() => {
-                let mut out = vec![pick.preview([pt.x, pt.y], "extend_fence")];
-                let mut fpts = pick.path();
-                fpts.push([pt.x, pt.y]);
-                out.extend(fence_result_preview(
-                    &self.all_entities,
-                    &self.entity_index,
-                    &self.geos,
-                    &fpts,
-                    None,
-                    !self.shift,
-                    self.implied_edges,
-                ));
-                out
-            }
-            TrimMode::CrossSecond(p1) => {
-                let p1 = *p1;
-                let p2 = [pt.x, pt.y];
-                let mut out = vec![crossing_box_preview(p1, p2, "extend_cross")];
-                let rect = [p1, [p1[0], p2[1]], p2, [p2[0], p1[1]], p1];
-                let window = CrossingWindow {
-                    min: [p1[0].min(p2[0]), p1[1].min(p2[1])],
-                    max: [p1[0].max(p2[0]), p1[1].max(p2[1])],
-                };
-                out.extend(fence_result_preview(
-                    &self.all_entities,
-                    &self.entity_index,
-                    &self.geos,
-                    &rect,
-                    Some(window),
-                    !self.shift,
-                    self.implied_edges,
-                ));
-                out
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        match std::mem::replace(&mut self.mode, TrimMode::Pick) {
-            TrimMode::SelectEdges => {
-                self.selection_previous_quick = None;
-                self.rebuild_geos();
-                CmdResult::NeedPoint
-            }
-            TrimMode::Fence(pick) if pick.is_usable() => self.fence_run(&pick.path(), None),
-            TrimMode::Fence(_)
-            | TrimMode::QuickFence(_)
-            | TrimMode::CrossFirst
-            | TrimMode::CrossSecond(_)
-            | TrimMode::Erase
-            | TrimMode::ChooseMode => CmdResult::NeedPoint,
-            TrimMode::Pick => CmdResult::Cancel,
-        }
-    }
-    fn on_escape(&mut self) -> CmdResult {
-        match std::mem::replace(&mut self.mode, TrimMode::Pick) {
-            TrimMode::Pick => CmdResult::Cancel,
-            TrimMode::SelectEdges => {
-                self.edge_set.clear();
-                if let Some(previous_quick) = self.selection_previous_quick.take() {
-                    self.quick = previous_quick;
-                }
-                self.rebuild_geos();
-                CmdResult::NeedPoint
-            }
-            _ => {
-                self.selection_previous_quick = None;
-                CmdResult::NeedPoint
-            }
-        }
-    }
-
-    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
-        Some(self)
-    }
-
-    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
-        Some(self)
     }
 }
 

@@ -26,10 +26,6 @@ impl crate::command::CadCommand for AttmanPickCommand {
         true
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(
         &mut self,
         handle: document::Handle,
@@ -51,5 +47,19 @@ impl crate::command::CadCommand for AttmanPickCommand {
 
     fn on_escape(&mut self) -> crate::command::CmdResult {
         crate::command::CmdResult::Dispatch("_ATTMAN_PICK".into())
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for AttmanPickCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }

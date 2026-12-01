@@ -264,18 +264,6 @@ impl CadCommand for SolidEditCommand {
         )
     }
 
-    fn entity_pick_includes_fills(&self) -> bool {
-        true
-    }
-
-    fn entity_pick_uses_surface_point(&self) -> bool {
-        matches!(self.step, Step::AddPicks | Step::RemovePicks)
-    }
-
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
         let target = self.target.filter(|_| !self.edges() && !self.picks.is_empty())?;
         Some((target, &self.picks))
@@ -532,6 +520,26 @@ impl CadCommand for SolidEditCommand {
             self.picks.pop();
             CmdResult::NeedPoint
         })
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for SolidEditCommand {
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
+    }
+    fn entity_pick_uses_surface_point(&self) -> bool {
+        matches!(self.step, Step::AddPicks | Step::RemovePicks)
+    }
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

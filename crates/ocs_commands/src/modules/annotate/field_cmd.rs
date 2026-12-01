@@ -201,15 +201,6 @@ impl CadCommand for FieldObjectPickCommand {
         true
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
-    /// A hatch has no boundary wire, so picking one must hit-test fills.
-    fn entity_pick_includes_fills(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -227,6 +218,24 @@ impl CadCommand for FieldObjectPickCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Dispatch("_FIELD_OBJECT".into())
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for FieldObjectPickCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
+    }
+    /// A hatch has no boundary wire, so picking one must hit-test fills.
+    fn entity_pick_includes_fills(&self) -> bool {
+        true
     }
 }
 
@@ -264,10 +273,6 @@ impl CadCommand for FieldTablePickCommand {
         true
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -297,6 +302,20 @@ impl CadCommand for FieldTablePickCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Dispatch("_FIELD_CELL".into())
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for FieldTablePickCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

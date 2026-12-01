@@ -872,7 +872,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn refresh_ducs_face_highlight(&mut self, i: usize, cursor: iced::Point) {
         let command = self.tabs[i].active_cmd.as_ref();
         let ucs_face_pick = command.is_some_and(|command| {
-            command.name() == "UCS" && command.entity_pick_uses_surface_point()
+            command.name() == "UCS" && command.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point())
         });
         let dynamic = self.prefs.dynamic_ucs
             && self.dynamic_ucs_restore.is_none()
@@ -1064,7 +1064,7 @@ impl OpenCADStudio {
                     .map(glam::DVec3::from_array)
             };
             if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-                command.set_entity_pick_direction(direction);
+                command.entity_pick_options_mut().map(|c| c.set_entity_pick_direction(direction));
             }
             if self.tabs[i]
                 .active_cmd
@@ -2246,7 +2246,8 @@ impl OpenCADStudio {
         let (gathering, picks_entity, key, keep) = self.tabs[i].active_cmd.as_ref().map(|command| {
             (
                 command.is_selection_gathering(),
-                command.needs_entity_pick() && command.typed_point_picks_entity(),
+                command.needs_entity_pick()
+                    && command.entity_pick_options().is_none_or(|c| c.typed_point_picks_entity()),
                 &**command as *const dyn crate::command::CadCommand as *const () as usize,
                 command.selection_options().and_then(|c| c.selection_entity_filter()),
             )
@@ -2288,7 +2289,7 @@ impl OpenCADStudio {
             && self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.entity_pick_accepts_last());
+                .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_last()));
         if last {
             // Highest handle among the selectable wires of the current space:
             // the most recently created object, as the selection's Last.
@@ -2450,7 +2451,7 @@ impl OpenCADStudio {
             let accepts_points = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.entity_pick_accepts_points());
+                .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()));
             if accepts_points {
                 if let Some(wcs) = self.typed_wcs(i, token) {
                     if self.command_point_allowed(i, wcs) {

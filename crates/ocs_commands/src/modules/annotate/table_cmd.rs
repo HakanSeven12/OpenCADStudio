@@ -1313,10 +1313,6 @@ impl CadCommand for TableTemplatePickCommand {
         true
     }
 
-    fn entity_pick_highlights_hover(&self) -> bool {
-        true
-    }
-
     fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -1334,6 +1330,20 @@ impl CadCommand for TableTemplatePickCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Request(HostRequest::TableTemplatePick(None))
+    }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for TableTemplatePickCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
     }
 }
 

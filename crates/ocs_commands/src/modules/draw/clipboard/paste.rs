@@ -139,10 +139,6 @@ impl CadCommand for PasteCommand {
         CmdResult::Cancel
     }
 
-    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        vec![]
-    }
-
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
         let pt = pt.as_vec3();
         let delta = pt - self.base;
@@ -151,6 +147,20 @@ impl CadCommand for PasteCommand {
             return vec![bbox.translated(delta)];
         }
         self.wires.iter().map(|w| w.translated(delta)).collect()
+    }
+
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        Some(self)
+    }
+}
+
+impl crate::command::HoverEntity for PasteCommand {
+    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        vec![]
     }
 }
 

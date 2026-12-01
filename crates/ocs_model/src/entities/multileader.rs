@@ -323,9 +323,10 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
         let cp_f = p3(cp);
         snap_pts.push(node(cp_f));
         // A root landing on the text's far side keeps its own landing: from
-        // its connection point toward the text by its landing distance.
-        let far_side = ml.content_type == LeaderContentType::MText
-            && ((cp.x - text_loc.x) * tdx + (cp.y - text_loc.y) * tdy) * text_sign > 0.0;
+        // its connection point toward the text by its landing distance. So
+        // does every root of block content, which stores no text location.
+        let far_side = ml.content_type != LeaderContentType::MText
+            || ((cp.x - text_loc.x) * tdx + (cp.y - text_loc.y) * tdy) * text_sign > 0.0;
         let (elbow_pt, text_edge_pt) = if far_side {
             let d = &root.direction;
             let dl = (d.x * d.x + d.y * d.y).sqrt().max(1e-12);

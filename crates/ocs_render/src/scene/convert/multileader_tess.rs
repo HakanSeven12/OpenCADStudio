@@ -453,7 +453,13 @@ impl MultiLeaderFrameTess for MultiLeader {
                     first.direction.x * root.direction.x + first.direction.y * root.direction.y
                         < 0.0
                 });
-                if ml.extend_leader_to_text && !opposite_first {
+                // Only text has a location to run on to: block content stores
+                // none (0,0,0), and running on toward it drew a line across
+                // the drawing to the origin (#3855).
+                if ml.extend_leader_to_text
+                    && ml.content_type == LeaderContentType::MText
+                    && !opposite_first
+                {
                     // Run on along the landing up to one gap short of the
                     // text. text_location is the text block's corner, often
                     // above the landing, so only its reach along the landing

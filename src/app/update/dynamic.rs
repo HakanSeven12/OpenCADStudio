@@ -899,7 +899,7 @@ impl OpenCADStudio {
         } else if let Some(wires) = dimension_preview {
             (wires, parent.preview_hidden_handles().to_vec())
         } else {
-            let mut wires = parent.on_preview_wires_with_tangent(cursor, tangent);
+            let mut wires = crate::command::preview_with_tangent(&mut **parent, cursor, tangent);
             wires.extend(parent.persistent_preview_wires());
             if !parent.preview_wires_replace_entities() {
                 let entities = parent.preview_entities(&tab.scene.session.document, cursor);
@@ -909,7 +909,7 @@ impl OpenCADStudio {
         };
         hidden.extend_from_slice(modifier.preview_hidden_handles());
         // Draw construction guides after the parent's ghosts and rubber band.
-        wires.extend(modifier.on_preview_wires_with_tangent(cursor, tangent));
+        wires.extend(crate::command::preview_with_tangent(&mut **modifier, cursor, tangent));
         Some((wires, hidden))
     }
 

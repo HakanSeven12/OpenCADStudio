@@ -216,7 +216,7 @@ impl OpenCADStudio {
         let point_pick_pending = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
             !command.needs_entity_pick()
                 && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
-                && !command.needs_tangent_pick()
+                && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
                 && !command.is_selection_gathering()
         });
         if point_pick_pending {

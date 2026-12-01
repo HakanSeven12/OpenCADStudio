@@ -740,14 +740,6 @@ impl CadCommand for CylinderCommand {
         }
     }
 
-    fn needs_tangent_pick(&self) -> bool {
-        matches!(self.step, Step::TtrFirst | Step::TtrSecond { .. })
-    }
-
-    fn on_tangent_point(&mut self, object: TangentObject, hit: DVec3) -> CmdResult {
-        self.on_tangent(object, hit)
-    }
-
     fn wants_text_input(&self) -> bool {
         matches!(
             self.step,
@@ -778,6 +770,23 @@ impl CadCommand for CylinderCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for CylinderCommand {
+    fn needs_tangent_pick(&self) -> bool {
+        matches!(self.step, Step::TtrFirst | Step::TtrSecond { .. })
+    }
+    fn on_tangent_point(&mut self, object: TangentObject, hit: DVec3) -> CmdResult {
+        self.on_tangent(object, hit)
     }
 }
 

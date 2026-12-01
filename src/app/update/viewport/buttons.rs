@@ -1078,7 +1078,7 @@ impl OpenCADStudio {
                 let needs_tan = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .map(|c| c.needs_tangent_pick())
+                    .map(|c| c.tangent_input().is_some_and(|c| c.needs_tangent_pick()))
                     .unwrap_or(false);
                 // Probe the active OTRACK ray before snapping so its geometry
                 // intersection can be tested in the same candidate pass.
@@ -1113,7 +1113,7 @@ impl OpenCADStudio {
                     self.snapper.tangent_lines = self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|c| c.tangent_to_lines());
+                        .is_some_and(|c| c.tangent_input().is_some_and(|c| c.tangent_to_lines()));
 
                     let construction_ray = if free_point {
                         None
@@ -1735,14 +1735,14 @@ impl OpenCADStudio {
             } else if self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|c| c.needs_tangent_pick())
+                .map(|c| c.tangent_input().is_some_and(|c| c.needs_tangent_pick()))
                 .unwrap_or(false)
             {
                 if let Some(obj) = tangent_obj_at_click {
                     self.tabs[i]
                         .active_cmd
                         .as_mut()
-                        .map(|c| c.on_tangent_point(obj, pick_wcs))
+                        .map(|c| crate::command::tangent_point(&mut **c, obj, pick_wcs))
                 } else {
                     self.command_line
                         .push_info(crate::t!("Select a tangent object.").as_ref());

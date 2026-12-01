@@ -1529,7 +1529,7 @@ impl OpenCADStudio {
             && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                 !command.needs_entity_pick()
                     && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
-                    && !command.needs_tangent_pick()
+                    && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
                     && !command.is_selection_gathering()
                     && !command.drag_selection().is_some_and(|c| c.window_corner_pick())
                     && !command.wants_raw_point()
@@ -1947,7 +1947,7 @@ impl OpenCADStudio {
             let needs_tan = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|c| c.needs_tangent_pick())
+                .map(|c| c.tangent_input().is_some_and(|c| c.needs_tangent_pick()))
                 .unwrap_or(false);
             // An entity pick that also takes points (constraint point picks)
             // keeps object snap: the point is only recognised when the pick
@@ -1959,7 +1959,7 @@ impl OpenCADStudio {
                     .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()));
             let wants_point = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                 !command.needs_entity_pick()
-                    && !command.needs_tangent_pick()
+                    && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
                     && !command.is_selection_gathering()
             });
             let uses_command_cursor_plane = self.tabs[i]
@@ -2016,7 +2016,7 @@ impl OpenCADStudio {
                 self.snapper.tangent_lines = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|c| c.tangent_to_lines());
+                    .is_some_and(|c| c.tangent_input().is_some_and(|c| c.tangent_to_lines()));
 
                 let construction_ray = if free_point {
                     None

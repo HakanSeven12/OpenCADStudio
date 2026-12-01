@@ -305,7 +305,7 @@ impl Shape {
 
     /// Ttr waiting for a tangent object.
     fn wants_tangent(&self) -> bool {
-        matches!(self, Shape::Ttr(c) if c.needs_tangent_pick())
+        matches!(self, Shape::Ttr(c) if c.tangent_input().is_some_and(|c| c.needs_tangent_pick()))
     }
 }
 
@@ -1626,20 +1626,6 @@ impl CadCommand for HatchCommand {
         }
     }
 
-    fn needs_tangent_pick(&self) -> bool {
-        self.shape.as_ref().is_some_and(Shape::wants_tangent)
-    }
-
-    fn on_tangent_point(&mut self, obj: crate::command::TangentObject, hit: DVec3) -> CmdResult {
-        match &mut self.shape {
-            Some(shape) => {
-                let result = shape.command_mut().on_tangent_point(obj, hit);
-                self.finish_shape(result)
-            }
-            None => self.on_point(hit),
-        }
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         if let Some(shape) = &mut self.shape {
             if shape.wants_tangent() {
@@ -2004,6 +1990,29 @@ impl CadCommand for HatchCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for HatchCommand {
+    fn needs_tangent_pick(&self) -> bool {
+        self.shape.as_ref().is_some_and(Shape::wants_tangent)
+    }
+    fn on_tangent_point(&mut self, obj: crate::command::TangentObject, hit: DVec3) -> CmdResult {
+        match &mut self.shape {
+            Some(shape) => {
+                let result = crate::command::tangent_point(shape.command_mut(), obj, hit);
+                self.finish_shape(result)
+            }
+            None => self.on_point(hit),
+        }
     }
 }
 

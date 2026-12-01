@@ -1138,7 +1138,7 @@ impl OpenCADStudio {
                 StepInput::EntityPick(h, p) => Some(cmd.on_entity_pick(h, p)),
                 StepInput::StructurePick(h, p) => Some(cmd.object_point_pick_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_structure_pick(h, p))),
                 StepInput::SelectionComplete(hs) => Some(cmd.on_selection_complete(hs)),
-                StepInput::Tangent(o, p) => Some(cmd.on_tangent_point(o, p)),
+                StepInput::Tangent(o, p) => Some(crate::command::tangent_point(&mut **cmd, o, p)),
                 StepInput::EditorClosed(c) => Some(cmd.on_editor_closed(c)),
                 StepInput::Enter => Some(cmd.on_enter()),
                 StepInput::Escape => Some(cmd.on_escape()),

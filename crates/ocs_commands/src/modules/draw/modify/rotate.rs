@@ -305,15 +305,6 @@ impl CadCommand for RotateCommand {
         }
     }
 
-    /// Picks go through here so the host can take [`Self::resolved_anchor`].
-    fn on_point_with_tangent(
-        &mut self,
-        pt: DVec3,
-        _tangent: Option<crate::command::TangentObject>,
-    ) -> Option<CmdResult> {
-        Some(self.on_point(pt))
-    }
-
     /// The new angle is measured from the base point, so Ortho and Polar
     /// must run from there, not from the second reference point just
     /// picked (#3331).
@@ -435,6 +426,25 @@ impl CadCommand for RotateCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for RotateCommand {
+    /// Picks go through here so the host can take [`Self::resolved_anchor`].
+    fn on_point_with_tangent(
+        &mut self,
+        pt: DVec3,
+        _tangent: Option<crate::command::TangentObject>,
+    ) -> Option<CmdResult> {
+        Some(self.on_point(pt))
     }
 }
 

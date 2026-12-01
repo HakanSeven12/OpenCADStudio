@@ -2536,14 +2536,14 @@ pub trait CadCommand: Send {
         self.on_mouse_move(pt).into_iter().collect()
     }
 
-    /// Called on every mouse-move with optional live tangent snap target under the cursor.
-    /// Default: forwards to `on_preview_wires(pt)`.
-    fn on_preview_wires_with_tangent(
-        &mut self,
-        pt: DVec3,
-        _tangent: Option<TangentObject>,
-    ) -> Vec<WireModel> {
-        self.on_preview_wires(pt)
+    /// Tangent and deferred-tangent input: a pick on a curve the point is tangent to, and the previews it drives.
+    fn tangent_input(&self) -> Option<&dyn TangentInput> {
+        None
+    }
+
+    /// [`Self::tangent_input`], for the steps that change the command.
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn TangentInput> {
+        None
     }
 
     /// Live preview with a deferred TAN/PER pick. Defaults to the tangent
@@ -2555,10 +2555,11 @@ pub trait CadCommand: Send {
         deferred: Option<DeferredPick>,
     ) -> Vec<WireModel> {
         if matches!(deferred, Some(d) if d.mode == crate::snap::DeferredMode::Tangent) {
-            self.on_preview_wires_with_tangent(pt, tangent)
-        } else {
-            self.on_preview_wires(pt)
+            if let Some(command) = self.tangent_input_mut() {
+                return command.on_preview_wires_with_tangent(pt, tangent);
+            }
         }
+        self.on_preview_wires(pt)
     }
 
     /// Entities the host draws as the live preview, tessellated like the
@@ -2712,11 +2713,6 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// Returns `true` when the command wants object picks via Tangent snap.
-    fn needs_tangent_pick(&self) -> bool {
-        false
-    }
-
     /// XATTACH: the reference it attaches and its placement preview.
     fn xref_attach(&self) -> Option<&dyn XrefAttach> {
         None
@@ -2748,27 +2744,6 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Called instead of `on_point` when the command needs a tangent pick
-    /// and the snap system found a tangent object.
-    fn on_tangent_point(&mut self, obj: TangentObject, hit: DVec3) -> CmdResult {
-        let _ = obj;
-        self.on_point(hit)
-    }
-
-    /// Commit a picked point that may carry a running Tangent-snap reference
-    /// (the object under the cursor when Tangent won). The default ignores the
-    /// tangent, so only commands that opt in see it — LINE uses it to resolve a
-    /// deferred tangent-to-tangent line between two circles, which needs both
-    /// objects and so can't be computed at a single pick. Returning `None`
-    /// means "not handled — fall back to `on_point`". (#274)
-    fn on_point_with_tangent(
-        &mut self,
-        _pt: DVec3,
-        _tangent: Option<TangentObject>,
-    ) -> Option<CmdResult> {
-        None
-    }
-
     /// Commit a picked point that may carry a deferred TAN/PER snap. The
     /// default forwards Tangent mode to `on_point_with_tangent`, so commands
     /// that only understand tangent picks keep working unchanged.
@@ -2780,9 +2755,9 @@ pub trait CadCommand: Send {
     ) -> Option<CmdResult> {
         if let Some(d) = deferred {
             if d.mode == crate::snap::DeferredMode::Tangent {
-                return self.on_point_with_tangent(pt, tangent.or_else(|| {
+                return self.tangent_input_mut().and_then(|c| c.on_point_with_tangent(pt, tangent.or_else(|| {
                     crate::snap::deferred::tangent_object_from_curve(&d.curve, d.at)
-                }));
+                })));
             }
         }
         None
@@ -2799,13 +2774,6 @@ pub trait CadCommand: Send {
         _dist: Option<f64>,
     ) -> Option<CmdResult> {
         None
-    }
-
-    /// Whether a Tangent snap lands on straight lines too: the command takes
-    /// the touched object of a pick (`on_point_with_tangent`), not only a
-    /// tangent point from the last one.
-    fn tangent_to_lines(&self) -> bool {
-        false
     }
 
     /// The command's current anchor (rubber-band origin) after a commit, so the
@@ -2850,6 +2818,71 @@ pub trait CadCommand: Send {
         None
     }
 
+}
+
+/// Tangent and deferred-tangent input: a pick on a curve the point is tangent to, and the previews it drives.
+/// A command without it answers `None` from [`CadCommand::tangent_input`].
+/// A tangent pick handed to any command: its [`TangentInput`] takes it, a
+/// command without one takes the point.
+pub fn tangent_point(command: &mut dyn CadCommand, object: TangentObject, hit: DVec3) -> CmdResult {
+    match command.tangent_input_mut() {
+        Some(tangent) => tangent.on_tangent_point(object, hit),
+        None => command.on_point(hit),
+    }
+}
+
+/// A command's preview with a tangent under the cursor: its
+/// [`TangentInput`]'s, or its plain preview.
+pub fn preview_with_tangent(
+    command: &mut dyn CadCommand,
+    pt: DVec3,
+    tangent: Option<TangentObject>,
+) -> Vec<WireModel> {
+    match command.tangent_input_mut() {
+        Some(input) => input.on_preview_wires_with_tangent(pt, tangent),
+        None => command.on_preview_wires(pt),
+    }
+}
+
+pub trait TangentInput: CadCommand {
+    /// Called on every mouse-move with optional live tangent snap target under the cursor.
+    /// Default: forwards to `on_preview_wires(pt)`.
+    fn on_preview_wires_with_tangent(
+        &mut self,
+        pt: DVec3,
+        _tangent: Option<TangentObject>,
+    ) -> Vec<WireModel> {
+        self.on_preview_wires(pt)
+    }
+    /// Returns `true` when the command wants object picks via Tangent snap.
+    fn needs_tangent_pick(&self) -> bool {
+        false
+    }
+    /// Called instead of `on_point` when the command needs a tangent pick
+    /// and the snap system found a tangent object.
+    fn on_tangent_point(&mut self, obj: TangentObject, hit: DVec3) -> CmdResult {
+        let _ = obj;
+        self.on_point(hit)
+    }
+    /// Commit a picked point that may carry a running Tangent-snap reference
+    /// (the object under the cursor when Tangent won). The default ignores the
+    /// tangent, so only commands that opt in see it — LINE uses it to resolve a
+    /// deferred tangent-to-tangent line between two circles, which needs both
+    /// objects and so can't be computed at a single pick. Returning `None`
+    /// means "not handled — fall back to `on_point`". (#274)
+    fn on_point_with_tangent(
+        &mut self,
+        _pt: DVec3,
+        _tangent: Option<TangentObject>,
+    ) -> Option<CmdResult> {
+        None
+    }
+    /// Whether a Tangent snap lands on straight lines too: the command takes
+    /// the touched object of a pick (`on_point_with_tangent`), not only a
+    /// tangent point from the last one.
+    fn tangent_to_lines(&self) -> bool {
+        false
+    }
 }
 
 /// Whether what a command commits keeps its own style or layer instead of the current ones.

@@ -2216,77 +2216,6 @@ impl CadCommand for PrimitiveCommand {
         self.shape.name()
     }
 
-    fn needs_tangent_pick(&self) -> bool {
-        (self.shape == Shape::Sphere
-            && matches!(
-                self.sphere_step,
-                SphereStep::TtrFirst | SphereStep::TtrSecond { .. }
-            ))
-            || (self.shape == Shape::Cone
-                && matches!(
-                    self.cone_step,
-                    ConeStep::TtrFirst | ConeStep::TtrSecond { .. }
-                ))
-            || (self.shape == Shape::Torus
-                && matches!(
-                    self.torus_step,
-                    TorusStep::TtrFirst | TorusStep::TtrSecond { .. }
-                ))
-    }
-
-    fn on_tangent_point(&mut self, object: TangentObject, hit: DVec3) -> CmdResult {
-        if self.shape == Shape::Cone {
-            return self.on_cone_tangent(object, hit);
-        }
-        if self.shape == Shape::Torus {
-            let object = sphere_tangent_local(object, self.plane);
-            let hit = self.plane.to_local(hit);
-            return match self.torus_step {
-                TorusStep::TtrFirst => {
-                    self.torus_step = TorusStep::TtrSecond { object, hit };
-                    CmdResult::NeedPoint
-                }
-                TorusStep::TtrSecond {
-                    object: first,
-                    hit: first_hit,
-                } => {
-                    self.torus_step = TorusStep::TtrRadius {
-                        first,
-                        second: object,
-                        first_hit,
-                        second_hit: hit,
-                    };
-                    CmdResult::NeedPoint
-                }
-                _ => CmdResult::NeedPoint,
-            };
-        }
-        if self.shape != Shape::Sphere {
-            return self.on_point(hit);
-        }
-        let object = sphere_tangent_local(object, self.plane);
-        let hit = self.plane.to_local(hit);
-        match self.sphere_step {
-            SphereStep::TtrFirst => {
-                self.sphere_step = SphereStep::TtrSecond { object, hit };
-                CmdResult::NeedPoint
-            }
-            SphereStep::TtrSecond {
-                object: first,
-                hit: first_hit,
-            } => {
-                self.sphere_step = SphereStep::TtrRadius {
-                    first,
-                    second: object,
-                    first_hit,
-                    second_hit: hit,
-                };
-                CmdResult::NeedPoint
-            }
-            _ => CmdResult::NeedPoint,
-        }
-    }
-
     fn prompt(&self) -> String {
         let n = self.shape.name();
         if self.shape == Shape::Cone {
@@ -3244,6 +3173,86 @@ impl CadCommand for PrimitiveCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for PrimitiveCommand {
+    fn needs_tangent_pick(&self) -> bool {
+        (self.shape == Shape::Sphere
+            && matches!(
+                self.sphere_step,
+                SphereStep::TtrFirst | SphereStep::TtrSecond { .. }
+            ))
+            || (self.shape == Shape::Cone
+                && matches!(
+                    self.cone_step,
+                    ConeStep::TtrFirst | ConeStep::TtrSecond { .. }
+                ))
+            || (self.shape == Shape::Torus
+                && matches!(
+                    self.torus_step,
+                    TorusStep::TtrFirst | TorusStep::TtrSecond { .. }
+                ))
+    }
+    fn on_tangent_point(&mut self, object: TangentObject, hit: DVec3) -> CmdResult {
+        if self.shape == Shape::Cone {
+            return self.on_cone_tangent(object, hit);
+        }
+        if self.shape == Shape::Torus {
+            let object = sphere_tangent_local(object, self.plane);
+            let hit = self.plane.to_local(hit);
+            return match self.torus_step {
+                TorusStep::TtrFirst => {
+                    self.torus_step = TorusStep::TtrSecond { object, hit };
+                    CmdResult::NeedPoint
+                }
+                TorusStep::TtrSecond {
+                    object: first,
+                    hit: first_hit,
+                } => {
+                    self.torus_step = TorusStep::TtrRadius {
+                        first,
+                        second: object,
+                        first_hit,
+                        second_hit: hit,
+                    };
+                    CmdResult::NeedPoint
+                }
+                _ => CmdResult::NeedPoint,
+            };
+        }
+        if self.shape != Shape::Sphere {
+            return self.on_point(hit);
+        }
+        let object = sphere_tangent_local(object, self.plane);
+        let hit = self.plane.to_local(hit);
+        match self.sphere_step {
+            SphereStep::TtrFirst => {
+                self.sphere_step = SphereStep::TtrSecond { object, hit };
+                CmdResult::NeedPoint
+            }
+            SphereStep::TtrSecond {
+                object: first,
+                hit: first_hit,
+            } => {
+                self.sphere_step = SphereStep::TtrRadius {
+                    first,
+                    second: object,
+                    first_hit,
+                    second_hit: hit,
+                };
+                CmdResult::NeedPoint
+            }
+            _ => CmdResult::NeedPoint,
+        }
     }
 }
 

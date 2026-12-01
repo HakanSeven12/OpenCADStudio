@@ -571,10 +571,31 @@ impl CadCommand for Circle2PCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
+
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        let p1 = self.p1?;
+        if let Some(object) = self.tan1 {
+            let (center, radius) = self.tangent_diameter(pt, object, p1)?;
+            return Some(circle_wire(center, radius, self.plane));
+        }
+        let center = (p1 + pt) * 0.5;
+        let radius = plane_distance(p1, pt, self.plane) / 2.0;
+        Some(circle_wire(center, radius, self.plane))
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for Circle2PCommand {
     fn tangent_to_lines(&self) -> bool {
         true
     }
-
     fn on_point_with_tangent(
         &mut self,
         pt: DVec3,
@@ -603,16 +624,6 @@ impl CadCommand for Circle2PCommand {
             radius,
             self.plane,
         ))))
-    }
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        let p1 = self.p1?;
-        if let Some(object) = self.tan1 {
-            let (center, radius) = self.tangent_diameter(pt, object, p1)?;
-            return Some(circle_wire(center, radius, self.plane));
-        }
-        let center = (p1 + pt) * 0.5;
-        let radius = plane_distance(p1, pt, self.plane) / 2.0;
-        Some(circle_wire(center, radius, self.plane))
     }
 }
 
@@ -718,43 +729,7 @@ impl CadCommand for Circle3PCommand {
             } // collinear — ask again
         }
     }
-    fn tangent_to_lines(&self) -> bool {
-        true
-    }
 
-    fn on_point_with_tangent(
-        &mut self,
-        pt: DVec3,
-        tangent: Option<TangentObject>,
-    ) -> Option<CmdResult> {
-        let tangent = tangent
-            .filter(|t| !matches!(t, TangentObject::Ellipse { .. }))
-            .map(|t| tangent_object_local(t, self.plane));
-        if tangent.is_none() && !self.has_tangent() {
-            return None;
-        }
-        self.pts.push(pt);
-        self.tans.push(tangent);
-        if self.pts.len() < 3 {
-            return Some(CmdResult::NeedPoint);
-        }
-        let picks = [0, 1, 2].map(|k| (self.pts[k], self.tans[k]));
-        match self.mixed_circle(picks) {
-            Some((center, radius)) => {
-                defaults::set_circle_radius(radius);
-                Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(
-                    center,
-                    radius,
-                    self.plane,
-                ))))
-            }
-            None => {
-                self.pts.pop();
-                self.tans.pop();
-                Some(CmdResult::NeedPoint)
-            }
-        }
-    }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
@@ -794,6 +769,53 @@ impl CadCommand for Circle3PCommand {
                         false,
                     ))
                 }
+            }
+        }
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for Circle3PCommand {
+    fn tangent_to_lines(&self) -> bool {
+        true
+    }
+    fn on_point_with_tangent(
+        &mut self,
+        pt: DVec3,
+        tangent: Option<TangentObject>,
+    ) -> Option<CmdResult> {
+        let tangent = tangent
+            .filter(|t| !matches!(t, TangentObject::Ellipse { .. }))
+            .map(|t| tangent_object_local(t, self.plane));
+        if tangent.is_none() && !self.has_tangent() {
+            return None;
+        }
+        self.pts.push(pt);
+        self.tans.push(tangent);
+        if self.pts.len() < 3 {
+            return Some(CmdResult::NeedPoint);
+        }
+        let picks = [0, 1, 2].map(|k| (self.pts[k], self.tans[k]));
+        match self.mixed_circle(picks) {
+            Some((center, radius)) => {
+                defaults::set_circle_radius(radius);
+                Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(
+                    center,
+                    radius,
+                    self.plane,
+                ))))
+            }
+            None => {
+                self.pts.pop();
+                self.tans.pop();
+                Some(CmdResult::NeedPoint)
             }
         }
     }
@@ -1579,10 +1601,6 @@ impl CadCommand for CircleTTRCommand {
         "CIRCLE_TTR"
     }
 
-    fn needs_tangent_pick(&self) -> bool {
-        matches!(self.step, StepTTR::First | StepTTR::Second { .. })
-    }
-
     fn wants_text_input(&self) -> bool {
         matches!(self.step, StepTTR::Radius { .. })
     }
@@ -1607,32 +1625,6 @@ impl CadCommand for CircleTTRCommand {
         self.radius_from_point(pt)
             .map(|radius| self.result_for_radius(radius, Some(cursor_local)))
             .unwrap_or(CmdResult::NeedPoint)
-    }
-
-    fn on_tangent_point(&mut self, obj: TangentObject, hit: DVec3) -> CmdResult {
-        let obj = tangent_object_local(obj, self.plane);
-        let hit = self.plane.to_local(hit);
-        match &self.step {
-            StepTTR::First => {
-                self.step = StepTTR::Second {
-                    obj1: obj,
-                    hit1: hit,
-                };
-                CmdResult::NeedPoint
-            }
-            StepTTR::Second { obj1, hit1 } => {
-                let (o1, h1) = (*obj1, *hit1);
-                self.step = StepTTR::Radius {
-                    obj1: o1,
-                    obj2: obj,
-                    hit1: h1,
-                    hit2: hit,
-                };
-                self.last_cursor = None;
-                CmdResult::NeedPoint
-            }
-            StepTTR::Radius { .. } => CmdResult::NeedPoint,
-        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -1674,6 +1666,45 @@ impl CadCommand for CircleTTRCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for CircleTTRCommand {
+    fn needs_tangent_pick(&self) -> bool {
+        matches!(self.step, StepTTR::First | StepTTR::Second { .. })
+    }
+    fn on_tangent_point(&mut self, obj: TangentObject, hit: DVec3) -> CmdResult {
+        let obj = tangent_object_local(obj, self.plane);
+        let hit = self.plane.to_local(hit);
+        match &self.step {
+            StepTTR::First => {
+                self.step = StepTTR::Second {
+                    obj1: obj,
+                    hit1: hit,
+                };
+                CmdResult::NeedPoint
+            }
+            StepTTR::Second { obj1, hit1 } => {
+                let (o1, h1) = (*obj1, *hit1);
+                self.step = StepTTR::Radius {
+                    obj1: o1,
+                    obj2: obj,
+                    hit1: h1,
+                    hit2: hit,
+                };
+                self.last_cursor = None;
+                CmdResult::NeedPoint
+            }
+            StepTTR::Radius { .. } => CmdResult::NeedPoint,
+        }
     }
 }
 
@@ -1735,10 +1766,6 @@ impl CadCommand for CircleTTTCommand {
         "CIRCLE_TTT"
     }
 
-    fn needs_tangent_pick(&self) -> bool {
-        self.objs.len() < 3
-    }
-
     fn prompt(&self) -> String {
         match self.objs.len() {
             0 => crate::t!("CIRCLE TTT  Select first tangent object:").into_owned(),
@@ -1751,6 +1778,29 @@ impl CadCommand for CircleTTTCommand {
         CmdResult::NeedPoint
     }
 
+    fn on_enter(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+    fn on_escape(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+    fn on_mouse_move(&mut self, _pt: DVec3) -> Option<WireModel> {
+        None
+    }
+
+    fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
+        Some(self)
+    }
+
+    fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::TangentInput for CircleTTTCommand {
+    fn needs_tangent_pick(&self) -> bool {
+        self.objs.len() < 3
+    }
     fn on_tangent_point(&mut self, obj: TangentObject, hit: DVec3) -> CmdResult {
         self.objs.push(tangent_object_local(obj, self.plane));
         self.hits.push(self.plane.to_local(hit));
@@ -1770,16 +1820,6 @@ impl CadCommand for CircleTTTCommand {
                 CmdResult::NeedPoint
             }
         }
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-    fn on_escape(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-    fn on_mouse_move(&mut self, _pt: DVec3) -> Option<WireModel> {
-        None
     }
 }
 

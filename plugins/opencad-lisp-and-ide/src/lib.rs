@@ -86,7 +86,6 @@ impl BuiltinPlugin for OpenCadLispPlugin {
         if let Some(sender) = host.plugin_request_sender() {
             context::set_global_sender(Some(std::sync::Arc::from(sender)));
         }
-        ide::server::start_ide_server();
         if let Ok(dir) = rust_lisp::ensure_scripts_dir() {
             let scripts = rust_lisp::list_lisp_scripts();
             let loaded = rust_lisp::auto_load_lisp_scripts(host);

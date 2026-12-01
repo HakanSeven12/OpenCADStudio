@@ -23,13 +23,20 @@ impl IdeClient {
         thread::spawn(move || {
             loop {
                 // Try reading port file
-                let port_opt = port_file_path().exists().then(|| {
-                    std::fs::read_to_string(port_file_path()).ok().and_then(|s| s.trim().parse::<u16>().ok())
-                }).flatten();
+                // `port` and the server's token, one per line.
+                let server = std::fs::read_to_string(port_file_path()).ok().and_then(|s| {
+                    let mut lines = s.lines();
+                    let port = lines.next()?.trim().parse::<u16>().ok()?;
+                    Some((port, lines.next()?.trim().to_string()))
+                });
 
-                if let Some(port) = port_opt {
-                    if let Ok(stream) = TcpStream::connect(("127.0.0.1", port)) {
+                if let Some((port, token)) = server {
+                    if let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) {
                         let _ = stream.set_nodelay(true);
+                        if stream.write_all(format!("{token}\n").as_bytes()).is_err() {
+                            thread::sleep(Duration::from_millis(1500));
+                            continue;
+                        }
                         *connected_clone.lock().unwrap() = true;
                         let _ = resp_tx.send(PluginToIde::ConsoleOutput {
                             text: format!("[IDE] Connected to OpenCAD Studio plugin on port {port}.\n"),

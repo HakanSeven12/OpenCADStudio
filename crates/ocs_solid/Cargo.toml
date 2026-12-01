@@ -13,7 +13,7 @@ workspace = true
 
 [dependencies]
 ocs_geom = { path = "../ocs_geom" }
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "ea605412a71e3692a6d341fef045afeda56d0251" }
+document = { package = "opencaddocument", git = "https://github.com/BjornFidder/opencaddocument.git", rev = "5f88849c17e51ae8d9cb28bb579cc076a1fce558" }
 solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }
 solidcore-convert = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }
 solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d1db5092898f2f7a8e51ca631b390e8365dea5a" }

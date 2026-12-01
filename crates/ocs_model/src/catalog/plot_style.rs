@@ -112,8 +112,7 @@ pub fn picked_table_path(name: &str, hash: &str) -> Result<PathBuf, String> {
     if !is_valid_sha256_hex(hash) {
         return Err("Invalid plot style hash".to_string());
     }
-    let name = plot_file_name(name)?;
-    if !is_safe_table_filename(&name) {
+    if !is_safe_table_filename(name) {
         return Err(format!("Invalid plot style filename: {name}"));
     }
     let dir = crate::config::config_dir()
@@ -826,7 +825,7 @@ mod lenient_loading_tests {
         other.aci_entries[1].lineweight = 17;
         std::fs::write(&first, &bytes).unwrap();
         std::fs::write(&second, other.to_bytes().unwrap()).unwrap();
-        let hash = hex_digest(Sha256::digest(&bytes));
+        let hash = super::hex_digest(Sha256::digest(&bytes));
         let files = vec![first.clone(), second];
         for stored in [
             "../PlotStyles/pens.ctb".to_string(),
@@ -856,12 +855,14 @@ mod lenient_loading_tests {
     #[test]
     fn shared_source_plot_cache_uses_a_safe_file_name() {
         let hash = "ab".repeat(32);
+        let file_name = super::plot_file_name("../PlotStyles/pens.ctb").unwrap();
+        assert_eq!(file_name, "pens.ctb");
         assert_eq!(
-            super::picked_table_path("../PlotStyles/pens.ctb", &hash).unwrap(),
+            super::picked_table_path(&file_name, &hash).unwrap(),
             super::picked_table_path("pens.ctb", &hash).unwrap()
         );
         assert!(super::picked_table_path("../..", &hash).is_err());
-        assert!(super::picked_table_path("https://example.invalid/pens.ctb", &hash).is_err());
+        assert!(super::plot_file_name("https://example.invalid/pens.ctb").is_err());
     }
 
     #[cfg(not(target_arch = "wasm32"))]

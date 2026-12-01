@@ -4,7 +4,130 @@ use super::*;
 /// before it stops asking and goes on.
 const DECLINE_PROBES: usize = 4;
 
+/// CPU geometry shared by the draw and pointer paths in one padded view.
+pub(super) struct ModelViewWires {
+    epoch: u64,
+    atlas: u64,
+    bounds: [f32; 4],
+    gen: u64,
+    bytes: usize,
+    wires: Arc<Vec<WireModel>>,
+}
+
 impl Scene {
+    pub(super) fn is_bounded_model_source(&self, wires: &Arc<Vec<WireModel>>) -> bool {
+        self.tessellation.model_view_wires
+            .borrow()
+            .as_ref()
+            .is_some_and(|view| Arc::ptr_eq(wires, &view.wires))
+    }
+
+    pub(super) fn bounded_model_wires(
+        &self,
+        camera: &Camera,
+        aspect: f32,
+    ) -> Option<Arc<Vec<WireModel>>> {
+        // Keep one camera-independent GPU buffer in normal editing sessions.
+        // A regional set cannot use the resident entity/GPU patch path and
+        // must rebuild when a zoom crosses its margin or an entity changes.
+        if !Self::low_memory_viewing() {
+            return None;
+        }
+        let block = self.model_space_block_handle();
+        if self.session.current_layout != "Model"
+            || self.block_edit.block_edit_block.is_some()
+            || self.view_state.model_tiles.borrow().len() > 1
+            || camera.projection != view::camera::Projection::Orthographic
+            || (camera.rotation * glam::Vec3::Z).truncate().length_squared() > 1e-12
+            || !aspect.is_finite()
+            || aspect <= 0.0
+            || self.active_live_section(block).is_some()
+        {
+            self.tessellation.model_view_wires.borrow_mut().take();
+            self.tessellation.tess_memo.borrow_mut().clear();
+            return None;
+        }
+        let half_h = camera.ortho_size();
+        let right = (camera.rotation * glam::Vec3::X).abs();
+        let up = (camera.rotation * glam::Vec3::Y).abs();
+        let half = (right * (half_h * aspect) + up * half_h).as_dvec3();
+        if !camera.target.is_finite() || !half.is_finite() || half.x <= 0.0 || half.y <= 0.0 {
+            return None;
+        }
+        let bounds = |margin: f64| {
+            let min = camera.target - half * margin;
+            let max = camera.target + half * margin;
+            [
+                (min.x as f32).next_down(),
+                (min.y as f32).next_down(),
+                (max.x as f32).next_up(),
+                (max.y as f32).next_up(),
+            ]
+        };
+        let visible = bounds(1.0);
+        let atlas = crate::scene::text::sdf_atlas::generation();
+        if let Some(view) = self.tessellation.model_view_wires.borrow().as_ref() {
+            let b = view.bounds;
+            if view.epoch == self.epochs.geometry_epoch
+                && view.atlas == atlas
+                && b[0] <= visible[0]
+                && b[1] <= visible[1]
+                && b[2] >= visible[2]
+                && b[3] >= visible[3]
+            {
+                self.tessellation.last_model_wire_gen.set(view.gen);
+                return Some(Arc::clone(&view.wires));
+            }
+        }
+        let bounds = bounds(1.5);
+        if !bounds.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let scale = crate::scene::annotative::scale_handle_by_name(
+            &self.session.document,
+            &self.session.document.header.current_annotation_scale,
+        );
+        let build = || {
+            self.wires_for_block_culled(
+                block,
+                Some(bounds),
+                None,
+                None,
+                None,
+                scale,
+                self.annotation_all_visible(),
+                None,
+                None,
+            )
+        };
+        let mut wires = build();
+        let mut baked_atlas = atlas;
+        for _ in 0..3 {
+            let current = crate::scene::text::sdf_atlas::generation();
+            if baked_atlas == current {
+                break;
+            }
+            self.caches.block_defn_cache.borrow_mut().clear();
+            baked_atlas = current;
+            wires = build();
+        }
+        self.append_scene_markers(&mut wires, self.view_state.bg_color);
+        self.apply_refedit_fade(&mut wires, self.view_state.bg_color);
+        wires.iter_mut().for_each(WireModel::compact_resident_geometry);
+        let wires = Arc::new(wires);
+        let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
+        self.tessellation.last_model_wire_gen.set(gen);
+        *self.tessellation.model_view_wires.borrow_mut() = Some(ModelViewWires {
+            epoch: self.epochs.geometry_epoch,
+            atlas: baked_atlas,
+            bounds,
+            gen,
+            bytes: Self::resident_wire_bytes(&wires),
+            wires: Arc::clone(&wires),
+        });
+        Some(wires)
+    }
+
     /// Unified static-hold wire builder — the ONE tessellation path every
     /// space renders through (Model tiles, BEDIT, the paper sheet block, and
     /// paper content viewports): the FULL, un-culled, LOD-free set of `block`,
@@ -284,7 +407,7 @@ impl Scene {
         // Tearing down the previous set walks every wire's String, layer Arc
         // and point Vec (~39 ms for 200k wires); drop it off the rebuild path.
         if let Some(evicted) = evicted {
-            reaper::reap(evicted);
+            reaper::retire_wires(evicted);
         }
         arc
     }
@@ -304,14 +427,97 @@ impl Scene {
         wires.iter().map(WireModel::estimated_resident_bytes).sum()
     }
 
+    pub(super) fn derived_cpu_budget(&self) -> usize {
+        if Self::low_memory_viewing() { 128 << 20 } else { 512 << 20 }
+    }
+
+    pub(super) fn optional_interaction_cache_budget(&self) -> usize {
+        let wire_bytes: usize = self.tessellation
+            .resident_wire_sets
+            .borrow()
+            .values()
+            .map(|set| set.estimated_bytes)
+            .sum();
+        self.derived_cpu_budget()
+            .saturating_sub(self.model_derived_payload_bytes())
+            .saturating_sub(wire_bytes)
+    }
+
+    /// Account for resident derived payloads that also serve non-wire passes.
+    /// Shared backing buffers are counted once within each category.
+    fn model_derived_payload_bytes(&self) -> usize {
+        fn charge<T>(seen: &mut HashSet<usize>, items: &Vec<T>) -> usize {
+            if items.capacity() == 0 || !seen.insert(items.as_ptr() as usize) {
+                return 0;
+            }
+            items.capacity().saturating_mul(std::mem::size_of::<T>())
+        }
+
+        let mut seen = HashSet::default();
+        let mut bytes = 0usize;
+        for model in self.models.images.values() {
+            bytes += charge(&mut seen, &model.pixels);
+            bytes += charge(&mut seen, &model.verts);
+        }
+        for model in self.models.hatches.values() {
+            bytes += charge(&mut seen, &model.boundary);
+            if let Some(points) = &model.boundary_wcs {
+                bytes += charge(&mut seen, points);
+            }
+            if let Some(points) = &model.fill_plane_boundary {
+                bytes += charge(&mut seen, points);
+            }
+        }
+        for model in self.models.meshes.values().chain(self.models.block_meshes.values()) {
+            for lod in model.geometry_lods() {
+                bytes += charge(&mut seen, &lod.verts);
+                bytes += charge(&mut seen, &lod.verts_low);
+                bytes += charge(&mut seen, &lod.normals);
+                bytes += charge(&mut seen, &lod.indices);
+                bytes += charge(&mut seen, &lod.triangle_colors);
+                bytes += charge(&mut seen, &lod.triangle_material_handles);
+            }
+            bytes += charge(&mut seen, &model.edge_verts);
+            bytes += charge(&mut seen, &model.edge_verts_low);
+            for lod in model.display_lods.iter() {
+                bytes += charge(&mut seen, &lod.indices);
+            }
+        }
+        let text = self.memos.sdf_text_cache.borrow();
+        for vertices in text.values() {
+            bytes += charge(&mut seen, vertices);
+        }
+        let regional = self.tessellation.model_view_wires.borrow();
+        if let Some(view) = regional.as_ref() {
+            bytes += view.bytes;
+        }
+        bytes + reaper::pending_wire_bytes()
+    }
+
     /// Idle sets are bounded by bytes as well as count. Keep the visible
     /// layout and its content viewports even when one drawing exceeds budget.
     pub fn prune_resident_wire_sets(&self, sets: &mut HashMap<u64, ResidentWireSet>, shown: usize) {
         let floor = self.tessellation.geometry_journal_floor.get();
-        let mut bytes: usize = sets.values().map(|set| set.estimated_bytes).sum();
         let cap = shown.max(4) + 2;
         let protected = shown + 1;
-        let budget = if Self::low_memory_viewing() { 128 } else { 512 } << 20;
+        // A single active Model set is kept regardless of its estimate.
+        // Skip the drawing-wide mesh, hatch and raster accounting on edits
+        // when there are no idle sets to evict.
+        if sets.len() <= protected
+            && sets.len() <= cap
+            && sets.values().all(|set| set.epoch >= floor)
+        {
+            return;
+        }
+        let mut bytes: usize = sets.values().map(|set| set.estimated_bytes).sum();
+        let index_bytes: usize = self.caches.interaction_index_cache
+            .borrow()
+            .iter()
+            .map(|(_, _, _, index)| index.estimated_bytes())
+            .sum();
+        let budget = self.derived_cpu_budget()
+            .saturating_sub(self.model_derived_payload_bytes())
+            .saturating_sub(index_bytes);
 
         // Journal-compatible stale sets can be patched on the next use.
         while let Some((&key, _)) = sets
@@ -325,7 +531,7 @@ impl Scene {
                 bytes = bytes.saturating_sub(evicted.estimated_bytes);
                 let source = Arc::as_ptr(&evicted.wires) as usize;
                 self.caches.interaction_index_cache.borrow_mut().retain(|(_, ptr, _, _)| *ptr != source);
-                reaper::reap(evicted);
+                reaper::retire_wires(evicted);
             }
         }
     }
@@ -613,9 +819,9 @@ impl Scene {
         if self.uses_resident_memo(block, frozen_layers) && !shareable {
             self.detach_memo_backing();
         }
-        // The entry must exist, be stale, and be uniquely held so we can move
-        // its wires out rather than deep-clone them.
-        let (cached_epoch, backed_here) = {
+        // Work from one compatible stale assembly. Geometry is shared by
+        // the wire headers, so a small edit can survive a concurrent reader.
+        let (cached_epoch, backed_here, shared_header_bytes) = {
             let sets = self.tessellation.resident_wire_sets.borrow();
             let Some(entry) = sets.get(&key) else {
                 drop(sets);
@@ -628,26 +834,34 @@ impl Scene {
                 drop(sets);
                 return declined("no-layout");
             }
-            let strong = Arc::strong_count(&entry.wires);
-            if strong != 1 {
-                if perf {
-                    crate::perf_record!("[perf] resident-shared strong={strong}");
-                }
-                return None;
-            }
+            let shared_header_bytes = if Arc::strong_count(&entry.wires) > 1 {
+                entry.wires.len().saturating_mul(std::mem::size_of::<WireModel>())
+            } else {
+                0
+            };
             let backed_here = shareable
                 && self
                     .tessellation.resident_memo_backing
                     .borrow()
                     .set
                     .ptr_eq(&Arc::downgrade(&entry.wires));
-            (entry.epoch, backed_here)
+            (entry.epoch, backed_here, shared_header_bytes)
         };
         let Some(deltas) = self.replay_since(cached_epoch) else {
             return declined("journal-too-old");
         };
+        let layer_visibility_only = self.layer_visibility_changes_only_since(cached_epoch);
+        let preserve_hidden = layer_visibility_only && !Self::low_memory_viewing();
+        // A background index can briefly own the old list. For a small edit
+        // and a bounded list, copy the wire headers and keep their geometry
+        // shared so this edit can still patch the existing GPU buffers.
+        if shared_header_bytes != 0
+            && (shared_header_bytes > (24 << 20) || (deltas.len() > 256 && !preserve_hidden))
+        {
+            return declined("shared-wire-budget");
+        }
 
-        // Take ownership of the cached assembly (guaranteed unique above).
+        // Take ownership of the cached assembly where possible.
         // `prev_gen` is the content id the GPU currently holds for this set — the
         // base the wire-arena patch replays from.
         let (prev_gen, mut estimated_bytes, owned, mut layout) = {
@@ -655,7 +869,7 @@ impl Scene {
             (
                 removed.gen,
                 removed.estimated_bytes,
-                Arc::try_unwrap(removed.wires).ok()?,
+                Arc::unwrap_or_clone(removed.wires),
                 removed.layout?,
             )
         };
@@ -682,8 +896,31 @@ impl Scene {
         } else {
             1.0
         };
-        let blk = self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport);
-        let blk_done = t_patch.elapsed();
+        let tess_started = t_patch.elapsed();
+        let block_cache = std::cell::OnceCell::new();
+        let block_cache_time = std::cell::Cell::new(std::time::Duration::ZERO);
+        let get_block_cache = || {
+            block_cache.get_or_init(|| {
+                let started = iced::time::Instant::now();
+                let cache =
+                    self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport);
+                block_cache_time.set(started.elapsed());
+                cache
+            })
+        };
+        // Solids and surfaces can include block references in their visible
+        // construction history. Keep their normal tessellation context too.
+        let uses_blocks = |entity: &EntityType| {
+            matches!(
+                entity,
+                EntityType::Insert(_)
+                    | EntityType::Dimension(_)
+                    | EntityType::MultiLeader(_)
+                    | EntityType::Table(_)
+                    | EntityType::Solid3D(_)
+                    | EntityType::Surface(_)
+            )
+        };
         let empty_sel: HashSet<Handle> = HashSet::default();
         let mut new_runs: HashMap<Handle, Vec<WireModel>> = HashMap::default();
         let mut memo_updates: Vec<(Handle, MemoRun)> = Vec::new();
@@ -699,10 +936,9 @@ impl Scene {
         let tessellate = {
             let document = &self.session.document;
             let selection = &empty_sel;
-            let block_cache: &cache::block_cache::BlockCache = &blk;
             let viewport_lt = self.viewport_lt_for(anno_scale_override);
             let reference_only = self.session.visibility.reference_only.handles();
-            move |e: &EntityType| {
+            move |e: &EntityType, block_cache: Option<&cache::block_cache::BlockCache>| {
                 tessellate_entity(
                     document,
                     selection,
@@ -711,7 +947,7 @@ impl Scene {
                     anno,
                     annotation_scale_handle,
                     e,
-                    Some(block_cache),
+                    block_cache,
                     None,
                     None,
                     viewport_lt,
@@ -786,7 +1022,8 @@ impl Scene {
                         }
                         self.tessellation.resident_patch_tessellated
                             .set(self.tessellation.resident_patch_tessellated.get() + 1);
-                        if !tessellate(entity).is_empty() {
+                        let cache = uses_blocks(entity).then(|| get_block_cache().as_ref());
+                        if !tessellate(entity, cache).is_empty() {
                             return declined("new-run-not-at-the-tail");
                         }
                     }
@@ -871,10 +1108,15 @@ impl Scene {
         // references at once: tessellate on all cores, as the full build does.
         let tessellated: Vec<(Handle, Vec<WireModel>)> = {
             use crate::par::prelude::*;
+            let cache = groups
+                .iter()
+                .flatten()
+                .any(|&(_, entity)| uses_blocks(entity))
+                .then(|| get_block_cache().as_ref());
             let tessellate = &tessellate;
             groups
                 .par_iter()
-                .flat_map_iter(move |group| group.iter().map(move |&(h, e)| (h, tessellate(e))))
+                .flat_map_iter(move |group| group.iter().map(move |&(h, e)| (h, tessellate(e, cache))))
                 .collect()
         };
         for (h, mut raw) in tessellated {
@@ -1080,7 +1322,9 @@ impl Scene {
             } else {
                 new_runs.remove(&handle).unwrap_or_default()
             };
-            gpu_runs.insert(handle, gpu_copies.remove(&handle).unwrap_or_default());
+            if let Some(run) = gpu_copies.remove(&handle) {
+                gpu_runs.insert(handle, run);
+            }
             let new_len = new_run.len();
             let old_range = layout.ranges.remove(&handle);
 
@@ -1230,7 +1474,9 @@ impl Scene {
         if !new_runs.is_empty() {
             return declined("unplaced-runs-left");
         }
-        if layout.tombstoned_wires > layout.marker_start / 2 {
+        // Avoid compacting halfway through successive LAYOFF picks. The
+        // existing slots let a later LAYON restore instead of append and sort.
+        if !preserve_hidden && layout.tombstoned_wires > layout.marker_start / 2 {
             return declined("too-many-tombstones");
         }
         let added: HashSet<Handle> = deltas
@@ -1279,6 +1525,7 @@ impl Scene {
         // the render layer verifies prev_gen against what the GPU actually holds.
         if wire_gpu_patch_enabled() && block == self.model_space_block_handle() {
             let next_patch = WireGpuPatch {
+                preserve_hidden,
                 changes: Arc::new(deltas.clone()),
                 runs: Arc::new(gpu_runs),
                 index_edits: Arc::new(index_edits),
@@ -1371,8 +1618,8 @@ impl Scene {
             crate::perf_record!(
                 "[perf] resident-patch {:>7.1}ms [blk_cache={:.1} tess={:.1} place={:.1} gpu_patch={:.1} memo_bind={:.1}] wires={} changes={} tessellated={} from_memo={} capacity={}->{}",
                 t_patch.elapsed().as_secs_f64() * 1000.0,
-                blk_done.as_secs_f64() * 1000.0,
-                ms(blk_done, tess_done),
+                block_cache_time.get().as_secs_f64() * 1000.0,
+                ms(tess_started + block_cache_time.get(), tess_done),
                 ms(tess_done, place_done),
                 ms(place_done, gpu_done),
                 ms(gpu_done, bind_done),

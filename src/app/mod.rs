@@ -931,7 +931,7 @@ pub(crate) struct InteractionIndexState {
         u64,
         u64,
         usize,
-        std::sync::Arc<Vec<crate::scene::WireModel>>,
+        std::sync::Weak<Vec<crate::scene::WireModel>>,
         f32,
     )>,
 }

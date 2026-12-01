@@ -891,6 +891,7 @@ impl WireArena {
         changes: &[(Handle, ChangeKind)],
         runs: &FxHashMap<Handle, Vec<&WireModel>>,
         new_handles_are_suffix: bool,
+        preserve_hidden: bool,
         depth_map: &FxHashMap<u64, [f32; 2]>,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
@@ -1159,7 +1160,7 @@ impl WireArena {
                 bytemuck::cast_slice(&self.consts_cpu[start as usize..end as usize]),
             );
         }
-        if self.tombstoned > self.inst_tail / 2 {
+        if !preserve_hidden && self.tombstoned > self.inst_tail / 2 {
             return false;
         }
         true
@@ -1475,6 +1476,7 @@ impl PackedWireArena {
         changes: &[(Handle, ChangeKind)],
         runs: &FxHashMap<Handle, Vec<&WireModel>>,
         new_handles_are_suffix: bool,
+        preserve_hidden: bool,
         depth_map: &FxHashMap<u64, [f32; 2]>,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
@@ -1641,7 +1643,7 @@ impl PackedWireArena {
             return false;
         }
         write_all(queue, &self.inst_buf, &inst_writes);
-        self.tombstoned <= self.inst_tail / 2
+        preserve_hidden || self.tombstoned <= self.inst_tail / 2
     }
 
     fn wire_gpus(&self) -> Vec<WireGpu> {
@@ -1775,6 +1777,7 @@ impl PersistentWireArena {
         changes: &[(Handle, ChangeKind)],
         runs: &FxHashMap<Handle, Vec<&WireModel>>,
         new_handles_are_suffix: bool,
+        preserve_hidden: bool,
         depth_map: &FxHashMap<u64, [f32; 2]>,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
@@ -1786,6 +1789,7 @@ impl PersistentWireArena {
                         changes,
                         runs,
                         new_handles_are_suffix,
+                        preserve_hidden,
                         depth_map,
                         reuse_cull,
                     );
@@ -1816,13 +1820,16 @@ impl PersistentWireArena {
                             &changes,
                             runs,
                             new_handles_are_suffix,
+                            preserve_hidden,
                             depth_map,
                             reuse_cull,
                         )
                 })
             }
             PersistentWireArenaKind::Packed(arena) => {
-                arena.patch(queue, changes, runs, new_handles_are_suffix, depth_map, reuse_cull)
+                arena.patch(
+                    queue, changes, runs, new_handles_are_suffix, preserve_hidden, depth_map, reuse_cull,
+                )
             }
         }
     }

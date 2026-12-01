@@ -886,8 +886,6 @@ impl OpenCADStudio {
         if let Some(prepared) = prepared_geometry {
             self.tabs[i].scene.install_prepared_open_geometry(prepared);
         }
-        // Pay for the interaction index here, not on the first hover.
-        self.tabs[i].scene.warm_interaction_caches();
         self.tabs[i]
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());
@@ -967,8 +965,6 @@ impl OpenCADStudio {
         // selected — see #21.
         self.sync_ribbon_from_selection();
         self.tabs[i].scene.restore_saved_camera();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.tabs[i].scene.prepare_projected_interaction();
         // Grid/snap are per-drawing view settings - adopt the opened
         // file's active viewport state rather than a global preference.
         self.adopt_view_display(i);
@@ -978,15 +974,6 @@ impl OpenCADStudio {
         self.tabs[i].recovery_save_as_required = document_repaired;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();
         self.refresh_properties();
-        #[cfg(not(target_arch = "wasm32"))]
-        let interaction_task = {
-            let wires = self.tabs[i].scene.hit_test_wires();
-            let screen_height = self.tabs[i].scene.selection.borrow().view.vp_size.1;
-            self.prepare_interaction_index_task(i, wires, screen_height)
-                .unwrap_or_else(Task::none)
-        };
-        #[cfg(target_arch = "wasm32")]
-        let interaction_task = Task::none();
         if let Some(opening) = &self.file_jobs.opening {
             opening
                 .state
@@ -1061,7 +1048,6 @@ impl OpenCADStudio {
         Task::batch([
             thumbs_task,
             pending_open_task,
-            interaction_task,
             startup_script_task,
             sheet_set_task,
             enter_viewport_task,

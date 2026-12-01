@@ -1148,6 +1148,7 @@ mod tests {
             ribbon_title: None,
             io_lines: std::sync::Mutex::new(None),
             held_messages: std::sync::Mutex::new(Vec::new()),
+            shadow_copy: None,
         };
         (process, runner_stream)
     }

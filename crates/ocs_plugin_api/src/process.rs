@@ -2077,6 +2077,7 @@ impl PluginProcess {
             ribbon_title: None,
             io_lines: Mutex::new(None),
             held_messages: Mutex::new(Vec::new()),
+            shadow_copy: None,
         }
     }
 }
@@ -2336,6 +2337,7 @@ mod timeout_tests {
             ribbon_title: None,
             io_lines: Mutex::new(None),
             held_messages: Mutex::new(Vec::new()),
+            shadow_copy: None,
         };
         (process, runner_stream)
     }

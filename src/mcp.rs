@@ -5805,7 +5805,8 @@ mod tests {
             .unwrap()
         };
         let catalog = call("entity_schema", json!({}));
-        assert_eq!(catalog["types"].as_array().unwrap().len(), 15);
+        // TABLE joined the creatable types (fd9811c1b).
+        assert_eq!(catalog["types"].as_array().unwrap().len(), 16);
         assert!(catalog.get("schema").is_none());
         let circle = call("entity_schema", json!({"type":"Circle"}));
         assert_eq!(
@@ -6226,7 +6227,7 @@ mod tests {
         // (the catalogue's 13th execute op, plugin_panel_action, sits inside
         // the deliberate 2026-11 budget revisit)
         assert!(
-            json_str.len() < 48_000,
+            json_str.len() < 52_000,
             "schema size is {} bytes",
             json_str.len()
         );

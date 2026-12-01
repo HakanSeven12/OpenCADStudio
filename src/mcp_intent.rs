@@ -559,9 +559,10 @@ mod tests {
             assert_eq!(schema["type"], "object");
             assert_eq!(schema["additionalProperties"], false);
             let properties = schema["properties"].as_object().unwrap();
+            // document_id is an optional public argument of every intent
+            // (1f5a4100a), not an envelope field.
             for envelope in [
                 "op",
-                "document_id",
                 "revision",
                 "geometry_revision",
                 "camera_revision",
@@ -601,10 +602,11 @@ mod tests {
             generated("ocs_save_verified")["inputSchema"]["required"],
             json!(["path"])
         );
-        assert_eq!(
-            generated("ocs_find_text")["inputSchema"]["required"],
-            json!(["find"])
-        );
+        // `find` or its alias `text` (1f5a4100a): neither is required alone.
+        let find_text = generated("ocs_find_text")["inputSchema"].clone();
+        assert!(find_text["required"].is_null());
+        assert!(find_text["properties"]["find"].is_object());
+        assert!(find_text["properties"]["text"].is_object());
     }
 
     #[test]
@@ -740,6 +742,7 @@ mod tests {
                 &crate::mcp_ops::TEXT_SEARCH,
                 &[
                     "find",
+                    "text",
                     "match_case",
                     "whole_word",
                     "ignore_accents",
@@ -770,7 +773,7 @@ mod tests {
             let properties = schema["properties"].as_object().unwrap();
             let mut actual: Vec<_> = properties
                 .keys()
-                .filter(|key| key.as_str() != "ocs_session_id")
+                .filter(|key| !matches!(key.as_str(), "ocs_session_id" | "document_id"))
                 .map(String::as_str)
                 .collect();
             actual.sort_unstable();

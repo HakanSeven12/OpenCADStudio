@@ -903,9 +903,9 @@ pub(crate) use loader::{remove_plugin_for_tests, spawn_into_manager_for_tests};
 pub use crate::plugin_catalog::{ExternalPlugin, PendingPluginApproval, RegistryEntry, ReleaseInfo};
 
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use loader::reload_plugin;
 
+#[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(test, allow(dead_code))]
 mod loader {
     #[cfg(test)]

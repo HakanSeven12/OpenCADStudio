@@ -792,6 +792,25 @@ impl OpenCADStudio {
                 }
                 return task;
             }
+        } else if self.geometry_cleanup.show
+            && self
+                .geometry_cleanup
+                .job
+                .as_ref()
+                .is_some_and(|job| job.tab == self.tabs[i].id)
+            && self.tabs[i]
+                .scene
+                .selection
+                .borrow()
+                .gesture
+                .box_anchor
+                .is_none()
+        {
+            // The palette's scan of this drawing stops, as its Cancel does;
+            // the selection stays, and the next Escape clears it. A scan the
+            // palette does not show (another drawing, the palette closed)
+            // goes on, and a selection window being drawn is dropped first.
+            self.geometry_cleanup_stop_scan();
         } else {
             // In a viewport's model space Esc deselects too and the viewport
             // stays active: PSPACE, or a double-click outside it, leaves it.

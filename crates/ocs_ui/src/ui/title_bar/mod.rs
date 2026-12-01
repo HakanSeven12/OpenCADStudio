@@ -266,17 +266,13 @@ fn sides(start: f32, search: f32) -> (f32, f32) {
     )
 }
 
-/// The wider of the two ends (see [`sides`]).
-fn ends(start: f32, search: f32) -> f32 {
-    let (left, right) = sides(start, search);
-    left.max(right)
-}
-
 /// The width left to the drawing's name in a window `window_w` wide, with a
-/// `start` and a `search` box this wide: the search box and the menus give
-/// way when it runs short.
+/// `start` and a `search` box this wide: the room between the two ends, where
+/// the name goes when the window's middle is short of it (see [`Room`]). The
+/// search box and the menus give way when it runs short.
 pub fn name_room(window_w: f32, start: f32, search: f32) -> f32 {
-    window_w - 2.0 * ends(start, search)
+    let (left, right) = sides(start, search);
+    window_w - left - right
 }
 
 /// The widest start (logo and toolbar or menus) beside which a bar

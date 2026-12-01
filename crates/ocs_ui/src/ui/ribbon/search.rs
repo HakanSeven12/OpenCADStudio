@@ -855,8 +855,8 @@ impl Ribbon {
         if start.is_nan() {
             return None;
         }
-        // As the name is placed: in the window's middle, so the box fits
-        // while the name keeps its room between the two ends.
+        // As the name is placed: the box fits while the name keeps its room
+        // between the two ends.
         Some(crate::ui::title_bar::name_room(self.win_w, start, BOX_W) >= m::TITLE_NAME_ROOM)
     }
 

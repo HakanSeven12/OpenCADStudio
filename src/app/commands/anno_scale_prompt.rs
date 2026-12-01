@@ -40,7 +40,7 @@ impl OpenCADStudio {
                         if style.is_annotative
                             && style.name.eq_ignore_ascii_case(&doc.header.current_mleader_style_name))
                 });
-                self.anno_scale_after_first_point = annotative;
+                self.anno_scale.anno_scale_after_first_point = annotative;
                 false
             }
             _ => false,
@@ -53,18 +53,18 @@ impl OpenCADStudio {
     /// After a command result: the MLEADER waiting for its first point asks
     /// once it has it; a finished one stops waiting.
     pub(in crate::app) fn ask_annotation_scale_after_first_point(&mut self) {
-        if !self.anno_scale_after_first_point {
+        if !self.anno_scale.anno_scale_after_first_point {
             return;
         }
         let i = self.active_tab;
         match self.tabs[i].active_cmd.as_ref() {
             Some(command) if command.name() == "MLEADER" => {
                 if command.has_first_point() {
-                    self.anno_scale_after_first_point = false;
+                    self.anno_scale.anno_scale_after_first_point = false;
                     self.ask_annotation_scale();
                 }
             }
-            _ => self.anno_scale_after_first_point = false,
+            _ => self.anno_scale.anno_scale_after_first_point = false,
         }
     }
 
@@ -82,7 +82,7 @@ impl OpenCADStudio {
     fn ask_annotation_scale(&mut self) {
         let i = self.active_tab;
         if !self.prefs.annotation_scale_prompt
-            || self.anno_scale_asked
+            || self.anno_scale.anno_scale_asked
             || self.active_modal.is_some()
             // A running script has nobody to answer it.
             || self.script_running
@@ -90,7 +90,7 @@ impl OpenCADStudio {
             return;
         }
         let doc = &self.tabs[i].scene.session.document;
-        self.anno_scale_asked = true;
+        self.anno_scale.anno_scale_asked = true;
         let scales: Vec<String> = self.tabs[i]
             .scene
             .scale_list()
@@ -104,7 +104,7 @@ impl OpenCADStudio {
             .cloned()
             .or_else(|| scales.first().cloned())
             .unwrap_or(current);
-        self.anno_scale_prompt = Some(AnnoScalePrompt {
+        self.anno_scale.anno_scale_prompt = Some(AnnoScalePrompt {
             scales,
             picked,
             dont_ask: false,
@@ -113,7 +113,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_anno_scale_prompt(&mut self, message: AnnoScaleMsg) -> Task<Message> {
-        let Some(state) = self.anno_scale_prompt.as_mut() else {
+        let Some(state) = self.anno_scale.anno_scale_prompt.as_mut() else {
             return Task::none();
         };
         match message {

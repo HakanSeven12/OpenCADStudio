@@ -15,8 +15,8 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 let current = self.tabs[i].scene.session.current_layout.clone();
-                self.layout_manager_selected = current.clone();
-                self.layout_manager_rename_buf = if current == "Model" {
+                self.layout_ui.layout_manager_selected = current.clone();
+                self.layout_ui.layout_manager_rename_buf = if current == "Model" {
                     String::new()
                 } else {
                     current
@@ -29,22 +29,22 @@ impl OpenCADStudio {
                 Task::none()
             }
             LayoutManagerMsg::Select(name) => {
-                self.layout_manager_rename_buf = if name == "Model" {
+                self.layout_ui.layout_manager_rename_buf = if name == "Model" {
                     String::new()
                 } else {
                     name.clone()
                 };
-                self.layout_manager_selected = name;
+                self.layout_ui.layout_manager_selected = name;
                 Task::none()
             }
             LayoutManagerMsg::RenameBuf(s) => {
-                self.layout_manager_rename_buf = s;
+                self.layout_ui.layout_manager_rename_buf = s;
                 Task::none()
             }
             LayoutManagerMsg::RenameCommit => {
                 let i = self.active_tab;
-                let old_name = self.layout_manager_selected.clone();
-                let new_name = self.layout_manager_rename_buf.trim().to_string();
+                let old_name = self.layout_ui.layout_manager_selected.clone();
+                let new_name = self.layout_ui.layout_manager_rename_buf.trim().to_string();
                 if old_name == "Model" {
                     self.command_line
                         .push_error(crate::t!("Cannot rename the Model layout.").as_ref());
@@ -59,7 +59,7 @@ impl OpenCADStudio {
                     if self.tabs[i].scene.session.current_layout == old_name {
                         self.tabs[i].scene.set_current_layout(new_name.clone());
                     }
-                    self.layout_manager_selected = new_name.clone();
+                    self.layout_ui.layout_manager_selected = new_name.clone();
                     self.tabs[i].dirty = true;
                     self.command_line.push_output(
                         crate::tf!("Layout renamed: '{old_name}' → '{new_name}'").as_ref(),
@@ -83,8 +83,8 @@ impl OpenCADStudio {
                 match self.tabs[i].scene.add_layout(&name) {
                     Ok(_) => {
                         self.tabs[i].dirty = true;
-                        self.layout_manager_selected = name.clone();
-                        self.layout_manager_rename_buf = name.clone();
+                        self.layout_ui.layout_manager_selected = name.clone();
+                        self.layout_ui.layout_manager_rename_buf = name.clone();
                         self.command_line
                             .push_output(crate::tf!("Layout '{name}' created.").as_ref());
                     }
@@ -96,7 +96,7 @@ impl OpenCADStudio {
             }
             LayoutManagerMsg::Delete => {
                 let i = self.active_tab;
-                let name = self.layout_manager_selected.clone();
+                let name = self.layout_ui.layout_manager_selected.clone();
                 if name == "Model" {
                     self.command_line
                         .push_error(crate::t!("Cannot delete the Model layout.").as_ref());
@@ -116,8 +116,8 @@ impl OpenCADStudio {
                     };
                     self.tabs[i].scene.delete_layout(&name);
                     self.tabs[i].dirty = true;
-                    self.layout_manager_selected = "Model".to_string();
-                    self.layout_manager_rename_buf = String::new();
+                    self.layout_ui.layout_manager_selected = "Model".to_string();
+                    self.layout_ui.layout_manager_rename_buf = String::new();
                     self.command_line
                         .push_output(crate::tf!("Layout '{name}' deleted.").as_ref());
                     Task::batch([cancel_task, switch_task])
@@ -125,7 +125,7 @@ impl OpenCADStudio {
             }
             LayoutManagerMsg::MoveLeft => {
                 let i = self.active_tab;
-                let name = self.layout_manager_selected.clone();
+                let name = self.layout_ui.layout_manager_selected.clone();
                 if name == "Model" {
                     return Task::none();
                 }
@@ -143,7 +143,7 @@ impl OpenCADStudio {
             }
             LayoutManagerMsg::MoveRight => {
                 let i = self.active_tab;
-                let name = self.layout_manager_selected.clone();
+                let name = self.layout_ui.layout_manager_selected.clone();
                 if name == "Model" {
                     return Task::none();
                 }
@@ -159,7 +159,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             LayoutManagerMsg::SetCurrent => {
-                let name = self.layout_manager_selected.clone();
+                let name = self.layout_ui.layout_manager_selected.clone();
                 let task = self.on_layout_switch(name.clone());
                 if self.tabs[self.active_tab].scene.session.current_layout == name {
                     self.command_line

@@ -3951,9 +3951,9 @@ fn plugin_execute_command() {
     );
 
     // 12. Drafting aids toggle via drive_headless_task
-    let initial_grid = host.app.show_grid;
+    let initial_grid = host.app.panels_shown.show_grid;
     assert!(host.execute_command("GRID\n"));
-    assert_eq!(host.app.show_grid, !initial_grid);
+    assert_eq!(host.app.panels_shown.show_grid, !initial_grid);
 }
 
 /// The session tests' profile chain: one ramp-declared parabola

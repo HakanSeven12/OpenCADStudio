@@ -3,7 +3,7 @@ use super::super::util::*;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_command_submit(&mut self) -> Task<Message> {
-        if self.table_cell_editor.is_some() {
+        if self.table_edit_ui.table_cell_editor.is_some() {
             if self.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
                 return self.feed_command(crate::command::StepInput::Enter);
             }
@@ -420,7 +420,7 @@ impl OpenCADStudio {
         // Interactive system-variable value: after a bare `MIRRTEXT`
         // (etc.) the next entry is the new value; empty Enter keeps the
         // current setting.
-        if let Some(name) = self.pending_setvar.take() {
+        if let Some(name) = self.pending.pending_setvar.take() {
             let val = self.command_line.input.trim().to_string();
             self.command_line.input.clear();
             if val.is_empty() {

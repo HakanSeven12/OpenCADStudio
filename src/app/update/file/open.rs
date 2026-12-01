@@ -134,7 +134,7 @@ impl OpenCADStudio {
     /// and cancel alike. Draining only the success path would strand the queue
     /// forever the first time a file fails to parse.
     pub(in crate::app) fn drain_pending_open(&mut self) -> Task<Message> {
-        match self.pending_opens.pop_front() {
+        match self.pending.pending_opens.pop_front() {
             Some(p) => Task::done(Message::FileOpen(FileOpenMsg::OpenExternal(p))),
             None => Task::none(),
         }
@@ -574,11 +574,11 @@ impl OpenCADStudio {
     /// A4/no-CTB state; the second opening then appears correct only because the
     /// first one refreshed the runtime state.
     pub(in crate::app) fn reset_plot_session_for_opened_document(&mut self) {
-        self.plot_prev = None;
-        self.plot_prev_context = None;
-        self.plot_reconcile_printer_media = None;
-        self.plot_setup_template = None;
-        self.plot_window = None;
+        self.plot_ui.plot_prev = None;
+        self.plot_ui.plot_prev_context = None;
+        self.plot_ui.plot_reconcile_printer_media = None;
+        self.plot_ui.plot_setup_template = None;
+        self.plot_ui.plot_window = None;
     }
 
     pub(in crate::app) fn on_file_opened(
@@ -1048,8 +1048,8 @@ impl OpenCADStudio {
             }
             self.drain_pending_open()
         };
-        let startup_script_task = if !self.pending_startup_script_lines.is_empty() {
-            let lines = std::mem::take(&mut self.pending_startup_script_lines);
+        let startup_script_task = if !self.pending.pending_startup_script_lines.is_empty() {
+            let lines = std::mem::take(&mut self.pending.pending_startup_script_lines);
             self.script_queue.extend(lines);
             Task::done(Message::ScriptPump)
         } else {

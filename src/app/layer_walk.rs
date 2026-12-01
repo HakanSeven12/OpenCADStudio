@@ -125,7 +125,7 @@ impl OpenCADStudio {
             tab.layer_walk_rows.len(),
             self.ctrl_down,
             self.shift_down,
-            self.layer_walk_col_w,
+            self.layer_manager.layer_walk_col_w,
             width,
             chrome,
         )
@@ -412,7 +412,7 @@ impl OpenCADStudio {
                 // The drag starts from the width the column shows: a Name
                 // column giving way to a narrow pallet would otherwise jump
                 // to its full width. From then on it keeps the width set.
-                if let Some(w) = self.layer_walk_col_w.get_mut(col) {
+                if let Some(w) = self.layer_manager.layer_walk_col_w.get_mut(col) {
                     *w = shown;
                 }
                 // The dock's pointer capture feeds the drag (see `on_dock`).
@@ -854,7 +854,7 @@ impl OpenCADStudio {
                 })
                 .collect::<Vec<_>>();
             document::LayerState {
-                name: self.layer_state_name_buf.clone(),
+                name: self.layer_manager.layer_state_name_buf.clone(),
                 description: String::new(),
                 mask: document::LayerStateMask::SUPPORTED,
                 hidden: false,
@@ -862,9 +862,9 @@ impl OpenCADStudio {
                 layers,
             }
         };
-        self.layer_state_edit_draft = Some(draft);
-        self.layer_state_edit_filter.clear();
-        self.layer_state_edit_color_open = None;
+        self.layer_manager.layer_state_edit_draft = Some(draft);
+        self.layer_manager.layer_state_edit_filter.clear();
+        self.layer_manager.layer_state_edit_color_open = None;
         self.active_modal = Some(super::ModalKind::LayerStateEditor);
     }
 

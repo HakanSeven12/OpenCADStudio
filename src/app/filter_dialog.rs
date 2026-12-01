@@ -879,7 +879,7 @@ impl OpenCADStudio {
 
     /// FILTER over the layers, for a Layer manager filter named `name`.
     pub(super) fn filter_open_layers(&mut self, name: String, filter: Filter) {
-        let parents_source = self.layer_filters.clone();
+        let parents_source = self.layer_manager.layer_filters.clone();
         self.filter_open(Some(FilterSeed {
             filter,
             scope: QSelectScope::CurrentSpace,
@@ -1073,9 +1073,9 @@ impl OpenCADStudio {
         // filters; another filter of the new name gives way.
         let mut filter = from
             .as_deref()
-            .and_then(|from| take(&mut self.layer_filters, from))
+            .and_then(|from| take(&mut self.layer_manager.layer_filters, from))
             .unwrap_or_default();
-        if let Some(other) = take(&mut self.layer_filters, &name) {
+        if let Some(other) = take(&mut self.layer_manager.layer_filters, &name) {
             if filter.name.is_empty() {
                 filter = other;
             }
@@ -1086,10 +1086,10 @@ impl OpenCADStudio {
         filter.predicates.clear();
         match parent
             .as_deref()
-            .and_then(|p| under(&mut self.layer_filters, p))
+            .and_then(|p| under(&mut self.layer_manager.layer_filters, p))
         {
             Some(children) => children.push(filter),
-            None => self.layer_filters.push(filter),
+            None => self.layer_manager.layer_filters.push(filter),
         }
         self.persist_layer_filters(i, "LAYERFILTER");
         self.filter_dialog = None;

@@ -1278,7 +1278,7 @@ impl super::OpenCADStudio {
         }
         if key == "TAB" {
             // In a table cell Tab moves on to the next cell.
-            if self.table_cell_editor.is_some() {
+            if self.table_edit_ui.table_cell_editor.is_some() {
                 return None;
             }
             if let Some(task) = self.table_cell_tab(true) {
@@ -1445,7 +1445,7 @@ impl super::OpenCADStudio {
         self.close_table_cell_editor();
         self.close_mtext_editor();
         self.command_mtext_input = false;
-        self.pending_command_editor_text = None;
+        self.pending.pending_command_editor_text = None;
         self.reset_modal_geometry();
     }
 }

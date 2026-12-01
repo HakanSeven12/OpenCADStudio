@@ -343,7 +343,7 @@ impl OpenCADStudio {
         // While a cell is typed in the cursor moves (and pans) as usual but
         // takes no snaps.
         let typing =
-            self.table_cell_editor.is_some() && self.tabs[self.active_tab].active_cmd.is_none();
+            self.table_edit_ui.table_cell_editor.is_some() && self.tabs[self.active_tab].active_cmd.is_none();
         let started = Instant::now();
         self.snapper.keep_cycle_near(p);
         let task = self.on_viewport_move_inner(p);
@@ -368,7 +368,7 @@ impl OpenCADStudio {
         self.move_owed = None;
         if typing {
             self.tabs[self.active_tab].snap_result = None;
-            self.snap_dwell = None;
+            self.snap_ui.snap_dwell = None;
         }
         Task::batch([task, index])
     }
@@ -401,8 +401,8 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn set_selection_cycling(&mut self, mode: i16) {
-        if self.selection_cycling != mode {
-            self.selection_cycling = mode;
+        if self.selection_ui.selection_cycling != mode {
+            self.selection_ui.selection_cycling = mode;
             self.cycle_candidates = None;
             self.cycle_badge = None;
             self.tabs[self.active_tab].scene.set_hover_highlight(None);
@@ -410,11 +410,11 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn toggle_selection_cycling(&mut self, enabled: bool) {
-        if enabled != (self.selection_cycling > 0) {
-            let mode = if enabled && self.selection_cycling == 0 {
+        if enabled != (self.selection_ui.selection_cycling > 0) {
+            let mode = if enabled && self.selection_ui.selection_cycling == 0 {
                 2
             } else {
-                -self.selection_cycling
+                -self.selection_ui.selection_cycling
             };
             self.set_selection_cycling(mode);
         }

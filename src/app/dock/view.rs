@@ -181,7 +181,7 @@ impl OpenCADStudio {
             .into();
         use crate::ui::dock::DockDrag;
         let capturing =
-            self.dock_ui.dock_drag.is_some() || self.xref_col_drag.is_some() || self.xref_split_drag;
+            self.dock_ui.dock_drag.is_some() || self.xref_ui.xref_col_drag.is_some() || self.xref_ui.xref_split_drag;
         let mut capture = mouse_area(workspace);
         if capturing {
             capture = capture
@@ -701,14 +701,14 @@ impl OpenCADStudio {
                 crate::ui::window::block_palette::view(&self.block_palette, width, chrome)
             }
             crate::ui::dock::PanelId::ToolPalettes => crate::ui::window::tool_palettes::view(
-                &self.tool_palettes,
+                &self.tool_ui.tool_palettes,
                 &tab.scene.session.document,
                 &tab.scene.session.selection_set.selected,
                 width,
                 chrome,
             ),
             crate::ui::dock::PanelId::ExternalReferences => {
-                self.xref_manager
+                self.xref_ui.xref_manager
                     .view(width, chrome, tab.xref_missing, &tab.scene.session.document)
             }
             crate::ui::dock::PanelId::Browser => crate::ui::window::browser::view(
@@ -765,8 +765,8 @@ impl OpenCADStudio {
                     .session.active_viewport
                     .filter(|_| tab.scene.session.current_layout != "Model");
                 tab.layers.view_panel(
-                    self.layer_name_col_w,
-                    &self.layer_col_w,
+                    self.layer_manager.layer_name_col_w,
+                    &self.layer_manager.layer_col_w,
                     width,
                     chrome,
                     active_vp,

@@ -275,7 +275,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::PageSetupOnNewLayoutChanged(enabled) => {
-                self.plot_dialog.page_setup_on_new_layout = enabled;
+                self.plot_ui.plot_dialog.page_setup_on_new_layout = enabled;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -409,7 +409,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i]
                     .scene
-                    .session.set_active_vport_ucs_icon(self.show_ucs_icon, at_origin);
+                    .session.set_active_vport_ucs_icon(self.panels_shown.show_ucs_icon, at_origin);
                 self.persist_settings_if_changed();
                 Task::none()
             }

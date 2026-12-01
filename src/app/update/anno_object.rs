@@ -26,10 +26,10 @@ impl OpenCADStudio {
                             .as_ref(),
                     );
                 } else {
-                    self.anno_object_scale_target = Some(handles[0]);
-                    self.anno_object_scale_extra = handles[1..].to_vec();
+                    self.anno_scale.anno_object_scale_target = Some(handles[0]);
+                    self.anno_scale.anno_object_scale_extra = handles[1..].to_vec();
                     let document = &self.tabs[i].scene.session.document;
-                    self.anno_object_scale = crate::ui::style::anno_object_scale::State {
+                    self.anno_scale.anno_object_scale = crate::ui::style::anno_object_scale::State {
                         staged: handles
                             .iter()
                             .map(|handle| {
@@ -50,12 +50,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             AnnoObjectMsg::ScaleCommon(common) => {
-                self.anno_object_scale.common_only = common;
+                self.anno_scale.anno_object_scale.common_only = common;
                 // The shared list opens on its first scale when none of the
                 // selected ones is in it.
-                if common && self.anno_object_scale.selected_listed().is_empty() {
-                    self.anno_object_scale.selected = self
-                        .anno_object_scale
+                if common && self.anno_scale.anno_object_scale.selected_listed().is_empty() {
+                    self.anno_scale.anno_object_scale.selected = self
+                        .anno_scale.anno_object_scale
                         .listed()
                         .into_iter()
                         .take(1)
@@ -65,15 +65,15 @@ impl OpenCADStudio {
             }
             AnnoObjectMsg::ScaleSelect(name) => {
                 let (ctrl, shift) = (self.ctrl_down, self.shift_down);
-                self.anno_object_scale.click(name, ctrl, shift);
+                self.anno_scale.anno_object_scale.click(name, ctrl, shift);
                 Task::none()
             }
             AnnoObjectMsg::ScaleAdd => {
-                self.anno_object_scale.adding = Some(Vec::new());
+                self.anno_scale.anno_object_scale.adding = Some(Vec::new());
                 Task::none()
             }
             AnnoObjectMsg::ScaleAddToggle(name) => {
-                if let Some(ticked) = self.anno_object_scale.adding.as_mut() {
+                if let Some(ticked) = self.anno_scale.anno_object_scale.adding.as_mut() {
                     if let Some(at) = ticked.iter().position(|t| t.eq_ignore_ascii_case(&name)) {
                         ticked.remove(at);
                     } else {
@@ -83,19 +83,19 @@ impl OpenCADStudio {
                 Task::none()
             }
             AnnoObjectMsg::ScaleAddCancel => {
-                self.anno_object_scale.adding = None;
+                self.anno_scale.anno_object_scale.adding = None;
                 Task::none()
             }
             AnnoObjectMsg::ScaleAddOk => {
                 // The ticked scales go to every edited object lacking them,
                 // in the drawing's list order.
-                let ticked = self.anno_object_scale.adding.take().unwrap_or_default();
+                let ticked = self.anno_scale.anno_object_scale.adding.take().unwrap_or_default();
                 let order = self.tabs[self.active_tab].scene.scale_names_in_list_order();
                 for name in order
                     .iter()
                     .filter(|name| ticked.iter().any(|t| t.eq_ignore_ascii_case(name)))
                 {
-                    for (_, scales) in &mut self.anno_object_scale.staged {
+                    for (_, scales) in &mut self.anno_scale.anno_object_scale.staged {
                         if !scales.iter().any(|s| s.eq_ignore_ascii_case(name)) {
                             scales.push(name.clone());
                         }
@@ -104,8 +104,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             AnnoObjectMsg::ScaleDelete => {
-                if self.anno_object_scale.can_delete() {
-                    self.anno_object_scale.delete_picked();
+                if self.anno_scale.anno_object_scale.can_delete() {
+                    self.anno_scale.anno_object_scale.delete_picked();
                 }
                 Task::none()
             }
@@ -116,7 +116,7 @@ impl OpenCADStudio {
             }
             AnnoObjectMsg::ScaleToggle(name) => {
                 let i = self.active_tab;
-                let Some(entity) = self.anno_object_scale_target else {
+                let Some(entity) = self.anno_scale.anno_object_scale_target else {
                     self.command_line.push_info(
                         crate::t!("Select one object first, then run OBJECTSCALE.").as_ref(),
                     );
@@ -130,7 +130,7 @@ impl OpenCADStudio {
                 if let Some(sh) = self.tabs[i].scene.scale_handle_ensuring(&name) {
                     self.push_undo_snapshot(i, "OBJECTSCALE");
                     let mut targets = vec![entity];
-                    targets.extend(self.anno_object_scale_extra.iter().copied());
+                    targets.extend(self.anno_scale.anno_object_scale_extra.iter().copied());
                     targets.retain(|handle| !self.tabs[i].scene.is_layer_locked(*handle));
                     let doc = &mut self.tabs[i].scene.session.document;
                     let has = |doc: &document::Document, handle| {

@@ -431,9 +431,9 @@ impl OpenCADStudio {
         }
         self.dock_ui.dock_drag_last = None;
         self.dock_ui.dock_drag_window = None;
-        self.xref_col_drag = None;
-        self.xref_col_last = None;
-        self.xref_split_drag = false;
+        self.xref_ui.xref_col_drag = None;
+        self.xref_ui.xref_col_last = None;
+        self.xref_ui.xref_split_drag = false;
     }
 
     /// Pointer motion while something in the dock is dragged.
@@ -574,11 +574,11 @@ impl OpenCADStudio {
                 let dx = point.x - last.x;
                 match col {
                     None => {
-                        self.layer_name_col_w = (self.layer_name_col_w + dx).clamp(60.0, 640.0);
+                        self.layer_manager.layer_name_col_w = (self.layer_manager.layer_name_col_w + dx).clamp(60.0, 640.0);
                     }
                     Some(col) => {
-                        let w = crate::ui::window::layers::column_width(&self.layer_col_w, col);
-                        self.layer_col_w.insert(
+                        let w = crate::ui::window::layers::column_width(&self.layer_manager.layer_col_w, col);
+                        self.layer_manager.layer_col_w.insert(
                             col,
                             (w + dx).clamp(crate::ui::window::layers::COL_MIN_W, 640.0),
                         );
@@ -587,7 +587,7 @@ impl OpenCADStudio {
             }
             DockDrag::WalkColumn(i) => {
                 let Some(last) = last else { return };
-                if let Some(w) = self.layer_walk_col_w.get_mut(i) {
+                if let Some(w) = self.layer_manager.layer_walk_col_w.get_mut(i) {
                     *w = (*w + point.x - last.x)
                         .clamp(crate::ui::window::layer_walk::COL_MIN_W, 640.0);
                 }
@@ -703,37 +703,37 @@ impl OpenCADStudio {
             if !self.dock_panel_visible(id) {
                 match id {
                     PanelId::Properties => {
-                        self.show_properties = true;
+                        self.panels_shown.show_properties = true;
                         self.ribbon.set_properties(true);
                     }
                     PanelId::GraphicAttributes => {
-                        self.show_graphic_attributes = true;
+                        self.panels_shown.show_graphic_attributes = true;
                         self.ribbon.set_graphic_attributes(true);
                         self.save_config();
                     }
                     PanelId::BlockPalette => self.open_blocks_palette(None),
                     PanelId::ParametersManager => {
-                        self.show_parameters_manager = true;
+                        self.panels_shown.show_parameters_manager = true;
                         self.dock_open_above_palettes(id);
                         self.save_config();
                     }
                     PanelId::AuthoringPalettes => {
-                        self.show_authoring_palettes = true;
+                        self.panels_shown.show_authoring_palettes = true;
                         self.dock_open_at_default(id);
                         self.save_config();
                     }
                     PanelId::ToolPalettes => {
-                        self.show_tool_palettes = true;
+                        self.panels_shown.show_tool_palettes = true;
                         self.refresh_tool_palettes();
                         self.dock_open_at_default(id);
                         self.ribbon.show_tool_palettes = !self.tabs[self.active_tab].is_start;
                         self.save_config();
                     }
                     PanelId::ExternalReferences => {
-                        self.show_external_references = true;
+                        self.panels_shown.show_external_references = true;
                         self.refresh_xref_manager();
                     }
-                    PanelId::Browser => self.show_browser = true,
+                    PanelId::Browser => self.panels_shown.show_browser = true,
                     PanelId::NodeGraph => {
                         task = self.on_graph(crate::ui::node_graph::GraphMsg::Toggle);
                     }
@@ -751,7 +751,7 @@ impl OpenCADStudio {
                     PanelId::Files => self.set_files_palette(true),
                     PanelId::Layers => {
                         self.sync_ribbon_layers();
-                        self.show_layers = true;
+                        self.panels_shown.show_layers = true;
                         self.save_config();
                     }
                     // The walk session is the pallet's state, so opening from
@@ -764,7 +764,7 @@ impl OpenCADStudio {
                     PanelId::QuickCalc => self.quick_calc.show = true,
                     PanelId::Assistant => self.assistant.opened(),
                     PanelId::CommandHistory => {
-                        self.show_command_history = true;
+                        self.panels_shown.show_command_history = true;
                         self.sync_command_history_panel();
                         self.dock_open_at_default(id);
                         self.save_config();
@@ -784,9 +784,9 @@ impl OpenCADStudio {
             }
             if self.clean_screen {
                 match id {
-                    PanelId::ParametersManager => self.clean_screen_parameters_manager = true,
-                    PanelId::AuthoringPalettes => self.clean_screen_authoring_palettes = true,
-                    PanelId::ToolPalettes => self.clean_screen_tool_palettes = true,
+                    PanelId::ParametersManager => self.clean_screen_saved.clean_screen_parameters_manager = true,
+                    PanelId::AuthoringPalettes => self.clean_screen_saved.clean_screen_authoring_palettes = true,
+                    PanelId::ToolPalettes => self.clean_screen_saved.clean_screen_tool_palettes = true,
                     _ => {}
                 }
             }
@@ -795,22 +795,22 @@ impl OpenCADStudio {
         }
         match id {
             PanelId::BlockPalette => {
-                self.show_block_palette = false;
+                self.panels_shown.show_block_palette = false;
                 self.block_palette.placing = None;
             }
             PanelId::AuthoringPalettes => {
-                self.clean_screen_authoring_palettes = false;
-                self.show_authoring_palettes = false;
+                self.clean_screen_saved.clean_screen_authoring_palettes = false;
+                self.panels_shown.show_authoring_palettes = false;
             }
             PanelId::ToolPalettes => {
-                self.clean_screen_tool_palettes = false;
-                self.show_tool_palettes = false;
-                self.tool_palettes.placing = None;
+                self.clean_screen_saved.clean_screen_tool_palettes = false;
+                self.panels_shown.show_tool_palettes = false;
+                self.tool_ui.tool_palettes.placing = None;
                 self.ribbon.show_tool_palettes = false;
                 self.save_config();
             }
             PanelId::ParametersManager => {
-                self.clean_screen_parameters_manager = false;
+                self.clean_screen_saved.clean_screen_parameters_manager = false;
                 // Closing the pane moves the click off an open cell, which is how
                 // every other route out of a cell applies what was typed. A cell
                 // left on another definition is not this pane's to apply, so it
@@ -828,7 +828,7 @@ impl OpenCADStudio {
                 if cell_of_this_session {
                     let _ = self.commit_parameters_manager(false);
                 }
-                self.show_parameters_manager = false;
+                self.panels_shown.show_parameters_manager = false;
                 // The column choice is the pane's own setting, not the
                 // transient state of this opening: it survives the close.
                 let columns = self.tabs[i].parameters_panel.columns;
@@ -837,9 +837,9 @@ impl OpenCADStudio {
                     ..Default::default()
                 };
             }
-            PanelId::ExternalReferences => self.show_external_references = false,
-            PanelId::Browser => self.show_browser = false,
-            PanelId::NodeGraph => self.show_node_graph = false,
+            PanelId::ExternalReferences => self.panels_shown.show_external_references = false,
+            PanelId::Browser => self.panels_shown.show_browser = false,
+            PanelId::NodeGraph => self.panels_shown.show_node_graph = false,
             PanelId::PointCloudManager => self.pc_manager.show = false,
             PanelId::Count => {
                 self.count_palette.show = false;
@@ -861,7 +861,7 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
             }
             PanelId::Properties => {
-                self.show_properties = false;
+                self.panels_shown.show_properties = false;
                 self.ribbon.set_properties(false);
                 // A hidden panel must not leave its list behind to keep the
                 // keyboard guard swallowing keys.
@@ -869,7 +869,7 @@ impl OpenCADStudio {
                 self.tabs[self.active_tab].properties.open_choice = None;
             }
             PanelId::Layers => {
-                self.show_layers = false;
+                self.panels_shown.show_layers = false;
                 self.ribbon.deactivate_tool_if("LAYERS");
                 self.save_config();
             }
@@ -877,11 +877,11 @@ impl OpenCADStudio {
             PanelId::QuickCalc => self.quick_calc.show = false,
             PanelId::Assistant => self.assistant.show = false,
             PanelId::CommandHistory => {
-                self.show_command_history = false;
+                self.panels_shown.show_command_history = false;
                 self.save_config();
             }
             PanelId::GraphicAttributes => {
-                self.show_graphic_attributes = false;
+                self.panels_shown.show_graphic_attributes = false;
                 self.ribbon.set_graphic_attributes(false);
                 self.graphic_attributes.close_popups();
                 self.save_config();
@@ -932,7 +932,7 @@ impl OpenCADStudio {
     pub(crate) fn open_layers_pallet(&mut self) {
         use crate::ui::dock::PanelId;
         self.sync_ribbon_layers();
-        self.show_layers = true;
+        self.panels_shown.show_layers = true;
         if self.dock.is_placed(PanelId::Layers) {
             self.dock.raise_float(PanelId::Layers);
         } else {
@@ -959,10 +959,10 @@ impl OpenCADStudio {
         }
         if self.clean_screen {
             let reopened = match id {
-                PanelId::Properties => self.clean_screen_properties,
-                PanelId::ParametersManager => self.clean_screen_parameters_manager,
-                PanelId::AuthoringPalettes => self.clean_screen_authoring_palettes,
-                PanelId::ToolPalettes => self.clean_screen_tool_palettes,
+                PanelId::Properties => self.clean_screen_saved.clean_screen_properties,
+                PanelId::ParametersManager => self.clean_screen_saved.clean_screen_parameters_manager,
+                PanelId::AuthoringPalettes => self.clean_screen_saved.clean_screen_authoring_palettes,
+                PanelId::ToolPalettes => self.clean_screen_saved.clean_screen_tool_palettes,
                 // A plugin panel explicitly opened after Clean Screen was
                 // entered must be visible just like a built-in reopened
                 // pallet. `dock_reveal` marks that explicit request; other
@@ -983,24 +983,24 @@ impl OpenCADStudio {
     pub(crate) fn dock_panel_wanted(&self, id: crate::ui::dock::PanelId) -> bool {
         use crate::ui::dock::PanelId;
         match id {
-            PanelId::Properties => self.show_properties,
-            PanelId::BlockPalette => self.show_block_palette,
-            PanelId::ToolPalettes => self.show_tool_palettes,
+            PanelId::Properties => self.panels_shown.show_properties,
+            PanelId::BlockPalette => self.panels_shown.show_block_palette,
+            PanelId::ToolPalettes => self.panels_shown.show_tool_palettes,
             PanelId::ParametersManager => {
-                self.show_parameters_manager
+                self.panels_shown.show_parameters_manager
                     && self.tabs[self.active_tab]
                         .active_block_edit_session()
                         .is_some()
             }
             PanelId::AuthoringPalettes => {
-                self.show_authoring_palettes
+                self.panels_shown.show_authoring_palettes
                     && self.tabs[self.active_tab]
                         .active_block_edit_session()
                         .is_some()
             }
-            PanelId::ExternalReferences => self.show_external_references,
-            PanelId::Browser => self.show_browser,
-            PanelId::NodeGraph => self.show_node_graph,
+            PanelId::ExternalReferences => self.panels_shown.show_external_references,
+            PanelId::Browser => self.panels_shown.show_browser,
+            PanelId::NodeGraph => self.panels_shown.show_node_graph,
             PanelId::PointCloudManager => self.pc_manager.show,
             PanelId::Count => self.count_palette.show,
             PanelId::GeometryCleanup => self.geometry_cleanup.show,
@@ -1008,7 +1008,7 @@ impl OpenCADStudio {
             PanelId::BricscadVisibility => self.bricscad_visibility.show,
             PanelId::SheetSetManager => self.sheet_set.show,
             PanelId::Files => self.files_palette.show,
-            PanelId::Layers => self.show_layers,
+            PanelId::Layers => self.panels_shown.show_layers,
             // The walk session is the pallet's state. While the Select Objects
             // prompt owns the pointer the pallet steps out of the way, and
             // comes back when the pick ends or is cancelled.
@@ -1018,8 +1018,8 @@ impl OpenCADStudio {
             }
             PanelId::QuickCalc => self.quick_calc.show,
             PanelId::Assistant => self.assistant.show,
-            PanelId::CommandHistory => self.show_command_history,
-            PanelId::GraphicAttributes => self.show_graphic_attributes,
+            PanelId::CommandHistory => self.panels_shown.show_command_history,
+            PanelId::GraphicAttributes => self.panels_shown.show_graphic_attributes,
             PanelId::Plugin(num) => {
                 if let Some(panel_id) = self.plugins.plugin_panel_by_num.get(&num) {
                     self.plugin_panels
@@ -1058,7 +1058,7 @@ impl OpenCADStudio {
     /// Whether the drawing-tab bar sits over the drawing, between the
     /// docks, rather than across the window above them.
     pub(crate) fn doc_tabs_in_center(&self) -> bool {
-        self.show_file_tabs && !self.file_tabs_above_docks
+        self.panels_shown.show_file_tabs && !self.file_tabs_above_docks
     }
 
     /// The open pallets of group `gi` on `side`, top → bottom. Closed
@@ -1431,9 +1431,9 @@ mod ui_state_tests {
 
         let mut again = OpenCADStudio::new_for_test();
         again.apply_config(saved);
-        assert!(again.show_layers);
-        assert!(again.show_block_palette);
-        assert!(!again.show_file_tabs);
+        assert!(again.panels_shown.show_layers);
+        assert!(again.panels_shown.show_block_palette);
+        assert!(!again.panels_shown.show_file_tabs);
     }
 
     /// #3527: the External References pallet docked on the right comes back
@@ -1452,7 +1452,7 @@ mod ui_state_tests {
         let mut again = OpenCADStudio::new_for_test();
         again.apply_config(saved);
         again.automation_op(r#"{"op":"new"}"#);
-        assert!(again.show_external_references);
+        assert!(again.panels_shown.show_external_references);
         assert_eq!(again.dock.location(PanelId::ExternalReferences), place);
         assert!(again.dock_panel_visible(PanelId::ExternalReferences));
     }

@@ -303,13 +303,13 @@ fn plugin_panels_toggle_like_graphic_attributes_including_clean_screen() {
     let graphic_id = crate::ui::dock::PanelId::GraphicAttributes;
     assert!(!app.dock_panel_visible(graphic_id));
     let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleGraphicAttributes));
-    assert!(app.show_graphic_attributes);
+    assert!(app.panels_shown.show_graphic_attributes);
     assert!(!app.dock_panel_visible(graphic_id));
     let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleGraphicAttributes));
-    assert!(!app.show_graphic_attributes);
+    assert!(!app.panels_shown.show_graphic_attributes);
     assert!(!app.dock_panel_visible(graphic_id));
     let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleGraphicAttributes));
-    assert!(app.show_graphic_attributes);
+    assert!(app.panels_shown.show_graphic_attributes);
     assert!(!app.dock_panel_visible(graphic_id));
 
     let mut host = HostSession::new(&mut app, 0);

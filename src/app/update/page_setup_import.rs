@@ -47,7 +47,7 @@ impl OpenCADStudio {
                 },
             ),
             PageSetupImportMsg::Loaded(result) => {
-                self.plot_dialog.import_draft = Some(match result {
+                self.plot_ui.plot_dialog.import_draft = Some(match result {
                     Ok((file, setups)) => PageSetupImportDraft {
                         file,
                         setups: setups
@@ -65,7 +65,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PageSetupImportMsg::Toggle(name) => {
-                if let Some(draft) = self.plot_dialog.import_draft.as_mut() {
+                if let Some(draft) = self.plot_ui.plot_dialog.import_draft.as_mut() {
                     if let Some(entry) = draft.setups.iter_mut().find(|(n, _, _)| *n == name) {
                         entry.2 = !entry.2;
                     }
@@ -73,7 +73,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PageSetupImportMsg::All(on) => {
-                if let Some(draft) = self.plot_dialog.import_draft.as_mut() {
+                if let Some(draft) = self.plot_ui.plot_dialog.import_draft.as_mut() {
                     for entry in &mut draft.setups {
                         entry.2 = on;
                     }
@@ -81,7 +81,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PageSetupImportMsg::Apply => {
-                let Some(draft) = self.plot_dialog.import_draft.take() else {
+                let Some(draft) = self.plot_ui.plot_dialog.import_draft.take() else {
                     return Task::none();
                 };
                 let chosen: Vec<(String, document::objects::PlotSettings)> = draft
@@ -96,7 +96,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PageSetupImportMsg::Cancel => {
-                self.plot_dialog.import_draft = None;
+                self.plot_ui.plot_dialog.import_draft = None;
                 Task::none()
             }
         }
@@ -324,7 +324,7 @@ mod tests {
             .collect();
         let loaded = Ok(("other.dwg".to_string(), setups));
         let _ = app.on_plot_dlg(PlotDlgMsg::Import(I::Loaded(loaded)));
-        let draft = app.plot_dialog.import_draft.as_ref().expect("chooser open");
+        let draft = app.plot_ui.plot_dialog.import_draft.as_ref().expect("chooser open");
         assert_eq!(draft.file, "other.dwg");
         assert_eq!(
             draft.selected().count(),
@@ -333,7 +333,7 @@ mod tests {
         );
         let _ = app.on_plot_dlg(PlotDlgMsg::Import(I::All(false)));
         assert_eq!(
-            app.plot_dialog
+            app.plot_ui.plot_dialog
                 .import_draft
                 .as_ref()
                 .unwrap()
@@ -345,16 +345,16 @@ mod tests {
         let _ = app.on_plot_dlg(PlotDlgMsg::Import(I::Toggle("C".into())));
         let _ = app.on_plot_dlg(PlotDlgMsg::Import(I::Apply));
         assert!(
-            app.plot_dialog.import_draft.is_none(),
+            app.plot_ui.plot_dialog.import_draft.is_none(),
             "Apply closes the chooser"
         );
         assert_eq!(app.tabs[i].scene.page_setup_names(), ["B", "C"]);
-        assert_eq!(app.plot_dialog.selected_setup, "B");
-        assert!(app.plot_dialog.page_setups.iter().any(|name| name == "C"));
+        assert_eq!(app.plot_ui.plot_dialog.selected_setup, "B");
+        assert!(app.plot_ui.plot_dialog.page_setups.iter().any(|name| name == "C"));
         // A failed read shows its reason in the chooser; Cancel closes it.
         let _ = app.on_plot_dlg(PlotDlgMsg::Import(I::Loaded(Err("unreadable".into()))));
         assert_eq!(
-            app.plot_dialog
+            app.plot_ui.plot_dialog
                 .import_draft
                 .as_ref()
                 .unwrap()
@@ -363,7 +363,7 @@ mod tests {
             Some("unreadable")
         );
         let _ = app.on_plot_dlg(PlotDlgMsg::Import(I::Cancel));
-        assert!(app.plot_dialog.import_draft.is_none());
+        assert!(app.plot_ui.plot_dialog.import_draft.is_none());
     }
 
     #[test]
@@ -378,6 +378,6 @@ mod tests {
         );
         let _ = app.update(Message::Layout(LayoutMsg::Create));
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::Plot));
-        assert_eq!(app.plot_dialog.selected_setup, "*Layout3*");
+        assert_eq!(app.plot_ui.plot_dialog.selected_setup, "*Layout3*");
     }
 }

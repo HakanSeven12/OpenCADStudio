@@ -231,7 +231,7 @@ impl OpenCADStudio {
         let ask = |app: &mut Self| {
             app.command_line
                 .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
-            app.pending_setvar = Some(name.to_string());
+            app.pending.pending_setvar = Some(name.to_string());
         };
         let Some(value) = value else {
             ask(self);

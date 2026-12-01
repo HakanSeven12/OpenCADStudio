@@ -353,7 +353,7 @@ mod xref_and_sheet_set_tests {
     #[test]
     fn autoconstrain_honours_the_enabled_kinds() {
         let mut app = new_app();
-        app.auto_constrain_settings
+        app.auto_constrain.auto_constrain_settings
             .enabled
             .retain(|kind| *kind != crate::app::settings::AutoConstraintKind::Coincident);
         let a = add_line(&mut app, 0.0, 0.0, 100.0, 0.0);
@@ -380,7 +380,7 @@ mod xref_and_sheet_set_tests {
         // tolerance they become coincident; with a 1e-6 tolerance they do not.
         for (tolerance, expect_coincident) in [(0.05, true), (1e-6, false)] {
             let mut app = new_app();
-            app.auto_constrain_settings.distance_tolerance = tolerance;
+            app.auto_constrain.auto_constrain_settings.distance_tolerance = tolerance;
             let a = add_line(&mut app, 0.0, 0.0, 100.0, 0.0);
             let b = add_line(&mut app, 100.0, 0.02, 200.0, 0.0);
             let _ = app.automation_op(&format!(

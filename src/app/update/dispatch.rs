@@ -562,7 +562,7 @@ impl OpenCADStudio {
                     None => Task::none(),
                 };
                 if self.opening.is_some() || self.dialog_open(super::super::ModalKind::Recovery) {
-                    self.pending_opens.push_back(path);
+                    self.pending.pending_opens.push_back(path);
                     raise
                 } else if let Some(idx) = self.tab_showing(&path) {
                     Task::batch([raise, self.update(Message::Tab(TabMsg::Switch(idx)))])
@@ -665,7 +665,7 @@ impl OpenCADStudio {
 
             Message::Snap(SnapMsg::OverrideMtp) | Message::Snap(SnapMsg::OverrideFrom) => {
                 let from = matches!(msg, Message::Snap(SnapMsg::OverrideFrom));
-                self.snap_override_popup = None;
+                self.snap_ui.snap_override_popup = None;
                 self.tabs[self.active_tab]
                     .scene
                     .selection
@@ -698,7 +698,7 @@ impl OpenCADStudio {
             }
 
             Message::Snap(SnapMsg::OverrideClose) => {
-                self.snap_override_popup = None;
+                self.snap_ui.snap_override_popup = None;
                 Task::none()
             }
 
@@ -744,7 +744,7 @@ impl OpenCADStudio {
                 // A load or recovery report owns the open slot; queue another
                 // drop until that state is acknowledged.
                 if self.opening.is_some() || self.dialog_open(super::super::ModalKind::Recovery) {
-                    self.pending_opens.push_back(path);
+                    self.pending.pending_opens.push_back(path);
                     Task::none()
                 } else if let Some(idx) = self.tab_showing(&path) {
                     self.update(Message::Tab(TabMsg::Switch(idx)))
@@ -1400,7 +1400,7 @@ impl OpenCADStudio {
             Message::Table(TableMsg::InsertStyle(value)) => self.on_table_insert_style(value),
             Message::Table(TableMsg::InsertManageStyles) => {
                 let task = self.update(Message::TableStyle(TableStyleMsg::DialogOpen));
-                self.tablestyle_parent_table = true;
+                self.table_style_manager.tablestyle_parent_table = true;
                 task
             }
             Message::Table(TableMsg::InsertField(field)) => self.on_table_insert_field(field),
@@ -1414,9 +1414,9 @@ impl OpenCADStudio {
             Message::DataLink(DataLinkMsg::Select(handle)) => self.on_data_link_select(handle),
             Message::DataLink(DataLinkMsg::Edit) => self.on_data_link_edit(),
             Message::DataLink(DataLinkMsg::EditCancel) => {
-                self.data_link_manager.editing = false;
-                self.data_link_manager.editing_handle = None;
-                self.data_link_manager.status.clear();
+                self.data_links.data_link_manager.editing = false;
+                self.data_links.data_link_manager.editing_handle = None;
+                self.data_links.data_link_manager.status.clear();
                 Task::none()
             }
             Message::DataLink(DataLinkMsg::Field(field)) => self.on_data_link_field(field),
@@ -1735,23 +1735,23 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 let i = self.active_tab;
-                self.save_dialog_for_unsaved = false;
+                self.save_dialog.save_dialog_for_unsaved = false;
                 self.open_save_dialog_window(i)
             }
 
             Message::Save(SaveMsg::DialogFormatChanged(fmt)) => {
                 let (ext, _) = crate::io::parse_save_format(&fmt);
-                let stem = std::path::Path::new(&self.save_dialog_filename)
+                let stem = std::path::Path::new(&self.save_dialog.save_dialog_filename)
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "drawing".to_string());
-                self.save_dialog_filename = format!("{stem}.{ext}");
-                self.save_dialog_format = fmt;
+                self.save_dialog.save_dialog_filename = format!("{stem}.{ext}");
+                self.save_dialog.save_dialog_format = fmt;
                 Task::none()
             }
 
             Message::Save(SaveMsg::DialogFilenameChanged(name)) => {
-                self.save_dialog_filename = name;
+                self.save_dialog.save_dialog_filename = name;
                 Task::none()
             }
 
@@ -2044,8 +2044,8 @@ impl OpenCADStudio {
                 if idx < self.tabs.len() && idx != self.active_tab && self.mtext_editor.is_some() {
                     self.mtext_cancel();
                 }
-                self.layout_list_open = false;
-                self.layout_rename_state = None;
+                self.layout_ui.layout_list_open = false;
+                self.layout_ui.layout_rename_state = None;
                 for tab in &mut self.tabs {
                     tab.properties.open_block_picker = None;
                     tab.properties.open_choice = None;
@@ -2067,7 +2067,7 @@ impl OpenCADStudio {
                         self.close_quad();
                         // The Block Properties Table list is tab-scoped for the
                         // same reason: it names an insert of the outgoing drawing.
-                        self.table_popup = None;
+                        self.table_edit_ui.table_popup = None;
                         // Persist the outgoing drawing's Ortho / running OSNAP
                         // before leaving it, so switching back restores them.
                         let prev = self.active_tab;
@@ -2238,7 +2238,7 @@ impl OpenCADStudio {
 
             Message::Tab(TabMsg::Close(tab_id)) => {
                 if self
-                    .table_cell_editor
+                    .table_edit_ui.table_cell_editor
                     .as_ref()
                     .is_some_and(|cell| cell.tab_id == tab_id)
                 {
@@ -2556,7 +2556,7 @@ impl OpenCADStudio {
                     let step = crate::ui::ribbon::SearchMsg::Move(down);
                     return self.update(Message::RibbonSearch(step));
                 }
-                if self.table_cell_editor.is_some() && !extend_selection {
+                if self.table_edit_ui.table_cell_editor.is_some() && !extend_selection {
                     let ed = self.mtext_editor.as_ref().unwrap();
                     match direction {
                         ArrowKey::Up => return self.table_editor_step(-1, 0, false),
@@ -2783,7 +2783,7 @@ impl OpenCADStudio {
             Message::FileImport(FileImportMsg::CenterlineLinetypeFilePicked(None)) => Task::none(),
 
             Message::Panels(PanelsMsg::ToggleLayers) => {
-                if self.show_layers {
+                if self.panels_shown.show_layers {
                     // In a window of its own it may be behind the main one,
                     // the only place this can be pressed from: bring it up.
                     if let Some(raise) = self.raise_pallet_window(crate::ui::dock::PanelId::Layers)
@@ -2799,11 +2799,11 @@ impl OpenCADStudio {
             }
 
             Message::Panels(PanelsMsg::ToggleXrefManager) => {
-                if !self.show_external_references {
+                if !self.panels_shown.show_external_references {
                     self.float_on_first_open(crate::ui::dock::PanelId::ExternalReferences);
                 }
-                self.show_external_references ^= true;
-                if self.show_external_references {
+                self.panels_shown.show_external_references ^= true;
+                if self.panels_shown.show_external_references {
                     self.dock_open_at_default(crate::ui::dock::PanelId::ExternalReferences);
                     self.refresh_xref_manager();
                 }
@@ -2825,85 +2825,85 @@ impl OpenCADStudio {
                 } else {
                     SelectExtend::Single
                 };
-                self.xref_manager.click_select(&id, extend);
-                self.xref_manager.keys_active = true;
+                self.xref_ui.xref_manager.click_select(&id, extend);
+                self.xref_ui.xref_manager.keys_active = true;
                 Task::none()
             }
             Message::Xref(XrefMsg::RowRightClick(id)) => {
-                self.xref_manager.row_change_path_open = false;
-                self.xref_manager.right_click_select(&id);
-                self.xref_manager.keys_active = true;
+                self.xref_ui.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.right_click_select(&id);
+                self.xref_ui.xref_manager.keys_active = true;
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerToggleTree) => {
-                self.xref_manager.toggle_tree();
+                self.xref_ui.xref_manager.toggle_tree();
                 Task::none()
             }
             Message::Xref(XrefMsg::ColGrab(i)) => {
                 // Start a table-column divider drag; moves arrive via the
                 // header's mouse_area (XrefColMove), like the Layers
                 // Name-column divider rides ModalDragMove.
-                self.xref_col_drag = Some(i);
-                self.xref_col_last = None;
+                self.xref_ui.xref_col_drag = Some(i);
+                self.xref_ui.xref_col_last = None;
                 Task::none()
             }
             Message::Xref(XrefMsg::ColMove(p)) => {
-                if let Some(i) = self.xref_col_drag {
-                    if let Some(last) = self.xref_col_last {
-                        self.xref_manager.drag_col_by(i, p.x - last.x);
+                if let Some(i) = self.xref_ui.xref_col_drag {
+                    if let Some(last) = self.xref_ui.xref_col_last {
+                        self.xref_ui.xref_manager.drag_col_by(i, p.x - last.x);
                     }
-                    self.xref_col_last = Some(p);
+                    self.xref_ui.xref_col_last = Some(p);
                 }
                 Task::none()
             }
             Message::Xref(XrefMsg::ColRelease) => {
-                self.xref_col_drag = None;
-                self.xref_col_last = None;
+                self.xref_ui.xref_col_drag = None;
+                self.xref_ui.xref_col_last = None;
                 Task::none()
             }
             Message::Xref(XrefMsg::SplitGrab) => {
-                self.xref_split_drag = true;
-                self.xref_col_last = None;
+                self.xref_ui.xref_split_drag = true;
+                self.xref_ui.xref_col_last = None;
                 Task::none()
             }
             Message::Xref(XrefMsg::SplitMove(p)) => {
-                if self.xref_split_drag {
-                    if let Some(last) = self.xref_col_last {
-                        self.xref_manager.drag_table_by(p.y - last.y);
+                if self.xref_ui.xref_split_drag {
+                    if let Some(last) = self.xref_ui.xref_col_last {
+                        self.xref_ui.xref_manager.drag_table_by(p.y - last.y);
                     }
-                    self.xref_col_last = Some(p);
+                    self.xref_ui.xref_col_last = Some(p);
                 }
                 Task::none()
             }
             Message::Xref(XrefMsg::SplitRelease) => {
-                self.xref_split_drag = false;
-                self.xref_col_last = None;
+                self.xref_ui.xref_split_drag = false;
+                self.xref_ui.xref_col_last = None;
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerTogglePreview) => {
-                self.xref_manager.show_preview ^= true;
+                self.xref_ui.xref_manager.show_preview ^= true;
                 Task::none()
             }
             Message::Xref(XrefMsg::PreviewRead(generation, key, preview)) => {
-                self.xref_manager.preview_read(generation, key, preview);
+                self.xref_ui.xref_manager.preview_read(generation, key, preview);
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerAttachMenu) => {
-                self.xref_manager.attach_open ^= true;
-                self.xref_manager.refresh_open = false;
-                self.xref_manager.path_open = false;
+                self.xref_ui.xref_manager.attach_open ^= true;
+                self.xref_ui.xref_manager.refresh_open = false;
+                self.xref_ui.xref_manager.path_open = false;
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerRefreshMenu) => {
-                self.xref_manager.refresh_open ^= true;
-                self.xref_manager.attach_open = false;
-                self.xref_manager.path_open = false;
+                self.xref_ui.xref_manager.refresh_open ^= true;
+                self.xref_ui.xref_manager.attach_open = false;
+                self.xref_ui.xref_manager.path_open = false;
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerPathMenu) => {
-                self.xref_manager.path_open ^= true;
-                self.xref_manager.attach_open = false;
-                self.xref_manager.refresh_open = false;
+                self.xref_ui.xref_manager.path_open ^= true;
+                self.xref_ui.xref_manager.attach_open = false;
+                self.xref_ui.xref_manager.refresh_open = false;
                 Task::none()
             }
             Message::Xref(XrefMsg::HelpOpen) => {
@@ -2911,10 +2911,10 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerDismissMenus) => {
-                self.xref_manager.attach_open = false;
-                self.xref_manager.refresh_open = false;
-                self.xref_manager.path_open = false;
-                self.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.attach_open = false;
+                self.xref_ui.xref_manager.refresh_open = false;
+                self.xref_ui.xref_manager.path_open = false;
+                self.xref_ui.xref_manager.row_change_path_open = false;
                 Task::none()
             }
             Message::Xref(XrefMsg::PathPick) => Task::perform(
@@ -2934,11 +2934,11 @@ impl OpenCADStudio {
                 // Select New Path applies the picked file to the single
                 // direct anchor entry (menu gates the rest).
                 let i = self.active_tab;
-                let anchor = self.xref_manager.anchor.and_then(|a| {
-                    self.xref_manager
+                let anchor = self.xref_ui.xref_manager.anchor.and_then(|a| {
+                    self.xref_ui.xref_manager
                         .entries
                         .get(a)
-                        .filter(|_| !self.xref_manager.nested.contains(&a))
+                        .filter(|_| !self.xref_ui.xref_manager.nested.contains(&a))
                         .map(|e| (e.key, e.name.clone()))
                 });
                 let Some((key, _)) = anchor else {
@@ -2972,7 +2972,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerToggleExpand(key)) => {
-                self.xref_manager.toggle_expand(key);
+                self.xref_ui.xref_manager.toggle_expand(key);
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerOp(op)) => {
@@ -2982,10 +2982,10 @@ impl OpenCADStudio {
             Message::Xref(XrefMsg::RowOp(id, op)) => {
                 // Open is not a palette op — it navigates to the file.
                 if op == crate::ui::window::xref_manager::XrefPaletteOp::Open {
-                    self.xref_manager.right_click_select(&id);
-                    self.xref_manager.row_change_path_open = false;
-                    if let Some(index) = self.xref_manager.row_index(&id) {
-                        if let Some(entry) = self.xref_manager.entries.get(index) {
+                    self.xref_ui.xref_manager.right_click_select(&id);
+                    self.xref_ui.xref_manager.row_change_path_open = false;
+                    if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
+                        if let Some(entry) = self.xref_ui.xref_manager.entries.get(index) {
                             if let Some(found) = entry.found_at.clone() {
                                 let is_dwg = found.to_ascii_lowercase().ends_with(".dwg")
                                     || found.to_ascii_lowercase().ends_with(".dxf");
@@ -3011,27 +3011,27 @@ impl OpenCADStudio {
                 }
                 // Attach prompts the file dialog to pick a drawing to attach.
                 if matches!(op, crate::ui::window::xref_manager::XrefPaletteOp::Attach) {
-                    self.xref_manager.right_click_select(&id);
-                    self.xref_manager.row_change_path_open = false;
+                    self.xref_ui.xref_manager.right_click_select(&id);
+                    self.xref_ui.xref_manager.row_change_path_open = false;
                     self.command_line.push_output(crate::t!("XATTACH").as_ref());
                     return self.update(Message::AttachFile(AttachFileMsg::XAttachPick));
                 }
                 // Row-scoped op: select the row first, then run the op.
-                self.xref_manager.right_click_select(&id);
-                self.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.right_click_select(&id);
+                self.xref_ui.xref_manager.row_change_path_open = false;
                 self.xref_manager_op(op);
                 Task::none()
             }
             Message::Xref(XrefMsg::RowPathPick(id)) => {
-                self.xref_manager.right_click_select(&id);
-                self.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.right_click_select(&id);
+                self.xref_ui.xref_manager.row_change_path_open = false;
                 self.update(Message::Xref(XrefMsg::PathPick))
             }
             Message::Xref(XrefMsg::RowFindReplacePrompt(id)) => {
-                self.xref_manager.right_click_select(&id);
-                self.xref_manager.row_change_path_open = false;
-                let prefill = if let Some(index) = self.xref_manager.row_index(&id) {
-                    self.xref_manager.entries.get(index).map_or_else(
+                self.xref_ui.xref_manager.right_click_select(&id);
+                self.xref_ui.xref_manager.row_change_path_open = false;
+                let prefill = if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
+                    self.xref_ui.xref_manager.entries.get(index).map_or_else(
                         || "XREF Path Find ".to_string(),
                         |entry| {
                             let saved = &entry.saved_path;
@@ -3061,11 +3061,11 @@ impl OpenCADStudio {
                 self.focus_cmd_input()
             }
             Message::Xref(XrefMsg::RowChangePathEnter) => {
-                self.xref_manager.row_change_path_open = true;
+                self.xref_ui.xref_manager.row_change_path_open = true;
                 Task::none()
             }
             Message::Xref(XrefMsg::RowChangePathLeave) => {
-                self.xref_manager.row_change_path_open = false;
+                self.xref_ui.xref_manager.row_change_path_open = false;
                 Task::none()
             }
             Message::Xref(XrefMsg::FindReplacePrompt) => {
@@ -3116,7 +3116,7 @@ impl OpenCADStudio {
             Message::LayerTranslator(LayerTranslatorMsg::LoadedWeb(loaded)) => {
                 match loaded {
                     Ok(Some((source_file, targets))) => {
-                        let state = self.layer_translator.get_or_insert_with(Default::default);
+                        let state = self.layer_manager.layer_translator.get_or_insert_with(Default::default);
                         state.source_file = source_file;
                         state.targets = targets;
                         // A target set that no longer contains a mapped name
@@ -3148,20 +3148,20 @@ impl OpenCADStudio {
                 self.read_layer_files(self.active_tab, LayerFileJob::WindowStandards, files)
             }
             Message::LayerTranslator(LayerTranslatorMsg::SelectFrom(name)) => {
-                if let Some(state) = self.layer_translator.as_mut() {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
                     state.selected_from = Some(name);
                 }
                 Task::none()
             }
             Message::LayerTranslator(LayerTranslatorMsg::SelectTo(name)) => {
-                if let Some(state) = self.layer_translator.as_mut() {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
                     state.selected_to = Some(name);
                 }
                 Task::none()
             }
             Message::LayerTranslator(LayerTranslatorMsg::Map) => {
                 use crate::modules::draw::layers::laytrans::Mapping;
-                if let Some(state) = self.layer_translator.as_mut() {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
                     if let (Some(from), Some(to)) =
                         (state.selected_from.take(), state.selected_to.clone())
                     {
@@ -3178,7 +3178,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 let current = self.tabs[i].active_layer.clone();
                 let sources = laytrans::source_layers(&self.tabs[i].scene, &current);
-                if let Some(state) = self.layer_translator.as_mut() {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
                     for mapping in laytrans::map_same(&sources, &state.targets) {
                         if !state
                             .mappings
@@ -3192,19 +3192,19 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::LayerTranslator(LayerTranslatorMsg::Unmap(from)) => {
-                if let Some(state) = self.layer_translator.as_mut() {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
                     state.mappings.retain(|m| m.from != from);
                 }
                 Task::none()
             }
             Message::LayerTranslator(LayerTranslatorMsg::ForceByLayer(value)) => {
-                if let Some(state) = self.layer_translator.as_mut() {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
                     state.force_bylayer = value;
                 }
                 Task::none()
             }
             Message::LayerTranslator(LayerTranslatorMsg::WriteLog(value)) => {
-                if let Some(state) = self.layer_translator.as_mut() {
+                if let Some(state) = self.layer_manager.layer_translator.as_mut() {
                     state.write_log = value;
                 }
                 Task::none()
@@ -3229,7 +3229,7 @@ impl OpenCADStudio {
             Message::Layer(msg) => self.update_layer(msg),
             Message::LayerTranslator(LayerTranslatorMsg::Translate) => {
                 use crate::modules::draw::layers::laytrans;
-                let Some(state) = self.layer_translator.take() else {
+                let Some(state) = self.layer_manager.layer_translator.take() else {
                     return Task::none();
                 };
                 self.active_modal = None;
@@ -3443,7 +3443,7 @@ impl OpenCADStudio {
                 // Use the pointer location captured by the actual button
                 // event. The last hover can lag behind fast cursor motion,
                 // particularly while expensive OSNAP/OTRACK previews run.
-                self.snap_dwell = None;
+                self.snap_ui.snap_dwell = None;
                 // Clicking the drawing ends the walk list's claim on the arrow
                 // keys; the pallet stays open and keeps its selection.
                 self.layer_walk_lost_focus();
@@ -3527,7 +3527,7 @@ impl OpenCADStudio {
                 if self.shift_down {
                     let pos = self.tabs[i].scene.selection.borrow().input.last_move_pos;
                     if let Some(p) = pos {
-                        self.snap_override_popup = Some(p);
+                        self.snap_ui.snap_override_popup = Some(p);
                     }
                     return Task::none();
                 }
@@ -3844,7 +3844,7 @@ impl OpenCADStudio {
             }
             Message::Layout(LayoutMsg::Settled) => {
                 // Restore the scene after the notice redraw.
-                self.layout_settling = false;
+                self.layout_ui.layout_settling = false;
                 Task::none()
             }
             Message::Grip(GripMsg::DwellTick) => {
@@ -3940,7 +3940,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Table(TableMsg::RowPick(idx)) => {
-                if let Some(popup) = self.table_popup.take() {
+                if let Some(popup) = self.table_edit_ui.table_popup.take() {
                     self.apply_table_row(popup.insert_handle, idx);
                 }
                 Task::none()
@@ -4037,7 +4037,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::ResetDraftingRotation => {
-                self.snap_angle_deg = 0.0;
+                self.snap_ui.snap_angle_deg = 0.0;
                 let i = self.active_tab;
                 if self.tabs[i].active_ucs.is_some() {
                     self.tabs[i].active_ucs = None;
@@ -4050,9 +4050,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleGrid) => {
-                self.show_grid ^= true;
+                self.panels_shown.show_grid ^= true;
                 self.sync_vport_display(self.active_tab);
-                let grid_on = self.show_grid;
+                let grid_on = self.panels_shown.show_grid;
                 self.show_toggle_in_drafting_settings(|state| state.grid_on = grid_on);
                 Task::none()
             }
@@ -4113,8 +4113,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Panels(PanelsMsg::ToggleViewCube) => {
-                self.show_viewcube ^= true;
-                self.ribbon.set_viewcube(self.show_viewcube);
+                self.panels_shown.show_viewcube ^= true;
+                self.ribbon.set_viewcube(self.panels_shown.show_viewcube);
                 Task::none()
             }
             Message::Panels(PanelsMsg::ToggleProperties) => {
@@ -4133,7 +4133,7 @@ impl OpenCADStudio {
                 if self.clean_screen {
                     // Shown over clean screen without changing the panel's
                     // normal state.
-                    self.clean_screen_properties = open;
+                    self.clean_screen_saved.clean_screen_properties = open;
                     if !open {
                         return Task::none();
                     }
@@ -4142,21 +4142,21 @@ impl OpenCADStudio {
             }
             Message::Panels(PanelsMsg::ToggleGraphicAttributes) => {
                 let id = crate::ui::dock::PanelId::GraphicAttributes;
-                let open = !self.show_graphic_attributes;
+                let open = !self.panels_shown.show_graphic_attributes;
                 if open {
                     self.dock.dock_below_properties(id);
                 }
                 self.dock_set_open(id, open)
             }
             Message::Panels(PanelsMsg::ToggleFileTabs) => {
-                self.show_file_tabs ^= true;
-                self.ribbon.set_file_tabs(self.show_file_tabs);
+                self.panels_shown.show_file_tabs ^= true;
+                self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);
                 self.save_config();
                 Task::none()
             }
             Message::Panels(PanelsMsg::ToggleLayoutTabs) => {
-                self.show_layout_tabs ^= true;
-                self.ribbon.set_layout_tabs(self.show_layout_tabs);
+                self.panels_shown.show_layout_tabs ^= true;
+                self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);
                 self.save_config();
                 Task::none()
             }
@@ -4425,14 +4425,14 @@ impl OpenCADStudio {
             }
             Message::StatusBar(StatusBarMsg::ToggleLayoutList) => {
                 if self.tabs[self.active_tab].is_start {
-                    self.layout_list_open = false;
+                    self.layout_ui.layout_list_open = false;
                     return Task::none();
                 }
-                self.layout_list_open ^= true;
+                self.layout_ui.layout_list_open ^= true;
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::CloseLayoutList) => {
-                self.layout_list_open = false;
+                self.layout_ui.layout_list_open = false;
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleStatusBarMenu) => {
@@ -4451,10 +4451,10 @@ impl OpenCADStudio {
             }
             Message::Panels(PanelsMsg::ToggleCleanScreen) => {
                 self.clean_screen ^= true;
-                self.clean_screen_properties = false;
-                self.clean_screen_parameters_manager = false;
-                self.clean_screen_authoring_palettes = false;
-                self.clean_screen_tool_palettes = false;
+                self.clean_screen_saved.clean_screen_properties = false;
+                self.clean_screen_saved.clean_screen_parameters_manager = false;
+                self.clean_screen_saved.clean_screen_authoring_palettes = false;
+                self.clean_screen_saved.clean_screen_tool_palettes = false;
                 if self.clean_screen {
                     // The panel goes with the chrome; its list cannot stay open.
                     self.tabs[self.active_tab].properties.open_block_picker = None;
@@ -4483,7 +4483,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleSelectionCycling) => {
-                self.toggle_selection_cycling(self.selection_cycling <= 0);
+                self.toggle_selection_cycling(self.selection_ui.selection_cycling <= 0);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -4543,11 +4543,11 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleSelectionFilterPopup) => {
-                self.selection_filter_popup_open ^= true;
+                self.selection_ui.selection_filter_popup_open ^= true;
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::CloseSelectionFilterPopup) => {
-                self.selection_filter_popup_open = false;
+                self.selection_ui.selection_filter_popup_open = false;
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleSelectionFilterType(name)) => {
@@ -4992,7 +4992,7 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     self.close_active_modal();
-                    self.snap_popup_open = false;
+                    self.snap_ui.snap_popup_open = false;
                 } else {
                     let st =
                         crate::app::drafting_settings::drafting_settings_from_app(self);
@@ -5000,12 +5000,12 @@ impl OpenCADStudio {
                     self.drafting_settings_state = Some(st);
                     self.drafting_settings_close_confirm = false;
                     self.active_modal = Some(super::super::ModalKind::DraftingSettings);
-                    self.snap_popup_open = true;
+                    self.snap_ui.snap_popup_open = true;
                 }
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::CloseSnapPopup) => {
-                self.snap_popup_open = false;
+                self.snap_ui.snap_popup_open = false;
                 if self.active_modal == Some(super::super::ModalKind::DraftingSettings) {
                     self.close_active_modal();
                 }
@@ -5045,79 +5045,79 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::SelectRow(index)) => {
-                if index < self.auto_constrain_settings.priority.len() {
-                    self.auto_constrain_selected_row = index;
+                if index < self.auto_constrain.auto_constrain_settings.priority.len() {
+                    self.auto_constrain.auto_constrain_selected_row = index;
                 }
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::ToggleKind(kind)) => {
                 if let Some(index) = self
-                    .auto_constrain_settings
+                    .auto_constrain.auto_constrain_settings
                     .enabled
                     .iter()
                     .position(|candidate| *candidate == kind)
                 {
-                    self.auto_constrain_settings.enabled.remove(index);
+                    self.auto_constrain.auto_constrain_settings.enabled.remove(index);
                 } else {
-                    self.auto_constrain_settings.enabled.push(kind);
+                    self.auto_constrain.auto_constrain_settings.enabled.push(kind);
                 }
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::MoveUp) => {
-                let index = self.auto_constrain_selected_row;
-                if index > 0 && index < self.auto_constrain_settings.priority.len() {
-                    self.auto_constrain_settings.priority.swap(index, index - 1);
-                    self.auto_constrain_selected_row -= 1;
+                let index = self.auto_constrain.auto_constrain_selected_row;
+                if index > 0 && index < self.auto_constrain.auto_constrain_settings.priority.len() {
+                    self.auto_constrain.auto_constrain_settings.priority.swap(index, index - 1);
+                    self.auto_constrain.auto_constrain_selected_row -= 1;
                 }
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::MoveDown) => {
-                let index = self.auto_constrain_selected_row;
-                if index + 1 < self.auto_constrain_settings.priority.len() {
-                    self.auto_constrain_settings.priority.swap(index, index + 1);
-                    self.auto_constrain_selected_row += 1;
+                let index = self.auto_constrain.auto_constrain_selected_row;
+                if index + 1 < self.auto_constrain.auto_constrain_settings.priority.len() {
+                    self.auto_constrain.auto_constrain_settings.priority.swap(index, index + 1);
+                    self.auto_constrain.auto_constrain_selected_row += 1;
                 }
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::SelectAll) => {
-                self.auto_constrain_settings.enabled =
+                self.auto_constrain.auto_constrain_settings.enabled =
                     super::super::settings::AutoConstraintKind::ALL.to_vec();
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::ClearAll) => {
-                self.auto_constrain_settings.enabled.clear();
+                self.auto_constrain.auto_constrain_settings.enabled.clear();
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::Reset) => {
-                self.auto_constrain_settings = super::super::settings::AutoConstrainSettings::default();
-                self.auto_constrain_selected_row = 0;
-                self.auto_constrain_distance_input =
-                    format!("{}", self.auto_constrain_settings.distance_tolerance);
-                self.auto_constrain_angle_input =
-                    format!("{}", self.auto_constrain_settings.angle_tolerance_deg);
+                self.auto_constrain.auto_constrain_settings = super::super::settings::AutoConstrainSettings::default();
+                self.auto_constrain.auto_constrain_selected_row = 0;
+                self.auto_constrain.auto_constrain_distance_input =
+                    format!("{}", self.auto_constrain.auto_constrain_settings.distance_tolerance);
+                self.auto_constrain.auto_constrain_angle_input =
+                    format!("{}", self.auto_constrain.auto_constrain_settings.angle_tolerance_deg);
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::ToggleTangentPoint) => {
-                self.auto_constrain_settings.tangent_must_share_point =
-                    !self.auto_constrain_settings.tangent_must_share_point;
+                self.auto_constrain.auto_constrain_settings.tangent_must_share_point =
+                    !self.auto_constrain.auto_constrain_settings.tangent_must_share_point;
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::TogglePerpendicularIntersection) => {
-                self.auto_constrain_settings.perpendicular_must_intersect =
-                    !self.auto_constrain_settings.perpendicular_must_intersect;
+                self.auto_constrain.auto_constrain_settings.perpendicular_must_intersect =
+                    !self.auto_constrain.auto_constrain_settings.perpendicular_must_intersect;
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::DistanceChanged(value)) => {
-                self.auto_constrain_distance_input = value;
+                self.auto_constrain.auto_constrain_distance_input = value;
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::AngleChanged(value)) => {
-                self.auto_constrain_angle_input = value;
+                self.auto_constrain.auto_constrain_angle_input = value;
                 Task::none()
             }
             action @ (Message::AutoConstrain(AutoConstrainMsg::Apply) | Message::AutoConstrain(AutoConstrainMsg::Ok)) => {
-                let distance = self.auto_constrain_distance_input.trim().parse::<f64>();
-                let angle = self.auto_constrain_angle_input.trim().parse::<f64>();
+                let distance = self.auto_constrain.auto_constrain_distance_input.trim().parse::<f64>();
+                let angle = self.auto_constrain.auto_constrain_angle_input.trim().parse::<f64>();
                 match (distance, angle) {
                     (Ok(distance), Ok(angle))
                         if distance.is_finite()
@@ -5125,10 +5125,10 @@ impl OpenCADStudio {
                             && angle.is_finite()
                             && angle >= 0.0 =>
                     {
-                        self.auto_constrain_settings.distance_tolerance = distance;
-                        self.auto_constrain_settings.angle_tolerance_deg = angle;
-                        self.auto_constrain_settings.sanitize();
-                        self.auto_constrain_saved = Some(self.auto_constrain_settings.clone());
+                        self.auto_constrain.auto_constrain_settings.distance_tolerance = distance;
+                        self.auto_constrain.auto_constrain_settings.angle_tolerance_deg = angle;
+                        self.auto_constrain.auto_constrain_settings.sanitize();
+                        self.auto_constrain.auto_constrain_saved = Some(self.auto_constrain.auto_constrain_settings.clone());
                         self.persist_settings_if_changed();
                         if matches!(action, Message::AutoConstrain(AutoConstrainMsg::Ok)) {
                             self.close_active_modal();
@@ -5142,8 +5142,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::Cancel) => {
-                if let Some(saved) = self.auto_constrain_saved.take() {
-                    self.auto_constrain_settings = saved;
+                if let Some(saved) = self.auto_constrain.auto_constrain_saved.take() {
+                    self.auto_constrain.auto_constrain_settings = saved;
                 }
                 self.close_active_modal();
                 Task::none()
@@ -6068,12 +6068,12 @@ impl OpenCADStudio {
             // ── Properties panel messages ─────────────────────────────────
 
             Message::Layout(LayoutMsg::Switch(name)) => {
-                self.layout_list_open = false;
+                self.layout_ui.layout_list_open = false;
                 self.on_layout_switch(name)
             }
 
             Message::BlockEdit(BlockEditMsg::Switch(name)) => {
-                self.layout_list_open = false;
+                self.layout_ui.layout_list_open = false;
                 self.on_block_edit_switch(name)
             }
 
@@ -6137,7 +6137,7 @@ impl OpenCADStudio {
                     Task::none()
                 };
                 if self.tabs[i].scene.delete_layout(&name) {
-                    self.layout_rename_state = None;
+                    self.layout_ui.layout_rename_state = None;
                     self.command_line
                         .push_output(crate::tf!("Layout \"{name}\" silindi").as_ref());
                     self.tabs[i].dirty = true;
@@ -6147,7 +6147,7 @@ impl OpenCADStudio {
 
             Message::Layout(LayoutMsg::RenameStart(name)) => {
                 if name != "Model" {
-                    self.layout_rename_state = Some((name.clone(), name));
+                    self.layout_ui.layout_rename_state = Some((name.clone(), name));
                     // Focus the inline field so the user types into it
                     // directly instead of the command line (issue #86).
                     return iced::widget::operation::focus(iced::widget::Id::new(
@@ -6158,9 +6158,9 @@ impl OpenCADStudio {
             }
 
             Message::Layout(LayoutMsg::RenameEdit(val)) => {
-                if let Some((orig, _)) = &self.layout_rename_state {
+                if let Some((orig, _)) = &self.layout_ui.layout_rename_state {
                     let orig = orig.clone();
-                    self.layout_rename_state = Some((orig, val));
+                    self.layout_ui.layout_rename_state = Some((orig, val));
                 }
                 Task::none()
             }
@@ -6168,7 +6168,7 @@ impl OpenCADStudio {
             Message::Layout(LayoutMsg::RenameCommit) => self.on_layout_rename_commit(),
 
             Message::Layout(LayoutMsg::RenameCancel) => {
-                self.layout_rename_state = None;
+                self.layout_ui.layout_rename_state = None;
                 Task::none()
             }
 
@@ -6226,7 +6226,7 @@ impl OpenCADStudio {
                 let (header, rows, name) = if aliases {
                     (
                         [crate::t!("Alias"), crate::t!("Command")],
-                        &self.alias_editor_rows,
+                        &self.alias_editor.alias_editor_rows,
                         "aliases",
                     )
                 } else {
@@ -6469,12 +6469,12 @@ impl OpenCADStudio {
             }
             Message::NewFromTemplate(None) => Task::none(),
             Message::Snap(SnapMsg::MarkerColorChanged(value)) => {
-                self.snap_marker_color_input = value.clone();
+                self.snap_ui.snap_marker_color_input = value.clone();
                 if value.trim().is_empty() {
-                    self.snap_marker_color = None;
+                    self.snap_ui.snap_marker_color = None;
                     self.persist_settings_if_changed();
                 } else if let Some(rgb) = crate::app::config::parse_hex(&value) {
-                    self.snap_marker_color = Some(rgb);
+                    self.snap_ui.snap_marker_color = Some(rgb);
                     self.persist_settings_if_changed();
                 }
                 Task::none()
@@ -6658,10 +6658,10 @@ impl OpenCADStudio {
             // Typed into freely; only committed when it parses, so clearing
             // the field to retype does not snap the crosshair back to zero.
             Message::Snap(SnapMsg::AngleInputChanged(value)) => {
-                self.snap_angle_input = value;
-                if let Ok(angle) = self.snap_angle_input.trim().parse::<f32>() {
+                self.snap_ui.snap_angle_input = value;
+                if let Ok(angle) = self.snap_ui.snap_angle_input.trim().parse::<f32>() {
                     if angle.is_finite() {
-                        self.snap_angle_deg = angle.rem_euclid(360.0);
+                        self.snap_ui.snap_angle_deg = angle.rem_euclid(360.0);
                         self.persist_settings_if_changed();
                     }
                 }
@@ -6670,14 +6670,14 @@ impl OpenCADStudio {
 
 
             Message::Panels(PanelsMsg::ShowViewCubeChanged(show)) => {
-                self.show_viewcube = show;
+                self.panels_shown.show_viewcube = show;
                 self.ribbon.set_viewcube(show);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
             Message::Panels(PanelsMsg::ShowUcsIconChanged(show)) => {
-                self.show_ucs_icon = show;
+                self.panels_shown.show_ucs_icon = show;
                 self.ribbon.set_ucs_icon(show);
                 let i = self.active_tab;
                 self.tabs[i]
@@ -6920,13 +6920,13 @@ impl OpenCADStudio {
                 }
                 self.shortcut_editor.shortcut_close_confirm = false;
                 if self.active_modal == Some(super::super::ModalKind::Aliases)
-                    && !self.alias_close_confirm
+                    && !self.alias_editor.alias_close_confirm
                     && self.alias_editor_dirty()
                 {
-                    self.alias_close_confirm = true;
+                    self.alias_editor.alias_close_confirm = true;
                     return Task::none();
                 }
-                self.alias_close_confirm = false;
+                self.alias_editor.alias_close_confirm = false;
                 if self.active_modal == Some(super::super::ModalKind::DraftingSettings)
                     && !self.drafting_settings_close_confirm
                     && self.drafting_settings_dirty()
@@ -6936,8 +6936,8 @@ impl OpenCADStudio {
                 }
                 self.drafting_settings_close_confirm = false;
                 if self.active_modal == Some(super::super::ModalKind::AutoConstrainSettings) {
-                    if let Some(saved) = self.auto_constrain_saved.take() {
-                        self.auto_constrain_settings = saved;
+                    if let Some(saved) = self.auto_constrain.auto_constrain_saved.take() {
+                        self.auto_constrain.auto_constrain_settings = saved;
                     }
                 }
                 let resume_open_queue = self.active_modal == Some(super::super::ModalKind::Recovery);
@@ -7051,7 +7051,7 @@ impl OpenCADStudio {
                 self.drain_pending_open()
             }
             Message::Recovery(RecoveryMsg::SaveAs) => {
-                if !self.pending_opens.is_empty() {
+                if !self.pending.pending_opens.is_empty() {
                     self.close_active_modal();
                     return self.drain_pending_open();
                 }
@@ -7408,7 +7408,7 @@ impl OpenCADStudio {
                     // Refresh the on-disk external-plugin list each time the manager
                     // opens so newly dropped-in packages show up.
                     self.external_plugins = crate::plugin::external::discover();
-                    self.pending_plugin_approvals =
+                    self.pending.pending_plugin_approvals =
                         crate::plugin::external::collect_pending_approvals(&self.external_plugins);
                     self.plugins.plugin_lockfile_error =
                         crate::plugin::external::lockfile_error_summary();
@@ -7735,7 +7735,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.external_plugins = crate::plugin::external::discover();
-                    self.pending_plugin_approvals =
+                    self.pending.pending_plugin_approvals =
                         crate::plugin::external::collect_pending_approvals(&self.external_plugins);
                     self.plugins.plugin_lockfile_error =
                         crate::plugin::external::lockfile_error_summary();
@@ -7770,7 +7770,7 @@ impl OpenCADStudio {
                                 crate::tf!("Uninstalled '{id}'.").into_owned();
                             self.plugins.plugin_load_errors.remove(&id);
                             self.loaded_plugin_ids.remove(&id);
-                            self.pending_plugin_approvals.retain(|a| a.id != id);
+                            self.pending.pending_plugin_approvals.retain(|a| a.id != id);
                             self.rebuild_ribbon_modules();
                             self.external_plugins = crate::plugin::external::discover();
                         }
@@ -7816,11 +7816,11 @@ impl OpenCADStudio {
                             }
                         }
                     }
-                    self.pending_plugin_approvals =
+                    self.pending.pending_plugin_approvals =
                         crate::plugin::external::collect_pending_approvals(&self.external_plugins);
                     self.plugins.plugin_lockfile_error =
                         crate::plugin::external::lockfile_error_summary();
-                    if self.pending_plugin_approvals.is_empty()
+                    if self.pending.pending_plugin_approvals.is_empty()
                         && self.focus_dialog(super::super::ModalKind::PluginConsent)
                     {
                         self.close_active_modal();
@@ -7838,7 +7838,7 @@ impl OpenCADStudio {
                             self.plugins.plugin_load_errors
                                 .retain(|_, err| !err.starts_with("plugin_lockfile_error:"));
                             self.external_plugins = crate::plugin::external::discover();
-                            self.pending_plugin_approvals =
+                            self.pending.pending_plugin_approvals =
                                 crate::plugin::external::collect_pending_approvals(
                                     &self.external_plugins,
                                 );
@@ -8002,7 +8002,7 @@ impl OpenCADStudio {
             Message::PspaceCommand => Task::done(Message::ExitViewport),
 
             Message::History(HistoryMsg::Undo) => {
-                if self.table_cell_editor.is_some() {
+                if self.table_edit_ui.table_cell_editor.is_some() {
                     self.mtext_undo();
                     return Task::none();
                 }
@@ -8024,7 +8024,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::History(HistoryMsg::Redo) => {
-                if self.table_cell_editor.is_some() {
+                if self.table_edit_ui.table_cell_editor.is_some() {
                     self.mtext_redo();
                     return Task::none();
                 }
@@ -8064,8 +8064,8 @@ impl OpenCADStudio {
 
             // ── Unsaved-changes dialog ────────────────────────────────────
             Message::UnsavedDialog(UnsavedDialogMsg::Cancel) => {
-                self.pending_close = None;
-                self.pending_tab_closes.clear();
+                self.pending.pending_close = None;
+                self.pending.pending_tab_closes.clear();
                 self.close_unsaved_dialog_window()
             }
 
@@ -8181,7 +8181,7 @@ impl OpenCADStudio {
             Message::SaveWarning(SaveWarningMsg::IfccadAlphaProceed) => self.on_ifccad_alpha_proceed(),
             Message::SaveWarning(SaveWarningMsg::ConversionLossBack) => {
                 self.active_modal = None;
-                self.pending_conversion_save = None;
+                self.pending.pending_conversion_save = None;
                 self.conversion_losses.clear();
                 Task::none()
             }
@@ -8331,7 +8331,7 @@ impl OpenCADStudio {
                 };
                 self.update_notice_version = Some(info.version);
                 self.update_notice_body = Some(info.body);
-                self.pending_startup_modals
+                self.pending.pending_startup_modals
                     .push_back(super::super::ModalKind::UpdateNotice);
                 Task::none()
             }
@@ -8428,11 +8428,11 @@ impl OpenCADStudio {
                 // SVG choice proposes `stem.svg` up front; EXPORTDWF
                 // proposes `stem.dwf`.
                 #[cfg(not(target_arch = "wasm32"))]
-                let svg = if self.plot_dialog.file_image && !dwf {
+                let svg = if self.plot_ui.plot_dialog.file_image && !dwf {
                     crate::output::pdf_export::PlotFileKind::Image
-                } else if dwf || self.plot_dialog.file_dwf {
+                } else if dwf || self.plot_ui.plot_dialog.file_dwf {
                     crate::output::pdf_export::PlotFileKind::Dwf
-                } else if self.plot_dialog.file_svg {
+                } else if self.plot_ui.plot_dialog.file_svg {
                     crate::output::pdf_export::PlotFileKind::Svg
                 } else {
                     crate::output::pdf_export::PlotFileKind::Pdf
@@ -8471,11 +8471,11 @@ impl OpenCADStudio {
                     return Task::done(Message::Plot(PlotMsg::WindowExportPath(Some(path))));
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                let svg = if self.plot_dialog.file_image {
+                let svg = if self.plot_ui.plot_dialog.file_image {
                     crate::output::pdf_export::PlotFileKind::Image
-                } else if self.plot_dialog.file_dwf {
+                } else if self.plot_ui.plot_dialog.file_dwf {
                     crate::output::pdf_export::PlotFileKind::Dwf
-                } else if self.plot_dialog.file_svg {
+                } else if self.plot_ui.plot_dialog.file_svg {
                     crate::output::pdf_export::PlotFileKind::Svg
                 } else {
                     crate::output::pdf_export::PlotFileKind::Pdf
@@ -8607,10 +8607,10 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 let table = picked.table;
-                self.plot_dialog.style_name = table.name.clone();
-                self.plot_dialog.apply_plot_styles = true;
-                self.plot_dialog.style_missing = false;
-                self.plot_dialog.style_error = None;
+                self.plot_ui.plot_dialog.style_name = table.name.clone();
+                self.plot_ui.plot_dialog.apply_plot_styles = true;
+                self.plot_ui.plot_dialog.style_missing = false;
+                self.plot_ui.plot_dialog.style_error = None;
                 self.report_plot_style_warnings(&table);
                 self.command_line.push_output(
                     crate::tf!(
@@ -8628,7 +8628,7 @@ impl OpenCADStudio {
                 if self.dialog_open(super::super::ModalKind::Plotstyle) {
                     self.plotstyle_panel_baseline = Some(self.active_plot_style.clone());
                 }
-                self.plot_dialog.plot_styles = crate::io::plot_style::available_table_names();
+                self.plot_ui.plot_dialog.plot_styles = crate::io::plot_style::available_table_names();
                 Task::none()
             }
             Message::Plot(PlotMsg::StyleLoaded(_, _, Ok(None))) => Task::none(),
@@ -8638,14 +8638,14 @@ impl OpenCADStudio {
                 self.command_line.push_error(&error);
                 let tab = &self.tabs[self.active_tab];
                 if tab.id == id && tab.scene.session.current_layout == layout {
-                    self.plot_dialog.style_error = Some(error);
+                    self.plot_ui.plot_dialog.style_error = Some(error);
                 }
                 Task::none()
             }
             Message::Plot(PlotMsg::StyleClear) => {
                 self.active_plot_style = None;
-                self.plot_dialog.style_name.clear();
-                self.plot_dialog.style_missing = false;
+                self.plot_ui.plot_dialog.style_name.clear();
+                self.plot_ui.plot_dialog.style_missing = false;
                 self.commit_plotstyle_panel_baseline();
                 self.command_line
                     .push_output(crate::t!("Plot style table cleared.").as_ref());
@@ -8656,7 +8656,7 @@ impl OpenCADStudio {
             Message::Plot(PlotMsg::StylePanelOpen) => {
                 // The Plot dialog's selected table is authoritative. Make sure
                 // the editor opens that table rather than a stale active table.
-                let selected_style = self.plot_dialog.style_name.clone();
+                let selected_style = self.plot_ui.plot_dialog.style_name.clone();
 
                 if selected_style.is_empty() {
                     self.active_plot_style = None;
@@ -8676,13 +8676,13 @@ impl OpenCADStudio {
                             Ok(table) => {
                                 self.report_plot_style_warnings(&table);
                                 self.active_plot_style = Some(table);
-                                self.plot_dialog.style_missing = false;
-                                self.plot_dialog.style_error = None;
+                                self.plot_ui.plot_dialog.style_missing = false;
+                                self.plot_ui.plot_dialog.style_error = None;
                             }
                             Err(error) => {
-                                self.plot_dialog.style_missing = true;
+                                self.plot_ui.plot_dialog.style_missing = true;
                                 self.command_line.push_error(&error);
-                                self.plot_dialog.style_error = Some(error);
+                                self.plot_ui.plot_dialog.style_error = Some(error);
                                 return Task::none();
                             }
                         }
@@ -8789,9 +8789,9 @@ impl OpenCADStudio {
 
                     match result {
                         Ok(path) => {
-                            self.plot_dialog.style_name = table_name;
-                            self.plot_dialog.style_missing = false;
-                            self.plot_dialog.plot_styles =
+                            self.plot_ui.plot_dialog.style_name = table_name;
+                            self.plot_ui.plot_dialog.style_missing = false;
+                            self.plot_ui.plot_dialog.plot_styles =
                                 crate::io::plot_style::available_table_names();
                             self.tabs[self.active_tab]
                                 .scene
@@ -8841,9 +8841,9 @@ impl OpenCADStudio {
                             if let Some(table) = self.active_plot_style.as_mut() {
                                 table.name = name.clone();
                             }
-                            self.plot_dialog.style_name = name;
-                            self.plot_dialog.style_missing = false;
-                            self.plot_dialog.plot_styles =
+                            self.plot_ui.plot_dialog.style_name = name;
+                            self.plot_ui.plot_dialog.style_missing = false;
+                            self.plot_ui.plot_dialog.plot_styles =
                                 crate::io::plot_style::available_table_names();
                             self.tabs[self.active_tab]
                                 .scene

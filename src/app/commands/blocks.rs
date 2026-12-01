@@ -927,7 +927,7 @@ impl OpenCADStudio {
             // closes it. `_BLOCKSPALETTE <tab>` opens it on a tab.
             "BLOCKPALETTE" | "BLOCKSPALETTE" => self.open_blocks_palette(None),
             "BLOCKSPALETTECLOSE" => {
-                self.show_block_palette = false;
+                self.panels_shown.show_block_palette = false;
                 self.block_palette.placing = None;
             }
             // A block picked in the ribbon gallery.
@@ -1154,13 +1154,13 @@ impl OpenCADStudio {
             // alias.) The XREF command below is untouched.
             "EXTERNALREFERENCES" => {
                 self.float_on_first_open(crate::ui::dock::PanelId::ExternalReferences);
-                self.show_external_references = true;
+                self.panels_shown.show_external_references = true;
                 // Always open expanded so the panel is immediately usable;
                 // dock it on the right if the user closed it from the layout.
                 self.dock_open_at_default(crate::ui::dock::PanelId::ExternalReferences);
                 self.refresh_xref_manager();
             }
-            "EXTERNALREFERENCESCLOSE" => self.show_external_references = false,
+            "EXTERNALREFERENCESCLOSE" => self.panels_shown.show_external_references = false,
             // ERSTATE (read only): whether the panel is open.
             cmd if cmd
                 .strip_prefix("SETVAR ")
@@ -1171,7 +1171,7 @@ impl OpenCADStudio {
             {
                 self.command_line.push_output(&format!(
                     "ERSTATE = {} (read only)",
-                    u8::from(self.show_external_references)
+                    u8::from(self.panels_shown.show_external_references)
                 ));
             }
 
@@ -2516,18 +2516,18 @@ mod tests {
     #[test]
     fn blockpalette_toggles_panel() {
         let mut app = fresh_app();
-        assert!(!app.show_block_palette);
+        assert!(!app.panels_shown.show_block_palette);
         let _ = app.run_command_line("BLOCKPALETTE");
-        assert!(app.show_block_palette);
+        assert!(app.panels_shown.show_block_palette);
         assert!(
             app.dock_ui.dock_peek == Some(crate::ui::dock::PanelId::BlockPalette),
             "palette must open expanded, not as the collapsed bar"
         );
         // BLOCKSPALETTE only opens; BLOCKSPALETTECLOSE closes.
         let _ = app.run_command_line("BLOCKSPALETTE");
-        assert!(app.show_block_palette);
+        assert!(app.panels_shown.show_block_palette);
         let _ = app.run_command_line("BLOCKSPALETTECLOSE");
-        assert!(!app.show_block_palette);
+        assert!(!app.panels_shown.show_block_palette);
     }
 
     #[test]
@@ -2547,7 +2547,7 @@ mod tests {
             )
             .unwrap();
         let _ = app.run_command_line("BLOCKPALETTE");
-        assert!(app.show_block_palette);
+        assert!(app.panels_shown.show_block_palette);
         assert_eq!(app.block_palette.cached_names, vec!["Widget"]);
         assert_eq!(app.block_palette.blocks.len(), 1);
     }
@@ -2556,7 +2556,7 @@ mod tests {
     fn blockpalette_refresh_if_stale() {
         let mut app = fresh_app();
         app.automation_op(r#"{"op":"new"}"#);
-        app.show_block_palette = true;
+        app.panels_shown.show_block_palette = true;
         app.refresh_block_palette();
         assert!(app.block_palette.blocks.is_empty());
         let i = app.active_tab;
@@ -2710,7 +2710,7 @@ mod tests {
                 vec![document::EntityType::Line(line)],
             );
         }
-        app.show_block_palette = true;
+        app.panels_shown.show_block_palette = true;
         app.block_palette.view = ViewMode::Large;
         let built = |app: &crate::app::OpenCADStudio| {
             app.block_palette
@@ -2780,7 +2780,7 @@ mod tests {
         };
         // Opening the gallery (with the palette hidden) works out its first
         // rows only.
-        assert!(!app.show_block_palette);
+        assert!(!app.panels_shown.show_block_palette);
         let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleRibbonDropdown(gallery.clone())));
         let first = built(&app);
         assert!(first.contains(&"B000".to_string()));
@@ -2882,12 +2882,12 @@ mod tests {
         let list = run_capture(&mut app, "XREF ?");
         assert!(list.contains("PLAN"), "CLI lists it, got: {list:?}");
         let _ = run_capture(&mut app, "EXTERNALREFERENCES");
-        assert!(app.show_external_references);
+        assert!(app.panels_shown.show_external_references);
         assert!(
-            app.xref_manager.entries.iter().any(|e| e.name == "PLAN"),
+            app.xref_ui.xref_manager.entries.iter().any(|e| e.name == "PLAN"),
             "panel table must list what XREF lists"
         );
-        assert!(app.xref_manager.display_rows().len() >= 2);
+        assert!(app.xref_ui.xref_manager.display_rows().len() >= 2);
     }
 
     #[test]
@@ -3430,7 +3430,7 @@ mod tests {
                 glam::DVec3::ZERO,
             )
             .unwrap();
-        app.show_block_palette = true;
+        app.panels_shown.show_block_palette = true;
         app.refresh_block_palette();
         let first_tab_id = app.tabs[i].id;
 

@@ -437,14 +437,14 @@ impl OpenCADStudio {
                         let visible = sub != "OFF";
                         let at_origin = sub == "ORIGIN";
                         // Update model-space icon flags.
-                        self.show_ucs_icon = visible;
+                        self.panels_shown.show_ucs_icon = visible;
                         self.ribbon.set_ucs_icon(visible);
                         if sub == "NOORIGIN" || sub == "ORIGIN" {
                             self.prefs.ucs_icon_at_origin = at_origin;
                         }
                         self.tabs[i]
                             .scene
-                            .session.set_active_vport_ucs_icon(self.show_ucs_icon, self.prefs.ucs_icon_at_origin);
+                            .session.set_active_vport_ucs_icon(self.panels_shown.show_ucs_icon, self.prefs.ucs_icon_at_origin);
                         let mut count = 0usize;
                         for entity in self.tabs[i].scene.session.document.entities_mut() {
                             if let document::EntityType::Viewport(vp) = entity {
@@ -465,8 +465,8 @@ impl OpenCADStudio {
                         // Bare UCSICON toggles visibility; the ribbon button
                         // sends TOGGLE instead of opening the prompt.
                         self.push_undo_snapshot(i, "UCSICON");
-                        let visible = !self.show_ucs_icon;
-                        self.show_ucs_icon = visible;
+                        let visible = !self.panels_shown.show_ucs_icon;
+                        self.panels_shown.show_ucs_icon = visible;
                         self.ribbon.set_ucs_icon(visible);
                         self.tabs[i]
                             .scene
@@ -1266,7 +1266,7 @@ impl OpenCADStudio {
             "EXPORT" => {
                 // An image device left in the Plot dialog is not an export
                 // format: EXPORT offers PDF, SVG and DWF (#3901).
-                self.plot_dialog.file_image = false;
+                self.plot_ui.plot_dialog.file_image = false;
                 return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // PNGOUT / JPGOUT / BMPOUT / TIFOUT — the selected objects as an
@@ -1448,9 +1448,9 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
             "EXPORTPDF" => {
-                self.plot_dialog.file_svg = false;
-                self.plot_dialog.file_dwf = false;
-                self.plot_dialog.file_image = false;
+                self.plot_ui.plot_dialog.file_svg = false;
+                self.plot_ui.plot_dialog.file_dwf = false;
+                self.plot_ui.plot_dialog.file_image = false;
                 return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // EXPORTDWF <file.dwf> [ALL] — the direct form of EXPORTPDF,
@@ -1487,16 +1487,16 @@ impl OpenCADStudio {
             // EXPORTDWF — the same direct export, with the save dialog
             // proposing `stem.dwf`.
             "EXPORTDWF" => {
-                self.plot_dialog.to_file = true;
+                self.plot_ui.plot_dialog.to_file = true;
                 return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
             }
             // EXPORTSVG — the same direct export, but the save dialog
             // proposes the SVG device's defaults (`stem.svg`).
             "EXPORTSVG" => {
-                self.plot_dialog.to_file = true;
-                self.plot_dialog.file_svg = true;
-                self.plot_dialog.file_dwf = false;
-                self.plot_dialog.file_image = false;
+                self.plot_ui.plot_dialog.to_file = true;
+                self.plot_ui.plot_dialog.file_svg = true;
+                self.plot_ui.plot_dialog.file_dwf = false;
+                self.plot_ui.plot_dialog.file_image = false;
                 return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // PLOTSTYLE — load or clear CTB/STB plot style table
@@ -3437,10 +3437,10 @@ mod tests {
                     v.ucsicon_origin = origin;
                 }
             }
-            app.show_ucs_icon = !on;
+            app.panels_shown.show_ucs_icon = !on;
             app.prefs.ucs_icon_at_origin = !origin;
             app.adopt_view_display(i);
-            assert_eq!(app.show_ucs_icon, on);
+            assert_eq!(app.panels_shown.show_ucs_icon, on);
             assert_eq!(app.prefs.ucs_icon_at_origin, origin);
             assert_eq!(app.ribbon.show_ucs_icon, on);
         }
@@ -3482,13 +3482,13 @@ mod tests {
         let ModuleEvent::Command(cmd) = event else {
             panic!("the UCSICON button runs a command");
         };
-        let before = app.show_ucs_icon;
+        let before = app.panels_shown.show_ucs_icon;
         let _ = app.dispatch_ribbon_command(&cmd);
-        assert_eq!(app.show_ucs_icon, !before);
+        assert_eq!(app.panels_shown.show_ucs_icon, !before);
         assert_eq!(app.ribbon.show_ucs_icon, !before);
         assert!(app.tabs[i].active_cmd.is_none(), "no prompt is left open");
         let _ = app.dispatch_ribbon_command(&cmd);
-        assert_eq!(app.show_ucs_icon, before);
+        assert_eq!(app.panels_shown.show_ucs_icon, before);
         assert_eq!(app.ribbon.show_ucs_icon, before);
     }
 

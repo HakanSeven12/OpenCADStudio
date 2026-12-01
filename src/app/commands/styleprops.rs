@@ -46,7 +46,7 @@ impl OpenCADStudio {
         let ask = |app: &mut Self| {
             app.command_line
                 .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         };
         let Some(text) = value else {
             return ask(self);
@@ -819,7 +819,7 @@ impl OpenCADStudio {
             // SETVAR still set it through the variable arm below.
             "SNAPANG" => {
                 use crate::modules::view::snapang_cmd::SnapAngCommand;
-                let c = SnapAngCommand::new(self.snap_angle_deg);
+                let c = SnapAngCommand::new(self.snap_ui.snap_angle_deg);
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
@@ -956,7 +956,7 @@ impl OpenCADStudio {
                                 self.command_line.push_output(
                                     crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
                                 );
-                                self.pending_setvar = Some(name.clone());
+                                self.pending.pending_setvar = Some(name.clone());
                             }
                         }
                         Err(e) => {
@@ -967,7 +967,7 @@ impl OpenCADStudio {
                                 self.command_line.push_output(
                                     crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
                                 );
-                                self.pending_setvar = Some(name.clone());
+                                self.pending.pending_setvar = Some(name.clone());
                             }
                         }
                     }
@@ -1675,7 +1675,7 @@ impl OpenCADStudio {
                             self.command_line.push_output(
                                 &crate::ui::command_line::value_prompt_bare("CANNOSCALE"),
                             );
-                            self.pending_setvar = Some("CANNOSCALE".into());
+                            self.pending.pending_setvar = Some("CANNOSCALE".into());
                         }
                     }
                 }
@@ -1708,7 +1708,7 @@ impl OpenCADStudio {
                                 self.command_line.push_output(
                                     &crate::ui::command_line::value_prompt("ANNOALLVISIBLE", &"0"),
                                 );
-                                self.pending_setvar = Some("ANNOALLVISIBLE".into());
+                                self.pending.pending_setvar = Some("ANNOALLVISIBLE".into());
                             }
                         }
                     }
@@ -1747,7 +1747,7 @@ impl OpenCADStudio {
                                 "ANNOAUTOSCALE",
                                 &current,
                             ));
-                        self.pending_setvar = Some("ANNOAUTOSCALE".into());
+                        self.pending.pending_setvar = Some("ANNOAUTOSCALE".into());
                     }
                     _ => {
                         self.command_line
@@ -1789,7 +1789,7 @@ impl OpenCADStudio {
                             self.command_line.push_output(
                                 &crate::ui::command_line::value_prompt_bare("HPLAYER"),
                             );
-                            self.pending_setvar = Some("HPLAYER".into());
+                            self.pending.pending_setvar = Some("HPLAYER".into());
                         }
                     }
                 }
@@ -2065,7 +2065,7 @@ mod tests {
         typed(&mut app, "SNAPANG");
         assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "SNAPANG");
         typed(&mut app, "30");
-        assert_eq!(app.snap_angle_deg, 30.0);
+        assert_eq!(app.snap_ui.snap_angle_deg, 30.0);
         assert!(app.tabs[i].active_cmd.is_none());
 
         // Two points: the second one relative to the first.
@@ -2077,9 +2077,9 @@ mod tests {
         );
         typed(&mut app, "@10<135");
         assert!(
-            (app.snap_angle_deg - 135.0).abs() < 1e-3,
+            (app.snap_ui.snap_angle_deg - 135.0).abs() < 1e-3,
             "{}",
-            app.snap_angle_deg
+            app.snap_ui.snap_angle_deg
         );
         assert!(app.tabs[i].active_cmd.is_none());
 
@@ -2089,17 +2089,17 @@ mod tests {
         assert!(app.tabs[i].active_cmd.is_some(), "asks again");
         typed(&mut app, "");
         assert!(app.tabs[i].active_cmd.is_none());
-        assert!((app.snap_angle_deg - 135.0).abs() < 1e-3);
+        assert!((app.snap_ui.snap_angle_deg - 135.0).abs() < 1e-3);
 
         // One line, as a script or the automation feeder sends it.
         let _ = app.run_command_line("SNAPANG 0,0 0,10");
         assert!(
-            (app.snap_angle_deg - 90.0).abs() < 1e-3,
+            (app.snap_ui.snap_angle_deg - 90.0).abs() < 1e-3,
             "{}",
-            app.snap_angle_deg
+            app.snap_ui.snap_angle_deg
         );
         let _ = app.run_command_line("SNAPANG 15");
-        assert_eq!(app.snap_angle_deg, 15.0);
+        assert_eq!(app.snap_ui.snap_angle_deg, 15.0);
     }
 
     /// `SETVAR ZOOMFACTOR` is the system variable, so it keeps the range
@@ -2700,7 +2700,7 @@ impl OpenCADStudio {
         }
         self.command_line
             .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
-        self.pending_setvar = Some(name);
+        self.pending.pending_setvar = Some(name);
     }
 }
 

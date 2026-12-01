@@ -52,7 +52,7 @@ impl OpenCADStudio {
                 name,
                 &current(name).to_string(),
             ));
-            app.pending_setvar = Some(name.to_string());
+            app.pending.pending_setvar = Some(name.to_string());
         };
         if value.is_empty() {
             if verb != "SETVAR" {

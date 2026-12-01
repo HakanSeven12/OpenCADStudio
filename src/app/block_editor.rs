@@ -669,7 +669,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.visibility_popup = None;
-        self.table_popup = None;
+        self.table_edit_ui.table_popup = None;
         for &(handle, _) in &save_changes {
             self.tabs[i].scene.reseed_derived_caches(handle);
         }
@@ -917,7 +917,7 @@ impl OpenCADStudio {
             if self.block_edit_dirty(i) {
                 let references = block_reference_count(&self.tabs[i].scene, definition);
                 self.active_tab = i;
-                self.pending_block_close = Some((self.tabs[i].id, continuation, references));
+                self.pending.pending_block_close = Some((self.tabs[i].id, continuation, references));
                 self.active_modal = Some(ModalKind::BlockEditChanges);
                 return Task::none();
             }
@@ -952,7 +952,7 @@ impl OpenCADStudio {
                 .position(|tab| tab.id == id)
                 .map(|index| {
                     let close = self.on_tab_close(index);
-                    if self.pending_close.is_none() && self.pending_block_close.is_none() {
+                    if self.pending.pending_close.is_none() && self.pending.pending_block_close.is_none() {
                         Task::batch([close, self.continue_tab_close_queue()])
                     } else {
                         close
@@ -964,7 +964,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn resolve_block_edit_close(&mut self, save: bool) -> Task<Message> {
-        let Some((id, continuation, _references)) = self.pending_block_close.clone() else {
+        let Some((id, continuation, _references)) = self.pending.pending_block_close.clone() else {
             return Task::none();
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == id) else {
@@ -974,7 +974,7 @@ impl OpenCADStudio {
         if save && !self.save_block_edit(i) {
             return Task::none();
         }
-        self.pending_block_close = None;
+        self.pending.pending_block_close = None;
         self.active_modal = None;
         self.close_block_edit(i, !save);
         let i = self.tabs.iter().position(|tab| tab.id == id).unwrap();
@@ -982,8 +982,8 @@ impl OpenCADStudio {
     }
 
     pub(super) fn cancel_block_edit_close(&mut self) {
-        self.pending_block_close = None;
-        self.pending_tab_closes.clear();
+        self.pending.pending_block_close = None;
+        self.pending.pending_tab_closes.clear();
         if self.focus_dialog(ModalKind::BlockEditChanges) {
             self.active_modal = None;
         }
@@ -1002,7 +1002,7 @@ impl OpenCADStudio {
             .iter()
             .any(|tab| tab.dirty && tab.block_test.is_none())
         {
-            self.pending_close = Some(super::PendingClose::Quit);
+            self.pending.pending_close = Some(super::PendingClose::Quit);
             self.open_unsaved_dialog_window()
         } else {
             self.exit_app()

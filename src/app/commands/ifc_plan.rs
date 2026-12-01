@@ -34,7 +34,7 @@ impl OpenCADStudio {
 
         #[cfg(target_os = "windows")]
         if let Some(owner) = self
-            .tool_windows
+            .tool_ui.tool_windows
             .iter()
             .find(|tool| tool.kind == IfcPlan)
             .and_then(|tool| tool.window)

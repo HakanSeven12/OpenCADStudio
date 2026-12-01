@@ -1735,7 +1735,7 @@ fn visibility_ribbon_mode_and_make_visible_cancel_do_not_change_saved_flags() {
     let _ = app.run_command_line("BVMODE 0");
     assert!(!app.block_visibility_mode);
     assert!(
-        app.pending_setvar.is_none(),
+        app.pending.pending_setvar.is_none(),
         "inline variable must close its probe prompt"
     );
     let _ = app.run_command_line("BVSHOW");

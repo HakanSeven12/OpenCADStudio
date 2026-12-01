@@ -63,7 +63,7 @@ impl OpenCADStudio {
             .objects
             .values()
             .find_map(|object| match object {
-                ObjectType::TableStyle(style) if style.name == self.tablestyle_selected => {
+                ObjectType::TableStyle(style) if style.name == self.table_style_manager.tablestyle_selected => {
                     Some(style)
                 }
                 _ => None,
@@ -509,7 +509,7 @@ impl OpenCADStudio {
             &self.tabs[self.active_tab].scene.session.document,
             &state,
         );
-        self.table_cell_format = Some(state);
+        self.table_edit_ui.table_cell_format = Some(state);
         self.table_style_dialog.ts_format_return = true;
         self.active_modal = Some(ModalKind::TableCellFormat);
         self.reset_modal_geometry();
@@ -524,7 +524,7 @@ impl OpenCADStudio {
     ) {
         use crate::ui::window::table_cell_dialog::FORMAT_KINDS;
         self.table_style_dialog.ts_format_return = false;
-        self.table_cell_format = None;
+        self.table_edit_ui.table_cell_format = None;
         if let Some(state) = state {
             let picture = state.picture();
             let category = FORMAT_KINDS[state.kind.min(8)];

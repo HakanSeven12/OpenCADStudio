@@ -87,7 +87,7 @@ fn discarding_a_dirty_tab_drops_the_place_it_remembered() {
 
     let _ = app.update(Message::Tab(TabMsg::Close(closed_id)));
     assert!(
-        app.pending_close.is_some(),
+        app.pending.pending_close.is_some(),
         "closing a dirty drawing opens the unsaved prompt"
     );
     let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Discard));
@@ -159,7 +159,7 @@ fn discarding_a_dirty_tab_drops_the_line_it_remembered() {
 
     let _ = app.update(Message::Tab(TabMsg::Close(closed_id)));
     assert!(
-        app.pending_close.is_some(),
+        app.pending.pending_close.is_some(),
         "closing a dirty drawing opens the unsaved prompt"
     );
     let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Discard));
@@ -222,7 +222,7 @@ fn unsaved_dialog_discard_closes_the_tab_it_was_opened_for() {
     // Close dirty B: opens the dialog and stashes the pending target.
     let _ = app.update(Message::Tab(TabMsg::Close(b_id)));
     assert!(
-        app.pending_close.is_some(),
+        app.pending.pending_close.is_some(),
         "dirty close opens the unsaved dialog"
     );
 
@@ -242,7 +242,7 @@ fn unsaved_dialog_discard_closes_the_tab_it_was_opened_for() {
         app.tabs.iter().any(|t| t.id == c_id),
         "C must survive the stale pending index"
     );
-    assert!(app.pending_close.is_none(), "pending target consumed");
+    assert!(app.pending.pending_close.is_none(), "pending target consumed");
     assert!(app.active_tab < app.tabs.len(), "active tab stays valid");
 }
 
@@ -273,7 +273,7 @@ fn discarding_dirty_active_tab_cleans_mtext_and_resolves_pinned_get_point() {
     });
 
     let _ = app.update(Message::Tab(TabMsg::Close(active_id)));
-    assert!(app.pending_close.is_some());
+    assert!(app.pending.pending_close.is_some());
     let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Discard));
 
     assert!(app.tabs.iter().all(|t| t.id != active_id));

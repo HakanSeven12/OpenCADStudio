@@ -15,7 +15,7 @@ use crate::ui::style::anno_object_scale::AnnoObjectMsg;
         let h = app
             .commit_entity_handle(document::EntityType::Line(line))
             .expect("line commits");
-        app.anno_object_scale_target = Some(h);
+        app.anno_scale.anno_object_scale_target = Some(h);
         (app, i)
     }
 
@@ -61,7 +61,7 @@ use crate::ui::style::anno_object_scale::AnnoObjectMsg;
     fn missing_target_toggle_explains_itself() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.anno_object_scale_target = None;
+        app.anno_scale.anno_object_scale_target = None;
         let before = app.command_line.history.len();
         let _ = app.update(Message::AnnoObject(AnnoObjectMsg::ScaleToggle("1:50".to_string())));
         let new: Vec<String> = app.command_line.history[before..]

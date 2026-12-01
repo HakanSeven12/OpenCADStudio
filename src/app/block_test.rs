@@ -172,7 +172,7 @@ impl OpenCADStudio {
         tab.scene.fit_all_with_extra_points(&grip_points);
         self.discard_block_tests(source_id);
         self.visibility_popup = None;
-        self.table_popup = None;
+        self.table_edit_ui.table_popup = None;
         self.grip_edit.grip_popup = None;
         self.grip_edit.grip_hover = None;
         self.tabs.push(tab);

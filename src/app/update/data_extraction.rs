@@ -22,7 +22,7 @@ impl OpenCADStudio {
                 self.on_data_extraction_add_drawings_result(paths)
             }
             DataExtractionMsg::AddDrawingsResult(Err(error)) => {
-                self.data_extraction.error = error;
+                self.data_links.data_extraction.error = error;
                 Task::none()
             }
             DataExtractionMsg::AddFolder => self.on_data_extraction_add_folder(),
@@ -30,7 +30,7 @@ impl OpenCADStudio {
                 self.on_data_extraction_add_folder_result(path)
             }
             DataExtractionMsg::ClearSources => {
-                self.data_extraction.source_files.clear();
+                self.data_links.data_extraction.source_files.clear();
                 Task::none()
             }
             DataExtractionMsg::BrowseOutput => self.on_data_extraction_browse_output(),

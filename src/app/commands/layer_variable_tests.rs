@@ -174,9 +174,9 @@ fn a_table_from_a_data_link_in_the_table_dialog_goes_on_tablelayer() {
 
     let before = handles(&app);
     let _ = app.run_command_line("TABLE");
-    app.table_insert.source = crate::ui::window::annotation_data::TableSource::DataLink;
-    app.table_insert.link = app.table_insert.links.first().cloned();
-    assert!(app.table_insert.link.is_some(), "the dialog lists the link");
+    app.table_edit_ui.table_insert.source = crate::ui::window::annotation_data::TableSource::DataLink;
+    app.table_edit_ui.table_insert.link = app.table_edit_ui.table_insert.links.first().cloned();
+    assert!(app.table_edit_ui.table_insert.link.is_some(), "the dialog lists the link");
     let _ = app.on_table_insert_apply();
     let i = app.active_tab;
     let prompt = app.tabs[i]

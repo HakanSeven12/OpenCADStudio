@@ -40,7 +40,7 @@ impl OpenCADStudio {
                 return true;
             }
             self.command_line.push_output(&prompt);
-            self.pending_setvar = Some(name.to_string());
+            self.pending.pending_setvar = Some(name.to_string());
             return true;
         };
         let flag = |value: &str| match value.to_ascii_uppercase().as_str() {
@@ -83,7 +83,7 @@ impl OpenCADStudio {
                 if let (None, None, Some(first)) = (first_point, length, typed_point(value, None)) {
                     // A point starts a length measured between two points.
                     self.command_line.push_output(&second_prompt());
-                    self.pending_setvar =
+                    self.pending.pending_setvar =
                         Some(format!("{name}@{},{},{}", first.x, first.y, first.z));
                     return true;
                 }
@@ -107,12 +107,12 @@ impl OpenCADStudio {
                 match first_point {
                     Some(first) => {
                         self.command_line.push_output(&second_prompt());
-                        self.pending_setvar =
+                        self.pending.pending_setvar =
                             Some(format!("{name}@{},{},{}", first.x, first.y, first.z));
                     }
                     None => {
                         self.command_line.push_output(&prompt);
-                        self.pending_setvar = Some(name.to_string());
+                        self.pending.pending_setvar = Some(name.to_string());
                     }
                 }
             }

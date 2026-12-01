@@ -161,7 +161,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             CommandLineMsg::DynTabNext => {
-                if self.table_cell_editor.is_some() {
+                if self.table_edit_ui.table_cell_editor.is_some() {
                     return self.table_editor_step(0, 1, true);
                 }
                 if let Some(task) = self.table_cell_tab(true) {
@@ -188,7 +188,7 @@ impl OpenCADStudio {
                 Task::batch([moved, self.focus_cmd_input()])
             }
             CommandLineMsg::DynTabPrev => {
-                if self.table_cell_editor.is_some() {
+                if self.table_edit_ui.table_cell_editor.is_some() {
                     return self.table_editor_step(0, -1, true);
                 }
                 if let Some(task) = self.table_cell_tab(false) {

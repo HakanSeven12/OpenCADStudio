@@ -39,8 +39,8 @@ impl OpenCADStudio {
                 enabled,
                 self.block_editor_preferences.constraint_colors.clone(),
             );
-            if self.pending_setvar.as_deref() == Some("BCONSTATUSMODE") {
-                self.pending_setvar = None;
+            if self.pending.pending_setvar.as_deref() == Some("BCONSTATUSMODE") {
+                self.pending.pending_setvar = None;
             }
             self.command_line
                 .push_output(&format!("BCONSTATUSMODE = {}", u8::from(enabled)));
@@ -51,7 +51,7 @@ impl OpenCADStudio {
                     "BCONSTATUSMODE",
                     &value,
                 ));
-            self.pending_setvar = Some("BCONSTATUSMODE".into());
+            self.pending.pending_setvar = Some("BCONSTATUSMODE".into());
         }
         Task::none()
     }

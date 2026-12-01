@@ -78,7 +78,7 @@ impl<'a> HostSession<'a> {
             "CLAYER" => Some(HostSettingValue::Text(
                 self.document().header.current_layer_name.clone(),
             )),
-            "SNAPANG" => Some(HostSettingValue::Number(self.app.snap_angle_deg as f64)),
+            "SNAPANG" => Some(HostSettingValue::Number(self.app.snap_ui.snap_angle_deg as f64)),
             "CTAB" => Some(HostSettingValue::Text(
                 self.app.tabs[self.tab].scene.session.current_layout.clone(),
             )),
@@ -142,8 +142,8 @@ impl<'a> HostSession<'a> {
                 Ok(HostSettingValue::Text(layer))
             }
             ("SNAPANG", HostSettingValue::Number(angle)) if (angle as f32).is_finite() => {
-                self.app.snap_angle_deg = (angle as f32).rem_euclid(360.0);
-                Ok(HostSettingValue::Number(self.app.snap_angle_deg as f64))
+                self.app.snap_ui.snap_angle_deg = (angle as f32).rem_euclid(360.0);
+                Ok(HostSettingValue::Number(self.app.snap_ui.snap_angle_deg as f64))
             }
             ("SNAPANG", HostSettingValue::Number(_)) => {
                 Err("SNAPANG: finite number required".to_owned())

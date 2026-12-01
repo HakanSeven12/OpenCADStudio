@@ -745,14 +745,14 @@ fn setvar_hpgaptol(
         let max = crate::modules::draw::draw::hatch::MAX_GAP_TOLERANCE;
         match value.as_deref().map(|v| v.replace(',', ".").parse::<f64>()) {
             Some(Ok(v)) if (0.0..=max).contains(&v) => {
-                app.hatch_gap_tolerance = v;
+                app.hatch_ui.hatch_gap_tolerance = v;
                 Ok((format!("HPGAPTOL = {v}"), true))
             }
             Some(_) => {
                 Err(format!("SETVAR: value must be between 0 and {max}."))
             }
             None => Ok((
-                format!("HPGAPTOL = {}", app.hatch_gap_tolerance),
+                format!("HPGAPTOL = {}", app.hatch_ui.hatch_gap_tolerance),
                 false,
             )),
         }
@@ -1405,12 +1405,12 @@ fn setvar_snapang(
     match &value {
         Some(v) => match v.parse::<f32>() {
             Ok(angle) if angle.is_finite() => {
-                app.snap_angle_deg = angle.rem_euclid(360.0);
-                Ok((format!("SNAPANG = {}", app.snap_angle_deg), true))
+                app.snap_ui.snap_angle_deg = angle.rem_euclid(360.0);
+                Ok((format!("SNAPANG = {}", app.snap_ui.snap_angle_deg), true))
             }
             _ => Err("SETVAR: finite numeric value required.".into()),
         },
-        None => Ok((format!("SNAPANG = {}", app.snap_angle_deg), false)),
+        None => Ok((format!("SNAPANG = {}", app.snap_ui.snap_angle_deg), false)),
     }
 }
 
@@ -1907,14 +1907,14 @@ fn setvar_xdwgfadectl(
                 app.command_line.push_output(
                     &crate::ui::command_line::value_prompt(&name, &current),
                 );
-                app.pending_setvar = Some(name.clone());
+                app.pending.pending_setvar = Some(name.clone());
             }
         }
     } else {
         app.command_line.push_output(
             &crate::ui::command_line::value_prompt(&name, &current),
         );
-        app.pending_setvar = Some(name.clone());
+        app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))
 }
@@ -1953,7 +1953,7 @@ fn setvar_cetransparency(
                     current,
                 ),
             ));
-        app.pending_setvar = Some(name.clone());
+        app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))
 }
@@ -2002,7 +2002,7 @@ fn setvar_pdfimportmode(
             .push_output(&crate::ui::command_line::value_prompt(
                 &name, &current,
             ));
-        app.pending_setvar = Some(name.clone());
+        app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))
 }
@@ -2032,7 +2032,7 @@ fn setvar_pdfimportimagepath(
                     &image_path(),
                 ),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2092,13 +2092,13 @@ fn setvar_pdfshxlayer(
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2138,13 +2138,13 @@ fn setvar_ucsortho(
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2184,7 +2184,7 @@ fn setvar_dgnimportmode(
                     &current,
                 ),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
@@ -2193,7 +2193,7 @@ fn setvar_dgnimportmode(
                     &current,
                 ),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2228,7 +2228,7 @@ fn setvar_surfaceassociativity(
                     &current,
                 ),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
@@ -2237,7 +2237,7 @@ fn setvar_surfaceassociativity(
                     &current,
                 ),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2294,7 +2294,7 @@ fn setvar_fielddisplay(
                     &current,
                 ),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
@@ -2303,7 +2303,7 @@ fn setvar_fielddisplay(
                     &current,
                 ),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2335,11 +2335,11 @@ fn setvar_trimextendmode(
             app.command_line
                 .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2367,11 +2367,11 @@ fn setvar_ucsdetect(
             app.command_line
                 .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2404,11 +2404,11 @@ fn setvar_selectsimilarmode(
                 "Requires an integer between {min} and {max}."
             ));
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2440,11 +2440,11 @@ fn setvar_osnapz(
                 "Requires an integer between {min} and {max}."
             ));
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2458,7 +2458,7 @@ fn setvar_selectioncycling(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = app.selection_cycling;
+    let current = app.selection_ui.selection_cycling;
     let prompt =
         crate::ui::command_line::value_prompt("SELECTIONCYCLING", &current);
     match value
@@ -2466,7 +2466,7 @@ fn setvar_selectioncycling(
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (-2..=2).contains(v)))
     {
         Some(Some(mode)) => {
-            if app.selection_cycling != mode {
+            if app.selection_ui.selection_cycling != mode {
                 app.set_selection_cycling(mode);
                 app.persist_settings_if_changed();
             }
@@ -2477,11 +2477,11 @@ fn setvar_selectioncycling(
                 "Requires an integer between {min} and {max}."
             ));
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2509,11 +2509,11 @@ fn setvar_vpcontrol(
             app.command_line
                 .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2538,11 +2538,11 @@ fn setvar_sdi(
             app.command_line
                 .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2573,13 +2573,13 @@ fn setvar_filedia(
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt("FILEDIA", &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt("FILEDIA", &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -2627,7 +2627,7 @@ fn setvar_pdfosnap(
             .push_output(&crate::ui::command_line::value_prompt(
                 &name, &current,
             ));
-        app.pending_setvar = Some(name.clone());
+        app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))
 }
@@ -2685,7 +2685,7 @@ fn setvar_showhist(
         app.command_line.push_output(&crate::tf!(
             "Enter new value for {name} <{current}>:"
         ));
-        app.pending_setvar = Some(name.clone());
+        app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))
 }
@@ -2715,7 +2715,7 @@ fn setvar_dimcontinuemode(
         app.command_line.push_output(
             crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
         );
-        app.pending_setvar = Some(name.clone());
+        app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))
 }
@@ -2794,7 +2794,7 @@ fn setvar_constraintsolvemode(
         app.command_line.push_output(
             crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
         );
-        app.pending_setvar = Some(name.clone());
+        app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))
 }
@@ -2849,7 +2849,7 @@ fn setvar_donutid(
         app.command_line.push_output(
             crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
         );
-        app.pending_setvar = Some(name.clone());
+        app.pending.pending_setvar = Some(name.clone());
     }
     Some(app.finish_dispatch(cmd))
 }
@@ -3419,14 +3419,14 @@ fn setvar_frame(
                         crate::tf!("Enter new value for {name} <{current}>:")
                             .as_ref(),
                     );
-                    app.pending_setvar = Some(name.clone());
+                    app.pending.pending_setvar = Some(name.clone());
                 }
             },
             None => {
                 app.command_line.push_output(
                     crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
                 );
-                app.pending_setvar = Some(name.clone());
+                app.pending.pending_setvar = Some(name.clone());
             }
         }
         return Some(app.finish_dispatch(cmd));
@@ -3516,14 +3516,14 @@ fn setvar_point_cloud(
                 app.command_line.push_output(
                     &crate::ui::command_line::value_prompt(&name, &current),
                 );
-                app.pending_setvar = Some(name.clone());
+                app.pending.pending_setvar = Some(name.clone());
             }
         }
         None => {
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -3547,7 +3547,7 @@ fn setvar_layout_switches(
     let is_on = if pick_locked {
         app.pick_locked
     } else {
-        app.layout_create_viewport
+        app.layout_ui.layout_create_viewport
     };
     let current = if is_on { "ON" } else { "OFF" };
     let parsed = value.as_deref().map(|v| {
@@ -3594,13 +3594,13 @@ fn setvar_layout_switches(
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -3651,13 +3651,13 @@ fn setvar_txt2mtxt(
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(
                 &crate::ui::command_line::value_prompt(&name, &current),
             );
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -3697,11 +3697,11 @@ fn setvar_pellipse(
             app.command_line
                 .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
         None => {
             app.command_line.push_output(&prompt);
-            app.pending_setvar = Some(name.clone());
+            app.pending.pending_setvar = Some(name.clone());
         }
     }
     Some(app.finish_dispatch(cmd))
@@ -3795,7 +3795,7 @@ fn setvar_view_grid(
                 == crate::scene::Projection::Perspective;
             (persp as i32).to_string()
         }
-        "GRIDMODE" => (app.show_grid as i32).to_string(),
+        "GRIDMODE" => (app.panels_shown.show_grid as i32).to_string(),
         "QPMODE" => (app.prefs.quick_properties as i32).to_string(),
         "QPLOCATION" => (app.prefs.quick_properties_float as i32).to_string(),
         _ => format!(
@@ -3811,7 +3811,7 @@ fn setvar_view_grid(
     let Some(value) = value else {
         app.command_line
             .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
-        app.pending_setvar = Some(name);
+        app.pending.pending_setvar = Some(name);
         return Some(Task::none());
     };
     match (name.as_str(), value) {
@@ -3819,7 +3819,7 @@ fn setvar_view_grid(
             return Some(Task::done(Message::SetProjection(value == "0")));
         }
         ("GRIDMODE", "0" | "1") => {
-            if (value == "1") != app.show_grid {
+            if (value == "1") != app.panels_shown.show_grid {
                 return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGrid)));
             }
         }

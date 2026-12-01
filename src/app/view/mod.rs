@@ -1099,7 +1099,7 @@ impl OpenCADStudio {
             let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
             tab.scene.active_model_tile_bounds(vw, vh).width
         };
-        let viewcube_visible = self.show_viewcube
+        let viewcube_visible = self.panels_shown.show_viewcube
             && !thumbnail_capture_clean
             && !tab.is_start
             // The bar sits `VP_INSET` in from the viewport's left edge.
@@ -1113,7 +1113,7 @@ impl OpenCADStudio {
         // viewport draws the layout's own geometry (white sheet + entities +
         // borders) and the floating content viewports blit on top.
         mark("viewport_3d");
-        let viewport_3d: Element<'_, Message> = if self.layout_settling && !tab.is_start {
+        let viewport_3d: Element<'_, Message> = if self.layout_ui.layout_settling && !tab.is_start {
             // Omit the shader and drafting overlays for the notice frame.
             let bg = crosshair_background(tab, is_paper);
             let lum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2];
@@ -1227,7 +1227,7 @@ impl OpenCADStudio {
         // it owns the divider resize. Only built for the Model layout.
         mark("model_input");
         let model_input_layer: Option<Element<'_, Message>> =
-            if is_paper || tab.is_start || self.layout_settling {
+            if is_paper || tab.is_start || self.layout_ui.layout_settling {
                 None
             } else {
                 let scene = &tab.scene;
@@ -1245,7 +1245,7 @@ impl OpenCADStudio {
             };
 
         mark("grid");
-        let grid_overlay = if self.layout_settling || tab.is_start {
+        let grid_overlay = if self.layout_ui.layout_settling || tab.is_start {
             Space::new().into()
         } else {
             let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
@@ -1257,7 +1257,7 @@ impl OpenCADStudio {
                     uz,
                     self.prefs.isometric_drafting,
                     self.prefs.iso_plane,
-                    self.snap_angle_deg,
+                    self.snap_ui.snap_angle_deg,
                 );
                 (o, (ux.as_vec3(), uy.as_vec3(), uz.as_vec3()))
             };
@@ -1293,7 +1293,7 @@ impl OpenCADStudio {
                             axes.2.as_dvec3(),
                             self.prefs.isometric_drafting,
                             self.prefs.iso_plane,
-                            self.snap_angle_deg,
+                            self.snap_ui.snap_angle_deg,
                         );
                         axes = (ux.as_vec3(), uy.as_vec3(), uz.as_vec3());
                     }
@@ -1359,7 +1359,7 @@ bg={bg_ms:.1}ms n={view_count}"
         };
 
         mark("selection_overlay");
-        let selection_overlay = if self.layout_settling || tab.is_start {
+        let selection_overlay = if self.layout_ui.layout_settling || tab.is_start {
             Space::new().into()
         } else {
             // Hold a single `Ref<'_, SelectionState>` for the whole overlay
@@ -1715,7 +1715,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // DIRECTIONS only, so the full view_proj's huge UTM translation would
             // cancel catastrophically in f32 and make the tripod jitter.
             let ucs_icons: Vec<crate::ui::overlay::UcsIconParams> =
-                if !self.show_ucs_icon
+                if !self.panels_shown.show_ucs_icon
                     || tab.active_block_edit_session().is_some()
                     || implausible_vp_size((vw, vh), self.win_size)
                 {
@@ -2333,7 +2333,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     color: self.crosshair_color,
                     isometric: self.prefs.isometric_drafting,
                     iso_plane: self.prefs.iso_plane,
-                    snap_angle_deg: self.snap_angle_deg,
+                    snap_angle_deg: self.snap_ui.snap_angle_deg,
                     pick_pending: self.pending_pick_label().is_some(),
                     matchprop_source_pick: tab
                         .active_cmd
@@ -2356,7 +2356,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         .active_cmd
                         .as_ref()
                         .is_some_and(|c| matches!(c.name(), "XLINE" | "RAY")),
-                    snap_color: self.snap_marker_color,
+                    snap_color: self.snap_ui.snap_marker_color,
                     snap_size: self.model_space.snap_marker_size as f32,
                     magnet: self.prefs.autosnap_magnet,
                 },
@@ -2703,7 +2703,7 @@ bg={bg_ms:.1}ms n={view_count}"
         };
 
         mark("viewport_stack");
-        let mut viewport_stack = if tab.is_start || self.layout_settling {
+        let mut viewport_stack = if tab.is_start || self.layout_ui.layout_settling {
             // Start tab: only the welcome widget over a flat background.
             // Skip every drawing-only overlay (selection markers, snap info,
             // mouse-area capturing draw clicks, viewcube, nav toolbar, …).
@@ -2764,7 +2764,7 @@ bg={bg_ms:.1}ms n={view_count}"
             .height(Fill)
         };
 
-        if !thumbnail_capture_clean && !self.layout_settling {
+        if !thumbnail_capture_clean && !self.layout_ui.layout_settling {
             if let Some(pivot) = self.spacemouse_pivot_overlay() {
                 viewport_stack = viewport_stack.push(pivot);
             }
@@ -2789,7 +2789,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 let style_name = named_visual_style(&tab.scene, tab.render_mode);
                 let bar = viewport_controls(
                     tab.render_mode,
-                    self.show_grid,
+                    self.panels_shown.show_grid,
                     self.snapper.grid_snap(),
                     true,
                     tab.scene.view_state.model_tiles.borrow().len(),
@@ -2893,7 +2893,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     // can't hold it; the ViewCube reads that width to decide overlap.
                     let bar = viewport_controls(
                         vp_mode,
-                        self.show_grid,
+                        self.panels_shown.show_grid,
                         self.snapper.grid_snap(),
                         false,
                         0,
@@ -3005,7 +3005,7 @@ bg={bg_ms:.1}ms n={view_count}"
 
             // HATCH's settings float at the drawing's top left (HPDLGMODE,
             // or seTtings).
-            if self.model_space.hatch_dialog_mode != 0 || self.hatch_panel_shown {
+            if self.model_space.hatch_dialog_mode != 0 || self.hatch_ui.hatch_panel_shown {
                 if let Some(settings) = tab
                     .active_cmd
                     .as_ref()
@@ -3021,7 +3021,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     layers.sort_by_key(|name| name.to_lowercase());
                     viewport_stack = viewport_stack.push(position_canvas_overlay(
                         iced::Point::new(12.0, 40.0),
-                        crate::ui::window::hatch_panel::view(settings, &self.hatch_drafts, layers),
+                        crate::ui::window::hatch_panel::view(settings, &self.hatch_ui.hatch_drafts, layers),
                     ));
                 }
             }
@@ -3203,7 +3203,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         viewport_stack.push(position_canvas_overlay(anchor, panel.into()));
                 }
             }
-            if let Some(popup) = self.table_popup.as_ref() {
+            if let Some(popup) = self.table_edit_ui.table_popup.as_ref() {
                 if !tab.is_start {
                     let panel = value_list_panel(popup);
                     let (cw, ch) = tab.scene.selection.borrow().view.vp_size;
@@ -3495,7 +3495,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 ));
             }
 
-            if self.selection_cycling > 0 && self.cycle_candidates.is_none() {
+            if self.selection_ui.selection_cycling > 0 && self.cycle_candidates.is_none() {
                 if let Some((_, point)) = self.cycle_badge.filter(|&(id, point)| {
                     id == tab.id
                         && tab.scene.selection.borrow().input.last_move_pos == Some(point)
@@ -3616,7 +3616,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 if let Some(ed) = self
                     .mtext_editor
                     .as_ref()
-                    .filter(|_| tab.active_cmd.is_none() && self.table_cell_editor.is_none())
+                    .filter(|_| tab.active_cmd.is_none() && self.table_edit_ui.table_cell_editor.is_none())
                 {
                     let styles: Vec<String> = tab
                         .scene
@@ -3723,7 +3723,7 @@ bg={bg_ms:.1}ms n={view_count}"
             }
         }
 
-        if self.show_node_graph && !tab.is_start {
+        if self.panels_shown.show_node_graph && !tab.is_start {
             let sections = self.graph_all_sections(self.active_tab);
             viewport_stack = viewport_stack.push(tab.graph.view(sections, self.prefs.node_graph_links));
         }
@@ -3787,7 +3787,7 @@ bg={bg_ms:.1}ms n={view_count}"
             self.control.enabled,
             self.control_busy(),
             self.pending_pick_label().is_some(),
-            self.show_node_graph,
+            self.panels_shown.show_node_graph,
         );
         let center: Element<'_, Message> = if thumbnail_capture_clean {
             center
@@ -3915,7 +3915,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         self.tabs[self.active_tab].is_start,
                         self.tabs[self.active_tab].history.undo_stack.len(),
                         self.tabs[self.active_tab].history.redo_stack.len(),
-                        self.show_block_palette,
+                        self.panels_shown.show_block_palette,
                         self.block_visibility_context(),
                     ),
                 );
@@ -3925,7 +3925,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // PERF; zero cost otherwise).
             mark("ribbon");
             // The ribbon's own 1 px bottom line runs across the docks too.
-            if self.show_file_tabs && self.file_tabs_above_docks {
+            if self.panels_shown.show_file_tabs && self.file_tabs_above_docks {
                 col = col.push(doc_tab_bar(
                     &self.tabs,
                     self.active_tab,
@@ -4011,11 +4011,11 @@ bg={bg_ms:.1}ms n={view_count}"
                             current_layout: &tab.scene.session.current_layout,
                             active_block,
                             is_start: tab.is_start,
-                            rename_state: self.layout_rename_state.as_ref(),
+                            rename_state: self.layout_ui.layout_rename_state.as_ref(),
                             viewport_scale: tab.scene.first_viewport_scale(),
                             viewport_count: tab.scene.viewport_count(),
                             in_mspace: tab.scene.session.active_viewport.is_some(),
-                            show_layout_tabs: self.show_layout_tabs,
+                            show_layout_tabs: self.panels_shown.show_layout_tabs,
                             annotation_scale: tab.scene.display_settings.annotation_scale,
                             scale_pill_enabled,
                             annotation_all_visible: tab.scene.annotation_all_visible(),
@@ -4033,7 +4033,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             plugin_busy: self.plugin_busy(),
                         },
                         crate::ui::statusbar::StatusBarModes {
-                            grid: self.show_grid,
+                            grid: self.panels_shown.show_grid,
                             grid_snap: self.snapper.grid_snap(),
                             ortho_mode: self.ortho_mode,
                             polar_mode: self.polar_mode,
@@ -4049,7 +4049,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             transparency_display: tab.scene.display_settings.transparency_display,
                             quick_properties: self.prefs.quick_properties,
                             selection_filter_active: tab.scene.session.selection_filter_active(),
-                            selection_cycling: self.selection_cycling > 0,
+                            selection_cycling: self.selection_ui.selection_cycling > 0,
                         },
                         crate::ui::statusbar::StatusBarReadout {
                             cursor_world: cursor_coord,
@@ -4154,7 +4154,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into())
         };
 
-        let snap_override_layer: Element<'_, Message> = if let Some(pos) = self.snap_override_popup
+        let snap_override_layer: Element<'_, Message> = if let Some(pos) = self.snap_ui.snap_override_popup
         {
             overlay::snap_override_overlay(pos)
         } else {
@@ -4165,7 +4165,7 @@ bg={bg_ms:.1}ms n={view_count}"
             Some(state) => self.filter_overlay(state),
             None => iced::widget::Space::new().width(0).height(0).into(),
         };
-        let layer_import_layer: Element<'_, Message> = match &self.layer_import {
+        let layer_import_layer: Element<'_, Message> = match &self.layer_manager.layer_import {
             Some(state) => self.layer_import_overlay(state),
             None => iced::widget::Space::new().width(0).height(0).into(),
         };
@@ -4190,7 +4190,7 @@ bg={bg_ms:.1}ms n={view_count}"
             self.ribbon.minimized_popup(
                 is_paper,
                 self.tabs[self.active_tab].is_start,
-                self.show_block_palette,
+                self.panels_shown.show_block_palette,
                 self.block_visibility_context(),
                 self.win_size,
             )
@@ -4204,7 +4204,7 @@ bg={bg_ms:.1}ms n={view_count}"
             if self.clean_screen || self.tabs[self.active_tab].is_start {
                 None
             } else {
-                self.ribbon.floating_layer(self.show_block_palette)
+                self.ribbon.floating_layer(self.panels_shown.show_block_palette)
             }
             .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into());
 
@@ -4290,7 +4290,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // A dialog in a window of its own is drawn there, also while it is
         // the active modal (the colour picker it opened holds it).
         let in_own_window = self.active_modal.is_some_and(|kind| {
-            self.tool_windows
+            self.tool_ui.tool_windows
                 .iter()
                 .any(|tool| tool.kind == kind && !tool.in_canvas())
         });
@@ -4481,7 +4481,7 @@ impl OpenCADStudio {
         // fire again. Auto-stops once the hover clears or the popup is
         // already open.
         // Resume scene construction after the notice redraw.
-        let layout_settle = if self.layout_settling {
+        let layout_settle = if self.layout_ui.layout_settling {
             crate::app::tool_windows::main_window_frames().map(|_| Message::Layout(LayoutMsg::Settled))
         } else {
             Subscription::none()
@@ -4534,7 +4534,7 @@ impl OpenCADStudio {
             Subscription::none()
         };
         let snap_dwell = if self
-            .snap_dwell
+            .snap_ui.snap_dwell
             .as_ref()
             .is_some_and(|dwell| !dwell.snap_resolved || dwell.preview_dirty)
         {
@@ -4815,7 +4815,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn focus_cmd_input(&self) -> Task<Message> {
-        if self.table_cell_editor.is_some() {
+        if self.table_edit_ui.table_cell_editor.is_some() {
             return self.unfocus_widgets();
         }
         iced::widget::operation::focus(iced::widget::Id::new(crate::ui::command_line::CMD_INPUT_ID))

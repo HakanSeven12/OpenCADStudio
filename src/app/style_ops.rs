@@ -179,7 +179,7 @@ impl OpenCADStudio {
         match kind {
             StyleKind::Text => self.text_style_manager.textstyle_selected.clone(),
             StyleKind::Dim => self.dimstyle_selected.clone(),
-            StyleKind::Table => self.tablestyle_selected.clone(),
+            StyleKind::Table => self.table_style_manager.tablestyle_selected.clone(),
             StyleKind::MLeader => self.mleaderstyle_selected.clone(),
             StyleKind::MLine => self.mlstyle_selected.clone(),
             StyleKind::Linetype => self.linetype_manager.linetype_selected.clone(),
@@ -190,7 +190,7 @@ impl OpenCADStudio {
         match kind {
             StyleKind::Text => self.text_style_manager.textstyle_selected = name,
             StyleKind::Dim => self.dimstyle_selected = name,
-            StyleKind::Table => self.tablestyle_selected = name,
+            StyleKind::Table => self.table_style_manager.tablestyle_selected = name,
             StyleKind::MLeader => self.mleaderstyle_selected = name,
             StyleKind::MLine => self.mlstyle_selected = name,
             StyleKind::Linetype => self.linetype_manager.linetype_selected = name,

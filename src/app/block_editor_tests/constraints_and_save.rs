@@ -15,7 +15,7 @@ fn block_editor_save_redraws_only_the_saved_blocks_palette_preview() {
             Vector3::UNIT_Y,
         ))],
     );
-    app.show_block_palette = true;
+    app.panels_shown.show_block_palette = true;
     let preview = |app: &OpenCADStudio, name: &str| {
         std::rc::Rc::clone(&app.block_palette.current_entry(name).unwrap().preview)
     };

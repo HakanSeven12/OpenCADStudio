@@ -86,8 +86,8 @@ impl OpenCADStudio {
                     .set_display_variable(&name, value)
                 {
                     Ok(()) => {
-                        if self.pending_setvar.as_deref() == Some(name.as_str()) {
-                            self.pending_setvar = None;
+                        if self.pending.pending_setvar.as_deref() == Some(name.as_str()) {
+                            self.pending.pending_setvar = None;
                         }
                         if name == "BACTIONBARMODE" {
                             self.refresh_properties();
@@ -105,7 +105,7 @@ impl OpenCADStudio {
             } else {
                 self.command_line
                     .push_output(&crate::ui::command_line::value_prompt(&name, &current));
-                self.pending_setvar = Some(name);
+                self.pending.pending_setvar = Some(name);
             }
             return Some(Task::none());
         }
@@ -122,8 +122,8 @@ impl OpenCADStudio {
             match value {
                 "0" | "1" => {
                     self.block_editor_preferences.locked = value == "1";
-                    if self.pending_setvar.as_deref() == Some(name.as_str()) {
-                        self.pending_setvar = None;
+                    if self.pending.pending_setvar.as_deref() == Some(name.as_str()) {
+                        self.pending.pending_setvar = None;
                     }
                     self.persist_settings_if_changed();
                     self.command_line.push_output(&format!("{name} = {value}"));
@@ -135,7 +135,7 @@ impl OpenCADStudio {
         } else {
             self.command_line
                 .push_output(&crate::ui::command_line::value_prompt(&name, &current));
-            self.pending_setvar = Some(name);
+            self.pending.pending_setvar = Some(name);
         }
         Some(Task::none())
     }
@@ -309,7 +309,7 @@ mod tests {
     fn the_authoring_palette_variable_reports_the_pane_the_screen_shows() {
         use crate::ui::dock::PanelId;
         let mut bare = OpenCADStudio::new_for_test();
-        bare.show_authoring_palettes = true;
+        bare.panels_shown.show_authoring_palettes = true;
         assert!(
             bare.tabs[bare.active_tab].is_start,
             "the app opens on the start screen, which carries no panels"
@@ -332,7 +332,7 @@ mod tests {
         let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
         assert!(app.clean_screen, "the viewport is cleared of panels");
         assert!(
-            app.show_authoring_palettes,
+            app.panels_shown.show_authoring_palettes,
             "while the flag the toggle command sets stays set"
         );
         assert!(
@@ -388,9 +388,9 @@ mod tests {
         let (mut app, _, _) = fixture();
         let i = app.active_tab;
         let _ = app.dispatch_command("BLOCKEDITLOCK");
-        assert_eq!(app.pending_setvar.as_deref(), Some("BLOCKEDITLOCK"));
+        assert_eq!(app.pending.pending_setvar.as_deref(), Some("BLOCKEDITLOCK"));
         let _ = app.dispatch_command("SETVAR BLOCKEDITLOCK 1");
-        assert!(app.pending_setvar.is_none());
+        assert!(app.pending.pending_setvar.is_none());
         let saved = serde_json::to_value(app.current_settings()).unwrap();
         assert_eq!(saved["block_editor"]["locked"], true);
         assert!(saved["block_editor"].get("BLOCKEDITOR").is_none());

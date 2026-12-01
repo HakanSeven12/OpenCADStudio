@@ -45,7 +45,7 @@ fn tablestyle_pick_flows_into_table_insert() {
     let _ = app.on_ribbon_style_changed(StyleKey::TableStyle, "EXTRA".to_string());
     app.open_table_insert();
     assert_eq!(
-        app.table_insert.style, "EXTRA",
+        app.table_edit_ui.table_insert.style, "EXTRA",
         "insert dialog must default to the ribbon-picked style"
     );
 }

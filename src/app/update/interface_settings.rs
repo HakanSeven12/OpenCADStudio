@@ -65,7 +65,7 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
             }
             InterfaceMsg::FileTabsShown(shown) => {
-                if self.show_file_tabs != shown {
+                if self.panels_shown.show_file_tabs != shown {
                     return self.update(Message::Panels(PanelsMsg::ToggleFileTabs));
                 }
             }
@@ -180,7 +180,7 @@ impl OpenCADStudio {
             menu_bar_shown: self.prefs.show_menu_bar,
             menu_bar_position: self.prefs.menu_bar_position,
             menus_fall_back,
-            file_tabs_shown: self.show_file_tabs,
+            file_tabs_shown: self.panels_shown.show_file_tabs,
             file_tabs_above: self.file_tabs_above_docks,
             command_line_shown: !self.prefs.command_line_hidden,
             status_bar_shown: !self.prefs.status_bar_hidden,

@@ -151,7 +151,7 @@ impl OpenCADStudio {
             // XREF opens the External References palette; -XREF asks on the
             // command line. Both keep their argument forms for scripts.
             ("XREF", true) | ("XREFSHOW", true) => {
-                if !self.show_external_references {
+                if !self.panels_shown.show_external_references {
                     return self.dispatch_blocks("EXTERNALREFERENCES", i);
                 }
                 self.refresh_xref_manager();
@@ -629,7 +629,7 @@ impl OpenCADStudio {
             .collect();
         let mut state = XrefAttachState::new(existing);
         let task = self.load_xref_attach_file(&mut state, &path.to_string_lossy());
-        self.xref_attach = Some(state);
+        self.xref_ui.xref_attach = Some(state);
         self.active_modal = Some(crate::app::ModalKind::XrefAttach);
         task
     }
@@ -681,7 +681,7 @@ impl OpenCADStudio {
             .session.document
             .header
             .insertion_units;
-        let Some(state) = self.xref_attach.as_mut() else {
+        let Some(state) = self.xref_ui.xref_attach.as_mut() else {
             return;
         };
         if state.path != path {
@@ -813,11 +813,11 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Xref(XrefMsg::AttachBrowseResult(Ok(path))) => {
-                let Some(mut state) = self.xref_attach.take() else {
+                let Some(mut state) = self.xref_ui.xref_attach.take() else {
                     return Task::none();
                 };
                 let task = self.load_xref_attach_file(&mut state, &path.to_string_lossy());
-                self.xref_attach = Some(state);
+                self.xref_ui.xref_attach = Some(state);
                 task
             }
             Message::Xref(XrefMsg::AttachBrowseResult(Err(_))) => Task::none(),
@@ -840,7 +840,7 @@ impl OpenCADStudio {
             let (path, read) = *read;
             return self.finish_xref_preview(tab_id, generation, path, read);
         }
-        let Some(mut state) = self.xref_attach.take() else {
+        let Some(mut state) = self.xref_ui.xref_attach.take() else {
             return Task::none();
         };
         let mut task = Task::none();
@@ -934,7 +934,7 @@ impl OpenCADStudio {
                 if invalid || state.path.is_empty() {
                     self.command_line
                         .push_rejection(crate::t!("Invalid input.").as_ref());
-                    self.xref_attach = Some(state);
+                    self.xref_ui.xref_attach = Some(state);
                     return Task::none();
                 }
                 let request = XrefAttachRequest {
@@ -949,7 +949,7 @@ impl OpenCADStudio {
             // Taken in `update_xref_attach`, before this.
             XrefAttachMsg::FileRead(..) => {}
         }
-        self.xref_attach = Some(state);
+        self.xref_ui.xref_attach = Some(state);
         task
     }
 }
@@ -1220,11 +1220,11 @@ mod xref_attach_read_tests {
         let task = app.update(Message::Xref(XrefMsg::AttachBrowseResult(Ok(
             std::path::PathBuf::from(&path),
         ))));
-        let state = app.xref_attach.as_ref().expect("the window");
+        let state = app.xref_ui.xref_attach.as_ref().expect("the window");
         assert_eq!(state.name, "window");
         assert_eq!(state.unit_label, "", "no unit during the read");
         app.drive_headless_task(task).expect("the read's task");
-        let state = app.xref_attach.as_ref().expect("the window");
+        let state = app.xref_ui.xref_attach.as_ref().expect("the window");
         assert_eq!(state.unit_label, unit_label(units));
     }
 
@@ -1240,12 +1240,12 @@ mod xref_attach_read_tests {
         ))));
         app.drive_headless_task(first_task)
             .expect("the first read's task");
-        let state = app.xref_attach.as_ref().expect("the window");
+        let state = app.xref_ui.xref_attach.as_ref().expect("the window");
         assert_eq!(state.name, "window-second");
         assert_eq!(state.unit_label, "", "the first file's read is dropped");
         app.drive_headless_task(second_task)
             .expect("the second read's task");
-        assert_ne!(app.xref_attach.as_ref().expect("the window").unit_label, "");
+        assert_ne!(app.xref_ui.xref_attach.as_ref().expect("the window").unit_label, "");
     }
 
     /// A reader that panics leaves the window open, without a unit.
@@ -1253,12 +1253,12 @@ mod xref_attach_read_tests {
     fn a_window_reader_panic_keeps_the_window() {
         let (mut app, path) = source_and_host("window-panics");
         let _ = app.open_xref_attach_dialog(std::path::PathBuf::from(&path));
-        let mut state = app.xref_attach.take().expect("the window");
+        let mut state = app.xref_ui.xref_attach.take().expect("the window");
         let task = app.load_xref_attach_file_with(&mut state, &path, |_| panic!("a reader bug"));
-        app.xref_attach = Some(state);
+        app.xref_ui.xref_attach = Some(state);
         app.drive_headless_task(task).expect("the read's task");
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::XrefAttach));
-        assert_eq!(app.xref_attach.as_ref().expect("the window").unit_label, "");
+        assert_eq!(app.xref_ui.xref_attach.as_ref().expect("the window").unit_label, "");
     }
 
     /// XATTACH with a file, and a drawing picked for ATTACH, open the window
@@ -1277,11 +1277,11 @@ mod xref_attach_read_tests {
         app.drive_headless_task(typed).expect("the read's task");
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::XrefAttach));
         assert_eq!(
-            app.xref_attach.as_ref().expect("the window").unit_label,
+            app.xref_ui.xref_attach.as_ref().expect("the window").unit_label,
             unit_label(units)
         );
 
-        app.xref_attach = None;
+        app.xref_ui.xref_attach = None;
         app.active_modal = None;
         let picked = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(std::path::PathBuf::from(
             &path,
@@ -1289,7 +1289,7 @@ mod xref_attach_read_tests {
         app.drive_headless_task(picked).expect("the read's task");
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::XrefAttach));
         assert_eq!(
-            app.xref_attach.as_ref().expect("the window").unit_label,
+            app.xref_ui.xref_attach.as_ref().expect("the window").unit_label,
             unit_label(units)
         );
     }

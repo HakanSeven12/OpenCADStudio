@@ -744,8 +744,8 @@ impl OpenCADStudio {
             }
             // BROWSER — toggle the docked outline of planes, sketch and bodies.
             "BROWSER" => {
-                self.show_browser ^= true;
-                if self.show_browser {
+                self.panels_shown.show_browser ^= true;
+                if self.panels_shown.show_browser {
                     // Dock it on first use rather than shipping it in the
                     // default layout: an existing user's edges should not
                     // rearrange themselves on upgrade for a panel they have

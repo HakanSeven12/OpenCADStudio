@@ -27,7 +27,7 @@ fn app_with_layer_panel() -> OpenCADStudio {
         entity.common_mut().layer = format!("L{k}");
         app.tabs[i].scene.add_entity(entity);
     }
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock.float(crate::ui::dock::FloatPanel::new(
         crate::ui::dock::PanelId::Layers,
         50.0,
@@ -75,7 +75,7 @@ fn a_layer_property_change_still_refreshes_the_tree() {
         empty.color = document::types::Color::Index(1);
         let _ = app.tabs[i].scene.session.document.layers.add(empty);
     }
-    app.layer_filters = vec![crate::app::layer_filters::LayerFilter {
+    app.layer_manager.layer_filters = vec![crate::app::layer_filters::LayerFilter {
         name: "REDS".into(),
         predicates: vec![crate::app::layer_filters::LayerPredicate::Color(5)],
         ..Default::default()
@@ -197,7 +197,7 @@ fn selecting_another_object_on_the_same_layer_skips_the_rebuild() {
 fn a_drawing_side_filter_change_reloads_the_filters() {
     let mut app = app_with_layer_panel();
     let i = app.active_tab;
-    app.layer_filters = vec![crate::app::layer_filters::LayerFilter {
+    app.layer_manager.layer_filters = vec![crate::app::layer_filters::LayerFilter {
         name: "KEEP".into(),
         pattern: "L*".into(),
         ..Default::default()
@@ -250,7 +250,7 @@ fn a_filter_rewritten_after_undo_reloads_the_filters() {
     let mut app = app_with_layer_panel();
     let i = app.active_tab;
     let set = |app: &mut OpenCADStudio, colour: u16, label: &str| {
-        app.layer_filters = vec![crate::app::layer_filters::LayerFilter {
+        app.layer_manager.layer_filters = vec![crate::app::layer_filters::LayerFilter {
             name: "REDS".into(),
             predicates: vec![crate::app::layer_filters::LayerPredicate::Color(colour)],
             ..Default::default()
@@ -278,7 +278,7 @@ fn a_filter_rewritten_after_undo_reloads_the_filters() {
     };
     assert!(in_reds(&app, "L7"), "the row follows the colour-7 filter");
     let rewritten = filter_record_handles(&app, i);
-    app.show_layers = false;
+    app.panels_shown.show_layers = false;
     let _ = app.update(crate::app::Message::History(HistoryMsg::Undo));
     set(&mut app, 8, "TEST FILTERS 8");
     assert_eq!(
@@ -286,7 +286,7 @@ fn a_filter_rewritten_after_undo_reloads_the_filters() {
         rewritten,
         "the scenario needs undo to rewind the allocator into the same handle",
     );
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.refresh_layer_counts();
     assert!(
         !in_reds(&app, "L7"),

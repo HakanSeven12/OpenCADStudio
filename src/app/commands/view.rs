@@ -481,7 +481,7 @@ impl OpenCADStudio {
                 if self.tabs[self.active_tab]
                     .active_block_edit_session()
                     .is_some()
-                    && self.show_parameters_manager
+                    && self.panels_shown.show_parameters_manager
                 {
                     return Some(
                         self.dock_set_open(crate::ui::dock::PanelId::ParametersManager, false),

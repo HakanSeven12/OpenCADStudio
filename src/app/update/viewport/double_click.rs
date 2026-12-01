@@ -201,7 +201,7 @@ impl OpenCADStudio {
         }
         self.tabs[i].scene.set_hover_highlight(None);
         self.hover_dwell = None;
-        self.snap_dwell = None;
+        self.snap_ui.snap_dwell = None;
         self.constraint_glyph_tooltip = None;
         self.grip_edit.grip_hover = None;
         self.ucs_icon_hover = false;
@@ -220,7 +220,7 @@ impl OpenCADStudio {
                 && !command.is_selection_gathering()
         });
         if point_pick_pending {
-            self.snap_dwell = Some(crate::app::SnapDwell {
+            self.snap_ui.snap_dwell = Some(crate::app::SnapDwell {
                 last_move_at: Instant::now(),
                 last_preview_snap_at: Instant::now(),
                 point,

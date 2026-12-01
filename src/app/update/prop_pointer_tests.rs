@@ -17,7 +17,7 @@ use crate::ui::properties::PropMsg;
         // the returned task is a bare `Task::none` (units == 0).
         let mut app = drawing_app();
         assert!(app.dock_panel_visible(PanelId::Properties));
-        app.show_properties = false;
+        app.panels_shown.show_properties = false;
         assert!(!app.dock_panel_visible(PanelId::Properties));
 
         let task = app.update(Message::Prop(PropMsg::PointerPressed));
@@ -29,7 +29,7 @@ use crate::ui::properties::PropMsg;
         // A click while the panel is open must still fire the sweep (units > 0)
         // so the select-whole-value feature keeps working.
         let mut app = drawing_app();
-        app.show_properties = true;
+        app.panels_shown.show_properties = true;
         assert!(app.dock_panel_visible(PanelId::Properties));
 
         let task = app.update(Message::Prop(PropMsg::PointerPressed));

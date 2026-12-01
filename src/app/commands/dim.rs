@@ -661,7 +661,7 @@ impl OpenCADStudio {
             }
 
             "TABLEDIT" | "-TABLEDIT" => {
-                self.table_edit_command_line = cmd == "-TABLEDIT" || self.script_running;
+                self.table_edit_ui.table_edit_command_line = cmd == "-TABLEDIT" || self.script_running;
                 use crate::modules::annotate::table_cmd::TableditCommand;
                 let cmd = TableditCommand::new();
                 self.command_line.push_info(&cmd.prompt());

@@ -196,7 +196,7 @@ impl OpenCADStudio {
             };
             let header = Self::table_header(doc, def, &view);
             let rows = view.rows.iter().map(|r| Self::table_row_label(r)).collect();
-            self.table_popup = Some(TablePopup {
+            self.table_edit_ui.table_popup = Some(TablePopup {
                 insert_handle: grip.insert_handle,
                 header,
                 rows,
@@ -334,11 +334,11 @@ impl OpenCADStudio {
         // nothing to hang from the moment that reference is not the selection.
         let owner = self.tabs[i].selected_handle;
         let stale = self
-            .table_popup
+            .table_edit_ui.table_popup
             .as_ref()
             .is_some_and(|popup| Some(popup.insert_handle) != owner);
         if stale {
-            self.table_popup = None;
+            self.table_edit_ui.table_popup = None;
         }
         let Some(handle) = owner else {
             return;
@@ -403,7 +403,7 @@ impl OpenCADStudio {
         // A list already open on this reference prints the grip's state, so the
         // refresh reprints it rather than leaving the rows chosen before.
         if self
-            .table_popup
+            .table_edit_ui.table_popup
             .as_ref()
             .is_some_and(|popup| popup.insert_handle == handle)
         {

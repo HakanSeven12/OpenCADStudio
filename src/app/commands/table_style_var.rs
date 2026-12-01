@@ -38,7 +38,7 @@ impl OpenCADStudio {
                     "CTABLESTYLE",
                     &format!("\"{current}\""),
                 ));
-            app.pending_setvar = Some(NAME.to_string());
+            app.pending.pending_setvar = Some(NAME.to_string());
         };
         let value = value.trim().trim_matches('"').trim();
         if value.is_empty() {

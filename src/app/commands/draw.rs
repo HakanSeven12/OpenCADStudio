@@ -1000,13 +1000,13 @@ impl OpenCADStudio {
                 let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
                     .with_origin(self.tabs[i].scene.session.document.hatch_origin())
                     .with_associative(self.prefs.hatch_associative)
-                    .with_gap_tolerance(self.hatch_gap_tolerance)
-                    .with_prefs(self.hatch_prefs);
+                    .with_gap_tolerance(self.hatch_ui.hatch_gap_tolerance)
+                    .with_prefs(self.hatch_ui.hatch_prefs);
                 if let Some(message) = new_cmd.start_message() {
                     self.command_line.push_output(&message);
                 }
-                self.hatch_drafts = Default::default();
-                self.hatch_panel_shown = false;
+                self.hatch_ui.hatch_drafts = Default::default();
+                self.hatch_ui.hatch_panel_shown = false;
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
                 self.refresh_area_preview(i);
@@ -1080,13 +1080,13 @@ impl OpenCADStudio {
                     .gradient()
                     .with_origin(self.tabs[i].scene.session.document.hatch_origin())
                     .with_associative(self.prefs.hatch_associative)
-                    .with_gap_tolerance(self.hatch_gap_tolerance)
-                    .with_prefs(self.hatch_prefs);
+                    .with_gap_tolerance(self.hatch_ui.hatch_gap_tolerance)
+                    .with_prefs(self.hatch_ui.hatch_prefs);
                 if let Some(message) = new_cmd.start_message() {
                     self.command_line.push_output(&message);
                 }
-                self.hatch_drafts = Default::default();
-                self.hatch_panel_shown = false;
+                self.hatch_ui.hatch_drafts = Default::default();
+                self.hatch_ui.hatch_panel_shown = false;
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
                 self.refresh_area_preview(i);
@@ -1107,7 +1107,7 @@ impl OpenCADStudio {
                     .map(|(handle, _)| *handle)
                     .collect();
                 let new_cmd =
-                    BoundaryCommand::new(sources, selected, plane, self.hatch_gap_tolerance);
+                    BoundaryCommand::new(sources, selected, plane, self.hatch_ui.hatch_gap_tolerance);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -1461,12 +1461,12 @@ impl OpenCADStudio {
             }
 
             "CONSTRAINTSETTINGS" => {
-                self.auto_constrain_saved = Some(self.auto_constrain_settings.clone());
-                self.auto_constrain_selected_row = 0;
-                self.auto_constrain_distance_input =
-                    format!("{}", self.auto_constrain_settings.distance_tolerance);
-                self.auto_constrain_angle_input =
-                    format!("{}", self.auto_constrain_settings.angle_tolerance_deg);
+                self.auto_constrain.auto_constrain_saved = Some(self.auto_constrain.auto_constrain_settings.clone());
+                self.auto_constrain.auto_constrain_selected_row = 0;
+                self.auto_constrain.auto_constrain_distance_input =
+                    format!("{}", self.auto_constrain.auto_constrain_settings.distance_tolerance);
+                self.auto_constrain.auto_constrain_angle_input =
+                    format!("{}", self.auto_constrain.auto_constrain_settings.angle_tolerance_deg);
                 self.active_modal = Some(crate::app::ModalKind::AutoConstrainSettings);
             }
 
@@ -1482,7 +1482,7 @@ impl OpenCADStudio {
                     let inferred = self.tabs[i].scene.inferred_parametric_constraints(
                         scope,
                         &handles,
-                        &self.auto_constrain_settings,
+                        &self.auto_constrain.auto_constrain_settings,
                     );
                     if inferred.is_empty() {
                         self.command_line.push_output(
@@ -3349,7 +3349,7 @@ impl OpenCADStudio {
                     crate::modules::draw::draw::hatch::HatchFill::Pattern(name) => name.clone(),
                     _ => String::new(),
                 };
-                let picker = &mut self.hatch_drafts.pattern_picker;
+                let picker = &mut self.hatch_ui.hatch_drafts.pattern_picker;
                 if picker.take().is_some() {
                     return Task::none();
                 }
@@ -3363,20 +3363,20 @@ impl OpenCADStudio {
                 ));
             }
             M::PatternSearch(search) => {
-                if let Some(picker) = self.hatch_drafts.pattern_picker.as_mut() {
+                if let Some(picker) = self.hatch_ui.hatch_drafts.pattern_picker.as_mut() {
                     picker.0 = search;
                     picker.1 = 0;
                 }
                 return Task::none();
             }
             M::PatternFocus(index) => {
-                if let Some(picker) = self.hatch_drafts.pattern_picker.as_mut() {
+                if let Some(picker) = self.hatch_ui.hatch_drafts.pattern_picker.as_mut() {
                     picker.1 = index;
                 }
                 return Task::none();
             }
             M::PatternConfirm => {
-                let name = self.hatch_drafts.pattern_picker.as_ref().and_then(|picker| {
+                let name = self.hatch_ui.hatch_drafts.pattern_picker.as_ref().and_then(|picker| {
                     crate::ui::properties::filtered_hatch_patterns(&picker.0)
                         .get(picker.1)
                         .map(|entry| entry.name.clone())
@@ -3387,7 +3387,7 @@ impl OpenCADStudio {
                 };
             }
             M::Pattern(name) => {
-                self.hatch_drafts.pattern_picker = None;
+                self.hatch_ui.hatch_drafts.pattern_picker = None;
                 settings.fill = if name.eq_ignore_ascii_case("SOLID") {
                     crate::modules::draw::draw::hatch::HatchFill::Solid
                 } else {
@@ -3406,13 +3406,13 @@ impl OpenCADStudio {
                 if let Some(value) = number(&typed).filter(|value| value.is_finite()) {
                     settings.angle_deg = value;
                 }
-                self.hatch_drafts.angle = Some(typed);
+                self.hatch_ui.hatch_drafts.angle = Some(typed);
             }
             M::Scale(typed) => {
                 if let Some(value) = number(&typed).filter(|value| *value > 0.0) {
                     settings.scale = value;
                 }
-                self.hatch_drafts.scale = Some(typed);
+                self.hatch_ui.hatch_drafts.scale = Some(typed);
             }
             M::Spacing(typed) => {
                 if let (
@@ -3424,7 +3424,7 @@ impl OpenCADStudio {
                 ) {
                     *spacing = value;
                 }
-                self.hatch_drafts.spacing = Some(typed);
+                self.hatch_ui.hatch_drafts.spacing = Some(typed);
             }
             M::Double(on) => {
                 if let crate::modules::draw::draw::hatch::HatchFill::User { double, .. } =
@@ -3437,19 +3437,19 @@ impl OpenCADStudio {
                 if let Some(value) = number(&typed).filter(|value| value.is_finite()) {
                     settings.origin[0] = value;
                 }
-                self.hatch_drafts.origin_x = Some(typed);
+                self.hatch_ui.hatch_drafts.origin_x = Some(typed);
             }
             M::OriginY(typed) => {
                 if let Some(value) = number(&typed).filter(|value| value.is_finite()) {
                     settings.origin[1] = value;
                 }
-                self.hatch_drafts.origin_y = Some(typed);
+                self.hatch_ui.hatch_drafts.origin_y = Some(typed);
             }
             M::Gap(typed) => {
                 if let Some(value) = number(&typed).filter(|value| *value >= 0.0) {
                     settings.gap_tolerance = value;
                 }
-                self.hatch_drafts.gap = Some(typed);
+                self.hatch_ui.hatch_drafts.gap = Some(typed);
             }
             M::Method(method) => settings.method = method,
             M::Islands(code) => {
@@ -3495,7 +3495,7 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                self.hatch_drafts.transparency = Some(typed);
+                self.hatch_ui.hatch_drafts.transparency = Some(typed);
             }
             M::DrawOrder(order) => settings.draw_order = order.min(4),
             M::Annotative(on) => settings.annotative = on,

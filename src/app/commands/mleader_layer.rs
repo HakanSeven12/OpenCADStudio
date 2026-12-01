@@ -63,7 +63,7 @@ impl OpenCADStudio {
                 "prompt",
                 current = current
             ));
-            self.pending_setvar = Some(NAME.to_string());
+            self.pending.pending_setvar = Some(NAME.to_string());
         } else {
             self.set_mleader_layer(i, value.trim_matches('"'));
         }

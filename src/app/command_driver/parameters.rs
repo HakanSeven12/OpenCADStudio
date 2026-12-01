@@ -937,7 +937,7 @@ impl OpenCADStudio {
         let inferred = self.tabs[i].scene.inferred_parametric_constraints(
             scope,
             &candidates,
-            &self.auto_constrain_settings,
+            &self.auto_constrain.auto_constrain_settings,
         );
         let inferred: Vec<_> = inferred
             .into_iter()

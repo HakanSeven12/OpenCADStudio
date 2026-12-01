@@ -64,7 +64,7 @@ impl OpenCADStudio {
         if self.active_modal.is_some()
             || self.qselect.is_some()
             || self.filter_dialog.is_some()
-            || self.layer_import.is_some()
+            || self.layer_manager.layer_import.is_some()
         {
             return Task::none();
         }
@@ -477,7 +477,7 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|c| c.is_free_text_step())
             // MODEMACRO's value, asked for after the bare variable name.
-            || self.pending_setvar.as_deref() == Some("MODEMACRO")
+            || self.pending.pending_setvar.as_deref() == Some("MODEMACRO")
     }
 
     /// What Space / Enter currently mean. Previously every key handler
@@ -495,7 +495,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn on_command_finalize(&mut self) -> Task<Message> {
-        if self.table_cell_editor.is_some() {
+        if self.table_edit_ui.table_cell_editor.is_some() {
             if self.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
                 return self.feed_command(crate::command::StepInput::Enter);
             }
@@ -585,7 +585,7 @@ impl OpenCADStudio {
         if closed_calendar || self.escape_closed_a_calendar() {
             return Task::none();
         }
-        self.table_edit_command_line = false;
+        self.table_edit_ui.table_edit_command_line = false;
         self.tabs[self.active_tab].multiple_cmd = None;
         self.tabs[self.active_tab].measurement.clear();
         // Escape also closes the overlapping-objects list.
@@ -626,11 +626,11 @@ impl OpenCADStudio {
         }
         // Esc drops an unconsumed one-shot snap override and closes
         // its menu (#337). Falls through — Esc keeps its usual effect.
-        self.snap_override_popup = None;
+        self.snap_ui.snap_override_popup = None;
         self.snapper.clear_override();
         // Clear the deferred snap dwell — the command is being cancelled.
-        self.snap_dwell = None;
-        if self.table_cell_editor.is_some()
+        self.snap_ui.snap_dwell = None;
+        if self.table_edit_ui.table_cell_editor.is_some()
             && self.field_dialog.is_some()
             && self.tabs[self.active_tab].active_cmd.is_some()
         {
@@ -658,7 +658,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         // Esc cancels a pending system-variable value prompt.
-        if self.pending_setvar.take().is_some() {
+        if self.pending.pending_setvar.take().is_some() {
             self.command_line.push_info(crate::t!("*Cancel*").as_ref());
             return Task::none();
         }
@@ -713,11 +713,11 @@ impl OpenCADStudio {
             self.grip_edit.grip_hover = None;
             return Task::none();
         }
-        if self.table_popup.take().is_some() {
+        if self.table_edit_ui.table_popup.take().is_some() {
             return Task::none();
         }
         if self.visibility_popup.take().is_some() {
-            self.table_popup = None;
+            self.table_edit_ui.table_popup = None;
             return Task::none();
         }
         if self.tabs[self.active_tab].active_grip.is_some() {
@@ -754,7 +754,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
         }
-        if self.layout_rename_state.take().is_some() {
+        if self.layout_ui.layout_rename_state.take().is_some() {
             return Task::none();
         }
         // A palette cell holding typed text reverts first: the value goes

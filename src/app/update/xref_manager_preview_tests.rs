@@ -29,7 +29,7 @@ fn app_with_an_image(stem: &str) -> (OpenCADStudio, XrefRowId) {
         .unwrap();
     app.refresh_xref_manager();
     let row = app
-        .xref_manager
+        .xref_ui.xref_manager
         .entries
         .iter()
         .find(|e| e.found_at.is_some())
@@ -48,7 +48,7 @@ fn a_row_click_decodes_its_preview_on_a_worker() {
     let (mut app, row) = app_with_an_image("click");
     let task = app.update(Message::Xref(XrefMsg::ManagerSelect(row)));
     assert!(
-        app.xref_manager.previews.is_empty(),
+        app.xref_ui.xref_manager.previews.is_empty(),
         "no decode during the click"
     );
     let message = OpenCADStudio::first_task_message(task);
@@ -57,7 +57,7 @@ fn a_row_click_decodes_its_preview_on_a_worker() {
         "{message:?}"
     );
     let _ = app.update(message);
-    assert_eq!(app.xref_manager.previews.len(), 1, "the preview is shown");
+    assert_eq!(app.xref_ui.xref_manager.previews.len(), 1, "the preview is shown");
 }
 
 /// A decoder panic is caught on the worker: no preview, and the app goes
@@ -65,9 +65,9 @@ fn a_row_click_decodes_its_preview_on_a_worker() {
 #[test]
 fn a_preview_decoder_panic_keeps_the_app() {
     let (mut app, row) = app_with_an_image("panic");
-    app.xref_manager.click_select(&row, SelectExtend::Single);
+    app.xref_ui.xref_manager.click_select(&row, SelectExtend::Single);
     let request = app
-        .xref_manager
+        .xref_ui.xref_manager
         .take_preview_request()
         .expect("the click asks for the preview");
     let task = app.read_xref_manager_preview_with(request, |_| panic!("a decoder bug"));
@@ -77,5 +77,5 @@ fn a_preview_decoder_panic_keeps_the_app() {
         "{message:?}"
     );
     let _ = app.update(message);
-    assert!(app.xref_manager.previews.is_empty(), "no preview");
+    assert!(app.xref_ui.xref_manager.previews.is_empty(), "no preview");
 }

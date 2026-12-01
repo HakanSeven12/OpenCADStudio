@@ -177,12 +177,12 @@ impl OpenCADStudio {
                     .push_error(crate::tf!("Import layers: {why}.").as_ref()),
             },
             LayerImportMsg::Close => {
-                self.layer_import = None;
+                self.layer_manager.layer_import = None;
                 self.reset_modal_geometry();
             }
             LayerImportMsg::Import => self.layer_import_apply(),
             msg => {
-                let Some(state) = self.layer_import.as_mut() else {
+                let Some(state) = self.layer_manager.layer_import.as_mut() else {
                     return Task::none();
                 };
                 match msg {
@@ -267,7 +267,7 @@ impl OpenCADStudio {
                 .push_error(crate::t!("no layers found in that file").as_ref());
             return;
         }
-        self.layer_import = Some(LayerImportState {
+        self.layer_manager.layer_import = Some(LayerImportState {
             source,
             rows,
             linetypes: document.line_types.iter().cloned().collect(),
@@ -283,7 +283,7 @@ impl OpenCADStudio {
 
     fn layer_import_apply(&mut self) {
         let i = self.active_tab;
-        let Some(state) = self.layer_import.take() else {
+        let Some(state) = self.layer_manager.layer_import.take() else {
             return;
         };
         self.reset_modal_geometry();
@@ -843,7 +843,7 @@ mod tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         app.layer_import_open("standard.dwg".into(), &source());
-        let state = app.layer_import.as_ref().expect("the dialog opens");
+        let state = app.layer_manager.layer_import.as_ref().expect("the dialog opens");
         assert!(state
             .rows
             .iter()
@@ -857,7 +857,7 @@ mod tests {
         app.finish_pending_history(i);
         let before = app.tabs[i].history.undo_stack.len();
         let _ = app.update(Message::LayerImport(LayerImportMsg::Import));
-        assert!(app.layer_import.is_none());
+        assert!(app.layer_manager.layer_import.is_none());
         assert!(app.tabs[i].scene.session.document.layers.contains("Walls"));
         assert!(app.tabs[i].scene.session.document.layers.contains("Doors"));
         assert_eq!(app.tabs[i].history.undo_stack.len(), before + 1);
@@ -885,13 +885,13 @@ mod tests {
         doors.handle = app.tabs[i].scene.session.document.allocate_handle();
         let _ = app.tabs[i].scene.session.document.layers.add(doors);
         app.layer_import_open("standard.dwg".into(), &from);
-        let state = app.layer_import.as_ref().unwrap();
+        let state = app.layer_manager.layer_import.as_ref().unwrap();
         let row = state.rows.iter().find(|r| r.layer.name == "Doors").unwrap();
         assert!(row.exists && row.differs.contains(&"color"));
         assert_eq!(state.groups.len(), 1);
         let _ = app.update(Message::LayerImport(LayerImportMsg::All(true)));
         let _ = app.update(Message::LayerImport(LayerImportMsg::OnlyNew));
-        let state = app.layer_import.as_ref().unwrap();
+        let state = app.layer_manager.layer_import.as_ref().unwrap();
         assert!(state.rows.iter().all(|r| r.ticked != r.exists));
         let _ = app.update(Message::LayerImport(LayerImportMsg::Import));
         let groups = super::super::layer_groups::layer_groups(&app.tabs[i].scene.session.document);

@@ -122,7 +122,7 @@ impl OpenCADStudio {
                 &xf,
                 self.prefs.isometric_drafting,
                 self.prefs.iso_plane,
-                self.snap_angle_deg,
+                self.snap_ui.snap_angle_deg,
             ))
         } else {
             polar_constrain_if_near(
@@ -165,7 +165,7 @@ impl OpenCADStudio {
                 uz,
                 self.prefs.isometric_drafting,
                 self.prefs.iso_plane,
-                self.snap_angle_deg,
+                self.snap_ui.snap_angle_deg,
             );
             [a, b]
                 .into_iter()
@@ -221,7 +221,7 @@ impl OpenCADStudio {
                     &ucs,
                     self.prefs.isometric_drafting,
                     self.prefs.iso_plane,
-                    self.snap_angle_deg,
+                    self.snap_ui.snap_angle_deg,
                 );
             }
         } else {
@@ -407,7 +407,7 @@ impl OpenCADStudio {
     /// Mirror the live grid display + grid-snap toggles onto tab `i`'s active
     /// model tile so a save writes them to that viewport's VPort entry (#121).
     pub(in crate::app) fn sync_vport_display(&mut self, i: usize) {
-        let grid_on = self.show_grid;
+        let grid_on = self.panels_shown.show_grid;
         let snap_on = self.snapper.grid_snap();
         self.tabs[i]
             .scene
@@ -429,7 +429,7 @@ impl OpenCADStudio {
             z,
             self.prefs.isometric_drafting,
             self.prefs.iso_plane,
-            self.snap_angle_deg,
+            self.snap_ui.snap_angle_deg,
         );
         (origin, (x.as_vec3(), y.as_vec3(), z.as_vec3()))
     }
@@ -443,10 +443,10 @@ impl OpenCADStudio {
     /// viewport whose stored `snap_on` flag happens to be set.
     pub(in crate::app) fn adopt_view_display(&mut self, i: usize) {
         if let Some((grid_on, _snap_on)) = self.tabs[i].scene.active_tile_grid_snap() {
-            self.show_grid = grid_on;
+            self.panels_shown.show_grid = grid_on;
         }
         if let Some((on, at_origin)) = self.tabs[i].scene.session.active_vport_ucs_icon() {
-            self.show_ucs_icon = on;
+            self.panels_shown.show_ucs_icon = on;
             self.ribbon.set_ucs_icon(on);
             self.prefs.ucs_icon_at_origin = at_origin;
         }

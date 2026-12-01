@@ -246,7 +246,7 @@ impl OpenCADStudio {
     }
 
     fn sync_open_command_history(&mut self) {
-        if !self.command_line.history_open && !self.show_command_history {
+        if !self.command_line.history_open && !self.panels_shown.show_command_history {
             return;
         }
         let latest = self.command_line.history_plain_text();
@@ -266,12 +266,12 @@ impl OpenCADStudio {
         self.mark_startup_modal_shown();
         use super::ModalKind::*;
         if self.active_modal == Some(IfccadAlphaWarning) {
-            self.pending_ifccad_alpha_save = None;
-            self.pending_conversion_save = None;
+            self.pending.pending_ifccad_alpha_save = None;
+            self.pending.pending_conversion_save = None;
             self.conversion_losses.clear();
             self.conversion_loss_allowed = false;
-            self.pending_close = None;
-            self.save_dialog_for_unsaved = false;
+            self.pending.pending_close = None;
+            self.save_dialog.save_dialog_for_unsaved = false;
         }
         if self.active_modal == Some(IfcPlan) {
             self.import_dialogs.ifc_plan = None;
@@ -329,7 +329,7 @@ impl OpenCADStudio {
             self.dim_style_close();
         }
         if self.active_modal == Some(TableStyle)
-            && std::mem::take(&mut self.tablestyle_parent_table)
+            && std::mem::take(&mut self.table_style_manager.tablestyle_parent_table)
         {
             self.return_to_table_insert();
             return;
@@ -350,16 +350,16 @@ impl OpenCADStudio {
         }
         if self.active_modal == Some(Plot) && self.print_all.print_all_options {
             if let Some(previous) = self.print_all.print_all_options_prev.take() {
-                self.plot_dialog = previous;
+                self.plot_ui.plot_dialog = previous;
             }
             if let Some(previous) = self.print_all.print_all_plot_style_prev.take() {
                 self.active_plot_style = previous;
             }
             if let Some(previous) = self.print_all.print_all_plot_window_prev.take() {
-                self.plot_window = previous;
+                self.plot_ui.plot_window = previous;
             }
             if let Some(previous) = self.print_all.print_all_plot_setup_prev.take() {
-                self.plot_setup_template = previous;
+                self.plot_ui.plot_setup_template = previous;
             }
             self.print_all.print_all_options = false;
             self.active_modal = Some(PrintAll);
@@ -392,7 +392,7 @@ impl OpenCADStudio {
             self.scale_stage_discard();
         }
         if self.active_modal == Some(DraftingSettings) {
-            self.snap_popup_open = false;
+            self.snap_ui.snap_popup_open = false;
             self.drafting_settings_close_confirm = false;
             self.drafting_settings_state = None;
             self.drafting_settings_saved = None;
@@ -403,21 +403,21 @@ impl OpenCADStudio {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(FileInUse) {
-            self.pending_save_failure = None;
-            self.pending_close = None;
+            self.pending.pending_save_failure = None;
+            self.pending.pending_close = None;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(ExternalChange) {
-            self.pending_external_change = None;
-            self.pending_close = None;
+            self.pending.pending_external_change = None;
+            self.pending.pending_close = None;
         }
         match self.active_modal {
             // Dismissing these via ✕ is the cancel/decline path.
-            Some(Unsaved) => self.pending_close = None,
+            Some(Unsaved) => self.pending.pending_close = None,
             Some(BlockEditChanges) => self.cancel_block_edit_close(),
             Some(AssocPrompt) => self.mark_assoc_prompted(),
             // Cancel: leave the layer (and its objects) untouched.
-            Some(LayerDeleteWarning) => self.layer_delete_pending = None,
+            Some(LayerDeleteWarning) => self.layer_manager.layer_delete_pending = None,
             // ✕ is Cancel: what was not applied is taken back.
             Some(AttributeEditor) => self.attr_editor_end(false),
             Some(GeometricTolerance) => self.geometric_tolerance = None,
@@ -468,8 +468,8 @@ impl OpenCADStudio {
             Some(TdsMaterial) => self.import_dialogs.tds_material = None,
             // OK or ✕ dismisses this map; the next one follows.
             // Cancel or ✕ leaves the cells as they were.
-            Some(TableCellWarning) => self.table_cell_warning = None,
-            Some(AnnotationScalePrompt) => self.anno_scale_prompt = None,
+            Some(TableCellWarning) => self.table_edit_ui.table_cell_warning = None,
+            Some(AnnotationScalePrompt) => self.anno_scale.anno_scale_prompt = None,
             // Cancel or ✕ ends the command that asked (measured).
             // Cancel or ✕ drops the window; what Apply wrote stays.
             Some(PointGroup) => self.point_tools.point_group = None,
@@ -498,14 +498,14 @@ impl OpenCADStudio {
                 }
             }
             // Cancel drops the typed value; the cell keeps its value and type.
-            Some(TableCellEntry) => self.table_cell_entry = None,
+            Some(TableCellEntry) => self.table_edit_ui.table_cell_entry = None,
             Some(HatchBoundaryWarning) => self.close_hatch_boundary_warning(),
             Some(TdsMissingMap) => {
                 if !self.import_dialogs.tds_maps.is_empty() {
                     self.import_dialogs.tds_maps.remove(0);
                 }
             }
-            Some(XrefAttach) => self.xref_attach = None,
+            Some(XrefAttach) => self.xref_ui.xref_attach = None,
             Some(WriteBlock) => self.wblock = None,
             Some(Hyperlink) => {
                 self.hyperlink_dialog.hyperlink_editor_handles.clear();
@@ -519,10 +519,10 @@ impl OpenCADStudio {
             // Closing (✕) discards edits made since the last Apply — matching the
             // style editors. Committing happens only through the Apply button.
             Some(Aliases) => {
-                self.alias_editor_rows.clear();
-                self.alias_pending_add = false;
-                self.alias_reset_confirm = false;
-                self.alias_close_confirm = false;
+                self.alias_editor.alias_editor_rows.clear();
+                self.alias_editor.alias_pending_add = false;
+                self.alias_editor.alias_reset_confirm = false;
+                self.alias_editor.alias_close_confirm = false;
             }
             Some(Shortcuts) => {
                 self.shortcut_editor.shortcut_editor_rows.clear();
@@ -532,9 +532,9 @@ impl OpenCADStudio {
                 self.shortcut_editor.shortcut_close_confirm = false;
             }
             Some(LayerStateEditor) => {
-                self.layer_state_edit_draft = None;
-                self.layer_state_edit_filter.clear();
-                self.layer_state_edit_color_open = None;
+                self.layer_manager.layer_state_edit_draft = None;
+                self.layer_manager.layer_state_edit_filter.clear();
+                self.layer_manager.layer_state_edit_color_open = None;
             }
             Some(PluginDialog) => self.plugins.plugin_dialog_state = None,
             Some(Recovery) => self.recovery_report = None,
@@ -616,7 +616,7 @@ impl OpenCADStudio {
     /// `SelectionChangedDigest` so workers can order/dedup results.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn bump_selection_revision(&mut self, tab_id: u64) -> u64 {
-        let entry = self.selection_revision_by_tab.entry(tab_id).or_insert(0);
+        let entry = self.selection_ui.selection_revision_by_tab.entry(tab_id).or_insert(0);
         *entry += 1;
         *entry
     }
@@ -715,7 +715,7 @@ impl OpenCADStudio {
             if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                 tab.layers.keys_active = false;
             }
-            self.xref_manager.keys_active = false;
+            self.xref_ui.xref_manager.keys_active = false;
         }
         // The attribute editor checks a field as the cursor leaves it.
         if let Some(task) = self.attr_editor_leave_check(&msg) {
@@ -738,7 +738,7 @@ impl OpenCADStudio {
         let mut task = self.update_message(msg);
         // A selection or a refresh in the Xref Manager asked for a preview:
         // it decodes on a worker.
-        if let Some(request) = self.xref_manager.take_preview_request() {
+        if let Some(request) = self.xref_ui.xref_manager.take_preview_request() {
             let read = self.read_xref_manager_preview_with(
                 request,
                 crate::ui::window::xref_manager::read_preview,
@@ -1018,7 +1018,7 @@ impl OpenCADStudio {
             {
                 // Esc backs out of a pending ALIASEDIT draft first, mirroring
                 // the shortcut editor's capture cancel; the next Esc closes.
-                if self.active_modal == Some(super::ModalKind::Aliases) && self.alias_pending_add {
+                if self.active_modal == Some(super::ModalKind::Aliases) && self.alias_editor.alias_pending_add {
                     return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
                 }
                 if self.active_modal == Some(super::ModalKind::BlockDefinition) {
@@ -1106,7 +1106,7 @@ impl OpenCADStudio {
         }
         // The Shift+right-click snap menu owns the keyboard too: a snap's
         // letter picks it, and no other key reaches the command line.
-        if self.snap_override_popup.is_some() {
+        if self.snap_ui.snap_override_popup.is_some() {
             if let Some(task) = self.intercept_snap_override_key(&msg) {
                 return task;
             }
@@ -1250,7 +1250,7 @@ impl OpenCADStudio {
         #[cfg(all(test, not(target_arch = "wasm32")))]
         undo_record_guard::end(self, undo_guard);
         if self.tabs[self.active_tab].active_cmd.is_none() {
-            self.tool_palettes.placing = None;
+            self.tool_ui.tool_palettes.placing = None;
         }
         // After every message, mirror the active command step's prompt so
         // its history line stays pinned (non-fading) until the step changes.
@@ -1290,7 +1290,7 @@ impl OpenCADStudio {
             None => prompt,
         };
         // After each "N found" line the selection step asks again, under it.
-        if std::mem::take(&mut self.selection_reprompt) && gathering {
+        if std::mem::take(&mut self.selection_ui.selection_reprompt) && gathering {
             self.command_line.set_step_prompt(None);
         }
         self.command_line.set_step_prompt(prompt);
@@ -1331,7 +1331,7 @@ impl OpenCADStudio {
         // The block panel watches the drawing's block list and rebuilds its
         // thumbnails whenever the names change (BLOCK define, file open, …).
         self.refresh_block_palette_if_stale();
-        if self.show_block_palette {
+        if self.panels_shown.show_block_palette {
             self.ensure_block_previews();
         }
         if self.block_gallery_open() {
@@ -1366,7 +1366,7 @@ impl OpenCADStudio {
         // it; the next command, even one boxed at the same address, starts
         // from nothing.
         if self.tabs[self.active_tab].active_cmd.is_none() {
-            self.selection_report = None;
+            self.selection_ui.selection_report = None;
         }
         // OTRACK acquires tracking points only while a command or grip drag is
         // running; drop them once neither is active so the temporary tracking
@@ -1756,7 +1756,7 @@ impl OpenCADStudio {
     fn stage_tablestyle_bufs(&mut self) {
         use document::objects::ObjectType;
         let i = self.active_tab;
-        let name = self.tablestyle_selected.clone();
+        let name = self.table_style_manager.tablestyle_selected.clone();
         let desc = self.table_style_dialog.ts_description.clone();
         for obj in self.tabs[i].scene.session.document.objects.values_mut() {
             if let ObjectType::TableStyle(s) = obj {

@@ -542,7 +542,7 @@ fn layer_table_keys_after_a_click() {
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
     // Name order, ascending (the default): 0, ALPHA, ZULU.
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     let _ = app.update(Message::Layer(LayerMsg::Select("0".into())));
     assert!(app.tabs[i].layers.keys_active);
@@ -681,7 +681,7 @@ fn layer_object_counts_follow_the_drawing() {
     use document::types::Vector3;
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     let line_on = |layer: &str| {
         let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
@@ -734,7 +734,7 @@ fn filter_tree_nodes_choose_the_rows() {
     use document::types::Vector3;
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
     line.common.layer = "ZULU".into();
@@ -783,7 +783,7 @@ fn layer_filters_in_the_drawing_nested_saved_from_search() {
     use crate::ui::window::layers::TreeNode;
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     app.finish_pending_history(i);
     let _ = app.run_command_line("LAYERFILTER NEW LETTERS A*,Z*");
@@ -857,7 +857,7 @@ fn tree_rename_and_delete_with_spaces() {
     use crate::ui::window::layers::{TreeAction, TreeNode};
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     let _ = app.update(Message::Layer(LayerMsg::Select("ZULU".into())));
     let _ = app.update(Message::Layer(LayerMsg::GroupNew));
@@ -890,14 +890,14 @@ fn tree_rename_and_delete_with_spaces() {
     )));
     let _ = app.update(Message::Layer(LayerMsg::TreeRenameEdit("Letters A-Z".into())));
     let _ = app.update(Message::Layer(LayerMsg::TreeRenameCommit));
-    assert!(app.layer_filters.iter().any(|f| f.name == "Letters A-Z"));
+    assert!(app.layer_manager.layer_filters.iter().any(|f| f.name == "Letters A-Z"));
     let _ = app.update(Message::Layer(LayerMsg::TreeAction(
         TreeNode::Filter("OTHERS".into()),
         TreeAction::Rename,
     )));
     let _ = app.update(Message::Layer(LayerMsg::TreeRenameEdit("letters a-z".into())));
     let _ = app.update(Message::Layer(LayerMsg::TreeRenameCommit));
-    assert!(app.layer_filters.iter().any(|f| f.name == "OTHERS"));
+    assert!(app.layer_manager.layer_filters.iter().any(|f| f.name == "OTHERS"));
 }
 
 /// #2610 (F1): the row menu's group ticks add and take out; rows dropped
@@ -908,7 +908,7 @@ fn groups_from_menu_and_drop_node_eye_and_purge() {
     use crate::ui::window::layers::{LayerMenuAction, TreeAction, TreeNode};
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     let _ = app.run_command_line("LAYERGROUP NEW WALLS ZULU");
     let members = |app: &OpenCADStudio| app.tabs[app.active_tab].layers.groups[0].1.clone();
@@ -962,15 +962,15 @@ fn groups_from_menu_and_drop_node_eye_and_purge() {
 fn open_in_layer_manager_then_layers_again() {
     use crate::app::filter_dialog::FilterMsg;
     let mut app = app_with_zulu_alpha();
-    app.show_layers = false;
+    app.panels_shown.show_layers = false;
     let _ = app.update(Message::FilterDialog(FilterMsg::Open(None)));
     let _ = app.update(Message::FilterDialog(FilterMsg::ShowLayers));
-    assert!(app.show_layers);
+    assert!(app.panels_shown.show_layers);
     assert!(app.dock_panel_visible(crate::ui::dock::PanelId::Layers));
     let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
-    assert!(!app.show_layers);
+    assert!(!app.panels_shown.show_layers);
     let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
-    assert!(app.show_layers);
+    assert!(app.panels_shown.show_layers);
     assert!(app.dock_panel_visible(crate::ui::dock::PanelId::Layers));
 }
 
@@ -982,7 +982,7 @@ fn layer_tree_sections_counts_and_group_delete() {
     use crate::ui::window::layers::{TreeAction, TreeNode, TreeRow, TreeSection};
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     let _ = app.run_command_line("LAYERGROUP NEW WALLS ZULU");
     let _ = app.run_command_line("LAYERFILTER NEW LETTERS A*,Z*");
@@ -1032,7 +1032,7 @@ fn layer_filter_from_the_editor_and_the_node_menu() {
     use crate::ui::window::layers::{TreeAction, TreeNode};
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     // The search text becomes the first row.
     app.tabs[i].layers.filter = "LU".into();
@@ -1089,7 +1089,7 @@ fn layer_filter_from_the_editor_and_the_node_menu() {
     );
     let _ = app.update(Message::FilterDialog(FilterMsg::Close));
     let _ = app.update(Message::Layer(LayerMsg::TreeAction(node, TreeAction::Delete)));
-    assert!(app.layer_filters.is_empty());
+    assert!(app.layer_manager.layer_filters.is_empty());
     assert_eq!(app.tabs[i].layers.view, TreeNode::All);
 }
 
@@ -1162,7 +1162,7 @@ fn layer_manager_and_drawing_work_together() {
     use document::types::Vector3;
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
     let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
     line.common.layer = "ZULU".into();

@@ -160,7 +160,7 @@ impl OpenCADStudio {
     ) {
         match targets {
             Ok(targets) => {
-                let state = self.layer_translator.get_or_insert_with(Default::default);
+                let state = self.layer_manager.layer_translator.get_or_insert_with(Default::default);
                 state.source_file = path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
@@ -339,12 +339,12 @@ mod tests {
         assert!(app.dialog_open(ModalKind::LayerTranslator));
         let task = app.update(Message::LayerTranslator(LayerTranslatorMsg::Loaded(path.clone())));
         assert!(
-            app.layer_translator.as_ref().unwrap().targets.is_empty(),
+            app.layer_manager.layer_translator.as_ref().unwrap().targets.is_empty(),
             "nothing during the read"
         );
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(
-            app.layer_translator.as_ref().unwrap().targets.len(),
+            app.layer_manager.layer_translator.as_ref().unwrap().targets.len(),
             2,
             "0 and WALLS"
         );
@@ -353,9 +353,9 @@ mod tests {
             false,
         )));
         app.drive_headless_task(task).expect("the read task");
-        assert_eq!(app.layer_translator.as_ref().unwrap().mappings.len(), 1);
+        assert_eq!(app.layer_manager.layer_translator.as_ref().unwrap().mappings.len(), 1);
 
-        app.layer_translator = Some(Default::default());
+        app.layer_manager.layer_translator = Some(Default::default());
         let task = app.update(Message::LayerTranslator(LayerTranslatorMsg::Loaded(path)));
         let mappings_task = app.update(Message::LayerTranslator(LayerTranslatorMsg::MappingsPath(mappings, false)));
         app.close_active_modal();
@@ -363,7 +363,7 @@ mod tests {
         app.drive_headless_task(task).expect("the read task");
         app.drive_headless_task(mappings_task)
             .expect("the read task");
-        let state = app.layer_translator.as_ref();
+        let state = app.layer_manager.layer_translator.as_ref();
         assert!(state.is_none_or(|state| state.targets.is_empty() && state.mappings.is_empty()));
         let _ = std::fs::remove_dir_all(dir);
     }

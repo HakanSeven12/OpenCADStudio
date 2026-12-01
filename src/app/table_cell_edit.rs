@@ -64,7 +64,7 @@ impl OpenCADStudio {
         row: usize,
         column: usize,
     ) -> bool {
-        if self.table_cell_editor.is_some() && !self.commit_table_cell_editor() {
+        if self.table_edit_ui.table_cell_editor.is_some() && !self.commit_table_cell_editor() {
             return false;
         }
         let i = self.active_tab;
@@ -139,7 +139,7 @@ impl OpenCADStudio {
         if formula.is_none() {
             self.mtext_table_cell_fields(handle, row, column);
         }
-        self.table_cell_editor = Some(TableCellEditor {
+        self.table_edit_ui.table_cell_editor = Some(TableCellEditor {
             tab_id: self.tabs[i].id,
             handle,
             row,
@@ -155,13 +155,13 @@ impl OpenCADStudio {
             end: (row, column),
         });
         self.tabs[i].snap_result = None;
-        self.snap_dwell = None;
+        self.snap_ui.snap_dwell = None;
         self.refresh_table_cell_picture();
         true
     }
 
     pub(in crate::app) fn refresh_table_cell_picture(&mut self) {
-        let Some(cell) = self.table_cell_editor.as_ref() else {
+        let Some(cell) = self.table_edit_ui.table_cell_editor.as_ref() else {
             return;
         };
         let i = self.active_tab;
@@ -223,7 +223,7 @@ impl OpenCADStudio {
     /// the key was taken.
     pub(in crate::app) fn table_cell_line_break(&mut self, key: &str) -> bool {
         if !matches!(key, "ALT+ENTER" | "SHIFT+ENTER")
-            || self.table_cell_editor.is_none()
+            || self.table_edit_ui.table_cell_editor.is_none()
             || self.mtext_editor.is_none()
         {
             return false;
@@ -233,7 +233,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn close_table_cell_editor(&mut self) {
-        let Some(cell) = self.table_cell_editor.take() else {
+        let Some(cell) = self.table_edit_ui.table_cell_editor.take() else {
             return;
         };
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == cell.tab_id) {
@@ -246,7 +246,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn commit_table_cell_editor(&mut self) -> bool {
-        let (Some(cell), Some(ed)) = (self.table_cell_editor.as_ref(), self.mtext_editor.as_ref())
+        let (Some(cell), Some(ed)) = (self.table_edit_ui.table_cell_editor.as_ref(), self.mtext_editor.as_ref())
         else {
             return false;
         };
@@ -268,7 +268,7 @@ impl OpenCADStudio {
             self.close_table_cell_editor();
             return true;
         };
-        if !self.table_cell_entry_typed
+        if !self.table_edit_ui.table_cell_entry_typed
             && fields.is_none()
             && !crate::entities::table::typed_text_fits(
                 &self.tabs[i].scene.session.document,
@@ -284,7 +284,7 @@ impl OpenCADStudio {
         let mut command = crate::modules::annotate::table_cmd::TableCellEditCommand::new(
             handle, table, row, column,
         );
-        if std::mem::take(&mut self.table_cell_entry_typed) {
+        if std::mem::take(&mut self.table_edit_ui.table_cell_entry_typed) {
             let (data_type, unit_type, picture) =
                 crate::entities::table::entered_value_type(&value);
             command = command.with_value_type(data_type, unit_type, &picture);
@@ -456,11 +456,11 @@ impl OpenCADStudio {
         dc: isize,
         tab: bool,
     ) -> Task<Message> {
-        let Some(cell) = self.table_cell_editor.as_ref() else {
+        let Some(cell) = self.table_edit_ui.table_cell_editor.as_ref() else {
             return Task::none();
         };
         let (handle, row, column) = (cell.handle, cell.row, cell.column);
-        self.table_cell_editor.as_mut().unwrap().pending_move = Some((dr, dc, tab));
+        self.table_edit_ui.table_cell_editor.as_mut().unwrap().pending_move = Some((dr, dc, tab));
         if !self.commit_table_cell_editor() {
             return Task::none();
         }
@@ -535,7 +535,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn table_cell_canvas(&self) -> Option<CellCanvas> {
-        let cell = self.table_cell_editor.as_ref()?;
+        let cell = self.table_edit_ui.table_cell_editor.as_ref()?;
         let ed = self.mtext_editor.as_ref()?;
         let tab = &self.tabs[self.active_tab];
         if tab.id != cell.tab_id || tab.active_cmd.is_some() {
@@ -578,7 +578,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn table_editor_click(&mut self, point: iced::Point) -> Task<Message> {
-        let Some(cell) = self.table_cell_editor.as_ref() else {
+        let Some(cell) = self.table_edit_ui.table_cell_editor.as_ref() else {
             return Task::none();
         };
         let handle = cell.handle;

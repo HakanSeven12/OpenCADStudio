@@ -3580,11 +3580,11 @@ DEAD
             }
         }
         let before = scene.tessellation.last_tess_wires.get();
-        app.layout_settling = true;
+        app.layout_ui.layout_settling = true;
         drop(app.view_main());
         assert_eq!(app.tabs[i].scene.tessellation.last_tess_wires.get(), before);
         let _ = app.update(crate::app::Message::Layout(LayoutMsg::Settled));
-        assert!(!app.layout_settling);
+        assert!(!app.layout_ui.layout_settling);
         drop(app.view_main());
         assert!(app.tabs[i].scene.tessellation.last_tess_wires.get() > before);
     }
@@ -6571,7 +6571,7 @@ DEAD
         let _ = app.run_command_line("PICKADD 1");
         assert!(app.pick_add);
         let _ = app.run_command_line("PICKDRAG");
-        assert_eq!(app.pending_setvar.as_deref(), Some("PICKDRAG"));
+        assert_eq!(app.pending.pending_setvar.as_deref(), Some("PICKDRAG"));
         app.command_line.input = "1".into();
         let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(app.pick_drag_mode, 1);
@@ -6972,7 +6972,7 @@ DEAD
             "an already-open drawing must not start a load"
         );
         assert!(
-            app.pending_opens.is_empty(),
+            app.pending.pending_opens.is_empty(),
             "and must not queue one either"
         );
 
@@ -7031,7 +7031,7 @@ DEAD
 
         let _ = app.update_root(Message::FileDropped(a.clone()));
         let _ = app.update_root(Message::FileDropped(b.clone()));
-        assert_eq!(app.pending_opens.front(), Some(&b), "the second drop waits");
+        assert_eq!(app.pending.pending_opens.front(), Some(&b), "the second drop waits");
 
         let _ = finish(&mut app, &a);
         assert!(prompt_open(&app), "the first drawing asks for its fonts");
@@ -7072,15 +7072,15 @@ DEAD
             app.opening.is_some(),
             "first handoff should start an open, not queue"
         );
-        assert!(app.pending_opens.is_empty(), "nothing to queue yet");
+        assert!(app.pending.pending_opens.is_empty(), "nothing to queue yet");
 
         let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(b.clone())));
         assert_eq!(
-            app.pending_opens.len(),
+            app.pending.pending_opens.len(),
             1,
             "second handoff arriving mid-open must queue, not be dropped"
         );
-        assert_eq!(app.pending_opens.front(), Some(&b));
+        assert_eq!(app.pending.pending_opens.front(), Some(&b));
 
         // A failed drawing pauses the queue while its recovery report is shown.
         let open_id = app.opening.as_ref().map(|opening| opening.id).unwrap();
@@ -7090,13 +7090,13 @@ DEAD
             "failed open should show its recovery report"
         );
         assert_eq!(
-            app.pending_opens.len(),
+            app.pending.pending_opens.len(),
             1,
             "queued drawing should wait until the report is acknowledged"
         );
         let _ = app.update(Message::Recovery(RecoveryMsg::Close));
         assert!(
-            app.pending_opens.is_empty(),
+            app.pending.pending_opens.is_empty(),
             "closing the report must release the queued drawing"
         );
 

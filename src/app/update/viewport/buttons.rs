@@ -46,7 +46,7 @@ impl OpenCADStudio {
         if self.visibility_popup.take().is_some() {
             return Task::none();
         }
-        if self.table_popup.take().is_some() {
+        if self.table_edit_ui.table_popup.take().is_some() {
             return Task::none();
         }
         // Same dismiss-on-outside-click for the right-click
@@ -191,7 +191,7 @@ impl OpenCADStudio {
         // UCS icon: click to select (grips appear), then drag a grip to
         // move/rotate. A click off the icon clears the selection. Works
         // in the corner too (parked icon), not just at the origin.
-        if self.show_ucs_icon
+        if self.panels_shown.show_ucs_icon
             && self.tabs[i].active_cmd.is_none()
             && self.tabs[i].active_block_edit_session().is_none()
             && !custom_grip_at_cursor
@@ -760,7 +760,7 @@ impl OpenCADStudio {
         }
         // A click fires after the cursor has settled — clear any pending
         // deferred snap so the release's own snap runs at full fidelity.
-        self.snap_dwell = None;
+        self.snap_ui.snap_dwell = None;
         self.box_preview_pending = None;
         self.box_preview_due = None;
         self.box_preview_cache = None;
@@ -1211,7 +1211,7 @@ impl OpenCADStudio {
                 if raw_pick {
                     snap_hit = None;
                 }
-                self.pending_click_snap = snap_hit.map(|hit| (hit, click_frame));
+                self.pending.pending_click_snap = snap_hit.map(|hit| (hit, click_frame));
                 snapped = snap_hit.is_some();
                 tangent_obj_at_click = snap_hit.and_then(|hit| hit.tangent_obj);
                 deferred_at_click = snap_hit.and_then(|hit| hit.deferred);
@@ -1691,7 +1691,7 @@ impl OpenCADStudio {
                     .as_ref()
                     .is_some_and(|command| command.entity_pick_accepts_points())
                 {
-                    let pending = self.pending_click_snap.take();
+                    let pending = self.pending.pending_click_snap.take();
                     if !self.record_accepted_snap(
                         i,
                         pending.map(|(hit, _)| hit),
@@ -1779,7 +1779,7 @@ impl OpenCADStudio {
                 // itself: paper point, model point, viewport, frame and
                 // geometry identity. Commands that don't care keep consuming
                 // `world_pt` exactly as before.
-                let pending = self.pending_click_snap.take();
+                let pending = self.pending.pending_click_snap.take();
                 if !self.record_accepted_snap(
                     i,
                     pending.map(|(hit, _)| hit),
@@ -2267,7 +2267,7 @@ properties={:.1}ms picked={}",
                         // Gated behind the toggle, so default picking is
                         // unchanged when off.
                         let mut handled_by_cycling = false;
-                        if self.selection_cycling == 2 {
+                        if self.selection_ui.selection_cycling == 2 {
                             let cands: Vec<Handle> = scene::pick::hit_test::click_hits_all(
                                 p,
                                 &click_candidates,

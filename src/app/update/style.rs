@@ -76,20 +76,20 @@ impl OpenCADStudio {
         else {
             return;
         };
-        self.mln_description = description;
-        self.mln_start_angle = format!("{start_angle:.4}");
-        self.mln_end_angle = format!("{end_angle:.4}");
-        self.mln_fill_color = fill_color.to_string();
-        self.mln_elements = elements;
+        self.mline_style_dialog.mln_description = description;
+        self.mline_style_dialog.mln_start_angle = format!("{start_angle:.4}");
+        self.mline_style_dialog.mln_end_angle = format!("{end_angle:.4}");
+        self.mline_style_dialog.mln_fill_color = fill_color.to_string();
+        self.mline_style_dialog.mln_elements = elements;
     }
 
     pub(in crate::app) fn stage_mlstyle_bufs(&mut self) {
         let tab = self.active_tab;
-        let description = self.mln_description.clone();
-        let start_angle = self.mln_start_angle.trim().parse::<f64>().ok();
-        let end_angle = self.mln_end_angle.trim().parse::<f64>().ok();
-        let fill_color = self.mln_fill_color.trim().parse::<i16>().ok();
-        let elements = self.mln_elements.clone();
+        let description = self.mline_style_dialog.mln_description.clone();
+        let start_angle = self.mline_style_dialog.mln_start_angle.trim().parse::<f64>().ok();
+        let end_angle = self.mline_style_dialog.mln_end_angle.trim().parse::<f64>().ok();
+        let fill_color = self.mline_style_dialog.mln_fill_color.trim().parse::<i16>().ok();
+        let elements = self.mline_style_dialog.mln_elements.clone();
         if let Some(style) = self.mlstyle_mut(tab) {
             style.description = description;
             if let Some(value) = start_angle {
@@ -118,7 +118,7 @@ impl OpenCADStudio {
         tab: usize,
     ) -> Option<&mut document::objects::TableStyle> {
         use document::objects::ObjectType;
-        let name = self.tablestyle_selected.clone();
+        let name = self.table_style_manager.tablestyle_selected.clone();
         self.tabs[tab]
             .scene
             .session.document
@@ -209,7 +209,7 @@ impl OpenCADStudio {
         use document::objects::ObjectType;
         let doc = &self.tabs[tab].scene.session.document;
         let Some(style) = doc.objects.iter().find_map(|(handle, object)| match object {
-            ObjectType::TableStyle(style) if style.name == self.tablestyle_selected => {
+            ObjectType::TableStyle(style) if style.name == self.table_style_manager.tablestyle_selected => {
                 Some(*handle)
             }
             _ => None,
@@ -687,7 +687,7 @@ impl OpenCADStudio {
             .objects
             .iter()
             .find_map(|(handle, object)| match object {
-                ObjectType::TableStyle(style) if style.name == self.tablestyle_selected => style
+                ObjectType::TableStyle(style) if style.name == self.table_style_manager.tablestyle_selected => style
                     .cell_style(name)
                     .map(|cell| (*handle, cell.id, style.template())),
                 _ => None,
@@ -851,7 +851,7 @@ impl OpenCADStudio {
                     _ => None,
                 },
             );
-        let selected = self.tablestyle_selected.clone();
+        let selected = self.table_style_manager.tablestyle_selected.clone();
         if let Some(mut template) = picked {
             let document = &mut self.tabs[i].scene.session.document;
             let style_handle = document

@@ -244,7 +244,7 @@ fn block_test_close_x_discards_dirty_edits_and_repeated_test_refreshes() {
     app.tabs[i].dirty = true;
     let _ = app.on_tab_close(i);
     assert_eq!(app.active_tab, source);
-    assert!(app.pending_close.is_none());
+    assert!(app.pending.pending_close.is_none());
     assert!(app.active_modal.is_none());
 }
 
@@ -1148,7 +1148,7 @@ fn the_overlay_escape_is_not_repeated_onto_the_selection() {
 fn a_hidden_properties_panel_does_not_swallow_escape() {
     let (mut app, test) = lookup_choice_tab();
     open_lookup_list(&mut app, test);
-    app.show_properties = false;
+    app.panels_shown.show_properties = false;
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
@@ -1218,7 +1218,7 @@ fn a_list_behind_another_group_tab_does_not_swallow_escape() {
 
     let (mut app, test) = lookup_choice_tab();
     open_lookup_list(&mut app, test);
-    app.show_block_palette = true;
+    app.panels_shown.show_block_palette = true;
     app.dock.left.push(DockGroup::single(PanelId::BlockPalette));
     assert!(app.dock.show_group(DockSide::Left, 1));
     assert!(app.dock_panel_visible(PanelId::Properties));

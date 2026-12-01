@@ -82,7 +82,7 @@ impl OpenCADStudio {
             }
             "state" => Task::none(),
             "show" | "hide" => {
-                if self.show_node_graph != (action == "show") {
+                if self.panels_shown.show_node_graph != (action == "show") {
                     self.on_graph(GraphMsg::Toggle)
                 } else {
                     Task::none()
@@ -390,7 +390,7 @@ impl OpenCADStudio {
             .collect();
         let port = |port: &Port| json!({ "node": port.node, "field": port.field });
         json!({
-            "visible": self.show_node_graph,
+            "visible": self.panels_shown.show_node_graph,
             "nodes": nodes,
             "links": graph.engine.links.iter().map(|link| json!({
                 "from": port(&link.from),

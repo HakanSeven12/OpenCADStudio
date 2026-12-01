@@ -645,8 +645,8 @@ impl OpenCADStudio {
         if variable == "BVMODE" || variable.starts_with("BVMODE ") {
             let value = variable.strip_prefix("BVMODE").unwrap().trim();
             // Inline command probing may have opened the bare variable prompt.
-            if !value.is_empty() && self.pending_setvar.as_deref() == Some("BVMODE") {
-                self.pending_setvar = None;
+            if !value.is_empty() && self.pending.pending_setvar.as_deref() == Some("BVMODE") {
+                self.pending.pending_setvar = None;
             }
             match value {
                 "" => {
@@ -657,7 +657,7 @@ impl OpenCADStudio {
                         )
                         .as_ref(),
                     );
-                    self.pending_setvar = Some("BVMODE".into());
+                    self.pending.pending_setvar = Some("BVMODE".into());
                 }
                 "TOGGLE" => {
                     self.block_visibility_mode = !self.block_visibility_mode;

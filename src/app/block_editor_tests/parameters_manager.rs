@@ -1348,12 +1348,12 @@ fn the_parameters_command_reaches_the_manager_in_the_editor_and_the_modal_outsid
     // manager could get wrong: the command asks for no pane outside a definition.
     let _ = app.dispatch_command("PARAMETERS");
     assert!(
-        !app.show_parameters_manager,
+        !app.panels_shown.show_parameters_manager,
         "outside the editor the command asks for no manager pane"
     );
     let _ = app.dispatch_command("PARAMETERSCLOSE");
     assert!(
-        !app.show_parameters_manager,
+        !app.panels_shown.show_parameters_manager,
         "and the paired command asks for nothing either"
     );
 
@@ -1458,7 +1458,7 @@ fn the_ribbon_light_goes_out_with_the_definition() {
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
     assert!(
-        app.show_parameters_manager,
+        app.panels_shown.show_parameters_manager,
         "the pane is still the one the user left open"
     );
     // The light is derived from what is rendered, and rendering happens on the
@@ -1516,7 +1516,7 @@ fn the_parameters_toggle_changes_nothing_but_the_pane() {
     let _ = app.update(click());
     assert!(app.dock_panel_visible(PanelId::ParametersManager));
     let _ = app.on_dock(DockMsg::Close(PanelId::ParametersManager));
-    assert!(!app.show_parameters_manager);
+    assert!(!app.panels_shown.show_parameters_manager);
     assert!(!app.dock_panel_visible(PanelId::ParametersManager));
     assert_eq!(app.tabs[tab].scene.session.document, before);
     assert_eq!(app.tabs[tab].history.undo_stack.len(), history);

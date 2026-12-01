@@ -24,7 +24,7 @@ impl OpenCADStudio {
                     )
                     .as_ref(),
                 );
-                self.pending_setvar = Some("UCSFOLLOW".into());
+                self.pending.pending_setvar = Some("UCSFOLLOW".into());
             }
             Some("0" | "1") => {
                 let next = value == Some("1");
@@ -85,8 +85,8 @@ mod tests {
         let i = app.active_tab;
         assert!(!app.tabs[i].scene.ucs_follow());
         let _ = app.run_command_line("UCSFOLLOW");
-        assert_eq!(app.pending_setvar.as_deref(), Some("UCSFOLLOW"));
-        app.pending_setvar = None;
+        assert_eq!(app.pending.pending_setvar.as_deref(), Some("UCSFOLLOW"));
+        app.pending.pending_setvar = None;
         let _ = app.run_command_line("SETVAR UCSFOLLOW 1");
         assert!(app.tabs[i].scene.ucs_follow());
         let _ = app.run_command_line("UCSFOLLOW 2");

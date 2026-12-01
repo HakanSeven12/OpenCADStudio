@@ -39,7 +39,7 @@ impl OpenCADStudio {
         // the flag back in save_with_default_format).
         #[cfg(target_arch = "wasm32")]
         {
-            self.save_plain_reuse_fs_handle = false;
+            self.save_dialog.save_plain_reuse_fs_handle = false;
         }
         // Default the format dropdown to the loaded file's own format — its
         // DWG-vs-DXF kind (from the extension) and its version (from the parsed
@@ -51,7 +51,7 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|path| path.extension())
             .and_then(|ext| ocs_save::external_format(&ext.to_string_lossy()));
-        self.save_dialog_format = if let Some(converter) = converter {
+        self.save_dialog.save_dialog_format = if let Some(converter) = converter {
             ocs_save::external_format_label(converter).to_string()
         } else if let Some(path) = &self.tabs[tab_idx].current_path {
             let document = &self.tabs[tab_idx].scene.session.document;
@@ -70,19 +70,19 @@ impl OpenCADStudio {
         // the destination folder comes from the native OS dialog that follows.
         if let Some(p) = &self.tabs[tab_idx].current_path.clone() {
             if let Some(name) = p.file_name() {
-                self.save_dialog_filename = name.to_string_lossy().into_owned();
+                self.save_dialog.save_dialog_filename = name.to_string_lossy().into_owned();
             }
         } else {
-            let (ext, _) = crate::io::parse_save_format(&self.save_dialog_format);
-            self.save_dialog_filename = format!("{}.{ext}", self.tabs[tab_idx].tab_display_name());
+            let (ext, _) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
+            self.save_dialog.save_dialog_filename = format!("{}.{ext}", self.tabs[tab_idx].tab_display_name());
         }
         if self.tabs[tab_idx].recovery_save_as_required {
-            let (ext, _) = crate::io::parse_save_format(&self.save_dialog_format);
-            let stem = std::path::Path::new(&self.save_dialog_filename)
+            let (ext, _) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
+            let stem = std::path::Path::new(&self.save_dialog.save_dialog_filename)
                 .file_stem()
                 .map(|value| value.to_string_lossy().into_owned())
                 .unwrap_or_else(|| self.tabs[tab_idx].tab_display_name());
-            self.save_dialog_filename = format!("{stem}_recovered.{ext}");
+            self.save_dialog.save_dialog_filename = format!("{stem}_recovered.{ext}");
         }
         self.aec_drop_acknowledged = false;
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
@@ -235,7 +235,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn on_unsaved_dialog_discard(&mut self) -> Task<Message> {
-        match self.pending_close.take() {
+        match self.pending.pending_close.take() {
             Some(crate::app::PendingClose::Tab(tab_id)) => {
                 let close_win = self.close_unsaved_dialog_window();
                 // Resolve the id now: the tab may have closed while
@@ -253,7 +253,7 @@ impl OpenCADStudio {
                 }
                 if self.tabs.iter().any(|t| t.dirty) {
                     // More dirty tabs remain — keep window open.
-                    self.pending_close = Some(crate::app::PendingClose::Quit);
+                    self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                 } else {
                     let close_win = self.close_unsaved_dialog_window();
                     return Task::batch(vec![close_win, self.exit_app()]);
@@ -267,7 +267,7 @@ impl OpenCADStudio {
     pub(super) fn on_unsaved_dialog_save(&mut self) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let Some(pending) = self.pending_close.clone() else {
+            let Some(pending) = self.pending.pending_close.clone() else {
                 return Task::none();
             };
             let (idx, continuation) = match pending {
@@ -276,7 +276,7 @@ impl OpenCADStudio {
                     // current tab list so a tab closed in the meantime can
                     // neither panic the save path nor save the wrong file.
                     let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
-                        self.pending_close = None;
+                        self.pending.pending_close = None;
                         return Task::batch([
                             self.close_unsaved_dialog_window(),
                             self.continue_tab_close_queue(),
@@ -286,7 +286,7 @@ impl OpenCADStudio {
                 }
                 crate::app::PendingClose::Quit => {
                     let Some(idx) = self.tabs.iter().position(|tab| tab.dirty) else {
-                        self.pending_close = None;
+                        self.pending.pending_close = None;
                         return Task::batch([self.close_unsaved_dialog_window(), self.exit_app()]);
                     };
                     (idx, crate::app::SaveContinuation::Quit)
@@ -319,7 +319,7 @@ impl OpenCADStudio {
             }
 
             self.active_tab = idx;
-            self.save_dialog_for_unsaved = true;
+            self.save_dialog.save_dialog_for_unsaved = true;
             let close = self.close_unsaved_dialog_window();
             let save = self.save_with_default_format(idx);
             Task::batch([close, save])
@@ -342,7 +342,7 @@ impl OpenCADStudio {
                 // rather than block this save forever.
                 crate::io::fs_access::end_web_save(busy_tab);
             }
-            match self.pending_close.take() {
+            match self.pending.pending_close.take() {
                 Some(crate::app::PendingClose::Tab(tab_id)) => {
                     let Some(idx) = self.tabs.iter().position(|t| t.id == tab_id) else {
                         return Task::batch([
@@ -350,8 +350,8 @@ impl OpenCADStudio {
                             self.continue_tab_close_queue(),
                         ]);
                     };
-                    self.pending_close = Some(crate::app::PendingClose::Tab(tab_id));
-                    self.save_dialog_for_unsaved = true;
+                    self.pending.pending_close = Some(crate::app::PendingClose::Tab(tab_id));
+                    self.save_dialog.save_dialog_for_unsaved = true;
                     let close = self.close_unsaved_dialog_window();
                     let save = self.save_with_default_format(idx);
                     Task::batch([close, save])
@@ -359,8 +359,8 @@ impl OpenCADStudio {
                 Some(crate::app::PendingClose::Quit) => {
                     if let Some(idx) = self.tabs.iter().position(|tab| tab.dirty) {
                         self.active_tab = idx;
-                        self.pending_close = Some(crate::app::PendingClose::Quit);
-                        self.save_dialog_for_unsaved = true;
+                        self.pending.pending_close = Some(crate::app::PendingClose::Quit);
+                        self.save_dialog.save_dialog_for_unsaved = true;
                         let close = self.close_unsaved_dialog_window();
                         let save = self.save_with_default_format(idx);
                         Task::batch([close, save])
@@ -686,7 +686,7 @@ impl OpenCADStudio {
         };
         let baselines = {
             let tab = &self.tabs[i];
-            self.xref_manager.refresh(
+            self.xref_ui.xref_manager.refresh(
                 &tab.scene.session.document,
                 &base_dir,
                 tab.xref_unloaded.as_set(),
@@ -697,7 +697,7 @@ impl OpenCADStudio {
         };
         let tab = &mut self.tabs[i];
         crate::io::xref::apply_native_source_status(
-            &mut self.xref_manager.entries,
+            &mut self.xref_ui.xref_manager.entries,
             tab.ifccad_session.as_ref(),
         );
         for (key, mtime) in baselines {
@@ -705,15 +705,15 @@ impl OpenCADStudio {
         }
         // A clean rescan clears the open-time missing notice.
         if !self
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .any(|e| e.status == crate::io::xref_model::RefStatus::NotFound)
         {
             tab.xref_missing = 0;
         }
-        self.xref_manager.source_tab_id = Some(tab_id);
-        self.xref_manager.source_edit_revision = revision;
+        self.xref_ui.xref_manager.source_tab_id = Some(tab_id);
+        self.xref_ui.xref_manager.source_edit_revision = revision;
     }
 
     /// Re-scan when the palette is open but showing another tab's drawing or
@@ -725,8 +725,8 @@ impl OpenCADStudio {
             return;
         }
         let i = self.active_tab;
-        if self.xref_manager.source_tab_id != Some(self.tabs[i].id)
-            || self.xref_manager.source_edit_revision != self.tabs[i].edit_revision
+        if self.xref_ui.xref_manager.source_tab_id != Some(self.tabs[i].id)
+            || self.xref_ui.xref_manager.source_edit_revision != self.tabs[i].edit_revision
         {
             self.refresh_xref_manager();
         }
@@ -869,11 +869,11 @@ impl OpenCADStudio {
         // nested rows report per-entry errors instead of being silently
         // dropped by `actionable_selection` (mirrors the CLI arms).
         let picked: Vec<(u64, String, crate::io::xref_model::RefKind, bool)> = {
-            let mut idx: Vec<usize> = self.xref_manager.selected.iter().copied().collect();
+            let mut idx: Vec<usize> = self.xref_ui.xref_manager.selected.iter().copied().collect();
             idx.sort_unstable();
             idx.iter()
                 .filter_map(|idx| {
-                    self.xref_manager
+                    self.xref_ui.xref_manager
                         .entries
                         .get(*idx)
                         .map(|e| (e.key, e.name.clone(), e.kind, e.parent_key.is_some()))
@@ -1640,7 +1640,7 @@ mod tests {
         line.end = Vector3::new(10.0, 0.0, 0.0);
         let first = app.tabs[i].scene.add_entity(EntityType::Line(line));
         app.tabs[i].scene.select_entity(first, false);
-        app.show_block_palette = true;
+        app.panels_shown.show_block_palette = true;
         let ws = Transform::identity();
         let id = Transform::identity();
         app.tabs[i]
@@ -1822,7 +1822,7 @@ mod tests {
         app.tabs[i].current_path = Some(dir.join("app.dwg"));
         app.refresh_xref_manager();
         let row = app
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .find(|e| e.name == "INNER")
@@ -1875,7 +1875,7 @@ mod tests {
         app.tabs[i].current_path = Some(std::env::temp_dir().join("ocs_repro_host.dwg"));
         app.refresh_xref_manager();
         let plan = app
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .find(|e| e.name == "PLAN")
@@ -1896,7 +1896,7 @@ mod tests {
             "PLAN definition must be gone"
         );
         let site = app
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .find(|e| e.name == "SITE")
@@ -1908,7 +1908,7 @@ mod tests {
         let out = palette_output(&app, start);
         assert!(out.contains("SITE"), "unload output missing, got: {out:?}");
         assert_eq!(
-            app.xref_manager
+            app.xref_ui.xref_manager
                 .entries
                 .iter()
                 .find(|e| e.name == "SITE")
@@ -1938,11 +1938,11 @@ mod tests {
             app.tabs[i].scene.session.document.block_records.add(br).unwrap();
         }
         app.tabs[i].current_path = Some(std::env::temp_dir().join("ocs_repro_host.dwg"));
-        app.show_external_references = true;
+        app.panels_shown.show_external_references = true;
         app.refresh_xref_manager();
         let row = |app: &OpenCADStudio, name: &str| {
             let e = app
-                .xref_manager
+                .xref_ui.xref_manager
                 .entries
                 .iter()
                 .find(|e| e.name == name)
@@ -1952,15 +1952,15 @@ mod tests {
         let has = |app: &OpenCADStudio, name: &str| {
             app.tabs[i].scene.session.document.block_records.get(name).is_some()
         };
-        assert!(app.xref_manager.detach_gate().is_some(), "nothing selected");
+        assert!(app.xref_ui.xref_manager.detach_gate().is_some(), "nothing selected");
 
         // Delete without a click in the list stays the drawing's.
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("DELETE".into())));
         assert!(has(&app, "PLAN") && has(&app, "SITE"));
 
         let _ = app.update(Message::Xref(XrefMsg::ManagerSelect(row(&app, "PLAN"))));
-        assert!(app.xref_manager.keys_active);
-        assert!(app.xref_manager.detach_gate().is_none());
+        assert!(app.xref_ui.xref_manager.keys_active);
+        assert!(app.xref_ui.xref_manager.detach_gate().is_none());
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("DELETE".into())));
         assert!(!has(&app, "PLAN"), "Delete detached PLAN");
         assert!(has(&app, "SITE"), "SITE was not selected");
@@ -1971,14 +1971,14 @@ mod tests {
         // A click in the drawing gives Delete back to the drawing.
         let _ = app.update(Message::Xref(XrefMsg::ManagerSelect(row(&app, "SITE"))));
         let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
-        assert!(!app.xref_manager.keys_active);
+        assert!(!app.xref_ui.xref_manager.keys_active);
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("DELETE".into())));
         assert!(has(&app, "SITE"));
 
         // Esc in the list gives the keys back as well.
         let _ = app.update(Message::Xref(XrefMsg::ManagerSelect(row(&app, "SITE"))));
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-        assert!(!app.xref_manager.keys_active);
+        assert!(!app.xref_ui.xref_manager.keys_active);
     }
 
     #[test]
@@ -1999,7 +1999,7 @@ mod tests {
         app.tabs[i].current_path = Some(std::env::temp_dir().join("ocs_rowop_host.dwg"));
         app.refresh_xref_manager();
         let plan = app
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .find(|e| e.name == "PLAN")
@@ -2018,7 +2018,7 @@ mod tests {
             .unwrap();
         assert!(br.flags.is_xref_overlay && !br.flags.is_xref);
         assert_eq!(
-            app.xref_manager
+            app.xref_ui.xref_manager
                 .entries
                 .iter()
                 .find(|e| e.name == "PLAN")
@@ -2070,7 +2070,7 @@ mod tests {
             "reload-all must report the reference, got: {out:?}"
         );
         let entry = app
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .find(|e| e.name == "PLAN")
@@ -2117,13 +2117,13 @@ mod tests {
         app.tabs[i].current_path = Some(dir.join("app.dwg"));
         app.refresh_xref_manager();
         let idx = app
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .position(|e| e.name == "INNER")
             .expect("nested INNER listed");
-        assert!(app.xref_manager.entries[idx].parent_key.is_some());
-        app.xref_manager.selected.insert(idx);
+        assert!(app.xref_ui.xref_manager.entries[idx].parent_key.is_some());
+        app.xref_ui.xref_manager.selected.insert(idx);
         let start = app.command_line.history.len();
         app.xref_manager_op(XrefPaletteOp::Unload);
         let out = palette_output(&app, start);
@@ -2164,13 +2164,13 @@ mod tests {
         app.tabs[i].current_path = Some(dir.join("host.dwg"));
         app.refresh_xref_manager();
         let idx = app
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .position(|e| e.kind == RefKind::Image)
             .expect("image listed");
-        let key = app.xref_manager.entries[idx].key;
-        app.xref_manager.selected.insert(idx);
+        let key = app.xref_ui.xref_manager.entries[idx].key;
+        app.xref_ui.xref_manager.selected.insert(idx);
         app.tabs[i].xref_unloaded.add(key);
         let start = app.command_line.history.len();
         app.xref_manager_op(XrefPaletteOp::Reload);

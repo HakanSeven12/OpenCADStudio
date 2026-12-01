@@ -194,8 +194,8 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_gap_tolerance()));
         if let Some(gap_tolerance) = gap_tolerance {
-            if gap_tolerance != self.hatch_gap_tolerance {
-                self.hatch_gap_tolerance = gap_tolerance;
+            if gap_tolerance != self.hatch_ui.hatch_gap_tolerance {
+                self.hatch_ui.hatch_gap_tolerance = gap_tolerance;
                 self.persist_settings_if_changed();
             }
         }
@@ -203,8 +203,8 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_prefs()));
-        if let Some(prefs) = hatch_prefs.filter(|prefs| *prefs != self.hatch_prefs) {
-            self.hatch_prefs = prefs;
+        if let Some(prefs) = hatch_prefs.filter(|prefs| *prefs != self.hatch_ui.hatch_prefs) {
+            self.hatch_ui.hatch_prefs = prefs;
             self.persist_settings_if_changed();
         }
         let variable = self.tabs[self.active_tab]
@@ -303,7 +303,7 @@ impl OpenCADStudio {
         {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
         }
-        if self.table_cell_editor.is_some()
+        if self.table_edit_ui.table_cell_editor.is_some()
             && self.field_dialog.is_some()
             && self.tabs[i].active_cmd.is_none()
         {
@@ -315,7 +315,7 @@ impl OpenCADStudio {
             .map(|command| command.preview_hidden_handles().to_vec())
             .unwrap_or_default();
         if let Some(cell) = self
-            .table_cell_editor
+            .table_edit_ui.table_cell_editor
             .as_ref()
             .filter(|c| c.tab_id == self.tabs[i].id)
         {
@@ -326,7 +326,7 @@ impl OpenCADStudio {
             .set_command_preview_hidden(&preview_hidden);
         if was_active
             && !preserve_selection
-            && self.table_cell_editor.is_none()
+            && self.table_edit_ui.table_cell_editor.is_none()
             && self.tabs[i].active_cmd.is_none()
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()
         {
@@ -427,7 +427,7 @@ impl OpenCADStudio {
         if hit.locked {
             return TableCellEditStart::LockedCell;
         }
-        if !self.script_running && !self.table_edit_command_line {
+        if !self.script_running && !self.table_edit_ui.table_edit_command_line {
             return if self.open_table_cell_editor(handle, hit.row, hit.column) {
                 TableCellEditStart::Started
             } else {
@@ -962,7 +962,7 @@ impl OpenCADStudio {
                 self.handle_commit_hatch_with_boundaries(hatch, boundaries, entity_style);
             }
             CmdResult::Request(HostRequest::ShowHatchPanel) => {
-                self.hatch_panel_shown = true;
+                self.hatch_ui.hatch_panel_shown = true;
                 self.hatch_reprompt();
             }
             CmdResult::Request(HostRequest::HatchBoundaryMissed(lead)) => self.hatch_boundary_missed(lead),
@@ -2387,7 +2387,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.clear_preview_wire();
         self.restore_pre_cmd_tangent();
 
-        if handle == document::Handle::NULL && self.selection_cycling == 2 {
+        if handle == document::Handle::NULL && self.selection_ui.selection_cycling == 2 {
             let mut candidates = Vec::new();
             for entity in self.tabs[i].scene.session.document.entities() {
                 if let document::EntityType::Table(table) = entity {
@@ -2420,7 +2420,7 @@ impl OpenCADStudio {
         }
 
         let result = self.begin_table_cell_edit(i, handle, point);
-        let command_line = std::mem::take(&mut self.table_edit_command_line);
+        let command_line = std::mem::take(&mut self.table_edit_ui.table_edit_command_line);
         match result {
             TableCellEditStart::Started => {}
             TableCellEditStart::LockedCell => {

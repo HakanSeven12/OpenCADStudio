@@ -83,12 +83,12 @@ fn moving_intersection_uses_the_entered_viewport_camera_and_model_point() {
     let outside = Point::new(target.x + app.snapper.osnap_radius_px * 2.0, target.y);
     let _ = app.on_viewport_move(outside);
     assert!(app.tabs[i].snap_result.is_none());
-    app.snap_dwell.as_mut().unwrap().last_preview_snap_at =
+    app.snap_ui.snap_dwell.as_mut().unwrap().last_preview_snap_at =
         iced::time::Instant::now() - std::time::Duration::from_millis(20);
 
     let cursor = Point::new(target.x + 3.0, target.y + 3.0);
     let _ = app.on_viewport_move(cursor);
-    assert!(!app.snap_dwell.as_ref().unwrap().snap_resolved);
+    assert!(!app.snap_ui.snap_dwell.as_ref().unwrap().snap_resolved);
     let preview = app.tabs[i].snap_result.expect("crossing in the entered viewport");
     assert_eq!(preview.snap_type, SnapType::Intersection);
     assert!((preview.world - model).length() < 1e-9);
@@ -175,11 +175,11 @@ fn entered_viewport_ranks_the_visible_intersection_at_a_curved_clip_edge() {
     // The next move is unsampled. A previously cached marker must obey the
     // newly applied boundary even before the next candidate search.
     let cursor = Point::new(cursor.x + 0.25, cursor.y);
-    app.snap_dwell.as_mut().unwrap().last_preview_snap_at = iced::time::Instant::now();
+    app.snap_ui.snap_dwell.as_mut().unwrap().last_preview_snap_at = iced::time::Instant::now();
     let _ = app.on_viewport_move(cursor);
     assert!(app.tabs[i].snap_result.is_none());
 
-    app.snap_dwell.as_mut().unwrap().last_preview_snap_at =
+    app.snap_ui.snap_dwell.as_mut().unwrap().last_preview_snap_at =
         iced::time::Instant::now() - std::time::Duration::from_millis(20);
     let _ = app.on_viewport_move(cursor);
     let preview = app.tabs[i].snap_result.expect("visible crossing before dwell");

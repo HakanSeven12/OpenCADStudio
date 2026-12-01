@@ -684,8 +684,8 @@ impl OpenCADStudio {
         self.tabs[i].graph.update_ui(&message);
         match message {
             GraphMsg::Toggle => {
-                self.show_node_graph = !self.show_node_graph;
-                if self.show_node_graph {
+                self.panels_shown.show_node_graph = !self.panels_shown.show_node_graph;
+                if self.panels_shown.show_node_graph {
                     // The node library docks on the right on first use; after
                     // that it stays wherever the user moved it.
                     let id = crate::ui::dock::PanelId::NodeGraph;

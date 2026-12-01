@@ -40,7 +40,7 @@ fn start(app: &mut OpenCADStudio, handle: Handle) {
         10.0, -5.0, 0.0,
     )));
     assert_eq!(
-        app.table_cell_editor.as_ref().map(|c| c.handle),
+        app.table_edit_ui.table_cell_editor.as_ref().map(|c| c.handle),
         Some(handle),
         "a visible editor must own the picked cell"
     );
@@ -95,7 +95,7 @@ fn opens_with_source_caret_style_and_highlight_without_document_mutation() {
     let ed = app.mtext_editor.as_ref().unwrap();
     assert_eq!(ed.content.text(), "=SUM(A1:D1)");
     assert_eq!(ed.caret, "=SUM(A1:D1)".chars().count());
-    let cell = app.table_cell_editor.as_ref().unwrap();
+    let cell = app.table_edit_ui.table_cell_editor.as_ref().unwrap();
     assert_eq!(ed.height_value(), cell.picture.text.height);
     assert_eq!(ed.style, cell.picture.text.style);
     assert_eq!(
@@ -115,7 +115,7 @@ fn opens_with_source_caret_style_and_highlight_without_document_mutation() {
     assert_eq!(app.tabs[app.active_tab].scene.session.document.objects, objects);
     assert!(!app.tabs[app.active_tab].dirty);
     let _ = app.run_action("CANCEL");
-    assert!(app.table_cell_editor.is_none());
+    assert!(app.table_edit_ui.table_cell_editor.is_none());
     assert!(app.mtext_editor.is_none());
     assert_eq!(entities(&app), before);
     assert!(app.tabs[app.active_tab].scene.previews.preview_wires.is_empty());
@@ -144,7 +144,7 @@ fn formula_character_edit_outside_commit_and_drawing_undo() {
         formula_code(&app, handle).as_deref(),
         Some(r"\AcExpr (SUM(A1:D2))")
     );
-    assert!(app.table_cell_editor.is_none());
+    assert!(app.table_edit_ui.table_cell_editor.is_none());
     assert!(app.mtext_editor.is_none());
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
     let _ = app.update(Message::History(HistoryMsg::Undo));
@@ -178,7 +178,7 @@ fn alt_enter_breaks_the_line_in_the_cell_and_enter_still_moves_down() {
     app.mtext_select_all();
     let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("a".into())));
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ALT+ENTER".into())));
-    let cell = app.table_cell_editor.as_ref().expect("Alt+Enter keeps the cell editor open");
+    let cell = app.table_edit_ui.table_cell_editor.as_ref().expect("Alt+Enter keeps the cell editor open");
     assert_eq!((cell.row, cell.column), (0, 0), "Alt+Enter must not leave the cell");
     let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("b".into())));
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("SHIFT+ENTER".into())));
@@ -186,7 +186,7 @@ fn alt_enter_breaks_the_line_in_the_cell_and_enter_still_moves_down() {
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), r"a\Pb\Pc");
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ENTER".into())));
     assert_eq!(source(&app, handle), r"a\Pb\Pc");
-    let cell = app.table_cell_editor.as_ref().unwrap();
+    let cell = app.table_edit_ui.table_cell_editor.as_ref().unwrap();
     assert_eq!((cell.row, cell.column), (1, 0), "plain Enter still moves down");
 }
 
@@ -197,14 +197,14 @@ fn tab_enter_and_arrows_move_the_editor_and_highlight() {
     let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("!".into())));
     let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_eq!(source(&app, handle), "first!");
-    let cell = app.table_cell_editor.as_ref().unwrap();
+    let cell = app.table_edit_ui.table_cell_editor.as_ref().unwrap();
     assert_eq!((cell.row, cell.column), (0, 1));
     assert_eq!(
         app.mtext_editor.as_ref().unwrap().content.text(),
         "neighbour"
     );
     let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
-    let cell = app.table_cell_editor.as_ref().unwrap();
+    let cell = app.table_edit_ui.table_cell_editor.as_ref().unwrap();
     assert_eq!((cell.row, cell.column), (1, 1));
     let _ = app.update(Message::ArrowKeyPressed {
         direction: ArrowKey::Up,
@@ -305,7 +305,7 @@ fn cursor_motion_with_nearest_snap_never_runs_snapping_during_editing() {
         let _ = app.update(Message::Viewport(ViewportMsg::Move(p)));
         let _ = app.update(Message::Snap(SnapMsg::DwellTick));
         assert!(app.tabs[app.active_tab].snap_result.is_none());
-        assert!(app.snap_dwell.is_none());
+        assert!(app.snap_ui.snap_dwell.is_none());
     }
     assert_eq!(app.tabs[app.active_tab].scene.epochs.geometry_epoch, epoch);
     assert_eq!(source(&app, handle), "typing");
@@ -315,7 +315,7 @@ fn cursor_motion_with_nearest_snap_never_runs_snapping_during_editing() {
 fn scripted_table_edit_keeps_the_free_text_command_path() {
     let (mut app, handle) = fixture("before");
     let _ = app.run_command_line("TABLEDIT 10,-5 after");
-    assert!(app.table_cell_editor.is_none());
+    assert!(app.table_edit_ui.table_cell_editor.is_none());
     assert_eq!(source(&app, handle), "after");
     let _ = app.dispatch_command("-TABLEDIT");
     let _ = app.feed_command(crate::command::StepInput::Point(DVec3::new(
@@ -331,7 +331,7 @@ fn scripted_table_edit_keeps_the_free_text_command_path() {
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.begin_table_cell_edit(app.active_tab, handle, DVec3::new(10.0, -5.0, 0.0));
     assert!(
-        app.table_cell_editor.is_some(),
+        app.table_edit_ui.table_cell_editor.is_some(),
         "a cancelled command-line edit must not change double-click editing"
     );
 }
@@ -436,7 +436,7 @@ fn a_value_type_question_returns_to_the_cell_or_commits_and_moves() {
     assert_eq!(app.active_modal, Some(super::ModalKind::TableCellEntry));
     assert_eq!(source(&app, handle), "12");
     let _ = app.update(Message::TableCellDialog(M::EntryValue));
-    assert!(app.table_cell_editor.is_some());
+    assert!(app.table_edit_ui.table_cell_editor.is_some());
     let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     let _ = app.update(Message::TableCellDialog(M::EntryType));
     assert_eq!(source(&app, handle), "word");
@@ -469,7 +469,7 @@ fn field_object_pick_suspends_the_surface_and_returns_to_the_same_draft() {
         DVec3::new(110.0, 100.0, 0.0),
     ));
     assert!(
-        app.table_cell_editor.is_some(),
+        app.table_edit_ui.table_cell_editor.is_some(),
         "the field callback committed the cell prematurely"
     );
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), "draft!");
@@ -491,12 +491,12 @@ fn cursor_hover_keeps_the_draft_open_and_an_outside_viewport_click_commits() {
     app.mtext_type("!");
     let _ = app.update(Message::ViewCube(ViewCubeMsg::CursorMoved(iced::Point::new(2.0, 2.0), None)));
     assert!(
-        app.table_cell_editor.is_some(),
+        app.table_edit_ui.table_cell_editor.is_some(),
         "hover must not commit a draft"
     );
     assert_eq!(source(&app, handle), "draft");
     let _ = app.update(Message::Viewport(ViewportMsg::Click(None)));
-    assert!(app.table_cell_editor.is_none());
+    assert!(app.table_edit_ui.table_cell_editor.is_none());
     assert_eq!(source(&app, handle), "draft!");
 }
 
@@ -529,7 +529,7 @@ fn a_field_in_one_cell_leaves_the_other_cells_editable() {
     let _ = app.feed_command(crate::command::StepInput::Point(DVec3::new(
         30.0, -15.0, 0.0,
     )));
-    let cell = app.table_cell_editor.as_ref().map(|c| (c.row, c.column));
+    let cell = app.table_edit_ui.table_cell_editor.as_ref().map(|c| (c.row, c.column));
     assert_eq!(cell, Some((1, 1)), "the plain cell B2 must be open");
     app.mtext_type("typed");
     assert_eq!(
@@ -562,7 +562,7 @@ fn table_of_every_kind() -> (OpenCADStudio, Handle) {
             0.0,
         )));
         assert_eq!(
-            app.table_cell_editor
+            app.table_edit_ui.table_cell_editor
                 .as_ref()
                 .map(|c| (c.handle, c.row, c.column)),
             Some((handle, row, column)),
@@ -1289,7 +1289,7 @@ fn copied_table_formula_follows_the_copys_cells() {
     let edit = |app: &mut OpenCADStudio, at: DVec3, text: &str| {
         let _ = app.dispatch_command("TABLEDIT");
         let _ = app.feed_command(crate::command::StepInput::Point(at));
-        assert!(app.table_cell_editor.is_some(), "editor opens at {at:?}");
+        assert!(app.table_edit_ui.table_cell_editor.is_some(), "editor opens at {at:?}");
         app.mtext_select_all();
         app.mtext_type(text);
         assert!(app.commit_table_cell_editor());
@@ -1339,7 +1339,7 @@ fn exploded_array_tables_keep_their_own_formulas() {
     let edit = |app: &mut OpenCADStudio, at: DVec3, text: &str| {
         let _ = app.dispatch_command("TABLEDIT");
         let _ = app.feed_command(crate::command::StepInput::Point(at));
-        assert!(app.table_cell_editor.is_some(), "editor opens at {at:?}");
+        assert!(app.table_edit_ui.table_cell_editor.is_some(), "editor opens at {at:?}");
         app.mtext_select_all();
         app.mtext_type(text);
         assert!(app.commit_table_cell_editor());

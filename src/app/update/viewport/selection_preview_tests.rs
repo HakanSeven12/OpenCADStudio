@@ -858,7 +858,7 @@ fn hyperlink_click_respects_existing_pointer_owners() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.show_ucs_icon = false;
+        app.panels_shown.show_ucs_icon = false;
         // Keep the browser-opening window task deferred during this test.
         app.main_window = Some(iced::window::Id::unique());
         let mut line =

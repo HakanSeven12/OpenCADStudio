@@ -126,7 +126,7 @@ fn a_small_move_keeps_the_cycle_and_leaving_the_aperture_ends_it() {
     assert_at(&app, Q, "Tab");
 
     // A move onto P on the throttled path keeps the skipped P away.
-    app.snap_dwell
+    app.snap_ui.snap_dwell
         .as_mut()
         .expect("the full pass arms the dwell")
         .last_preview_snap_at = Instant::now() - std::time::Duration::from_millis(100);
@@ -135,10 +135,10 @@ fn a_small_move_keeps_the_cycle_and_leaving_the_aperture_ends_it() {
     assert_at(&app, Q, "a small move");
 
     // No pending dwell: these moves take the full snap pass.
-    app.snap_dwell = None;
+    app.snap_ui.snap_dwell = None;
     move_to(&mut app, Point::new(at.x + 3.0 * APERTURE_PX, at.y));
     assert_eq!(app.snapper.cycle_len(), 0);
-    app.snap_dwell = None;
+    app.snap_ui.snap_dwell = None;
     move_to(&mut app, at);
     assert_at(&app, P, "back after leaving the aperture");
 }
@@ -243,7 +243,7 @@ fn a_new_command_starts_a_new_cycle() {
 
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.run_command_line("LINE");
-    app.snap_dwell = None;
+    app.snap_ui.snap_dwell = None;
     move_to(&mut app, at);
     assert_at(&app, P, "the new command");
 }

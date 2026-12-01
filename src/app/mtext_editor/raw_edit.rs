@@ -73,7 +73,7 @@ impl crate::app::OpenCADStudio {
                     let Some(entity) = doc.get_entity(h) else {
                         return false;
                     };
-                    match (self.table_cell_editor.as_ref(), entity) {
+                    match (self.table_edit_ui.table_cell_editor.as_ref(), entity) {
                         (Some(cell), document::EntityType::Table(table)) if cell.handle == h => {
                             // A formula cell is edited as its formula text, not
                             // through the field template.

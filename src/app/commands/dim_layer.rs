@@ -60,7 +60,7 @@ impl OpenCADStudio {
                 .unwrap_or_else(|| crate::tr!("dim-layer", "use-current"));
             self.command_line
                 .push_output(&crate::tr!("dim-layer", "prompt", current = current));
-            self.pending_setvar = Some(NAME.to_string());
+            self.pending.pending_setvar = Some(NAME.to_string());
         } else {
             self.set_dim_layer(i, value.trim_matches('"'));
         }

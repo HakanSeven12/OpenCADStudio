@@ -731,7 +731,7 @@ impl OpenCADStudio {
                 let ask = |app: &mut Self, name: String| {
                     app.command_line
                         .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
-                    app.pending_setvar = Some(name);
+                    app.pending.pending_setvar = Some(name);
                 };
                 match value {
                     None => ask(self, name),

@@ -2175,14 +2175,14 @@ fn third_settle_strike_tears_the_connection_down_and_arms_the_rearm() {
     // The re-arm: queued at the teardown, dispatched by the reap tick with
     // the fingerprint dedup cleared (an unchanged selection still reaches
     // the plugin), and the grips remain servable throughout.
-    assert!(app.pending_plugin_grips_rearm.contains(TEST_PLUGIN));
+    assert!(app.pending.pending_plugin_grips_rearm.contains(TEST_PLUGIN));
     assert!(
         app.hit_plugin_grip(i, screen).is_some(),
         "the grips survive"
     );
     let _ = crate::plugin::v4_support::take_test_dispatch_log();
     app.reap_plugin_grips();
-    assert!(app.pending_plugin_grips_rearm.is_empty());
+    assert!(app.pending.pending_plugin_grips_rearm.is_empty());
     let log = crate::plugin::v4_support::take_test_dispatch_log();
     assert!(
         log.iter().any(|entry| entry.contains("SelectionChanged")),

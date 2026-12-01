@@ -173,7 +173,7 @@ impl OpenCADStudio {
                         "{} <\"{current}\">:",
                         crate::tr!("hyperlink-cmd", "base-prompt")
                     ));
-                    self.pending_setvar = Some("HYPERLINKBASE".into());
+                    self.pending.pending_setvar = Some("HYPERLINKBASE".into());
                     return Some(Task::none());
                 }
                 let value = if rest == "." {

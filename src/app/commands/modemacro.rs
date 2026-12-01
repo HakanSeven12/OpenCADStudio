@@ -38,7 +38,7 @@ impl OpenCADStudio {
             self.command_line.push_output(
                 crate::tf!("Enter new value for {name} <{current}>:", name = NAME).as_ref(),
             );
-            self.pending_setvar = Some(NAME.to_string());
+            self.pending.pending_setvar = Some(NAME.to_string());
             return Some(Task::none());
         }
         self.modemacro = if value == "." {

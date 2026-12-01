@@ -199,7 +199,7 @@ impl OpenCADStudio {
             self.tabs[i].dirty = true;
             self.sync_layer_panel(i);
         } else {
-            self.layer_delete_pending = Some((names, count));
+            self.layer_manager.layer_delete_pending = Some((names, count));
             self.active_modal = Some(crate::app::ModalKind::LayerDeleteWarning);
             self.modal_frame.modal_offset = iced::Vector::ZERO;
             self.modal_frame.modal_resize = iced::Vector::ZERO;
@@ -213,7 +213,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.active_modal = None;
         self.reset_modal_geometry();
-        let Some((names, _)) = self.layer_delete_pending.take() else {
+        let Some((names, _)) = self.layer_manager.layer_delete_pending.take() else {
             return Task::none();
         };
         self.push_undo_snapshot(i, "LAYER DELETE");
@@ -451,7 +451,7 @@ impl OpenCADStudio {
     /// detaches the selected references (one undo step), Esc gives the keys
     /// back. `None` leaves the key to the rest of the app.
     pub(in crate::app) fn xref_manager_key(&mut self, key: &str) -> Option<Task<Message>> {
-        if !self.xref_manager.keys_active
+        if !self.xref_ui.xref_manager.keys_active
             || !self.dock_panel_visible(crate::ui::dock::PanelId::ExternalReferences)
         {
             return None;
@@ -461,12 +461,12 @@ impl OpenCADStudio {
             return None;
         }
         match key {
-            "DELETE" if self.xref_manager.detach_gate().is_none() => Some(self.update(
+            "DELETE" if self.xref_ui.xref_manager.detach_gate().is_none() => Some(self.update(
                 Message::Xref(XrefMsg::ManagerOp(crate::ui::window::xref_manager::XrefPaletteOp::Detach)),
             )),
             "DELETE" => Some(Task::none()),
             "ESCAPE" => {
-                self.xref_manager.keys_active = false;
+                self.xref_ui.xref_manager.keys_active = false;
                 Some(Task::none())
             }
             _ => None,
@@ -678,7 +678,7 @@ impl OpenCADStudio {
         // starts from the search text (Advanced…).
         let blank = name.as_deref() == Some("");
         let (name, filter) = match name.and_then(|name| {
-            self.layer_filters
+            self.layer_manager.layer_filters
                 .iter()
                 .find(|f| f.name.eq_ignore_ascii_case(&name))
                 .map(|f| (f.name.clone(), f.to_filter()))
@@ -738,11 +738,11 @@ impl OpenCADStudio {
         };
         let mut name = search.clone();
         let mut n = 2;
-        while crate::app::layer_filters::find_filter_mut(&mut self.layer_filters, &name).is_some() {
+        while crate::app::layer_filters::find_filter_mut(&mut self.layer_manager.layer_filters, &name).is_some() {
             name = format!("{search} ({n})");
             n += 1;
         }
-        self.layer_filters
+        self.layer_manager.layer_filters
             .push(crate::app::layer_filters::LayerFilter {
                 name: name.clone(),
                 conditions: Some(Filter {
@@ -790,13 +790,13 @@ impl OpenCADStudio {
             TreeNode::Filter(old) if !new.is_empty() && new != old => {
                 self.load_layer_filters(i);
                 let taken = !new.eq_ignore_ascii_case(&old)
-                    && crate::app::layer_filters::find_filter_mut(&mut self.layer_filters, &new)
+                    && crate::app::layer_filters::find_filter_mut(&mut self.layer_manager.layer_filters, &new)
                         .is_some();
                 if taken {
                     self.command_line
                         .push_error(&crate::tf!("A filter named \"{}\" already exists.", new));
                 } else if let Some(filter) =
-                    crate::app::layer_filters::find_filter_mut(&mut self.layer_filters, &old)
+                    crate::app::layer_filters::find_filter_mut(&mut self.layer_manager.layer_filters, &old)
                 {
                     filter.name = new.clone();
                     self.persist_layer_filters(i, "LAYERFILTER RENAME");
@@ -827,7 +827,7 @@ impl OpenCADStudio {
             }
             (TreeNode::Filter(name), A::Delete) => {
                 self.load_layer_filters(i);
-                crate::app::layer_filters::remove_filter(&mut self.layer_filters, name);
+                crate::app::layer_filters::remove_filter(&mut self.layer_manager.layer_filters, name);
                 self.persist_layer_filters(i, "LAYERFILTER DELETE");
                 if self.tabs[i].layers.view == node {
                     self.tabs[i].layers.view = TreeNode::All;
@@ -972,7 +972,7 @@ impl OpenCADStudio {
         let mut filters: Vec<(String, Vec<String>)> = Vec::new();
         let mut depths = Vec::new();
         walk(
-            &self.layer_filters,
+            &self.layer_manager.layer_filters,
             &mut Vec::new(),
             0,
             &scene.session.document,

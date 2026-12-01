@@ -20,12 +20,12 @@ impl OpenCADStudio {
                         _ => None,
                     })
                     .collect();
-                self.tablestyle_selected = names
+                self.table_style_manager.tablestyle_selected = names
                     .iter()
                     .find(|name| name.eq_ignore_ascii_case(current))
                     .or(names.first())
                     .map_or_else(|| "Standard".to_string(), |name| (*name).clone());
-                self.tablestyle_parent_table = false;
+                self.table_style_manager.tablestyle_parent_table = false;
                 self.table_style_dialog.ts_cards = Default::default();
                 self.load_tablestyle_bufs(i);
                 self.active_modal = Some(super::super::ModalKind::TableStyle);
@@ -33,7 +33,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             TableStyleMsg::ListInUse(on) => {
-                self.tablestyle_in_use_only = on;
+                self.table_style_manager.tablestyle_in_use_only = on;
                 Task::none()
             }
             TableStyleMsg::DialogClose => {
@@ -43,17 +43,17 @@ impl OpenCADStudio {
             TableStyleMsg::DialogSelect(name) => {
                 self.stage_tablestyle_bufs();
                 self.table_style_dialog.ts_cards = Default::default();
-                self.tablestyle_selected = name;
+                self.table_style_manager.tablestyle_selected = name;
                 let i = self.active_tab;
                 self.load_tablestyle_bufs(i);
                 Task::none()
             }
             TableStyleMsg::DialogTab(tab) => {
-                self.tablestyle_tab = tab;
+                self.table_style_manager.tablestyle_tab = tab;
                 Task::none()
             }
             TableStyleMsg::DialogCompare(name) => {
-                self.tablestyle_compare = name;
+                self.table_style_manager.tablestyle_compare = name;
                 Task::none()
             }
             TableStyleMsg::Edit { field, value } => {
@@ -99,7 +99,7 @@ impl OpenCADStudio {
             TableStyleMsg::Toggle(field) => {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
-                let name = self.tablestyle_selected.clone();
+                let name = self.table_style_manager.tablestyle_selected.clone();
                 for obj in self.tabs[i].scene.session.document.objects.values_mut() {
                     if let ObjectType::TableStyle(s) = obj {
                         if s.name == name {
@@ -116,7 +116,7 @@ impl OpenCADStudio {
             TableStyleMsg::ToggleAnnotative => {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
-                let name = self.tablestyle_selected.clone();
+                let name = self.table_style_manager.tablestyle_selected.clone();
                 for obj in self.tabs[i].scene.session.document.objects.values_mut() {
                     if let ObjectType::TableStyle(s) = obj {
                         if s.name == name {
@@ -136,7 +136,7 @@ impl OpenCADStudio {
                 // Staged: persists on Apply. The header field is the round-trip
                 // source of truth ($CTABLESTYLE); the ribbon mirrors it.
                 let i = self.active_tab;
-                let name = self.tablestyle_selected.clone();
+                let name = self.table_style_manager.tablestyle_selected.clone();
                 if self
                     .style_names(crate::app::StyleKind::Table)
                     .contains(&name)

@@ -22,7 +22,7 @@ impl OpenCADStudio {
                             "LOGFILEMODE",
                             &u8::from(log_file_mode()),
                         ));
-                    self.pending_setvar = Some("LOGFILEMODE".to_string());
+                    self.pending.pending_setvar = Some("LOGFILEMODE".to_string());
                     return;
                 }
                 Some("0") => false,
@@ -72,7 +72,7 @@ impl OpenCADStudio {
                         "SAVEFILEPATH",
                         &shown,
                     ));
-                self.pending_setvar = Some("SAVEFILEPATH".to_string());
+                self.pending.pending_setvar = Some("SAVEFILEPATH".to_string());
             }
             Some(".") => {
                 self.prefs.save_file_path.clear();
@@ -97,7 +97,7 @@ impl OpenCADStudio {
                         "LOGFILEPATH",
                         &shown,
                     ));
-                self.pending_setvar = Some("LOGFILEPATH".to_string());
+                self.pending.pending_setvar = Some("LOGFILEPATH".to_string());
             }
             Some(".") => {
                 set_log_file_folder("");

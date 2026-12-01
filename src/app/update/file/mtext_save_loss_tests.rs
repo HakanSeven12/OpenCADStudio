@@ -49,7 +49,7 @@ fn an_older_dwg_target_asks_before_dropping_mtext_data() {
         vec![Columns.message(1), BoxHeight.message(1)]
     );
     assert_eq!(
-        app.pending_conversion_save
+        app.pending.pending_conversion_save
             .as_ref()
             .map(crate::app::PendingConversionSave::format_name)
             .as_deref(),
@@ -63,7 +63,7 @@ fn an_older_dxf_target_asks_before_dropping_mtext_columns() {
     save(&mut app, "old.dxf", DxfVersion::AC1018);
     assert_eq!(app.conversion_losses, vec![Columns.message(1)]);
     assert_eq!(
-        app.pending_conversion_save
+        app.pending.pending_conversion_save
             .as_ref()
             .map(crate::app::PendingConversionSave::format_name)
             .as_deref(),
@@ -99,6 +99,6 @@ fn dwg_and_dxf_2018_keep_it_all_and_never_ask() {
             Some(crate::app::ModalKind::ConversionLoss),
             "{name}"
         );
-        assert!(app.pending_conversion_save.is_none(), "{name}");
+        assert!(app.pending.pending_conversion_save.is_none(), "{name}");
     }
 }

@@ -76,7 +76,7 @@ mod tests {
     fn line_selected() -> OpenCADStudio {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.show_properties = true;
+        app.panels_shown.show_properties = true;
         app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
         let handle = app.automation_op(r#"{"op":"query","type":"Line","detail":"summary"}"#)
             ["entities"][0]["handle"]

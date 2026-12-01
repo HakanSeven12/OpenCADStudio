@@ -123,7 +123,7 @@ impl OpenCADStudio {
                             "FIELDEVAL",
                             &current,
                         ));
-                    app.pending_setvar = Some("FIELDEVAL".into());
+                    app.pending.pending_setvar = Some("FIELDEVAL".into());
                 };
                 match value.parse::<i32>() {
                     _ if value.is_empty() => ask(self),

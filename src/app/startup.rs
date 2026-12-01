@@ -8,7 +8,7 @@ impl OpenCADStudio {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if !self.prefs.default_assoc_prompted {
-            self.pending_startup_modals
+            self.pending.pending_startup_modals
                 .push_back(ModalKind::AssocPrompt);
         }
         // Automation sessions (#1349): once control traffic has arrived (or a
@@ -18,7 +18,7 @@ impl OpenCADStudio {
         if self.prefs.donation_prompt_version != env!("OCS_APP_VERSION")
             && !(self.control.enabled && self.control.automation_seen)
         {
-            self.pending_startup_modals
+            self.pending.pending_startup_modals
                 .push_back(ModalKind::DonationPrompt);
         }
         self.show_next_startup_modal();
@@ -27,30 +27,30 @@ impl OpenCADStudio {
     pub(super) fn show_next_startup_modal(&mut self) {
         // One startup prompt at a time, also while the shown one sits open
         // beside the drawing.
-        let showing = self.tool_windows.iter().any(|tool| {
+        let showing = self.tool_ui.tool_windows.iter().any(|tool| {
             matches!(
                 tool.kind,
                 ModalKind::AssocPrompt | ModalKind::DonationPrompt | ModalKind::GpuWarning
             )
         }) || self
-            .pending_startup_modals
+            .pending.pending_startup_modals
             .front()
             .is_some_and(|kind| self.tool_open(*kind));
         if self.active_modal.is_none()
             && !showing
             && self.opening.is_none()
-            && self.pending_opens.is_empty()
+            && self.pending.pending_opens.is_empty()
         {
             // A queued AutosaveRestore can outlive its pending list when a
             // concurrent open displaces the modal and the entry is consumed
             // meanwhile; resurfacing it would show an empty prompt.
             #[cfg(target_arch = "wasm32")]
-            while self.pending_startup_modals.front() == Some(&ModalKind::AutosaveRestore)
+            while self.pending.pending_startup_modals.front() == Some(&ModalKind::AutosaveRestore)
                 && self.web_autosave_pending.is_empty()
             {
-                self.pending_startup_modals.pop_front();
+                self.pending.pending_startup_modals.pop_front();
             }
-            if let Some(&kind) = self.pending_startup_modals.front() {
+            if let Some(&kind) = self.pending.pending_startup_modals.front() {
                 self.active_modal = Some(kind);
                 self.reset_modal_geometry();
             }
@@ -69,10 +69,10 @@ impl OpenCADStudio {
             return;
         }
         if !self
-            .pending_startup_modals
+            .pending.pending_startup_modals
             .contains(&ModalKind::AutosaveRestore)
         {
-            self.pending_startup_modals
+            self.pending.pending_startup_modals
                 .push_back(ModalKind::AutosaveRestore);
         }
         self.show_next_startup_modal();
@@ -117,18 +117,18 @@ impl OpenCADStudio {
         }
         // The popup: once per verdict, unless the user silenced this one.
         let already_queued = self.dialog_open(ModalKind::GpuWarning)
-            || self.pending_startup_modals.contains(&ModalKind::GpuWarning);
+            || self.pending.pending_startup_modals.contains(&ModalKind::GpuWarning);
         if self.prefs.gpu_warning_silenced != identity && !already_queued && !crate::config::managed() {
-            self.pending_startup_modals.push_back(ModalKind::GpuWarning);
+            self.pending.pending_startup_modals.push_back(ModalKind::GpuWarning);
             self.show_next_startup_modal();
         }
     }
 
     pub(super) fn mark_startup_modal_shown(&mut self) {
         if self.active_modal.is_some()
-            && self.active_modal.as_ref() == self.pending_startup_modals.front()
+            && self.active_modal.as_ref() == self.pending.pending_startup_modals.front()
         {
-            self.pending_startup_modals.pop_front();
+            self.pending.pending_startup_modals.pop_front();
         }
         if self.active_modal == Some(ModalKind::DonationPrompt)
             && self.prefs.donation_prompt_version != env!("OCS_APP_VERSION")
@@ -225,7 +225,7 @@ mod tests {
         // Older settings have no donation version; headless construction never prompts.
         app.apply_config(serde_json::from_str::<AppConfig>("{}").unwrap());
         assert!(app.active_modal.is_none());
-        assert!(app.pending_startup_modals.is_empty());
+        assert!(app.pending.pending_startup_modals.is_empty());
         app.prefs.default_assoc_prompted = true;
         app.queue_startup_prompts();
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
@@ -262,10 +262,10 @@ mod tests {
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
         let _ = app.update(Message::CloseModal);
         app.prefs.donation_prompt_version = "previous-release".to_string();
-        app.pending_startup_modals
+        app.pending.pending_startup_modals
             .push_back(ModalKind::DonationPrompt);
         let _ = app.control_request(serde_json::json!({"op":"state"}));
-        assert!(app.pending_startup_modals.is_empty());
+        assert!(app.pending.pending_startup_modals.is_empty());
         app.queue_startup_prompts();
         assert_ne!(app.active_modal, Some(ModalKind::DonationPrompt));
 
@@ -274,7 +274,7 @@ mod tests {
         queued.prefs.default_assoc_prompted = true;
         queued.prefs.donation_prompt_version = "previous-release".to_string();
         queued
-            .pending_startup_modals
+            .pending.pending_startup_modals
             .push_back(ModalKind::DonationPrompt);
         let _ = queued.control_request(serde_json::json!({"op":"state"}));
         queued.queue_startup_prompts();
@@ -315,6 +315,6 @@ mod tests {
         assert_eq!(app.active_modal, Some(ModalKind::UpdateNotice));
         let _ = app.update(Message::Update(UpdateMsg::NoticeClose));
         assert!(app.active_modal.is_none());
-        assert!(app.pending_startup_modals.is_empty());
+        assert!(app.pending.pending_startup_modals.is_empty());
     }
 }

@@ -223,7 +223,7 @@ impl OpenCADStudio {
                 });
             }
         }
-        self.layer_filters = filters;
+        self.layer_manager.layer_filters = filters;
     }
 
     /// Write the session's layer filters into the drawing, one undo step
@@ -244,7 +244,7 @@ impl OpenCADStudio {
             }
         }
         let mut wanted = Vec::new();
-        flatten(&self.layer_filters, None, &mut wanted);
+        flatten(&self.layer_manager.layer_filters, None, &mut wanted);
         let document = &self.tabs[i].scene.session.document;
         if super::layer_filter_store::stored_layer_filters(document) == wanted {
             return;
@@ -305,19 +305,19 @@ impl OpenCADStudio {
     }
 
     fn find_layer_filter(&self, name: &str) -> Option<usize> {
-        self.layer_filters
+        self.layer_manager.layer_filters
             .iter()
             .position(|filter| filter.name.eq_ignore_ascii_case(name))
     }
 
     fn list_layer_filters(&mut self, i: usize) {
-        if self.layer_filters.is_empty() {
+        if self.layer_manager.layer_filters.is_empty() {
             self.command_line
                 .push_output(crate::t!("No layer filters.").as_ref());
             return;
         }
         let lines: Vec<String> = self
-            .layer_filters
+            .layer_manager.layer_filters
             .iter()
             .map(|filter| {
                 format!(
@@ -349,8 +349,8 @@ impl OpenCADStudio {
         };
         let matches = self.matching_layers(i, &filter).len();
         match self.find_layer_filter(name) {
-            Some(index) => self.layer_filters[index] = filter,
-            None => self.layer_filters.push(filter),
+            Some(index) => self.layer_manager.layer_filters[index] = filter,
+            None => self.layer_manager.layer_filters.push(filter),
         }
         self.command_line.push_output(
             crate::tf!(
@@ -410,9 +410,9 @@ impl OpenCADStudio {
                 return;
             }
         };
-        self.layer_filters[index].predicates.push(predicate);
-        let matches = self.matching_layers(i, &self.layer_filters[index]).len();
-        let count = self.layer_filters[index].predicates.len();
+        self.layer_manager.layer_filters[index].predicates.push(predicate);
+        let matches = self.matching_layers(i, &self.layer_manager.layer_filters[index]).len();
+        let count = self.layer_manager.layer_filters[index].predicates.len();
         self.command_line.push_output(
             crate::tf!(
                 "LAYERFILTER: '{}' has {} predicate(s), {} layer(s) match.",
@@ -433,7 +433,7 @@ impl OpenCADStudio {
         };
         let Some(child_filter) = self
             .find_layer_filter(child)
-            .map(|index| self.layer_filters[index].clone())
+            .map(|index| self.layer_manager.layer_filters[index].clone())
         else {
             self.command_line
                 .push_error(crate::tf!("LAYERFILTER: '{}' not found.", child).as_ref());
@@ -444,9 +444,9 @@ impl OpenCADStudio {
                 .push_error(crate::tf!("LAYERFILTER: '{}' not found.", parent).as_ref());
             return;
         };
-        self.layer_filters[parent_index].children.push(child_filter);
+        self.layer_manager.layer_filters[parent_index].children.push(child_filter);
         let matches = self
-            .matching_layers(i, &self.layer_filters[parent_index])
+            .matching_layers(i, &self.layer_manager.layer_filters[parent_index])
             .len();
         self.command_line.push_output(
             crate::tf!(
@@ -466,7 +466,7 @@ impl OpenCADStudio {
         };
         let Some(filter) = self
             .find_layer_filter(name)
-            .map(|index| self.layer_filters[index].clone())
+            .map(|index| self.layer_manager.layer_filters[index].clone())
         else {
             self.command_line
                 .push_error(crate::tf!("LAYERFILTER: '{}' not found.", name).as_ref());
@@ -493,7 +493,7 @@ impl OpenCADStudio {
         };
         match self.find_layer_filter(name) {
             Some(index) => {
-                self.layer_filters.remove(index);
+                self.layer_manager.layer_filters.remove(index);
                 self.command_line
                     .push_output(crate::tf!("LAYERFILTER: '{}' removed.", name).as_ref());
             }
@@ -515,7 +515,7 @@ impl OpenCADStudio {
         };
         let Some(filter) = self
             .find_layer_filter(name)
-            .map(|index| self.layer_filters[index].clone())
+            .map(|index| self.layer_manager.layer_filters[index].clone())
         else {
             self.command_line
                 .push_error(crate::tf!("LAYERFILTER: '{}' not found.", name).as_ref());
@@ -649,9 +649,9 @@ impl LayerRefreshBenchHarness {
                 ..Default::default()
             });
         }
-        app.layer_filters = built;
+        app.layer_manager.layer_filters = built;
         app.persist_layer_filters(i, "BENCH FILTERS");
-        app.show_layers = true;
+        app.panels_shown.show_layers = true;
         app.dock.float(crate::ui::dock::FloatPanel::new(
             crate::ui::dock::PanelId::Layers,
             50.0,

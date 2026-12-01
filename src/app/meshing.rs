@@ -55,7 +55,7 @@ impl OpenCADStudio {
     /// Shows `name`'s value and waits for a new one.
     fn ask_mesh_var(&mut self, name: &str, current: String) {
         self.command_line.push_output(&crate::ui::command_line::value_prompt(name, &current));
-        self.pending_setvar = Some(name.to_string());
+        self.pending.pending_setvar = Some(name.to_string());
     }
 
     /// Reads or sets one of the Mesh tab's system variables; `None` for another name.

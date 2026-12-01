@@ -627,7 +627,7 @@ fn the_value_list_closes_with_the_reference_it_belongs_to() {
     app.refresh_properties();
     app.open_table_popup();
     assert!(
-        app.table_popup.is_some(),
+        app.table_edit_ui.table_popup.is_some(),
         "the list opens for the lone selected reference"
     );
     let _ = app.automation_op(r#"{"op":"select","clear":true}"#);
@@ -637,7 +637,7 @@ fn the_value_list_closes_with_the_reference_it_belongs_to() {
         "the grip is gone with the selection"
     );
     assert!(
-        app.table_popup.is_none(),
+        app.table_edit_ui.table_popup.is_none(),
         "the list has nothing to hang from once that reference is not selected"
     );
 }
@@ -679,7 +679,7 @@ fn a_value_list_is_not_painted_when_its_grip_is_gone() {
         "the grip is gone with its binding"
     );
     assert!(
-        app.table_popup.is_some(),
+        app.table_edit_ui.table_popup.is_some(),
         "and the rows the list shows are not deleted while the drawing stops showing the grip"
     );
     assert!(
@@ -718,7 +718,7 @@ fn a_value_list_is_not_painted_while_its_reference_is_being_edited() {
         "the editing context takes the grip down"
     );
     assert!(
-        app.table_popup.is_none(),
+        app.table_edit_ui.table_popup.is_none(),
         "and the entry closes the list rather than leaving it open behind the editor"
     );
 }
@@ -732,7 +732,7 @@ fn the_value_list_follows_its_grip_when_the_view_moves() {
     app.refresh_properties();
     app.open_table_popup();
     assert!(
-        app.table_popup.is_some(),
+        app.table_edit_ui.table_popup.is_some(),
         "the list opens for the lone selected reference"
     );
     let bounds = iced::Rectangle {
@@ -789,7 +789,7 @@ fn the_value_list_hangs_from_the_grip_a_floating_viewport_draws() {
     app.refresh_properties();
     app.open_table_popup();
     assert!(
-        app.table_popup.is_some(),
+        app.table_edit_ui.table_popup.is_some(),
         "the list opens for the lone selected reference"
     );
 
@@ -862,12 +862,12 @@ fn the_value_list_closes_when_its_drawing_tab_is_left() {
     app.refresh_properties();
     app.open_table_popup();
     assert!(
-        app.table_popup.is_some(),
+        app.table_edit_ui.table_popup.is_some(),
         "the list opens on the drawing that owns the reference"
     );
     let _ = app.update(Message::Tab(TabMsg::Switch(other)));
     assert!(
-        app.table_popup.is_none(),
+        app.table_edit_ui.table_popup.is_none(),
         "the list names an insert of one drawing, so leaving that drawing drops it"
     );
 }
@@ -883,12 +883,12 @@ fn the_value_list_closes_when_its_drawing_tab_is_closed() {
     app.refresh_properties();
     app.open_table_popup();
     assert!(
-        app.table_popup.is_some(),
+        app.table_edit_ui.table_popup.is_some(),
         "the list opens on the drawing that owns the reference"
     );
     let _ = app.on_tab_close(home);
     assert!(
-        app.table_popup.is_none(),
+        app.table_edit_ui.table_popup.is_none(),
         "the list names an insert of that drawing, so closing it takes the list with it"
     );
 }
@@ -902,13 +902,13 @@ fn an_open_value_list_marks_the_row_selected_after_it_opened() {
     app.refresh_properties();
     app.open_table_popup();
     assert!(
-        app.table_popup.is_some(),
+        app.table_edit_ui.table_popup.is_some(),
         "the list opens on the lone selected reference"
     );
     let key = row(&app).0;
     let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 2 }));
     assert!(
-        app.table_popup.is_some(),
+        app.table_edit_ui.table_popup.is_some(),
         "choosing a row on the panel does not close the list belonging to that reference"
     );
     let (_, selected, options) = row(&app);
@@ -918,22 +918,22 @@ fn an_open_value_list_marks_the_row_selected_after_it_opened() {
         "the grip knows the row chosen after the list opened"
     );
     assert_eq!(
-        app.table_popup.as_ref().unwrap().current,
+        app.table_edit_ui.table_popup.as_ref().unwrap().current,
         Some(2),
         "and the open list marks that row, not the one chosen when it opened"
     );
     assert_eq!(
-        app.table_popup.as_ref().unwrap().rows.len(),
+        app.table_edit_ui.table_popup.as_ref().unwrap().rows.len(),
         options.len(),
         "the reprint still shows every row of the table"
     );
     assert_eq!(
-        app.table_popup.as_ref().unwrap().current,
+        app.table_edit_ui.table_popup.as_ref().unwrap().current,
         Some(selected),
         "and it marks the row the panel has selected"
     );
     assert!(
-        !app.table_popup.as_ref().unwrap().header.is_empty(),
+        !app.table_edit_ui.table_popup.as_ref().unwrap().header.is_empty(),
         "the reprinted list keeps its heading"
     );
 }
@@ -956,7 +956,7 @@ fn block_table_properties_and_grip_popup_refresh_the_same_indexed_row() {
         assert_eq!(row(&app).1, 2);
         assert_eq!(app.tabs[i].table_grip.as_ref().unwrap().current, Some(2));
         app.open_table_popup();
-        assert_eq!(app.table_popup.as_ref().unwrap().current, Some(2));
+        assert_eq!(app.table_edit_ui.table_popup.as_ref().unwrap().current, Some(2));
         let _ = app.update(Message::Table(TableMsg::RowPick(1)));
         assert_eq!(row(&app).1, 1);
         assert_eq!(app.tabs[i].table_grip.as_ref().unwrap().current, Some(1));

@@ -22,7 +22,7 @@ impl OpenCADStudio {
             self.hatch_reprompt();
             return;
         }
-        self.hatch_boundary_warning = Some(BoundaryWarningState {
+        self.hatch_ui.hatch_boundary_warning = Some(BoundaryWarningState {
             gap,
             ..Default::default()
         });
@@ -32,12 +32,12 @@ impl OpenCADStudio {
     pub(in crate::app) fn update_hatch_dialog(&mut self, message: HatchDialogMsg) -> Task<Message> {
         match message {
             HatchDialogMsg::WarningDetails(on) => {
-                if let Some(state) = self.hatch_boundary_warning.as_mut() {
+                if let Some(state) = self.hatch_ui.hatch_boundary_warning.as_mut() {
                     state.details = on;
                 }
             }
             HatchDialogMsg::WarningDontShow(on) => {
-                if let Some(state) = self.hatch_boundary_warning.as_mut() {
+                if let Some(state) = self.hatch_ui.hatch_boundary_warning.as_mut() {
                     state.dont_show = on;
                 }
             }
@@ -49,7 +49,7 @@ impl OpenCADStudio {
     /// Closing the boundary warning: keep "Do not show this message again"
     /// and ask the prompt again.
     pub(in crate::app) fn close_hatch_boundary_warning(&mut self) {
-        if let Some(state) = self.hatch_boundary_warning.take() {
+        if let Some(state) = self.hatch_ui.hatch_boundary_warning.take() {
             if state.dont_show && !self.prefs.hatch_boundary_warning_off {
                 self.prefs.hatch_boundary_warning_off = true;
                 self.save_config();

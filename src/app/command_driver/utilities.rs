@@ -136,7 +136,7 @@ impl OpenCADStudio {
         // Points collected in the space being left are meaningless in the new
         // one.
         self.clear_accepted_snaps();
-        self.pending_click_snap = None;
+        self.pending.pending_click_snap = None;
         self.snapper.from_point = None;
         self.snapper.clear_tracking();
         self.otrack_active = None;
@@ -151,7 +151,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_popup = None;
         self.grip_edit.grip_pending = None;
         self.visibility_popup = None;
-        self.table_popup = None;
+        self.table_edit_ui.table_popup = None;
         self.hover_dwell = None;
         self.ucs_grip_drag = None;
         self.ucs_icon_selected = false;
@@ -739,7 +739,7 @@ impl OpenCADStudio {
     /// the report counts those groups. Group by name is reported without.
     fn apply_group_pick(&mut self, input: StepInput) -> StepInput {
         self.last_pick_groups = 0;
-        let named = std::mem::take(&mut self.selection_group_named);
+        let named = std::mem::take(&mut self.selection_ui.selection_group_named);
         let i = self.active_tab;
         let (StepInput::SelectionComplete(_), Some((picked, remove))) =
             (&input, self.last_pick.as_ref())
@@ -793,13 +793,13 @@ impl OpenCADStudio {
             return None;
         }
         let key = &**command as *const dyn crate::command::CadCommand as *const () as usize;
-        if std::mem::take(&mut self.selection_undoing) {
+        if std::mem::take(&mut self.selection_ui.selection_undoing) {
             return Some(key);
         }
         // The first count of a prompt has no total; every later one has,
         // even when the set has emptied.
-        let first = !matches!(&self.selection_report, Some((k, _)) if *k == key);
-        let previous: rustc_hash::FxHashSet<Handle> = match &self.selection_report {
+        let first = !matches!(&self.selection_ui.selection_report, Some((k, _)) if *k == key);
+        let previous: rustc_hash::FxHashSet<Handle> = match &self.selection_ui.selection_report {
             Some((k, previous)) if *k == key => previous.iter().copied().collect(),
             _ => Default::default(),
         };
@@ -821,10 +821,10 @@ impl OpenCADStudio {
         };
         let found = picked.len();
         let known = picked.intersection(&previous).count();
-        if self.selection_undo.0 != key {
-            self.selection_undo = (key, Vec::new());
+        if self.selection_ui.selection_undo.0 != key {
+            self.selection_ui.selection_undo = (key, Vec::new());
         }
-        self.selection_undo.1.push((
+        self.selection_ui.selection_undo.1.push((
             picked
                 .iter()
                 .copied()
@@ -858,7 +858,7 @@ impl OpenCADStudio {
             crate::tf!("{found} found, {total} total")
         };
         self.command_line.push_info(line.as_ref());
-        self.selection_reprompt = true;
+        self.selection_ui.selection_reprompt = true;
         Some(key)
     }
 
@@ -960,7 +960,7 @@ impl OpenCADStudio {
         let input = self.filter_locked_layer_selection(input);
         let input = self.filter_command_entity_selection(input);
         if let (Some(key), StepInput::SelectionComplete(kept)) = (gathering, &input) {
-            self.selection_report = Some((key, kept.clone()));
+            self.selection_ui.selection_report = Some((key, kept.clone()));
         }
         // XCLIP / CLIP learn which chosen references carry a clip already.
         {
@@ -1538,7 +1538,7 @@ impl OpenCADStudio {
         }
         // Close an earlier step first so only what the probe opens is dropped below.
         self.finish_pending_history(i);
-        let pending_before = self.pending_setvar.clone();
+        let pending_before = self.pending.pending_setvar.clone();
         let Some(start_task) = self.try_dispatch_command(tokens[0], false) else {
             // The first word is no command; the whole line may still be one.
             return self.dispatch_command(cmd);
@@ -1547,9 +1547,9 @@ impl OpenCADStudio {
         if self.tabs[i].active_cmd.is_none() {
             // A variable the bare word asked a value for: the next word is
             // that answer, as Enter would send it; the rest goes on.
-            if self.pending_setvar.is_some() && self.pending_setvar != pending_before {
+            if self.pending.pending_setvar.is_some() && self.pending.pending_setvar != pending_before {
                 self.drop_unchanged_pending_history(i);
-                let name = self.pending_setvar.take().unwrap_or_default();
+                let name = self.pending.pending_setvar.take().unwrap_or_default();
                 if script_restricted && name.eq_ignore_ascii_case("SCRIPTCOMMANDS") {
                     let err =
                         "the command SETVAR SCRIPTCOMMANDS cannot be run from a script".to_owned();
@@ -1737,7 +1737,7 @@ impl OpenCADStudio {
 
         // The name Group asked for: its members join the set; an unknown
         // name asks again and Enter gives up on the group.
-        if std::mem::take(&mut self.selection_group_pending) {
+        if std::mem::take(&mut self.selection_ui.selection_group_pending) {
             let name = text.trim();
             if name.is_empty() {
                 let found = 0;
@@ -1763,11 +1763,11 @@ impl OpenCADStudio {
                     .push_error(crate::t!("Invalid group name.").as_ref());
                 self.command_line
                     .push_info(crate::t!("Enter group name:").as_ref());
-                self.selection_group_pending = true;
+                self.selection_ui.selection_group_pending = true;
                 return Some(Task::none());
             };
             let remove = self.select_remove_mode;
-            self.selection_group_named = true;
+            self.selection_ui.selection_group_named = true;
             self.last_pick = Some((add.clone(), remove));
             for handle in add {
                 if remove {
@@ -1788,7 +1788,7 @@ impl OpenCADStudio {
         // The name Named asked for: the members of that selection set that
         // are in this space join the set (or leave it in Remove mode); an
         // unknown name asks again and Enter gives up on the set.
-        if std::mem::take(&mut self.selection_named_set_pending) {
+        if std::mem::take(&mut self.selection_ui.selection_named_set_pending) {
             let name = text.trim();
             if name.is_empty() {
                 let found = 0;
@@ -1802,13 +1802,13 @@ impl OpenCADStudio {
                     .push_error(crate::t!("Invalid selection set name.").as_ref());
                 self.command_line
                     .push_info(crate::t!("Enter selection set name:").as_ref());
-                self.selection_named_set_pending = true;
+                self.selection_ui.selection_named_set_pending = true;
                 return Some(Task::none());
             };
             self.report_named_selection_left_out(&recall);
             let add = recall.selectable;
             let remove = self.select_remove_mode;
-            self.selection_group_named = true;
+            self.selection_ui.selection_group_named = true;
             self.last_pick = Some((add.clone(), remove));
             for handle in add {
                 if remove {
@@ -1827,13 +1827,13 @@ impl OpenCADStudio {
             return Some(self.feed_command(StepInput::SelectionComplete(handles)));
         }
         if let "G" | "GROUP" = kw.as_str() {
-            self.selection_group_pending = true;
+            self.selection_ui.selection_group_pending = true;
             self.command_line
                 .push_info(crate::t!("Enter group name:").as_ref());
             return Some(Task::none());
         }
         if let "N" | "NAMED" = kw.as_str() {
-            self.selection_named_set_pending = true;
+            self.selection_ui.selection_named_set_pending = true;
             self.command_line
                 .push_info(crate::t!("Enter selection set name:").as_ref());
             return Some(Task::none());
@@ -1841,7 +1841,7 @@ impl OpenCADStudio {
         // SUbobject: picks take faces, edges and vertices of 3D objects
         // only; Object goes back to whole objects.
         if let "SU" | "SUBOBJECT" | "O" | "OBJECT" = kw.as_str() {
-            self.selection_subobject = matches!(kw.as_str(), "SU" | "SUBOBJECT")
+            self.selection_ui.selection_subobject = matches!(kw.as_str(), "SU" | "SUBOBJECT")
                 .then_some(key)
                 .flatten();
             reprompt(self);
@@ -1904,8 +1904,8 @@ impl OpenCADStudio {
             let key = self.tabs[i].active_cmd.as_ref().map(|command| {
                 &**command as *const dyn crate::command::CadCommand as *const () as usize
             });
-            let step = (Some(self.selection_undo.0) == key)
-                .then(|| self.selection_undo.1.pop())
+            let step = (Some(self.selection_ui.selection_undo.0) == key)
+                .then(|| self.selection_ui.selection_undo.1.pop())
                 .flatten();
             let Some((handles, removed)) = step else {
                 self.command_line
@@ -1925,7 +1925,7 @@ impl OpenCADStudio {
             self.select_remove_mode = false;
             crate::modules::draw::select::set_remove_mode(false);
             self.refresh_properties();
-            self.selection_undoing = true;
+            self.selection_ui.selection_undoing = true;
             let handles: Vec<Handle> = self.tabs[i]
                 .scene
                 .selected_entities()
@@ -2022,7 +2022,7 @@ impl OpenCADStudio {
         }
         // ALL and Previous report a count without groups; Last takes the
         // last object's whole group and counts it, as a pick does.
-        self.selection_group_named = !matches!(kw.as_str(), "L" | "LAST");
+        self.selection_ui.selection_group_named = !matches!(kw.as_str(), "L" | "LAST");
         let remove = self.select_remove_mode;
         self.last_pick = Some((add.clone(), remove));
         for h in add {
@@ -2218,7 +2218,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
             command.is_selection_gathering()
-                && self.selection_subobject
+                && self.selection_ui.selection_subobject
                     == Some(
                         &**command as *const dyn crate::command::CadCommand as *const () as usize,
                     )
@@ -2325,14 +2325,14 @@ impl OpenCADStudio {
             // In SUbobject mode a polyline gives the segment under the
             // point; an object with no sub-objects of its own to pick is
             // passed over: nothing is found.
-            if let Some(handle) = found.filter(|_| self.selection_subobject == Some(key)) {
+            if let Some(handle) = found.filter(|_| self.selection_ui.selection_subobject == Some(key)) {
                 if self.tabs[i].scene.toggle_sub_segment(handle, wcs) {
                     return Some(self.feed_subobject_pick(Some(handle)));
                 }
             }
             let found = match found {
                 Some(handle)
-                    if self.selection_subobject == Some(key)
+                    if self.selection_ui.selection_subobject == Some(key)
                         && !matches!(
                             self.tabs[i].scene.session.document.get_entity(handle),
                             Some(

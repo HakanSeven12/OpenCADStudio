@@ -72,7 +72,7 @@ impl OpenCADStudio {
             crate::tr!("center-cmd", "var-prompt", name = name, current = current)
         };
         self.command_line.push_output(&prompt);
-        self.pending_setvar = Some(name.to_string());
+        self.pending.pending_setvar = Some(name.to_string());
     }
 
     /// `CENTEREXE [value]` (etc.) and `SETVAR CENTEREXE value`: prompt for a

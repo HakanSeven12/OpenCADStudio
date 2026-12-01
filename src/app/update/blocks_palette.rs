@@ -251,7 +251,7 @@ impl OpenCADStudio {
 
     /// BLOCKSPALETTE: open (expanded) on `tab`, or on the tab it was left on.
     pub(crate) fn open_blocks_palette(&mut self, tab: Option<Tab>) {
-        self.show_block_palette = true;
+        self.panels_shown.show_block_palette = true;
         self.dock_reveal(crate::ui::dock::PanelId::BlockPalette);
         self.show_block_palette_tab(tab.unwrap_or(self.block_palette.tab));
     }
@@ -976,7 +976,7 @@ impl OpenCADStudio {
     /// Cheap per-update check: rebuild when the active drawing's definitions
     /// changed, even when their names happen to stay the same.
     pub(crate) fn refresh_block_palette_if_stale(&mut self) {
-        if (self.show_block_palette || self.block_gallery_open()) && self.block_palette_stale() {
+        if (self.panels_shown.show_block_palette || self.block_gallery_open()) && self.block_palette_stale() {
             self.refresh_block_palette();
         }
     }

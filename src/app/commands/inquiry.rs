@@ -1184,7 +1184,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.visibility_popup = None;
-        self.table_popup = None;
+        self.table_edit_ui.table_popup = None;
         // Entering BEDIT changes which block is assembled, not the
         // cached geometry of that block's entities or Model space.
         self.tabs[i].scene.bump_active_space();
@@ -1219,7 +1219,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.visibility_popup = None;
-        self.table_popup = None;
+        self.table_edit_ui.table_popup = None;
 
         let parent_index = return_block.and_then(|parent_name| {
             self.tabs[i]

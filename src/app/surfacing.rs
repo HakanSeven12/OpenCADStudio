@@ -581,7 +581,7 @@ impl OpenCADStudio {
                 "SURFACEMODELINGMODE",
                 &modeling_mode().to_string(),
             ));
-            app.pending_setvar = Some("SURFACEMODELINGMODE".to_string());
+            app.pending.pending_setvar = Some("SURFACEMODELINGMODE".to_string());
         };
         match value.map(str::trim).filter(|v| !v.is_empty()) {
             None => ask(self),

@@ -335,7 +335,7 @@ impl OpenCADStudio {
     pub(crate) fn apply_snap_override(&mut self, kind: crate::snap::SnapOverrideKind) {
         match kind {
             crate::snap::SnapOverrideKind::Mode(t) => {
-                self.snap_override_popup = None;
+                self.snap_ui.snap_override_popup = None;
                 self.snapper.set_override(t);
                 let label = crate::snap::ALL_SNAP_MODES
                     .iter()
@@ -347,7 +347,7 @@ impl OpenCADStudio {
                     .push_info(crate::tf!("Snap override: {label} (next pick only).").as_ref());
             }
             crate::snap::SnapOverrideKind::None => {
-                self.snap_override_popup = None;
+                self.snap_ui.snap_override_popup = None;
                 self.snapper.set_override_none();
                 self.command_line
                     .push_info(crate::t!("Snap override: None (next pick only).").as_ref());
@@ -550,7 +550,7 @@ impl OpenCADStudio {
     /// Snap again at `pointer` (canvas pixels) with the full pass: the
     /// throttled pass can defer some modes and dense intersections.
     fn resnap_at(&mut self, pointer: Point) -> iced::Task<crate::app::Message> {
-        self.snap_dwell = None;
+        self.snap_ui.snap_dwell = None;
         self.on_viewport_move(pointer)
     }
 

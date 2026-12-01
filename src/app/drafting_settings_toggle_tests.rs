@@ -15,7 +15,7 @@ fn app_with_open_dialog() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     app.snapper.grid_snap_on = false;
-    app.show_grid = false;
+    app.panels_shown.show_grid = false;
     let _ = app.update_root(Message::OpenDraftingSettings(
         DraftingSettingsTab::SnapAndGrid,
     ));
@@ -56,11 +56,11 @@ fn a_snap_click_while_the_dialog_has_the_keyboard_shows_in_it() {
 fn a_grid_click_while_the_dialog_has_the_keyboard_shows_in_it() {
     let mut app = app_with_open_dialog();
     let _ = app.update_root(Message::StatusBar(StatusBarMsg::ToggleGrid));
-    assert!(app.show_grid, "the click turns the grid on");
+    assert!(app.panels_shown.show_grid, "the click turns the grid on");
     assert_eq!(checkboxes(&app), (true, false));
 
     in_dialog(&mut app, Message::Drafting(DraftingMsg::SettingsOk));
-    assert!(app.show_grid, "OK keeps the grid on");
+    assert!(app.panels_shown.show_grid, "OK keeps the grid on");
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn a_snap_click_keeps_a_change_made_in_the_dialog() {
     );
 
     in_dialog(&mut app, Message::Drafting(DraftingMsg::SettingsOk));
-    assert!(app.show_grid && app.snapper.grid_snap());
+    assert!(app.panels_shown.show_grid && app.snapper.grid_snap());
 }
 
 #[test]

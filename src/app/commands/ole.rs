@@ -189,7 +189,7 @@ impl OpenCADStudio {
             let current = app.ole_variable(i, name);
             app.command_line
                 .push_output(&crate::ui::command_line::value_prompt(name, &current));
-            app.pending_setvar = Some(name.to_string());
+            app.pending.pending_setvar = Some(name.to_string());
         };
         let Some(value) = value else {
             ask(self);

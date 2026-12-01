@@ -363,7 +363,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.tabs[i].measurement.live_visible = false;
         self.hover_dwell = None;
-        self.snap_dwell = None;
+        self.snap_ui.snap_dwell = None;
         if self.tabs[i]
             .active_cmd
             .as_ref()

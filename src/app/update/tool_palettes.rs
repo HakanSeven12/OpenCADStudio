@@ -21,7 +21,7 @@ impl OpenCADStudio {
         if open {
             self.refresh_tool_palettes();
         } else {
-            self.tool_palettes.placing = None;
+            self.tool_ui.tool_palettes.placing = None;
         }
         let task = self.dock_set_open(id, open);
         self.ribbon.show_tool_palettes = self.dock_panel_visible(id);
@@ -31,21 +31,21 @@ impl OpenCADStudio {
 
     /// Refresh preview wires and default block selection for the Tool Palettes panel.
     pub(in crate::app) fn refresh_tool_palettes(&mut self) {
-        self.tool_palettes.ensure_non_empty();
+        self.tool_ui.tool_palettes.ensure_non_empty();
         let i = self.active_tab;
         if i >= self.tabs.len() {
             return;
         }
         let available = user_block_names(&self.tabs[i].scene.session.document);
         if self
-            .tool_palettes
+            .tool_ui.tool_palettes
             .selected_drawing_block
             .as_ref()
             .is_none_or(|cur| !available.iter().any(|b| b == cur))
         {
-            self.tool_palettes.selected_drawing_block = available.first().cloned();
+            self.tool_ui.tool_palettes.selected_drawing_block = available.first().cloned();
         }
-        for tab in &mut self.tool_palettes.palettes {
+        for tab in &mut self.tool_ui.tool_palettes.palettes {
             for tool in &mut tab.tools {
                 if self.tabs[i]
                     .scene
@@ -132,9 +132,9 @@ impl OpenCADStudio {
             ));
             return false;
         };
-        let palette_name = self.tool_palettes.active_tab().name.clone();
+        let palette_name = self.tool_ui.tool_palettes.active_tab().name.clone();
         let tool_name = tool.name.clone();
-        let active = self.tool_palettes.active_tab_mut();
+        let active = self.tool_ui.tool_palettes.active_tab_mut();
         let updated = if let Some(existing) = active
             .tools
             .iter_mut()
@@ -223,7 +223,7 @@ impl OpenCADStudio {
         for (name, scale, rotation_deg) in specs {
             if self.add_block_to_tool_palette(&name) {
                 if let Some(tool) = self
-                    .tool_palettes
+                    .tool_ui.tool_palettes
                     .active_tab_mut()
                     .tools
                     .iter_mut()
@@ -325,7 +325,7 @@ impl OpenCADStudio {
                 .push_info(crate::t!("No drawing open — use New or Open first.").as_ref());
             return Task::none();
         }
-        let Some(tool) = self.tool_palettes.active_tab().tools.get(tool_idx).cloned() else {
+        let Some(tool) = self.tool_ui.tool_palettes.active_tab().tools.get(tool_idx).cloned() else {
             return Task::none();
         };
 
@@ -452,7 +452,7 @@ impl OpenCADStudio {
             }
         }
 
-        let mut opts = self.tool_palettes.options.clone();
+        let mut opts = self.tool_ui.tool_palettes.options.clone();
         if drop_at.is_some() {
             opts.insertion_point = false;
             opts.scale = false;
@@ -496,7 +496,7 @@ impl OpenCADStudio {
         let first = cmd.initial();
         let prompt = cmd.prompt();
         tab.active_cmd = Some(Box::new(cmd));
-        self.tool_palettes.placing = Some(canonical_name);
+        self.tool_ui.tool_palettes.placing = Some(canonical_name);
         let task = match first {
             Some(result) => self.apply_cmd_result(result),
             None => {
@@ -505,7 +505,7 @@ impl OpenCADStudio {
             }
         };
         if self.tabs[i].active_cmd.is_none() {
-            self.tool_palettes.placing = None;
+            self.tool_ui.tool_palettes.placing = None;
             self.finish_pending_history(i);
         }
         self.refresh_tool_palettes();
@@ -515,24 +515,24 @@ impl OpenCADStudio {
     pub(in crate::app) fn on_tool_palettes(&mut self, msg: ToolPalettesMsg) -> Task<Message> {
         match msg {
             ToolPalettesMsg::SelectPalette(idx) => {
-                if idx < self.tool_palettes.palettes.len() {
-                    self.tool_palettes.active_palette = idx;
+                if idx < self.tool_ui.tool_palettes.palettes.len() {
+                    self.tool_ui.tool_palettes.active_palette = idx;
                     self.save_config();
                 }
                 Task::none()
             }
             ToolPalettesMsg::NewPaletteNameChanged(name) => {
-                self.tool_palettes.new_palette_name = name;
+                self.tool_ui.tool_palettes.new_palette_name = name;
                 Task::none()
             }
             ToolPalettesMsg::NewPalette => {
-                let raw = self.tool_palettes.new_palette_name.trim().to_string();
+                let raw = self.tool_ui.tool_palettes.new_palette_name.trim().to_string();
                 let name = if raw.is_empty() {
-                    let mut n = self.tool_palettes.palettes.len() + 1;
+                    let mut n = self.tool_ui.tool_palettes.palettes.len() + 1;
                     loop {
                         let candidate = crate::tr!("tool-palettes", "new-tab-name", number = n);
                         if !self
-                            .tool_palettes
+                            .tool_ui.tool_palettes
                             .palettes
                             .iter()
                             .any(|p| p.name.eq_ignore_ascii_case(&candidate))
@@ -544,33 +544,33 @@ impl OpenCADStudio {
                 } else {
                     raw
                 };
-                self.tool_palettes.new_palette_name.clear();
-                self.tool_palettes.palettes.push(ToolPaletteTab {
+                self.tool_ui.tool_palettes.new_palette_name.clear();
+                self.tool_ui.tool_palettes.palettes.push(ToolPaletteTab {
                     name,
                     tools: Vec::new(),
                 });
-                self.tool_palettes.active_palette = self.tool_palettes.palettes.len() - 1;
+                self.tool_ui.tool_palettes.active_palette = self.tool_ui.tool_palettes.palettes.len() - 1;
                 self.save_config();
                 Task::none()
             }
             ToolPalettesMsg::DeletePalette(idx) => {
-                if self.tool_palettes.palettes.len() > 1 && idx < self.tool_palettes.palettes.len()
+                if self.tool_ui.tool_palettes.palettes.len() > 1 && idx < self.tool_ui.tool_palettes.palettes.len()
                 {
-                    self.tool_palettes.palettes.remove(idx);
-                    if idx < self.tool_palettes.active_palette {
-                        self.tool_palettes.active_palette -= 1;
+                    self.tool_ui.tool_palettes.palettes.remove(idx);
+                    if idx < self.tool_ui.tool_palettes.active_palette {
+                        self.tool_ui.tool_palettes.active_palette -= 1;
                     }
-                    self.tool_palettes.ensure_non_empty();
+                    self.tool_ui.tool_palettes.ensure_non_empty();
                     self.save_config();
                 }
                 Task::none()
             }
             ToolPalettesMsg::SearchChanged(search) => {
-                self.tool_palettes.search = search;
+                self.tool_ui.tool_palettes.search = search;
                 Task::none()
             }
             ToolPalettesMsg::SelectDrawingBlock(name) => {
-                self.tool_palettes.selected_drawing_block = Some(name);
+                self.tool_ui.tool_palettes.selected_drawing_block = Some(name);
                 Task::none()
             }
             ToolPalettesMsg::AddDrawingBlock(name) => {
@@ -584,7 +584,7 @@ impl OpenCADStudio {
             ToolPalettesMsg::InsertTool(idx) => self.insert_from_tool_palette(idx, None),
             ToolPalettesMsg::DropTool(idx, pt) => self.insert_from_tool_palette(idx, Some(pt)),
             ToolPalettesMsg::RemoveTool(idx) => {
-                let active = self.tool_palettes.active_tab_mut();
+                let active = self.tool_ui.tool_palettes.active_tab_mut();
                 if idx < active.tools.len() {
                     active.tools.remove(idx);
                     self.save_config();
@@ -592,7 +592,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             ToolPalettesMsg::MoveToolUp(idx) => {
-                let active = self.tool_palettes.active_tab_mut();
+                let active = self.tool_ui.tool_palettes.active_tab_mut();
                 if idx > 0 && idx < active.tools.len() {
                     active.tools.swap(idx - 1, idx);
                     self.save_config();
@@ -600,7 +600,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             ToolPalettesMsg::MoveToolDown(idx) => {
-                let active = self.tool_palettes.active_tab_mut();
+                let active = self.tool_ui.tool_palettes.active_tab_mut();
                 if idx + 1 < active.tools.len() {
                     active.tools.swap(idx, idx + 1);
                     self.save_config();
@@ -608,12 +608,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             ToolPalettesMsg::TogglePromptInsertionPoint(on) => {
-                self.tool_palettes.options.insertion_point = on;
+                self.tool_ui.tool_palettes.options.insertion_point = on;
                 self.save_config();
                 Task::none()
             }
             ToolPalettesMsg::ToggleExplode(on) => {
-                self.tool_palettes.options.explode = on;
+                self.tool_ui.tool_palettes.options.explode = on;
                 self.save_config();
                 Task::none()
             }

@@ -210,7 +210,7 @@ impl OpenCADStudio {
                 }
                 self.command_line
                     .push_output(&crate::ui::command_line::value_prompt("DXEVAL", &current));
-                self.pending_setvar = Some("DXEVAL".into());
+                self.pending.pending_setvar = Some("DXEVAL".into());
             }
         }
         Some(Task::none())

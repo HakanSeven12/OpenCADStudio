@@ -285,7 +285,7 @@ impl OpenCADStudio {
         if pages.is_empty() {
             return;
         }
-        let style = self.dialog_plot_style(&self.plot_dialog);
+        let style = self.dialog_plot_style(&self.plot_ui.plot_dialog);
         match &job.list.target {
             Target::MultiSheetPdf(_) => {
                 let Some(pdf) = job.pdf.as_mut() else {

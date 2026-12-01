@@ -203,7 +203,7 @@ impl OpenCADStudio {
     pub fn update_root(&mut self, msg: Message) -> Task<Message> {
         let msg = self.route_tool_keyboard(msg);
         let windows_before = (
-            self.tool_windows.len(),
+            self.tool_ui.tool_windows.len(),
             self.os_window_count(),
             self.active_modal.is_some(),
         );
@@ -226,7 +226,7 @@ impl OpenCADStudio {
         self.ribbon.command_line_hidden = self.prefs.command_line_hidden;
         self.ribbon.status_bar_hidden = self.prefs.status_bar_hidden;
         let windows_after = (
-            self.tool_windows.len(),
+            self.tool_ui.tool_windows.len(),
             self.os_window_count(),
             self.active_modal.is_some(),
         );
@@ -248,17 +248,17 @@ impl OpenCADStudio {
 
     /// Whether a tool dialog of `kind` is open, active or parked.
     pub(crate) fn tool_open(&self, kind: ModalKind) -> bool {
-        self.tool_windows.iter().any(|tool| tool.kind == kind)
+        self.tool_ui.tool_windows.iter().any(|tool| tool.kind == kind)
     }
 
     /// Make parked tool `kind` the active modal for the message about to run.
     /// Refused while a modal dialog (one that is not a tool) is up.
     pub(crate) fn enter_tool(&mut self, kind: ModalKind) -> bool {
         // A tool swapped in earlier in this update and closed since is gone.
-        if let Some(focus) = self.tool_focus {
+        if let Some(focus) = self.tool_ui.tool_focus {
             if self.active_modal != Some(focus) {
-                self.tool_windows.retain(|tool| tool.kind != focus);
-                self.tool_focus = None;
+                self.tool_ui.tool_windows.retain(|tool| tool.kind != focus);
+                self.tool_ui.tool_focus = None;
             }
         }
         match self.active_modal {
@@ -268,7 +268,7 @@ impl OpenCADStudio {
             None => {}
         }
         // Swapping in keeps the stacking order: only a press raises a tool.
-        let Some(tool) = self.tool_windows.iter().find(|tool| tool.kind == kind) else {
+        let Some(tool) = self.tool_ui.tool_windows.iter().find(|tool| tool.kind == kind) else {
             return false;
         };
         self.modal_frame.modal_offset = tool.offset;
@@ -278,7 +278,7 @@ impl OpenCADStudio {
         self.modal_frame.modal_dragging = false;
         self.modal_frame.modal_resizing = false;
         self.active_modal = Some(kind);
-        self.tool_focus = Some(kind);
+        self.tool_ui.tool_focus = Some(kind);
         true
     }
 
@@ -293,25 +293,25 @@ impl OpenCADStudio {
             self.modal_frame.modal_content_size,
         );
         let cascade = self
-            .tool_windows
+            .tool_ui.tool_windows
             .iter()
             .filter(|tool| tool.in_canvas())
             .count() as f32;
-        match self.tool_windows.iter().position(|tool| tool.kind == kind) {
+        match self.tool_ui.tool_windows.iter().position(|tool| tool.kind == kind) {
             // Swapped in for a message: it stays where it was moved to.
-            Some(index) if self.tool_focus == Some(kind) => {
-                let tool = &mut self.tool_windows[index];
+            Some(index) if self.tool_ui.tool_focus == Some(kind) => {
+                let tool = &mut self.tool_ui.tool_windows[index];
                 (tool.offset, tool.resize, tool.content_size) = geometry;
             }
             // Opened again while open: it comes to the front where it is,
             // its own window too (it may be behind the main window).
             Some(index) => {
-                let tool = self.tool_windows.remove(index);
+                let tool = self.tool_ui.tool_windows.remove(index);
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    self.tool_window_to_raise = tool.window;
+                    self.tool_ui.tool_window_to_raise = tool.window;
                 }
-                self.tool_windows.push(tool);
+                self.tool_ui.tool_windows.push(tool);
                 self.keyboard_tool = Some(kind);
             }
             None => {
@@ -330,7 +330,7 @@ impl OpenCADStudio {
                 // A dialog that just opened has the keyboard, as a modal had.
                 self.keyboard_tool = Some(kind);
                 let tab = self.tabs.get(self.active_tab).map(|tab| tab.id);
-                self.tool_windows.push(ToolWindow {
+                self.tool_ui.tool_windows.push(ToolWindow {
                     kind,
                     tab,
                     offset,
@@ -358,17 +358,17 @@ impl OpenCADStudio {
     /// (or replaced by the dialog it opened); a tool left active parks. On
     /// the desktop the windows of their own follow what is open.
     pub(crate) fn settle_tool_windows(&mut self) -> Task<Message> {
-        if let Some(kind) = self.tool_focus {
+        if let Some(kind) = self.tool_ui.tool_focus {
             if self.active_modal != Some(kind) {
-                self.tool_windows.retain(|tool| tool.kind != kind);
-                self.tool_focus = None;
+                self.tool_ui.tool_windows.retain(|tool| tool.kind != kind);
+                self.tool_ui.tool_focus = None;
             }
         }
         // However the drawing changed (a switch, a close, a discard), tools
         // working on the one that went close with it.
         let tab = self.tabs.get(self.active_tab).map(|tab| tab.id);
         if self
-            .tool_windows
+            .tool_ui.tool_windows
             .iter()
             .any(|tool| tool.kind.tool_scope() == ToolScope::Document && tool.tab != tab)
         {
@@ -377,10 +377,10 @@ impl OpenCADStudio {
         if self.active_modal.is_some() && self.tool_parkable() {
             self.park_active_tool();
         }
-        self.tool_focus = None;
+        self.tool_ui.tool_focus = None;
         if self.keyboard_tool.is_some_and(|kind| {
             !self
-                .tool_windows
+                .tool_ui.tool_windows
                 .iter()
                 .any(|tool| tool.kind == kind && tool.in_canvas())
         }) {
@@ -401,7 +401,7 @@ impl OpenCADStudio {
                 set_pointer_feed(feed);
             }
             let reconciled = self.reconcile_os_windows();
-            match self.tool_window_to_raise.take() {
+            match self.tool_ui.tool_window_to_raise.take() {
                 Some(id) => Task::batch([reconciled, iced::window::gain_focus(id)]),
                 None => reconciled,
             }
@@ -530,7 +530,7 @@ impl OpenCADStudio {
     /// tab `keep` stay.
     pub(crate) fn close_document_tools(&mut self, keep: Option<u64>) {
         let kinds: Vec<ModalKind> = self
-            .tool_windows
+            .tool_ui.tool_windows
             .iter()
             .filter(|tool| tool.kind.tool_scope() == ToolScope::Document && tool.tab != keep)
             .map(|tool| tool.kind)
@@ -539,15 +539,15 @@ impl OpenCADStudio {
             // A dialog of the same kind that the drawing now shown has just
             // opened (a second drawing's missing-fonts prompt) is active but
             // not the parked tool: drop only the stale tool and leave it up.
-            let fresh = self.active_modal == Some(kind) && self.tool_focus != Some(kind);
+            let fresh = self.active_modal == Some(kind) && self.tool_ui.tool_focus != Some(kind);
             if !fresh && self.enter_tool(kind) {
                 self.close_active_modal();
                 if self.active_modal == Some(kind) {
                     self.active_modal = None;
                 }
-                self.tool_focus = None;
+                self.tool_ui.tool_focus = None;
             }
-            self.tool_windows.retain(|tool| tool.kind != kind);
+            self.tool_ui.tool_windows.retain(|tool| tool.kind != kind);
         }
     }
 
@@ -558,11 +558,11 @@ impl OpenCADStudio {
         {
             return Task::none();
         }
-        if let Some(index) = self.tool_windows.iter().position(|tool| tool.kind == kind) {
-            let tool = self.tool_windows.remove(index);
-            self.tool_windows.push(tool);
+        if let Some(index) = self.tool_ui.tool_windows.iter().position(|tool| tool.kind == kind) {
+            let tool = self.tool_ui.tool_windows.remove(index);
+            self.tool_ui.tool_windows.push(tool);
         }
-        self.tool_drag = Some(ToolDrag {
+        self.tool_ui.tool_drag = Some(ToolDrag {
             kind,
             resizing,
             last: None,
@@ -571,7 +571,7 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn on_tool_drag_move(&mut self, point: Point) -> Task<Message> {
-        let Some(drag) = self.tool_drag.as_mut() else {
+        let Some(drag) = self.tool_ui.tool_drag.as_mut() else {
             return Task::none();
         };
         let last = drag.last.replace(point);
@@ -581,7 +581,7 @@ impl OpenCADStudio {
         };
         let (dx, dy) = (point.x - last.x, point.y - last.y);
         let (ww, wh) = self.win_size;
-        let Some(tool) = self.tool_windows.iter_mut().find(|tool| tool.kind == kind) else {
+        let Some(tool) = self.tool_ui.tool_windows.iter_mut().find(|tool| tool.kind == kind) else {
             return Task::none();
         };
         if resizing {
@@ -606,7 +606,7 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn on_tool_drag_release(&mut self) -> Task<Message> {
-        self.tool_drag = None;
+        self.tool_ui.tool_drag = None;
         Task::none()
     }
 
@@ -617,7 +617,7 @@ impl OpenCADStudio {
         base: Element<'a, Message>,
     ) -> Element<'a, Message> {
         let mut layers: Vec<Element<'a, Message>> = vec![base];
-        for tool in self.tool_windows.iter().filter(|tool| tool.in_canvas()) {
+        for tool in self.tool_ui.tool_windows.iter().filter(|tool| tool.in_canvas()) {
             let kind = tool.kind;
             let Some(content) = self.modal_content_for(kind, tool.resize) else {
                 continue;
@@ -641,7 +641,7 @@ impl OpenCADStudio {
         // A dialog bound for a window of its own is laid out once off screen,
         // so its window opens at the size it needs.
         #[cfg(not(target_arch = "wasm32"))]
-        for tool in self.tool_windows.iter().filter(|tool| {
+        for tool in self.tool_ui.tool_windows.iter().filter(|tool| {
             tool.wants_window && tool.window.is_none() && tool.content_size.is_none()
         }) {
             let kind = tool.kind;
@@ -663,7 +663,7 @@ impl OpenCADStudio {
                     .into(),
             );
         }
-        if let Some(drag) = self.tool_drag {
+        if let Some(drag) = self.tool_ui.tool_drag {
             layers.push(
                 mouse_area(Space::new().width(Fill).height(Fill))
                     .on_move(|v0| Message::ToolWindowFrame(ToolWindowFrameMsg::DragMove(v0)))
@@ -704,9 +704,9 @@ impl OpenCADStudio {
 
     /// Raise tool `kind` to the front.
     pub(crate) fn raise_tool(&mut self, kind: ModalKind) -> Task<Message> {
-        if let Some(index) = self.tool_windows.iter().position(|tool| tool.kind == kind) {
-            let tool = self.tool_windows.remove(index);
-            self.tool_windows.push(tool);
+        if let Some(index) = self.tool_ui.tool_windows.iter().position(|tool| tool.kind == kind) {
+            let tool = self.tool_ui.tool_windows.remove(index);
+            self.tool_ui.tool_windows.push(tool);
         }
         Task::none()
     }
@@ -878,7 +878,7 @@ impl OpenCADStudio {
     /// A window of its own went away (closed by us or by the system).
     pub(crate) fn os_window_closed(&mut self, id: iced::window::Id) {
         self.os_windows.retain(|window| window.id != id);
-        for tool in &mut self.tool_windows {
+        for tool in &mut self.tool_ui.tool_windows {
             if tool.window == Some(id) {
                 tool.window = None;
             }
@@ -994,7 +994,7 @@ impl OpenCADStudio {
             .iter()
             .filter(|window| match window.content {
                 Detached::Tool(kind) => !self
-                    .tool_windows
+                    .tool_ui.tool_windows
                     .iter()
                     .any(|tool| tool.kind == kind && tool.wants_window),
                 Detached::Panel(panel) => {
@@ -1011,7 +1011,7 @@ impl OpenCADStudio {
             .collect();
         for id in stale {
             self.os_windows.retain(|window| window.id != id);
-            for tool in &mut self.tool_windows {
+            for tool in &mut self.tool_ui.tool_windows {
                 if tool.window == Some(id) {
                     tool.window = None;
                 }
@@ -1030,7 +1030,7 @@ impl OpenCADStudio {
         // see `with_tool_windows`), at the size it needs.
         type ToWindow = (ModalKind, Size, Vector, Option<iced::window::Id>);
         let tools: Vec<ToWindow> = self
-            .tool_windows
+            .tool_ui.tool_windows
             .iter()
             .filter(|tool| tool.wants_window && tool.window.is_none())
             .filter_map(|tool| Some((tool.kind, tool.content_size?, tool.resize, tool.opener)))
@@ -1109,7 +1109,7 @@ impl OpenCADStudio {
                 kind.fixed_size(),
                 false,
             );
-            if let Some(tool) = self.tool_windows.iter_mut().find(|tool| tool.kind == kind) {
+            if let Some(tool) = self.tool_ui.tool_windows.iter_mut().find(|tool| tool.kind == kind) {
                 tool.window = Some(id);
             }
             self.os_windows
@@ -1173,7 +1173,7 @@ impl OpenCADStudio {
         let id = window.id;
         let body: Element<'_, Message> = match window.content {
             Detached::Tool(kind) => {
-                let tool = self.tool_windows.iter().find(|tool| tool.kind == kind)?;
+                let tool = self.tool_ui.tool_windows.iter().find(|tool| tool.kind == kind)?;
                 // The dialog grows with its window, past its natural size.
                 let natural = tool.content_size.unwrap_or(Size::ZERO);
                 let extra = Vector::new(
@@ -1288,7 +1288,7 @@ impl OpenCADStudio {
             self.dock_ui.dock_drag,
             Some(DockDrag::LayerColumn(_) | DockDrag::WalkColumn(_))
         );
-        let xref = self.xref_col_drag.is_some() || self.xref_split_drag;
+        let xref = self.xref_ui.xref_col_drag.is_some() || self.xref_ui.xref_split_drag;
         let mut capture = mouse_area(body);
         if columns {
             capture = capture
@@ -1807,14 +1807,14 @@ pub(in crate::app) mod tests {
                 );
                 match letter {
                     "c" => {
-                        assert!(app.pending_close.is_none());
+                        assert!(app.pending.pending_close.is_none());
                         assert!(app.tabs.iter().any(|tab| tab.id == id && tab.dirty));
                     }
                     "N" => assert!(!app.tabs.iter().any(|tab| tab.id == id)),
                     "s" => {
                         assert!(app.tabs.iter().any(|tab| tab.id == id));
                         assert!(
-                            app.save_dialog_for_unsaved,
+                            app.save_dialog.save_dialog_for_unsaved,
                             "save starts the existing save flow"
                         );
                     }
@@ -1908,13 +1908,13 @@ pub(in crate::app) mod tests {
         app.active_modal = Some(ModalKind::About);
         let _ = app.update_root(Message::Noop);
         assert!(app.os_windows.is_empty(), "waits for its size");
-        assert!(!app.tool_windows[0].in_canvas());
+        assert!(!app.tool_ui.tool_windows[0].in_canvas());
         let _ = app.update_root(measured.clone());
         let window = app.os_windows.first().copied().expect("its own window");
         assert_eq!(window.content, Detached::Tool(ModalKind::About));
         assert_eq!((window.placement.w, window.placement.h), (428.0, 328.0));
         let tool = app
-            .tool_windows
+            .tool_ui.tool_windows
             .iter()
             .find(|t| t.kind == ModalKind::About)
             .unwrap();
@@ -2133,7 +2133,7 @@ pub(in crate::app) mod tests {
     fn a_column_divider_drags_in_the_managers_own_window() {
         use crate::ui::dock::DockMsg;
         let (mut app, manager) = app_with_layer_manager_window();
-        let start = app.layer_name_col_w;
+        let start = app.layer_manager.layer_name_col_w;
         let _ = app.update_root(Message::Layer(LayerMsg::NameColGrab));
         let messages = {
             let mut ui = iced_test::simulator(
@@ -2159,7 +2159,7 @@ pub(in crate::app) mod tests {
             let _ = app.update_root(message);
         }
         assert_eq!(
-            app.layer_name_col_w,
+            app.layer_manager.layer_name_col_w,
             start + 40.0,
             "the Name column follows"
         );
@@ -2167,12 +2167,12 @@ pub(in crate::app) mod tests {
         // goes on from there instead of jumping by the difference.
         let _ = app.on_dock(DockMsg::DragMove(Point::new(900.0, 500.0)));
         assert_eq!(
-            app.layer_name_col_w,
+            app.layer_manager.layer_name_col_w,
             start + 40.0,
             "no jump between windows"
         );
         let _ = app.on_dock(DockMsg::DragMove(Point::new(910.0, 500.0)));
-        assert_eq!(app.layer_name_col_w, start + 50.0);
+        assert_eq!(app.layer_manager.layer_name_col_w, start + 50.0);
         let _ = app.on_dock(DockMsg::DragRelease);
         assert!(app.dock_ui.dock_drag.is_none(), "a release ends the drag");
     }
@@ -2191,7 +2191,7 @@ pub(in crate::app) mod tests {
             focus_targets(app.update_root(Message::Panels(PanelsMsg::ToggleLayers))),
             vec![manager]
         );
-        assert!(app.show_layers);
+        assert!(app.panels_shown.show_layers);
         assert_eq!(app.os_windows.len(), windows);
         // Automation has no use for the raise and must not fail on it.
         assert_eq!(
@@ -2234,7 +2234,7 @@ pub(in crate::app) mod tests {
         let main = iced::window::Id::unique();
         app.main_window = Some(main);
         app.dock_open_at_default(PanelId::Layers);
-        app.show_layers = true;
+        app.panels_shown.show_layers = true;
         focus(&mut app, main);
         assert!(focus_targets(app.dispatch_command("LAYERS")).is_empty());
         let _ = open_layer_states_from_manager(&mut app);
@@ -2243,7 +2243,7 @@ pub(in crate::app) mod tests {
         let closed = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(dialog.id)));
         assert!(focus_targets(closed).is_empty());
         let _ = app.update_root(Message::Panels(PanelsMsg::ToggleLayers));
-        assert!(!app.show_layers);
+        assert!(!app.panels_shown.show_layers);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -2379,10 +2379,10 @@ pub(in crate::app) mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
         assert!(app.tool_open(ModalKind::Plot));
-        app.plot_dialog.to_file = true;
-        app.plot_dialog.file_svg = false;
-        app.plot_dialog.area = "Layout".into();
-        app.plot_dialog.style_missing = false;
+        app.plot_ui.plot_dialog.to_file = true;
+        app.plot_ui.plot_dialog.file_svg = false;
+        app.plot_ui.plot_dialog.area = "Layout".into();
+        app.plot_ui.plot_dialog.style_missing = false;
         press_in_tools(&mut app, "Export PDF");
         assert!(!app.tool_open(ModalKind::Plot), "Export PDF reached the dialog");
     }
@@ -2392,16 +2392,16 @@ pub(in crate::app) mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
-        app.plot_dialog.to_file = true;
-        app.plot_dialog.file_svg = false;
-        app.plot_dialog.style_name = "missing.ctb".into();
-        app.plot_dialog.style_missing = true;
-        app.plot_dialog.apply_plot_styles = true;
-        app.plot_dialog.style_error = None;
+        app.plot_ui.plot_dialog.to_file = true;
+        app.plot_ui.plot_dialog.file_svg = false;
+        app.plot_ui.plot_dialog.style_name = "missing.ctb".into();
+        app.plot_ui.plot_dialog.style_missing = true;
+        app.plot_ui.plot_dialog.apply_plot_styles = true;
+        app.plot_ui.plot_dialog.style_error = None;
         press_in_tools(&mut app, "Export PDF");
         assert!(app.tool_open(ModalKind::Plot));
         assert!(
-            app.plot_dialog
+            app.plot_ui.plot_dialog
                 .style_error
                 .as_deref()
                 .is_some_and(|e| e.contains("missing.ctb")),
@@ -2432,7 +2432,7 @@ pub(in crate::app) mod tests {
         assert!(app.tool_open(ModalKind::About) && app.tool_open(ModalKind::DraftingSettings));
         // A message for one (its layout measuring it) keeps the stacking
         // order; opening it again brings it to the front.
-        let front = |app: &OpenCADStudio| app.tool_windows.last().map(|tool| tool.kind);
+        let front = |app: &OpenCADStudio| app.tool_ui.tool_windows.last().map(|tool| tool.kind);
         let _ = app.update_root(Message::ToolWindow(
             ModalKind::About,
             Box::new(Message::Modal(ModalMsg::ContentResized(Size::new(300.0, 200.0)))),

@@ -1543,7 +1543,7 @@ impl OpenCADStudio {
                 || self.snapper.parallel_ref.is_some()
                 || (self.snapper.snap_enabled
                     && self.snapper.is_on(crate::snap::SnapType::Parallel)));
-        if fast_point && self.snap_dwell.is_some() {
+        if fast_point && self.snap_ui.snap_dwell.is_some() {
             let throttle_started = crate::perf::enabled().then(Instant::now);
             let (vw, vh) = vp_size;
             let bounds = iced::Rectangle {
@@ -1568,7 +1568,7 @@ impl OpenCADStudio {
             let live_preview_enabled = self.snapper.has_live_preview_enabled();
             let run_live_preview = live_preview_enabled
                 && self
-                    .snap_dwell
+                    .snap_ui.snap_dwell
                     .as_ref()
                     .is_some_and(|dwell| dwell.discrete_preview_due_at(Instant::now()));
             // A command that hides its resident sources must keep
@@ -1579,7 +1579,7 @@ impl OpenCADStudio {
                 !cmd.preview_hidden_handles().is_empty() || cmd.block_parameter_test().and_then(|c| c.block_parameter_target()).is_some()
             }) && (run_live_preview
                 || self
-                    .snap_dwell
+                    .snap_ui.snap_dwell
                     .as_ref()
                     .is_some_and(|dwell| dwell.discrete_preview_due_at(Instant::now())));
             // With no supported snap modes enabled, this live
@@ -1819,7 +1819,7 @@ impl OpenCADStudio {
             // A sampled absence / change is handled by update_otrack_dwell;
             // unsampled frames keep the last verified observation untouched.
             // Re-arm the dwell — tick fires SNAP_DWELL_MS after the last move.
-            if let Some(dwell) = self.snap_dwell.as_mut() {
+            if let Some(dwell) = self.snap_ui.snap_dwell.as_mut() {
                 dwell.last_move_at = Instant::now();
                 dwell.point = p_full;
                 dwell.tab = i;
@@ -1840,7 +1840,7 @@ impl OpenCADStudio {
         // Command finished between the last move and now — clear any stale
         // deferred snap so the next command starts with a clean slate.
         if self.tabs[i].active_cmd.is_none() {
-            self.snap_dwell = None;
+            self.snap_ui.snap_dwell = None;
         }
 
         if self.tabs[i].active_cmd.is_some() {
@@ -2856,7 +2856,7 @@ impl OpenCADStudio {
             // Keep the throttle gate armed. The current position has already
             // completed the full snap pass; a later pointer move will defer
             // snapping until its own dwell expires.
-            self.snap_dwell = Some(crate::app::SnapDwell {
+            self.snap_ui.snap_dwell = Some(crate::app::SnapDwell {
                 last_move_at: Instant::now(),
                 last_preview_snap_at: Instant::now(),
                 point: p_full,

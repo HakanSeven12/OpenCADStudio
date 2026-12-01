@@ -425,7 +425,7 @@ impl OpenCADStudio {
         if self.plugin_run_refuses(cmd) {
             return Some(Task::none());
         }
-        if self.table_cell_editor.is_some()
+        if self.table_edit_ui.table_cell_editor.is_some()
             && self.field_dialog.is_none()
             && !self.commit_table_cell_editor()
         {
@@ -675,7 +675,7 @@ impl OpenCADStudio {
         // Remove or a fixed Window sense must not quietly still be in force
         // when the next command asks for objects. (#596)
         self.select_remove_mode = false;
-        self.selection_named_set_pending = false;
+        self.selection_ui.selection_named_set_pending = false;
         crate::modules::draw::select::set_remove_mode(false);
         {
             let mut selection = self.tabs[i].scene.selection.borrow_mut();

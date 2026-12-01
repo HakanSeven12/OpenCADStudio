@@ -12,7 +12,7 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
     DraftingSettingsState {
         active_tab: DraftingSettingsTab::SnapAndGrid,
         snap_on: app.snapper.grid_snap(),
-        grid_on: app.show_grid,
+        grid_on: app.panels_shown.show_grid,
         snap_x_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_x),
         snap_y_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_y),
         snap_equal,
@@ -28,7 +28,7 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         grid_axes: app.prefs.grid_axes,
         isometric: app.prefs.isometric_drafting,
         iso_plane: app.prefs.iso_plane,
-        snap_angle_deg: app.snap_angle_deg,
+        snap_angle_deg: app.snap_ui.snap_angle_deg,
         polar_on: app.polar_mode,
         ortho_on: app.ortho_mode,
         polar_increment_deg: app.prefs.polar_increment_deg,
@@ -48,7 +48,7 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         },
         quick_props_on: app.prefs.quick_properties,
         quick_props_float: app.prefs.quick_properties_float,
-        selection_cycling_on: app.selection_cycling > 0,
+        selection_cycling_on: app.selection_ui.selection_cycling > 0,
     }
 }
 
@@ -131,7 +131,7 @@ impl OpenCADStudio {
             );
             return false;
         };
-        self.show_grid = state.grid_on;
+        self.panels_shown.show_grid = state.grid_on;
         self.grid_spacing_x = gx;
         self.grid_spacing_y = gy;
         self.grid_major_every = gm;
@@ -143,7 +143,7 @@ impl OpenCADStudio {
         self.snapper.snap_spacing_y = sy;
         self.prefs.isometric_drafting = state.isometric;
         self.prefs.iso_plane = state.iso_plane;
-        self.snap_angle_deg = state.snap_angle_deg;
+        self.snap_ui.snap_angle_deg = state.snap_angle_deg;
         self.polar_mode = state.polar_on;
         self.ortho_mode = state.ortho_on;
         self.prefs.polar_increment_deg = state.polar_increment_deg;

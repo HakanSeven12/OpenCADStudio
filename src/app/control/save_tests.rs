@@ -99,7 +99,7 @@ fn control_save_current_path_preserves_the_opening_fingerprint() {
         assert_eq!(saved["ok"], false, "{saved}");
         if windowed {
             assert_eq!(app.active_modal, Some(ModalKind::ExternalChange));
-            assert_eq!(app.pending_external_change.as_ref().unwrap().path, path);
+            assert_eq!(app.pending.pending_external_change.as_ref().unwrap().path, path);
         } else {
             assert_eq!(saved["code"], "save_failed", "{saved}");
         }
@@ -141,7 +141,7 @@ fn control_save_current_path_respects_another_editors_lock() {
         assert_eq!(saved["ok"], false, "{saved}");
         if windowed {
             assert_eq!(app.active_modal, Some(ModalKind::FileInUse));
-            assert_eq!(app.pending_save_failure.as_ref().unwrap().path, path);
+            assert_eq!(app.pending.pending_save_failure.as_ref().unwrap().path, path);
         }
         assert_eq!(std::fs::read(&path).unwrap(), original);
         assert!(app.tabs[i].dirty);
@@ -149,7 +149,7 @@ fn control_save_current_path_respects_another_editors_lock() {
         // A lock conflict on A must still allow the edited copy to escape
         // to a new destination B, without touching the owner's A.
         app.active_modal = None;
-        app.pending_save_failure = None;
+        app.pending.pending_save_failure = None;
         let copy = scratch.0.join("copy.dxf");
         let saved = request(&mut app, json!({"op":"save","path":copy}));
         assert_eq!(saved["ok"], true, "{saved}");

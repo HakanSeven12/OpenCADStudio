@@ -387,7 +387,7 @@ impl OpenCADStudio {
         column: usize,
         text: String,
     ) {
-        self.table_cell_entry = Some(CellEntry {
+        self.table_edit_ui.table_cell_entry = Some(CellEntry {
             handle,
             row,
             column,
@@ -403,13 +403,13 @@ impl OpenCADStudio {
     /// on as the key that ended the editing would; "change the value"
     /// reopens the cell's editor with the value.
     fn resume_cell_entry(&mut self, entry: CellEntry, change_type: bool) -> Task<Message> {
-        if let Some(cell) = self.table_cell_editor.as_ref() {
+        if let Some(cell) = self.table_edit_ui.table_cell_editor.as_ref() {
             if !change_type {
                 self.mtext_select_all();
                 return self.unfocus_widgets();
             }
             let pending_move = cell.pending_move;
-            self.table_cell_entry_typed = true;
+            self.table_edit_ui.table_cell_entry_typed = true;
             return if let Some((dr, dc, tab)) = pending_move {
                 self.table_editor_step(dr, dc, tab)
             } else {
@@ -445,7 +445,7 @@ impl OpenCADStudio {
                 .focus_cmd_input()
                 .chain(iced::widget::operation::select_all(input));
         }
-        self.table_cell_entry_typed = true;
+        self.table_edit_ui.table_cell_entry_typed = true;
         self.table_cell_step(entry.step).unwrap_or_else(Task::none)
     }
 
@@ -470,9 +470,9 @@ impl OpenCADStudio {
             ),
             _ => true,
         };
-        if !fits && !self.table_cell_entry_typed {
+        if !fits && !self.table_edit_ui.table_cell_entry_typed {
             self.tabs[i].active_cmd = None;
-            self.table_cell_entry = Some(CellEntry {
+            self.table_edit_ui.table_cell_entry = Some(CellEntry {
                 handle,
                 row,
                 column,
@@ -483,7 +483,7 @@ impl OpenCADStudio {
             self.reset_modal_geometry();
             return Some(Task::none());
         }
-        self.table_cell_entry_typed = false;
+        self.table_edit_ui.table_cell_entry_typed = false;
         let committed = if text.is_empty() {
             self.tabs[i].active_cmd = None;
             Task::none()
@@ -991,7 +991,7 @@ impl OpenCADStudio {
             // Link Cell: the data link chosen in the Data Link Manager feeds
             // the picked cells from their first one.
             "_TCELLLINK" => {
-                self.data_link_cell_target = true;
+                self.data_links.data_link_cell_target = true;
                 self.open_data_link_manager(false);
             }
             "_TCELLDOWNLOAD" => {
@@ -1070,7 +1070,7 @@ impl OpenCADStudio {
                     !name.eq_ignore_ascii_case("ByBlock") && !name.eq_ignore_ascii_case("ByLayer")
                 }),
         );
-        self.table_cell_borders = Some(CellBordersState {
+        self.table_edit_ui.table_cell_borders = Some(CellBordersState {
             lineweights,
             lineweight: "ByBlock".into(),
             linetypes,
@@ -1136,7 +1136,7 @@ impl OpenCADStudio {
                 }
             })
             .unwrap_or_else(|| crate::entities::table::data_text_height(table, document));
-        self.table_cell_contents = Some(CellContentsState {
+        self.table_edit_ui.table_cell_contents = Some(CellContentsState {
             order: (0..items.len()).collect(),
             items,
             selected: None,
@@ -1158,7 +1158,7 @@ impl OpenCADStudio {
         if matches!(message, M::EntryType | M::EntryValue)
             && self.active_modal == Some(crate::app::ModalKind::TableCellEntry)
         {
-            if let Some(entry) = self.table_cell_entry.take() {
+            if let Some(entry) = self.table_edit_ui.table_cell_entry.take() {
                 self.close_active_modal();
                 return self.resume_cell_entry(entry, matches!(message, M::EntryType));
             }
@@ -1167,14 +1167,14 @@ impl OpenCADStudio {
         if matches!(message, M::WarnOk)
             && self.active_modal == Some(crate::app::ModalKind::TableCellWarning)
         {
-            if let Some((state, _)) = self.table_cell_warning.take() {
+            if let Some((state, _)) = self.table_edit_ui.table_cell_warning.take() {
                 self.close_active_modal();
                 self.apply_cell_format(i, state, true);
             }
             return Task::none();
         }
         if let Some(state) = self
-            .table_cell_borders
+            .table_edit_ui.table_cell_borders
             .as_mut()
             .filter(|_| self.active_modal == Some(crate::app::ModalKind::TableCellBorders))
         {
@@ -1201,7 +1201,7 @@ impl OpenCADStudio {
                     .command_line
                     .push_info(crate::tr!("table-cells", "borders-help").as_str()),
                 M::Ok => {
-                    let state = self.table_cell_borders.take().expect("open");
+                    let state = self.table_edit_ui.table_cell_borders.take().expect("open");
                     self.close_active_modal();
                     self.apply_cell_borders(i, &state);
                 }
@@ -1210,7 +1210,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if let Some(state) = self
-            .table_cell_block
+            .table_edit_ui.table_cell_block
             .as_mut()
             .filter(|_| self.active_modal == Some(crate::app::ModalKind::TableCellBlock))
         {
@@ -1251,7 +1251,7 @@ impl OpenCADStudio {
                     .command_line
                     .push_info(crate::tr!("table-cells", "block-help").as_str()),
                 M::Ok => {
-                    let state = self.table_cell_block.take().expect("open");
+                    let state = self.table_edit_ui.table_cell_block.take().expect("open");
                     self.close_active_modal();
                     self.apply_cell_block(i, state);
                 }
@@ -1260,7 +1260,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if let Some(state) = self
-            .table_cell_format
+            .table_edit_ui.table_cell_format
             .as_mut()
             .filter(|_| self.active_modal == Some(crate::app::ModalKind::TableCellFormat))
         {
@@ -1314,7 +1314,7 @@ impl OpenCADStudio {
                     .command_line
                     .push_info(crate::tr!("table-cells", "format-help").as_str()),
                 M::Ok => {
-                    let state = self.table_cell_format.take().expect("open");
+                    let state = self.table_edit_ui.table_cell_format.take().expect("open");
                     // Opened from the table style window: the cell style
                     // takes the format.
                     if self.table_style_dialog.ts_format_return {
@@ -1328,12 +1328,12 @@ impl OpenCADStudio {
                 _ => {}
             }
             let preview = format_preview(&self.tabs[i].scene.session.document, state);
-            if let Some(state) = self.table_cell_format.as_mut() {
+            if let Some(state) = self.table_edit_ui.table_cell_format.as_mut() {
                 state.preview = preview;
             }
             return Task::none();
         }
-        if let Some(state) = self.table_cell_contents.as_mut() {
+        if let Some(state) = self.table_edit_ui.table_cell_contents.as_mut() {
             match message {
                 M::Pick(position) => state.selected = Some(position),
                 M::Up => {
@@ -1361,7 +1361,7 @@ impl OpenCADStudio {
                     .command_line
                     .push_info(crate::tr!("table-cells", "contents-help").as_str()),
                 M::Ok => {
-                    let state = self.table_cell_contents.take().expect("open");
+                    let state = self.table_edit_ui.table_cell_contents.take().expect("open");
                     self.close_active_modal();
                     let Some(cells) = self.tabs[i].scene.session.selection_set.table_cells else {
                         return Task::none();
@@ -1656,7 +1656,7 @@ impl OpenCADStudio {
         };
         let (name, scale, rotation, autofit) =
             current.unwrap_or_else(|| (names.first().cloned().unwrap_or_default(), 1.0, 0.0, true));
-        self.table_cell_block = Some(CellBlockState {
+        self.table_edit_ui.table_cell_block = Some(CellBlockState {
             names,
             name,
             path: String::new(),
@@ -1725,7 +1725,7 @@ impl OpenCADStudio {
         };
         state.read_picture(&picture);
         state.preview = format_preview(document, &state);
-        self.table_cell_format = Some(state);
+        self.table_edit_ui.table_cell_format = Some(state);
         self.active_modal = Some(crate::app::ModalKind::TableCellFormat);
         self.reset_modal_geometry();
     }
@@ -1916,7 +1916,7 @@ impl OpenCADStudio {
             })
             .collect();
         if !invalid.is_empty() && !confirmed {
-            self.table_cell_warning = Some((owned, invalid));
+            self.table_edit_ui.table_cell_warning = Some((owned, invalid));
             self.active_modal = Some(crate::app::ModalKind::TableCellWarning);
             return;
         }

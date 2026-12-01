@@ -511,6 +511,44 @@ pub(crate) struct VpMaxState {
 }
 
 pub(super) struct OpenCADStudio {
+    /// Which panels and palettes are shown (`PanelsShown`).
+    pub(crate) panels_shown: PanelsShown,
+    /// Work the application owes once something else finishes (`PendingWork`).
+    pub(crate) pending: PendingWork,
+    /// Data links and data extraction (`DataLinks`).
+    pub(crate) data_links: DataLinks,
+    /// The command alias editor (`AliasEditor`).
+    pub(crate) alias_editor: AliasEditor,
+    /// The Table Style manager (`TableStyleManager`).
+    pub(crate) table_style_manager: TableStyleManager,
+    /// The Multiline Style dialog's working copy (`MlineStyleDialog`).
+    pub(crate) mline_style_dialog: MlineStyleDialog,
+    /// The Save dialog and the save jobs it starts (`SaveDialogState`).
+    pub(crate) save_dialog: SaveDialogState,
+    /// Tool windows (`ToolWindowUi`).
+    pub(crate) tool_ui: ToolWindowUi,
+    /// The Auto Constrain settings dialog (`AutoConstrainDialog`).
+    pub(crate) auto_constrain: AutoConstrainDialog,
+    /// The Hatch panel (`HatchUi`).
+    pub(crate) hatch_ui: HatchUi,
+    /// The External References palette and attach (`XrefUi`).
+    pub(crate) xref_ui: XrefUi,
+    /// What Clean Screen hid, to show it again (`CleanScreenSaved`).
+    pub(crate) clean_screen_saved: CleanScreenSaved,
+    /// The layout list, its manager and renames (`LayoutUi`).
+    pub(crate) layout_ui: LayoutUi,
+    /// Annotation scales (`AnnotationScaleUi`).
+    pub(crate) anno_scale: AnnotationScaleUi,
+    /// The object-snap popups and the snap marker settings they edit (`SnapUi`).
+    pub(crate) snap_ui: SnapUi,
+    /// The Plot dialog and its preview (`PlotUi`).
+    pub(crate) plot_ui: PlotUi,
+    /// Selection state around the pick (`SelectionUi`).
+    pub(crate) selection_ui: SelectionUi,
+    /// Editing a table in place (`TableEditUi`).
+    pub(crate) table_edit_ui: TableEditUi,
+    /// The Layer Manager (`LayerManagerUi`).
+    pub(crate) layer_manager: LayerManagerUi,
     /// The user settings the application uses as the settings file keeps
     /// them (`UserSettings`): read and written here, saved as they are.
     pub(crate) prefs: crate::app::settings::UserSettings,
@@ -592,9 +630,6 @@ pub(super) struct OpenCADStudio {
     /// rather than an individual document tab, so the same view preference is
     /// used by every currently open drawing/project.
     collapsed_property_sections: rustc_hash::FxHashSet<String>,
-    /// Named layer filters (LAYERFILTER). A view over the layer table, so it is
-    /// kept with the app rather than written to the drawing.
-    layer_filters: Vec<layer_filters::LayerFilter>,
     /// Which Start-page section is shown when the page is too narrow for all
     /// three side by side and falls back to a tab bar.
     start_section: StartSection,
@@ -615,7 +650,6 @@ pub(super) struct OpenCADStudio {
     /// Full window size (w, h); used to anchor status-bar popups to their pill.
     win_size: (f32, f32),
     snapper: Snapper,
-    snap_popup_open: bool,
     drafting_settings_state: Option<crate::ui::window::drafting_settings::DraftingSettingsState>,
     drafting_settings_saved: Option<crate::ui::window::drafting_settings::DraftingSettingsState>,
     drafting_settings_close_confirm: bool,
@@ -625,24 +659,15 @@ pub(super) struct OpenCADStudio {
     polar_custom_input: String,
     /// True while the status-bar customization menu is open.
     statusbar_menu_open: bool,
-    /// True while the leftmost hamburger's Model/layout list dropdown is open.
-    layout_list_open: bool,
     /// True while the drawing-units picker is open.
     units_popup_open: bool,
     /// True while the Isolate pill's action menu is open.
     isolate_popup_open: bool,
-    /// True while the selection-filter type picker is open.
-    selection_filter_popup_open: bool,
     /// Hide a status-menu tooltip after its root is clicked; reset when the
     /// pointer leaves the root for the opened menu.
     status_menu_tooltip_hidden: bool,
     /// Clean-screen mode: hide ribbon and side panels for a full canvas.
     clean_screen: bool,
-    /// Properties opened on top of clean screen (Ctrl+1 while it is on).
-    clean_screen_properties: bool,
-    clean_screen_parameters_manager: bool,
-    clean_screen_authoring_palettes: bool,
-    clean_screen_tool_palettes: bool,
     /// A property list closed itself a moment ago. The overlay reports Escape
     /// before the global shortcut repeats it, so the repeat is dropped instead
     /// of clearing the selection the list was opened for.
@@ -650,8 +675,6 @@ pub(super) struct OpenCADStudio {
     /// Canvas-space cursor position where Quick Properties was last opened.
     quick_properties_anchor: Point,
     quick_properties_pos: Point,
-    /// Selection cycling display mode; its negative value keeps the mode disabled.
-    selection_cycling: i16,
     cycle_badge: Option<(u64, Point)>,
     /// SELECTSIMILARMODE (see `Settings::select_similar_mode`).
     select_similar_mode: u16,
@@ -665,13 +688,9 @@ pub(super) struct OpenCADStudio {
     /// a pick *replaces* the set, so borrowing it here would wipe everything
     /// gathered so far rather than subtract one thing. (#596)
     select_remove_mode: bool,
-    /// A selection count was just reported: the step's prompt is shown again.
-    selection_reprompt: bool,
     /// What the last layer translation did, kept so the log can be written
     /// after the fact rather than forcing a path out of the user up front.
     last_layer_translation: Option<crate::modules::draw::layers::laytrans::Report>,
-    /// The layer-translator dialog's working state while it is open.
-    layer_translator: Option<crate::ui::window::layer_translator::State>,
     /// Working copy of the Drawing Units dialog; `None` while it is closed.
     drawing_units: Option<crate::ui::window::drawing_units::State>,
     /// Working copy of the Block Definition dialog; `None` while it is closed.
@@ -732,25 +751,8 @@ pub(super) struct OpenCADStudio {
     image_adjust: Option<crate::ui::window::pdf_dialogs::ImageAdjustState>,
     /// The Edit Reference dialog (REFEDIT).
     refedit_dialog: Option<crate::ui::window::refedit_dialog::RefEditDialogState>,
-    /// The picture the Plot Preview window shows.
-    plot_preview: Option<iced::widget::image::Handle>,
     /// The Inspection Dimension window.
     dim_inspect_dialog: Option<crate::ui::window::dim_inspect_dialog::DimInspectState>,
-    /// The picked table cells' Cell Borders window.
-    table_cell_borders: Option<crate::ui::window::table_cell_dialog::CellBordersState>,
-    /// The picked table cell's Cell Contents window.
-    table_cell_contents: Option<crate::ui::window::table_cell_dialog::CellContentsState>,
-    /// The picked table cells' Cell Block window.
-    table_cell_block: Option<crate::ui::window::table_cell_dialog::CellBlockState>,
-    /// The picked table cells' Cell Data Format window.
-    table_cell_format: Option<crate::ui::window::table_cell_dialog::CellFormatState>,
-    /// The annotation scale asked for before a session's first annotative text.
-    anno_scale_prompt: Option<crate::ui::window::anno_scale_prompt::AnnoScalePrompt>,
-    /// The annotation scale was asked for in this session.
-    anno_scale_asked: bool,
-    /// A running MLEADER asks for the annotation scale once it has its
-    /// first point.
-    anno_scale_after_first_point: bool,
     /// The surface list a Create Points > Surface command opened.
     surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
     /// The windows of the Create Points tools.
@@ -759,25 +761,9 @@ pub(super) struct OpenCADStudio {
     /// The Paragraph, Column Settings, Background Mask or Find and Replace
     /// window the Text Editor tab opened.
     mtext_dialog: Option<crate::ui::window::mtext_dialogs::MTextDialog>,
-    /// A data format waiting on the invalid data type warning, and the
-    /// cells whose values read as no such type.
-    table_cell_warning: Option<(
-        crate::ui::window::table_cell_dialog::CellFormatState,
-        Vec<String>,
-    )>,
-    /// A value typed into a cell that waits on the data type question.
-    table_cell_entry: Option<commands::table_cells::CellEntry>,
-    /// The next cell step puts its value in without the data type question
-    /// (the type was just changed to fit it).
-    table_cell_entry_typed: bool,
-    /// The Data Link Manager was opened by Link Cell: its link feeds the
-    /// picked cells when it closes.
-    data_link_cell_target: bool,
     underlay_layers: Option<crate::ui::window::pdf_dialogs::UnderlayLayersState>,
     /// IMPORT and DGNIMPORT windows.
     import_dialogs: crate::ui::window::import_dialogs::ImportDialogs,
-    /// Working copy of the Attach External Reference dialog; None while closed.
-    xref_attach: Option<crate::ui::window::xref_attach::XrefAttachState>,
     /// Working copy of the Write Block (WBLOCK) dialog; `None` while it is closed.
     wblock: Option<crate::ui::window::wblock::WblockState>,
     /// Working copy of the structured feature-control-frame editor.
@@ -785,14 +771,9 @@ pub(super) struct OpenCADStudio {
     /// PICKDRAG: 0 = two clicks, 1 = drag, 2 = either.
     pick_drag_mode: u8,
     pick_auto: u8,
-    /// SELECTIONANNODISPLAY and ANNOMONITOR, profile settings each
-    /// drawing's scene gets a copy of (`set_selection_anno_display`).
-    selection_anno_display: i16,
-    anno_monitor: i16,
     /// PICKLOCKED and LAYOUTCREATEVIEWPORT, profile settings each drawing's
     /// scene gets a copy of (`set_pick_locked`, `set_layout_create_viewport`).
     pick_locked: bool,
-    layout_create_viewport: bool,
     /// SURFACEASSOCIATIVITY: whether new surfaces stay associative to the
     /// objects they were made from. A profile setting (`set_surface_associativity`).
     surface_associativity: bool,
@@ -858,8 +839,6 @@ pub(super) struct OpenCADStudio {
     cursor_size: i32,
     /// Selection-box size setting (PICKBOX, 0..=50).
     pick_box: i32,
-    /// The Hatch panel's numbers as typed.
-    hatch_drafts: crate::ui::window::hatch_panel::Drafts,
     /// MODEMACRO, the DIESEL string the status bar shows (session only).
     modemacro: String,
     /// The user's changes to the right-click menu.
@@ -869,20 +848,9 @@ pub(super) struct OpenCADStudio {
     /// The right-click menu is being edited in place; the command typed
     /// to add.
     context_menu_editing: Option<String>,
-    /// HPGAPTOL: gaps up to this size count as closed for HATCH/BOUNDARY
-    /// internal-point picks (0 = exact).
-    hatch_gap_tolerance: f64,
-    /// HATCH / GRADIENT start with the boundary method and draw mode used
-    /// last.
-    hatch_prefs: crate::modules::draw::draw::hatch::HatchPrefs,
-    /// seTtings showed the Hatch panel for the running HATCH / GRADIENT,
-    /// even with HPDLGMODE 0.
-    hatch_panel_shown: bool,
     /// The pointer is on the viewport chip's outline switch: the active
     /// viewport keeps its outline there, so a wheel step shows at once.
     outline_switch_hover: bool,
-    /// The Hatch boundary warning window.
-    hatch_boundary_warning: Option<crate::ui::window::hatch_dialogs::BoundaryWarningState>,
     /// The Interface Settings popover's own state (its open list).
     interface_settings: crate::ui::interface_settings::State,
     /// The main window is maximized, for the title bar's maximize button.
@@ -899,25 +867,14 @@ pub(super) struct OpenCADStudio {
     crosshair_color: Option<[u8; 3]>,
     /// Editable Options buffer for the crosshair colour.
     crosshair_color_input: String,
-    /// Explicit object-snap marker colour; `None` keeps the automatic one.
-    snap_marker_color: Option<[u8; 3]>,
     /// Explicit command-line text colour; `None` keeps the theme's.
     command_text_color: Option<[u8; 3]>,
     /// Editable Options buffer for the command-line text colour.
     command_text_color_input: String,
-    /// Editable Options buffer for the snap marker colour.
-    snap_marker_color_input: String,
     /// Defer the ISOLINES mesh rebuild until the slider is released.
     isolines_awaiting_regen: bool,
-    /// Edit buffer for the SNAPANG field on the Options Drafting page. Kept
-    /// separate from `snap_angle_deg` so a half-typed angle is not parsed.
-    snap_angle_input: String,
     /// Model-space lineweight preview scale, in percent (25..=200).
     lineweight_display_scale: i32,
-    /// Drafting-grid/crosshair rotation in degrees (SNAPANG).
-    snap_angle_deg: f32,
-    /// Show grid lines in the viewport (F7).
-    show_grid: bool,
     /// GRIDUNIT X/Y display spacing backing the DSettings grid-resize inputs.
     pub grid_spacing_x: f32,
     pub grid_spacing_y: f32,
@@ -934,7 +891,6 @@ pub(super) struct OpenCADStudio {
     pub quick_dimension_snap_priority: u8,
     /// Creation-style policy used by continuing and baseline dimensions.
     pub dimension_continue_mode: i16,
-    pub auto_constrain_settings: settings::AutoConstrainSettings,
     /// TXT2MTXT settings (profile).
     pub txt2mtxt_settings: settings::Txt2MtxtSettings,
     pub dim_inspect_settings: settings::DimInspectSettings,
@@ -945,10 +901,6 @@ pub(super) struct OpenCADStudio {
     /// Check Spelling (profile) and its open window.
     pub spell_prefs: settings::SpellPrefs,
     spell: Option<crate::ui::window::spell_dialog::SpellState>,
-    auto_constrain_saved: Option<settings::AutoConstrainSettings>,
-    auto_constrain_selected_row: usize,
-    auto_constrain_distance_input: String,
-    auto_constrain_angle_input: String,
     /// How many `apply_cmd_result` frames are on the stack. A handler that
     /// applies a follow-up result must not clear or drain the report its
     /// caller is still filling.
@@ -985,33 +937,14 @@ pub(super) struct OpenCADStudio {
     block_freq: std::collections::HashMap<String, u32>,
     /// BLOCKMRULIST: how many recent blocks the palette keeps (0–100).
     pub(crate) block_mru_list: u8,
-    /// The selection the gathering command had after the last pick (keyed by
-    /// the command), for the `N found, M total` line.
-    pub(crate) selection_report: Option<(usize, Vec<document::Handle>)>,
     /// The objects the last selection step picked (a click, a window, a
     /// fence, Last / Previous / All) and whether it removed them.
     pub(crate) last_pick: Option<(Vec<document::Handle>, bool)>,
-    /// The selection steps of the current Select objects: prompt (keyed by
-    /// the gathering command), newest last: the objects each added, or with
-    /// `true` the ones it removed. Undo takes them back one by one.
-    pub(crate) selection_undo: (usize, Vec<(Vec<document::Handle>, bool)>),
-    /// The next completed selection is an Undo: no report, no new step.
-    pub(crate) selection_undoing: bool,
-    /// Group at a Select objects: prompt is waiting for the group's name.
-    pub(crate) selection_group_pending: bool,
-    /// Named at a Select objects: prompt is waiting for the selection set's name.
-    pub(crate) selection_named_set_pending: bool,
-    /// The selection step being reported came from Group (a named group):
-    /// its count carries no group total.
-    pub(crate) selection_group_named: bool,
     /// Selectable groups the reported selection step touched.
     pub(crate) last_pick_groups: usize,
     /// The last point entered by any command (LASTPOINT): a bare distance
     /// at a selection prompt measures from it when the prompt has none yet.
     pub(crate) last_entered_point: Option<glam::DVec3>,
-    /// SUbobject mode at the Select objects: prompt of this gathering
-    /// command (keyed like `selection_undo`); Object ends it.
-    pub(crate) selection_subobject: Option<usize>,
     /// The first corner of a window typed at a selection prompt, keyed by
     /// the gathering command, until the opposite corner is typed.
     pub(crate) typed_window_corner: Option<(usize, glam::DVec3)>,
@@ -1027,10 +960,6 @@ pub(super) struct OpenCADStudio {
     awaiting_vports: bool,
     /// VPMAX's saved viewport state; `None` while not maximized.
     vpmax_state: Option<VpMaxState>,
-    /// Set to the variable name after a bare system-variable query (e.g. a lone
-    /// `MIRRTEXT`) — the next command-line entry is its new value, empty keeps
-    /// the current one.
-    pending_setvar: Option<String>,
     /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
     step_schema: crate::io::step::Schema,
     /// DELOBJ system variable (0–3), shared by every open drawing.
@@ -1058,15 +987,8 @@ pub(super) struct OpenCADStudio {
     dyn_coord_absolute: bool,
     /// With `dyn_coord_absolute`: typed `*`, the coordinates are world ones.
     dyn_coord_wcs: bool,
-    /// Grip-declaration re-arms queued by strike tear-downs: the reap tick
-    /// re-dispatches `SelectionChanged` (dedup cleared) once the plugin is
-    /// visible again, so its declared grips come back without human
-    /// intervention.
-    #[cfg(not(target_arch = "wasm32"))]
-    pending_plugin_grips_rearm: std::collections::BTreeSet<String>,
     /// Open dynamic-block visibility-state dropdown.
     visibility_popup: Option<visibility::VisibilityPopup>,
-    table_popup: Option<visibility::TablePopup>,
     /// Pending rollover hit-test. Each idle cursor move stashes
     /// `(last_move_at, point, tab)` here and clears the live highlight;
     /// `HoverDwellTick` runs the pick once the cursor has been still for
@@ -1103,10 +1025,6 @@ pub(super) struct OpenCADStudio {
     /// `PERF=1`: each one is a pass that used to be paid for in full and
     /// thrown away, so this is the queue that is no longer forming.
     move_withheld: u32,
-    /// Pending object-snap pass while a command is active. Each cursor
-    /// move stashes `(last_move_at, point, tab)` here; `SnapDwellTick`
-    /// runs the full snap once the cursor has been still for `SNAP_DWELL_MS`.
-    snap_dwell: Option<SnapDwell>,
     /// Constraint kind shown after the ordinary rollover dwell while the
     /// cursor remains over one of its viewport indicators.
     constraint_glyph_tooltip: Option<crate::scene::parametric_constraints::ConstraintKind>,
@@ -1118,16 +1036,10 @@ pub(super) struct OpenCADStudio {
     filter_dialog: Option<filter_dialog::FilterDialogState>,
     /// LAYERP is putting layers back; that change is not one to return to.
     restoring_layer_previous: bool,
-    /// The Layer manager's import dialog while it is open.
-    layer_import: Option<layer_import::LayerImportState>,
     /// 'FILTER or 'QSELECT opened inside this command's "Select objects:";
     /// the dialogs hand their result to it (#2611).
     transparent_select: Option<String>,
     qselect_settings: Option<QSelectSettings>,
-    /// Show the UCS icon in the bottom-left corner of model space (UCSICON).
-    show_ucs_icon: bool,
-    /// Whether the ViewCube 3D gizmo is visible in model space (NAVVCUBE).
-    show_viewcube: bool,
     /// NAVVCUBEOPACITY: the cube's opacity in percent while the cursor is
     /// away from it.
     navvcube_opacity: u8,
@@ -1141,39 +1053,15 @@ pub(super) struct OpenCADStudio {
     /// Mode whose sample is shown while the pointer moves through the flyout.
     /// This does not alter the drawing until the corresponding row is clicked.
     render_mode_preview: Option<document::entities::ViewportRenderMode>,
-    /// Whether the Properties panel is shown on the left (PROPERTIES).
-    show_properties: bool,
-    /// The Layer Manager pallet (LAYERS) is open.
-    pub(crate) show_layers: bool,
-    /// Whether the Graphic Attributes palette is shown (GRAPHICATTRIBUTES).
-    show_graphic_attributes: bool,
-    /// The Command History pallet is open.
-    pub(crate) show_command_history: bool,
     /// The civil Create Points menu (open, and its folded-open group).
     pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
     graphic_attributes: crate::ui::window::graphic_attributes::GraphicAttributesState,
-    /// Docked Insert Block panel visibility.
-    pub(crate) show_block_palette: bool,
-    /// Docked Tool Palettes panel visibility (TOOLPALETTES / TP).
-    pub(crate) show_tool_palettes: bool,
-    /// Reusable block tools and palette tabs shown in Tool Palettes.
-    pub(crate) tool_palettes: crate::ui::window::tool_palettes::ToolPalettesState,
-    /// Authoring palette preference, visible only in a Block Editor session.
-    show_authoring_palettes: bool,
-    show_parameters_manager: bool,
     authoring_palette_tab: crate::ui::window::authoring_palettes::Tab,
-    /// Node graph overlay over the viewport.
-    pub(crate) show_node_graph: bool,
     /// Entity the Properties handlers act on instead of the selection, set
     /// only for the duration of a node-graph property write.
     pub(crate) property_target_override: Option<document::Handle>,
     /// A node-graph evaluation is recording; its writes join that one undo step.
     pub(crate) graph_undo_open: bool,
-    /// Docked External References panel visibility (EXTERNALREFERENCES).
-    pub(crate) show_external_references: bool,
-    /// Whether the Browser panel is shown. Off until BROWSER opens it, so
-    /// the default layout is unchanged for existing users.
-    pub(crate) show_browser: bool,
     /// Point Cloud Manager palette (POINTCLOUDMANAGER).
     pub(crate) pc_manager: crate::ui::window::pc_manager::PcManager,
     pub(crate) count_palette: crate::ui::window::count_palette::CountPalette,
@@ -1200,18 +1088,8 @@ pub(super) struct OpenCADStudio {
     /// When a date field's calendar last closed on its own dismiss (a click
     /// beside it, or Escape, which the calendar does not keep to itself).
     pub(crate) calendar_dismissed: Option<iced::time::Instant>,
-    /// Open tool dialogs, back to front (see `tool_windows`).
-    pub(crate) tool_windows: Vec<tool_windows::ToolWindow>,
-    /// The tool swapped in as the active modal for the update running now.
-    pub(crate) tool_focus: Option<ModalKind>,
     /// The tool dialog the keyboard goes to, as it went to a modal one.
     pub(crate) keyboard_tool: Option<ModalKind>,
-    /// Desktop: a dialog window opened again while open, to bring to the
-    /// front once the update settles.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) tool_window_to_raise: Option<iced::window::Id>,
-    /// A tool dialog's frame being moved or resized.
-    pub(crate) tool_drag: Option<tool_windows::ToolDrag>,
     /// Desktop: the windows of their own (tool dialogs and pallets).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) os_windows: Vec<tool_windows::OsWindow>,
@@ -1227,23 +1105,11 @@ pub(super) struct OpenCADStudio {
     /// subscription.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) pointer_feed: Option<window::Id>,
-    /// Reference-table column currently being width-resized (column index),
-    /// with the last pointer position. Mirrors the Layers Name-column drag.
-    pub(crate) xref_col_drag: Option<usize>,
-    pub(crate) xref_col_last: Option<iced::Point>,
-    /// Table/lower-pane split divider drag in progress.
-    pub(crate) xref_split_drag: bool,
     /// Docked Insert Block panel state (search, preview size, cached thumbnails).
     pub(crate) block_palette: crate::ui::window::block_palette::BlockPalette,
-    /// Reference Manager palette state (display-only in Task 7).
-    pub(crate) xref_manager: crate::ui::window::xref_manager::XrefManagerPanel,
-    /// Whether the document file tabs are shown at the top (FILETAB).
-    show_file_tabs: bool,
     /// The drawing tabs run across the window above the palettes instead
     /// of between them.
     file_tabs_above_docks: bool,
-    /// Whether the layout/paper-space tabs are shown at the bottom (LAYOUTTAB).
-    show_layout_tabs: bool,
     /// Last point committed by a drawing command — used as ortho/polar base.
     last_point: Option<glam::DVec3>,
     /// Viewport used by the current snap; the displayed point is in paper space.
@@ -1251,11 +1117,6 @@ pub(super) struct OpenCADStudio {
     /// Acquired coordinates and source identities in command-step order.
     /// Cleared when the command starts or ends.
     accepted_snaps: Vec<crate::scene::viewport_ref::AcceptedSnap>,
-    /// Click result retained until the command accepts its point.
-    pending_click_snap: Option<(
-        crate::snap::SnapResult,
-        Option<crate::scene::viewport_ref::ViewportFrame>,
-    )>,
     /// Endpoint + unit exit-tangent of the most recently drawn line/arc, so
     /// `ARC_CONT` (Arc → Continue) can start tangentially from where drawing
     /// ended. `None` once a non-line/arc entity is committed.
@@ -1265,18 +1126,6 @@ pub(super) struct OpenCADStudio {
     main_window: Option<window::Id>,
     /// Hides drawing UI overlays for one thumbnail capture frame.
     thumbnail_capture_clean: bool,
-    #[cfg(not(target_arch = "wasm32"))]
-    pending_native_thumbnail_save: Option<PendingNativeThumbnailSave>,
-    #[cfg(target_arch = "wasm32")]
-    pending_web_thumbnail_save: Option<PendingWebThumbnailSave>,
-    /// Web: whether the save in flight came from a plain Save
-    /// (Save/QSAVE or the save-before-close flow), so the tab's retained
-    /// File System Access handle (see io::fs_access) may be written
-    /// through directly; Save As opens the dialog modal and must re-pick.
-    /// Set true by `save_with_default_format`, false by
-    /// `open_save_dialog_window`.
-    #[cfg(target_arch = "wasm32")]
-    save_plain_reuse_fs_handle: bool,
     /// One web autosave round is running; ticks that fire while it lasts are
     /// dropped instead of queued (the next interval retries).
     #[cfg(target_arch = "wasm32")]
@@ -1356,7 +1205,6 @@ pub(super) struct OpenCADStudio {
         String,
         crate::ui::window::plugin_tables::TableUiState,
     >,
-    pending_startup_modals: std::collections::VecDeque<ModalKind>,
     /// What is drawing the scene, once the first frame has told us. Drives
     /// the graphics warning (popup, status-bar pill, command line).
     gpu_status: crate::scene::pipeline::GpuStatus,
@@ -1378,23 +1226,8 @@ pub(super) struct OpenCADStudio {
     aec_drop_count: usize,
     /// What a converter would lose, shown in the conversion-loss modal.
     conversion_losses: Vec<String>,
-    /// The save held back while that modal asks.
-    pending_conversion_save: Option<PendingConversionSave>,
-    pending_ifccad_alpha_save: Option<PendingConversionSave>,
     /// Set by "Save anyway" for the save it releases; that save takes it.
     conversion_loss_allowed: bool,
-    /// Layers awaiting a "delete non-empty layer(s)" confirmation: `(names,
-    /// total object count)`. Set when the user deletes one or more layers that
-    /// still have objects; the warning modal reads it, and confirming erases
-    /// those objects too.
-    layer_delete_pending: Option<(Vec<String>, usize)>,
-    /// Layer Manager Name column width in px, adjusted by the divider drag.
-    layer_name_col_w: f32,
-    /// Widths of the Layer Manager columns the user sized (the rest keep
-    /// their default).
-    layer_col_w: std::collections::HashMap<crate::ui::window::layers::LayerSortCol, f32>,
-    /// Widths of Layer Walk's name and object-count columns.
-    layer_walk_col_w: [f32; 2],
     /// Plugin ids the user turned off in the Plugin Manager. Disabled plugins
     /// keep their manifest listed but drop their ribbon tab and command
     /// dispatch. Persisted via [`settings::UserSettings::disabled_plugins`].
@@ -1403,10 +1236,6 @@ pub(super) struct OpenCADStudio {
     /// `SelectionChangedV4` fires once per real change rather than per message.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_selection: Option<(u64, u64)>,
-    /// Monotonic per-tab selection revisions, bumped only on an actual
-    /// selection change; carried by the v22 `SelectionChangedDigest`.
-    #[cfg(not(target_arch = "wasm32"))]
-    selection_revision_by_tab: rustc_hash::FxHashMap<u64, u64>,
     /// `(tab id, geometry epoch)` last published to the V4 document view.
     /// Built-in edits bypass HostSession, so this is checked at message
     /// boundaries as well as after plugin-initiated writes.
@@ -1419,9 +1248,6 @@ pub(super) struct OpenCADStudio {
     /// `external_plugins` — compatible, with a library, dlopen'd at startup).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     loaded_plugin_ids: rustc_hash::FxHashSet<String>,
-    /// Third-party native plugins blocked at startup/discovery awaiting first-load
-    /// consent or re-consent after an on-disk binary change.
-    pending_plugin_approvals: Vec<crate::plugin::external::PendingPluginApproval>,
     /// Installable release tags fetched per linked repo (for the dropdown).
     repo_release_tags: rustc_hash::FxHashMap<String, Vec<crate::plugin::external::ReleaseInfo>>,
     /// The release tag currently selected per linked repo.
@@ -1487,16 +1313,10 @@ pub(super) struct OpenCADStudio {
     ctrl_down: bool,
     /// Open in-place MText editor (toolbar + text area + live preview), if any.
     mtext_editor: Option<mtext_editor::MTextEditorState>,
-    table_cell_editor: Option<table_cell_edit::TableCellEditor>,
-    table_edit_command_line: bool,
     /// Return rich text to a suspended drawing command.
     command_mtext_input: bool,
-    pending_command_editor_text: Option<String>,
     /// Open in-place single-line TEXT editor (plain text-entry box), if any.
     text_inline: Option<text_inline::TextInlineState>,
-    /// Cursor-anchored one-shot snap override menu (Shift+RMB): the canvas
-    /// point it opened at, or `None` when closed (#337).
-    snap_override_popup: Option<iced::Point>,
     /// The Shift+letter temporary override held during a point prompt
     /// (#3016): the typed key and what it changed, undone on release.
     held_override: Option<(char, crate::app::update::viewport_snap::HeldOverride)>,
@@ -1512,8 +1332,6 @@ pub(super) struct OpenCADStudio {
     /// the drag has turned into a MOVE (or, with Ctrl, a COPY) of the
     /// selection.
     drag_move: Option<(glam::DVec3, bool)>,
-    /// Inline rename state: (original_name, current_edit_value).
-    layout_rename_state: Option<(String, String)>,
     /// Timestamp of the previous viewport left-click release (for double-click detection).
     last_vp_click_time: Option<Instant>,
     /// Screen position of the previous viewport left-click release.
@@ -1528,27 +1346,6 @@ pub(super) struct OpenCADStudio {
     /// system clipboard got) and the same characters as formatted MTEXT, so
     /// pasting it back keeps superscript, fractions and formatting.
     mtext_clipboard: Option<(String, String)>,
-    /// Pending model-space plot window (x0, y0, x1, y1) in world XY, or None.
-    plot_window: Option<(f64, f64, f64, f64)>,
-    /// Sheet the Plot dialog opens with when the layout has no page setup;
-    /// updated from every plot / apply so the next dialog remembers it.
-    plot_paper: crate::io::paper_catalog::PaperSize,
-    plot_orientation: crate::io::paper_catalog::Orientation,
-    /// Backing state for the full Plot / Print dialog.
-    plot_dialog: crate::ui::window::plot::PlotDialogState,
-    /// Snapshot of the dialog's settings taken when it opened, restored by the
-    /// `<previous>` list entry.
-    plot_prev: Option<crate::ui::window::plot::PlotDialogState>,
-    /// Tab/layout that last owned the Plot dialog. Reopening Plot in the same
-    /// context keeps the user's last paper, scale, CTB and output choices
-    /// instead of reapplying the layout page setup over them.
-    plot_prev_context: Option<(usize, String)>,
-    /// Printer whose capability reply is allowed to reconcile the current
-    /// sheet. Set only after an explicit printer/page-setup choice; merely
-    /// opening Plot must never replace the drawing's stored paper size.
-    plot_reconcile_printer_media: Option<String>,
-    /// Full source settings behind the fields currently shown in Plot.
-    plot_setup_template: Option<document::objects::PlotSettings>,
     // ── Plot Style Table ──────────────────────────────────────────────────
     /// Currently loaded CTB/STB table (None = no override).
     active_plot_style: Option<crate::io::plot_style::PlotStyleTable>,
@@ -1559,20 +1356,10 @@ pub(super) struct OpenCADStudio {
     mlstyle_selected: String,
     mlstyle_tab: u8,
     mlstyle_compare: String,
-    mln_description: String,
-    mln_start_angle: String,
-    mln_end_angle: String,
-    mln_fill_color: String,
-    mln_elements: Vec<[String; 3]>,
-
     // ── MLeaderStyle Dialog ───────────────────────────────────────────────
     mleaderstyle_selected: String,
     /// The manager's faces and choosers (New, Modify, Delete, notices).
     mls: crate::ui::style::mleaderstyle::Dialog,
-    // ── TableStyle Dialog ─────────────────────────────────────────────────
-    tablestyle_selected: String,
-    tablestyle_tab: u8,
-    tablestyle_compare: String,
     // ── Color Scheme ──────────────────────────────────────────────────────
     active_theme: Theme,
     ui_theme: config::UiThemeConfig,
@@ -1600,22 +1387,6 @@ pub(super) struct OpenCADStudio {
     /// The menu-bar menu Alt+letter opened as a keyboard-driven shortcut
     /// menu; the shortcut menu shows it instead of its own rows.
     pub(super) menu_bar_popup: Option<usize>,
-    /// Working buffer for the ALIASEDIT modal: `(alias, command)` rows being
-    /// edited. Seeded from `command_aliases` on open, committed back on close.
-    alias_editor_rows: Vec<(String, String)>,
-    /// True while a freshly added (top) row is an unfinished draft: it exists
-    /// only until its alias and command are filled (accept) or it is cancelled
-    /// (Esc / ✕ / dialog close), so the list never keeps an empty row.
-    /// Mirrors `shortcut_pending_add`.
-    alias_pending_add: bool,
-    /// True while the "Reset to default" confirmation is showing.
-    alias_reset_confirm: bool,
-    /// True while the "unsaved changes will be discarded" confirmation
-    /// overlays the editor: the user tried to close with un-applied rows.
-    alias_close_confirm: bool,
-    /// Summary of the most recent PGP import; never activates the working rows.
-    alias_import_report: String,
-
     // ── Named Parameters ──────────────────────────────────────────────────
     /// Working buffer for the PARAMETERS modal. Unlike `alias_editor_rows`,
     /// this isn't a copy of a separate app-level store — the real state
@@ -1629,36 +1400,6 @@ pub(super) struct OpenCADStudio {
     /// Variables and `ans` kept between CAL evaluations for this session.
     cal_context: calc::CalcContext,
 
-    // ── Layout Manager Panel ──────────────────────────────────────────────
-    layout_manager_selected: String,
-    layout_manager_rename_buf: String,
-
-    // ── Layer State Manager ───────────────────────────────────────────────
-    layer_state_selected: Option<String>,
-    layer_state_name_buf: String,
-    layer_state_description_buf: String,
-    layer_state_filter: String,
-    layer_state_edit_draft: Option<document::LayerState>,
-    layer_state_edit_filter: String,
-    layer_state_edit_color_open: Option<usize>,
-
-    /// The entity the Annotation Object Scale dialog is editing (its per-object
-    /// annotation-scale membership).
-    anno_object_scale_target: Option<document::types::Handle>,
-    /// The other objects the dialog edits together with the target.
-    anno_object_scale_extra: Vec<document::types::Handle>,
-    /// The Annotation Object Scale window's staged edits.
-    anno_object_scale: crate::ui::style::anno_object_scale::State,
-    // ── Annotation table/data dialogs ────────────────────────────────────
-    table_insert: crate::ui::window::annotation_data::TableInsertState,
-    data_link_manager: crate::ui::window::annotation_data::DataLinkManagerState,
-    data_link_parent_table: bool,
-    /// The Table Style dialog was opened from Insert Table and returns there.
-    tablestyle_parent_table: bool,
-    /// The Table Style list shows only the styles in use.
-    tablestyle_in_use_only: bool,
-    data_extraction: crate::ui::window::annotation_data::DataExtractionState,
-
     // ── Plot Style Panel ──────────────────────────────────────────────────
     /// Selected ACI index in the panel (1-255).
     plotstyle_panel_aci: u8,
@@ -1671,8 +1412,6 @@ pub(super) struct OpenCADStudio {
     /// `Some` while a CAD file is loading — drives the modal overlay.
     /// Cleared when the load finishes, errors, or the user cancels.
     pub(super) opening: Option<OpenProgress>,
-    /// Show a lightweight notice until the next layout redraw.
-    pub(super) layout_settling: bool,
     open_job_serial: u64,
     /// Last repair or failed-open report shown in the recovery modal.
     recovery_report: Option<crate::io::recovery::RecoveryReport>,
@@ -1690,14 +1429,6 @@ pub(super) struct OpenCADStudio {
     /// Fonts skipped or unavailable during this process lifetime. Reopening a
     /// drawing must not repeatedly nag for the same unresolved file.
     suppressed_missing_fonts: rustc_hash::FxHashSet<String>,
-    /// Drawings handed to us by other launches while `opening` was busy.
-    /// `opening` is a single slot that a second `OpenPathPicked` would
-    /// overwrite, and `on_file_opened` drops any result arriving once it is
-    /// clear — so overlapping opens silently lose documents. Selecting several
-    /// drawings in a file manager produces exactly that (one process per file,
-    /// all arriving at once), which makes this queue load-bearing, not polish.
-    pub(super) pending_opens: std::collections::VecDeque<PathBuf>,
-    pub(super) pending_startup_script_lines: Vec<String>,
     /// Script rows still to run, one at a time: a row waits until whatever
     /// the previous one started (an open, a save) has finished.
     pub(super) script_queue: std::collections::VecDeque<String>,
@@ -1726,14 +1457,6 @@ pub(super) struct OpenCADStudio {
         f32,
     )>,
 
-    // ── Unsaved-changes dialog ────────────────────────────────────────────
-    /// Set when the user tries to close a tab or quit while there are unsaved changes.
-    pending_close: Option<PendingClose>,
-    pending_block_close: Option<(u64, block_editor::BlockEditContinuation, usize)>,
-    /// Stable document ids waiting to be closed by "Close All" or
-    /// "Close All Other Drawings". Dirty drawings pause this queue at the
-    /// existing unsaved-changes dialog and resume after Save or Discard.
-    pending_tab_closes: std::collections::VecDeque<u64>,
     /// Latest save job per stable tab id. Older completions may finish, but
     /// cannot mark a newer document state clean or redirect its path.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1748,34 +1471,14 @@ pub(super) struct OpenCADStudio {
     /// The sheet list PUBLISH is working through, between its script steps.
     #[cfg(not(target_arch = "wasm32"))]
     sheet_publish: Option<Box<sheet_publish::SheetPublish>>,
-    #[cfg(not(target_arch = "wasm32"))]
-    save_job_serial: u64,
-    /// Destination leases held while Save As workers are active.
-    #[cfg(not(target_arch = "wasm32"))]
-    pending_save_leases: std::collections::HashMap<u64, crate::io::edit_lock::EditLease>,
-    /// Locked-file failure currently shown in the recovery dialog.
-    #[cfg(not(target_arch = "wasm32"))]
-    pending_save_failure: Option<PendingSaveFailure>,
     /// Extraction tables an event (DXEVAL) found outdated, still to answer,
     /// and the message that carries the event on afterwards.
     pub(crate) extraction_outdated: Option<ExtractionPrompt>,
     /// The next DXEVAL event goes ahead unchecked: the one the window above
     /// just answered for.
     pub(crate) extraction_checked: bool,
-    /// Save stopped because the drawing changed outside this editor.
-    #[cfg(not(target_arch = "wasm32"))]
-    pending_external_change: Option<PendingExternalChange>,
     /// OS window for the unsaved-changes confirmation dialog.
 
-    // ── Custom Save-As dialog ─────────────────────────────────────────────
-    /// OS window for the custom Save As dialog.
-    /// Currently selected format string, e.g. "DWG 2013".
-    save_dialog_format: String,
-    /// Editable filename (without path), e.g. "drawing.dwg" — seeds the native
-    /// OS save dialog's default name (native) or the download name (web).
-    save_dialog_filename: String,
-    /// True when triggered from the unsaved-changes flow.
-    save_dialog_for_unsaved: bool,
     /// User preference for the first save of a new/unsaved drawing.
     default_save_format: String,
     /// Persisted interface language selection.
@@ -1795,6 +1498,431 @@ pub(super) struct OpenCADStudio {
     /// model points picked in it.
     alignspace_pending: Option<(document::Handle, Vec<glam::DVec2>)>,
 }
+
+/// Which panels and palettes are shown.
+pub(crate) struct PanelsShown {
+    /// Show grid lines in the viewport (F7).
+    show_grid: bool,
+    /// Show the UCS icon in the bottom-left corner of model space (UCSICON).
+    show_ucs_icon: bool,
+    /// Whether the ViewCube 3D gizmo is visible in model space (NAVVCUBE).
+    show_viewcube: bool,
+    /// Whether the Properties panel is shown on the left (PROPERTIES).
+    show_properties: bool,
+    /// The Layer Manager pallet (LAYERS) is open.
+    pub(crate) show_layers: bool,
+    /// Whether the Graphic Attributes palette is shown (GRAPHICATTRIBUTES).
+    show_graphic_attributes: bool,
+    /// The Command History pallet is open.
+    pub(crate) show_command_history: bool,
+    /// Docked Insert Block panel visibility.
+    pub(crate) show_block_palette: bool,
+    /// Docked Tool Palettes panel visibility (TOOLPALETTES / TP).
+    pub(crate) show_tool_palettes: bool,
+    /// Authoring palette preference, visible only in a Block Editor session.
+    show_authoring_palettes: bool,
+    show_parameters_manager: bool,
+    /// Node graph overlay over the viewport.
+    pub(crate) show_node_graph: bool,
+    /// Docked External References panel visibility (EXTERNALREFERENCES).
+    pub(crate) show_external_references: bool,
+    /// Whether the Browser panel is shown. Off until BROWSER opens it, so
+    /// the default layout is unchanged for existing users.
+    pub(crate) show_browser: bool,
+    /// Whether the document file tabs are shown at the top (FILETAB).
+    show_file_tabs: bool,
+    /// Whether the layout/paper-space tabs are shown at the bottom (LAYOUTTAB).
+    show_layout_tabs: bool,
+}
+
+
+/// Work the application owes once something else finishes: a variable to set, saves held back, grips to rearm, startup modals.
+pub(crate) struct PendingWork {
+    /// Set to the variable name after a bare system-variable query (e.g. a lone
+    /// `MIRRTEXT`) — the next command-line entry is its new value, empty keeps
+    /// the current one.
+    pending_setvar: Option<String>,
+    /// Grip-declaration re-arms queued by strike tear-downs: the reap tick
+    /// re-dispatches `SelectionChanged` (dedup cleared) once the plugin is
+    /// visible again, so its declared grips come back without human
+    /// intervention.
+    #[cfg(not(target_arch = "wasm32"))]
+    pending_plugin_grips_rearm: std::collections::BTreeSet<String>,
+    /// Click result retained until the command accepts its point.
+    pending_click_snap: Option<(
+        crate::snap::SnapResult,
+        Option<crate::scene::viewport_ref::ViewportFrame>,
+    )>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pending_native_thumbnail_save: Option<PendingNativeThumbnailSave>,
+    #[cfg(target_arch = "wasm32")]
+    pending_web_thumbnail_save: Option<PendingWebThumbnailSave>,
+    pending_startup_modals: std::collections::VecDeque<ModalKind>,
+    /// The save held back while that modal asks.
+    pending_conversion_save: Option<PendingConversionSave>,
+    pending_ifccad_alpha_save: Option<PendingConversionSave>,
+    /// Third-party native plugins blocked at startup/discovery awaiting first-load
+    /// consent or re-consent after an on-disk binary change.
+    pending_plugin_approvals: Vec<crate::plugin::external::PendingPluginApproval>,
+    pending_command_editor_text: Option<String>,
+    /// Drawings handed to us by other launches while `opening` was busy.
+    /// `opening` is a single slot that a second `OpenPathPicked` would
+    /// overwrite, and `on_file_opened` drops any result arriving once it is
+    /// clear — so overlapping opens silently lose documents. Selecting several
+    /// drawings in a file manager produces exactly that (one process per file,
+    /// all arriving at once), which makes this queue load-bearing, not polish.
+    pub(super) pending_opens: std::collections::VecDeque<PathBuf>,
+    pub(super) pending_startup_script_lines: Vec<String>,
+    // ── Unsaved-changes dialog ────────────────────────────────────────────
+    /// Set when the user tries to close a tab or quit while there are unsaved changes.
+    pending_close: Option<PendingClose>,
+    pending_block_close: Option<(u64, block_editor::BlockEditContinuation, usize)>,
+    /// Stable document ids waiting to be closed by "Close All" or
+    /// "Close All Other Drawings". Dirty drawings pause this queue at the
+    /// existing unsaved-changes dialog and resume after Save or Discard.
+    pending_tab_closes: std::collections::VecDeque<u64>,
+    /// Destination leases held while Save As workers are active.
+    #[cfg(not(target_arch = "wasm32"))]
+    pending_save_leases: std::collections::HashMap<u64, crate::io::edit_lock::EditLease>,
+    /// Locked-file failure currently shown in the recovery dialog.
+    #[cfg(not(target_arch = "wasm32"))]
+    pending_save_failure: Option<PendingSaveFailure>,
+    /// Save stopped because the drawing changed outside this editor.
+    #[cfg(not(target_arch = "wasm32"))]
+    pending_external_change: Option<PendingExternalChange>,
+}
+
+
+/// Data links and data extraction.
+pub(crate) struct DataLinks {
+    /// The Data Link Manager was opened by Link Cell: its link feeds the
+    /// picked cells when it closes.
+    data_link_cell_target: bool,
+    data_link_manager: crate::ui::window::annotation_data::DataLinkManagerState,
+    data_link_parent_table: bool,
+    data_extraction: crate::ui::window::annotation_data::DataExtractionState,
+}
+
+
+/// The command alias editor.
+pub(crate) struct AliasEditor {
+    /// Working buffer for the ALIASEDIT modal: `(alias, command)` rows being
+    /// edited. Seeded from `command_aliases` on open, committed back on close.
+    alias_editor_rows: Vec<(String, String)>,
+    /// True while a freshly added (top) row is an unfinished draft: it exists
+    /// only until its alias and command are filled (accept) or it is cancelled
+    /// (Esc / ✕ / dialog close), so the list never keeps an empty row.
+    /// Mirrors `shortcut_pending_add`.
+    alias_pending_add: bool,
+    /// True while the "Reset to default" confirmation is showing.
+    alias_reset_confirm: bool,
+    /// True while the "unsaved changes will be discarded" confirmation
+    /// overlays the editor: the user tried to close with un-applied rows.
+    alias_close_confirm: bool,
+    /// Summary of the most recent PGP import; never activates the working rows.
+    alias_import_report: String,
+}
+
+
+/// The Table Style manager.
+pub(crate) struct TableStyleManager {
+    // ── TableStyle Dialog ─────────────────────────────────────────────────
+    tablestyle_selected: String,
+    tablestyle_tab: u8,
+    tablestyle_compare: String,
+    /// The Table Style dialog was opened from Insert Table and returns there.
+    tablestyle_parent_table: bool,
+    /// The Table Style list shows only the styles in use.
+    tablestyle_in_use_only: bool,
+}
+
+
+/// The Multiline Style dialog's working copy.
+pub(crate) struct MlineStyleDialog {
+    mln_description: String,
+    mln_start_angle: String,
+    mln_end_angle: String,
+    mln_fill_color: String,
+    mln_elements: Vec<[String; 3]>,
+}
+
+
+/// The Save dialog and the save jobs it starts.
+pub(crate) struct SaveDialogState {
+    /// Web: whether the save in flight came from a plain Save
+    /// (Save/QSAVE or the save-before-close flow), so the tab's retained
+    /// File System Access handle (see io::fs_access) may be written
+    /// through directly; Save As opens the dialog modal and must re-pick.
+    /// Set true by `save_with_default_format`, false by
+    /// `open_save_dialog_window`.
+    #[cfg(target_arch = "wasm32")]
+    save_plain_reuse_fs_handle: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    save_job_serial: u64,
+    // ── Custom Save-As dialog ─────────────────────────────────────────────
+    /// OS window for the custom Save As dialog.
+    /// Currently selected format string, e.g. "DWG 2013".
+    save_dialog_format: String,
+    /// Editable filename (without path), e.g. "drawing.dwg" — seeds the native
+    /// OS save dialog's default name (native) or the download name (web).
+    save_dialog_filename: String,
+    /// True when triggered from the unsaved-changes flow.
+    save_dialog_for_unsaved: bool,
+}
+
+
+/// Tool windows: the palettes, open tool windows, focus and dragging.
+pub(crate) struct ToolWindowUi {
+    /// Reusable block tools and palette tabs shown in Tool Palettes.
+    pub(crate) tool_palettes: crate::ui::window::tool_palettes::ToolPalettesState,
+    /// Open tool dialogs, back to front (see `tool_windows`).
+    pub(crate) tool_windows: Vec<tool_windows::ToolWindow>,
+    /// The tool swapped in as the active modal for the update running now.
+    pub(crate) tool_focus: Option<ModalKind>,
+    /// Desktop: a dialog window opened again while open, to bring to the
+    /// front once the update settles.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) tool_window_to_raise: Option<iced::window::Id>,
+    /// A tool dialog's frame being moved or resized.
+    pub(crate) tool_drag: Option<tool_windows::ToolDrag>,
+}
+
+
+/// The Auto Constrain settings dialog.
+pub(crate) struct AutoConstrainDialog {
+    pub auto_constrain_settings: settings::AutoConstrainSettings,
+    auto_constrain_saved: Option<settings::AutoConstrainSettings>,
+    auto_constrain_selected_row: usize,
+    auto_constrain_distance_input: String,
+    auto_constrain_angle_input: String,
+}
+
+
+/// The Hatch panel: its drafts, preferences and the boundary warning.
+pub(crate) struct HatchUi {
+    /// The Hatch panel's numbers as typed.
+    hatch_drafts: crate::ui::window::hatch_panel::Drafts,
+    /// HPGAPTOL: gaps up to this size count as closed for HATCH/BOUNDARY
+    /// internal-point picks (0 = exact).
+    hatch_gap_tolerance: f64,
+    /// HATCH / GRADIENT start with the boundary method and draw mode used
+    /// last.
+    hatch_prefs: crate::modules::draw::draw::hatch::HatchPrefs,
+    /// seTtings showed the Hatch panel for the running HATCH / GRADIENT,
+    /// even with HPDLGMODE 0.
+    hatch_panel_shown: bool,
+    /// The Hatch boundary warning window.
+    hatch_boundary_warning: Option<crate::ui::window::hatch_dialogs::BoundaryWarningState>,
+}
+
+
+/// The External References palette and attach.
+pub(crate) struct XrefUi {
+    /// Working copy of the Attach External Reference dialog; None while closed.
+    xref_attach: Option<crate::ui::window::xref_attach::XrefAttachState>,
+    /// Reference-table column currently being width-resized (column index),
+    /// with the last pointer position. Mirrors the Layers Name-column drag.
+    pub(crate) xref_col_drag: Option<usize>,
+    pub(crate) xref_col_last: Option<iced::Point>,
+    /// Table/lower-pane split divider drag in progress.
+    pub(crate) xref_split_drag: bool,
+    /// Reference Manager palette state (display-only in Task 7).
+    pub(crate) xref_manager: crate::ui::window::xref_manager::XrefManagerPanel,
+}
+
+
+/// What Clean Screen hid, to show it again.
+pub(crate) struct CleanScreenSaved {
+    /// Properties opened on top of clean screen (Ctrl+1 while it is on).
+    clean_screen_properties: bool,
+    clean_screen_parameters_manager: bool,
+    clean_screen_authoring_palettes: bool,
+    clean_screen_tool_palettes: bool,
+}
+
+
+/// The layout list, its manager and renames.
+pub(crate) struct LayoutUi {
+    /// True while the leftmost hamburger's Model/layout list dropdown is open.
+    layout_list_open: bool,
+    layout_create_viewport: bool,
+    /// Inline rename state: (original_name, current_edit_value).
+    layout_rename_state: Option<(String, String)>,
+    // ── Layout Manager Panel ──────────────────────────────────────────────
+    layout_manager_selected: String,
+    layout_manager_rename_buf: String,
+    /// Show a lightweight notice until the next layout redraw.
+    pub(super) layout_settling: bool,
+}
+
+
+/// Annotation scales: the scale question, the monitor and the object-scale edit.
+pub(crate) struct AnnotationScaleUi {
+    /// The annotation scale asked for before a session's first annotative text.
+    anno_scale_prompt: Option<crate::ui::window::anno_scale_prompt::AnnoScalePrompt>,
+    /// The annotation scale was asked for in this session.
+    anno_scale_asked: bool,
+    /// A running MLEADER asks for the annotation scale once it has its
+    /// first point.
+    anno_scale_after_first_point: bool,
+    anno_monitor: i16,
+    /// The entity the Annotation Object Scale dialog is editing (its per-object
+    /// annotation-scale membership).
+    anno_object_scale_target: Option<document::types::Handle>,
+    /// The other objects the dialog edits together with the target.
+    anno_object_scale_extra: Vec<document::types::Handle>,
+    /// The Annotation Object Scale window's staged edits.
+    anno_object_scale: crate::ui::style::anno_object_scale::State,
+}
+
+
+/// The object-snap popups and the snap marker settings they edit.
+pub(crate) struct SnapUi {
+    snap_popup_open: bool,
+    /// Explicit object-snap marker colour; `None` keeps the automatic one.
+    snap_marker_color: Option<[u8; 3]>,
+    /// Editable Options buffer for the snap marker colour.
+    snap_marker_color_input: String,
+    /// Edit buffer for the SNAPANG field on the Options Drafting page. Kept
+    /// separate from `snap_angle_deg` so a half-typed angle is not parsed.
+    snap_angle_input: String,
+    /// Drafting-grid/crosshair rotation in degrees (SNAPANG).
+    snap_angle_deg: f32,
+    /// Pending object-snap pass while a command is active. Each cursor
+    /// move stashes `(last_move_at, point, tab)` here; `SnapDwellTick`
+    /// runs the full snap once the cursor has been still for `SNAP_DWELL_MS`.
+    snap_dwell: Option<SnapDwell>,
+    /// Cursor-anchored one-shot snap override menu (Shift+RMB): the canvas
+    /// point it opened at, or `None` when closed (#337).
+    snap_override_popup: Option<iced::Point>,
+}
+
+
+/// The Plot dialog and its preview.
+pub(crate) struct PlotUi {
+    /// The picture the Plot Preview window shows.
+    plot_preview: Option<iced::widget::image::Handle>,
+    /// Pending model-space plot window (x0, y0, x1, y1) in world XY, or None.
+    plot_window: Option<(f64, f64, f64, f64)>,
+    /// Sheet the Plot dialog opens with when the layout has no page setup;
+    /// updated from every plot / apply so the next dialog remembers it.
+    plot_paper: crate::io::paper_catalog::PaperSize,
+    plot_orientation: crate::io::paper_catalog::Orientation,
+    /// Backing state for the full Plot / Print dialog.
+    plot_dialog: crate::ui::window::plot::PlotDialogState,
+    /// Snapshot of the dialog's settings taken when it opened, restored by the
+    /// `<previous>` list entry.
+    plot_prev: Option<crate::ui::window::plot::PlotDialogState>,
+    /// Tab/layout that last owned the Plot dialog. Reopening Plot in the same
+    /// context keeps the user's last paper, scale, CTB and output choices
+    /// instead of reapplying the layout page setup over them.
+    plot_prev_context: Option<(usize, String)>,
+    /// Printer whose capability reply is allowed to reconcile the current
+    /// sheet. Set only after an explicit printer/page-setup choice; merely
+    /// opening Plot must never replace the drawing's stored paper size.
+    plot_reconcile_printer_media: Option<String>,
+    /// Full source settings behind the fields currently shown in Plot.
+    plot_setup_template: Option<document::objects::PlotSettings>,
+}
+
+
+/// Selection state around the pick: filter popup, cycling, reprompts, the selection undo and named sets.
+pub(crate) struct SelectionUi {
+    /// True while the selection-filter type picker is open.
+    selection_filter_popup_open: bool,
+    /// Selection cycling display mode; its negative value keeps the mode disabled.
+    selection_cycling: i16,
+    /// A selection count was just reported: the step's prompt is shown again.
+    selection_reprompt: bool,
+    /// SELECTIONANNODISPLAY and ANNOMONITOR, profile settings each
+    /// drawing's scene gets a copy of (`set_selection_anno_display`).
+    selection_anno_display: i16,
+    /// The selection the gathering command had after the last pick (keyed by
+    /// the command), for the `N found, M total` line.
+    pub(crate) selection_report: Option<(usize, Vec<document::Handle>)>,
+    /// The selection steps of the current Select objects: prompt (keyed by
+    /// the gathering command), newest last: the objects each added, or with
+    /// `true` the ones it removed. Undo takes them back one by one.
+    pub(crate) selection_undo: (usize, Vec<(Vec<document::Handle>, bool)>),
+    /// The next completed selection is an Undo: no report, no new step.
+    pub(crate) selection_undoing: bool,
+    /// Group at a Select objects: prompt is waiting for the group's name.
+    pub(crate) selection_group_pending: bool,
+    /// Named at a Select objects: prompt is waiting for the selection set's name.
+    pub(crate) selection_named_set_pending: bool,
+    /// The selection step being reported came from Group (a named group):
+    /// its count carries no group total.
+    pub(crate) selection_group_named: bool,
+    /// SUbobject mode at the Select objects: prompt of this gathering
+    /// command (keyed like `selection_undo`); Object ends it.
+    pub(crate) selection_subobject: Option<usize>,
+    /// Monotonic per-tab selection revisions, bumped only on an actual
+    /// selection change; carried by the v22 `SelectionChangedDigest`.
+    #[cfg(not(target_arch = "wasm32"))]
+    selection_revision_by_tab: rustc_hash::FxHashMap<u64, u64>,
+}
+
+
+/// Editing a table in place: the cell editor, the popup and the cell settings it shows.
+pub(crate) struct TableEditUi {
+    /// The picked table cells' Cell Borders window.
+    table_cell_borders: Option<crate::ui::window::table_cell_dialog::CellBordersState>,
+    /// The picked table cell's Cell Contents window.
+    table_cell_contents: Option<crate::ui::window::table_cell_dialog::CellContentsState>,
+    /// The picked table cells' Cell Block window.
+    table_cell_block: Option<crate::ui::window::table_cell_dialog::CellBlockState>,
+    /// The picked table cells' Cell Data Format window.
+    table_cell_format: Option<crate::ui::window::table_cell_dialog::CellFormatState>,
+    /// A data format waiting on the invalid data type warning, and the
+    /// cells whose values read as no such type.
+    table_cell_warning: Option<(
+        crate::ui::window::table_cell_dialog::CellFormatState,
+        Vec<String>,
+    )>,
+    /// A value typed into a cell that waits on the data type question.
+    table_cell_entry: Option<commands::table_cells::CellEntry>,
+    /// The next cell step puts its value in without the data type question
+    /// (the type was just changed to fit it).
+    table_cell_entry_typed: bool,
+    table_popup: Option<visibility::TablePopup>,
+    table_cell_editor: Option<table_cell_edit::TableCellEditor>,
+    table_edit_command_line: bool,
+    // ── Annotation table/data dialogs ────────────────────────────────────
+    table_insert: crate::ui::window::annotation_data::TableInsertState,
+}
+
+
+/// The Layer Manager: filters, translator and import, column widths and the layer states it edits.
+pub(crate) struct LayerManagerUi {
+    /// Named layer filters (LAYERFILTER). A view over the layer table, so it is
+    /// kept with the app rather than written to the drawing.
+    layer_filters: Vec<layer_filters::LayerFilter>,
+    /// The layer-translator dialog's working state while it is open.
+    layer_translator: Option<crate::ui::window::layer_translator::State>,
+    /// The Layer manager's import dialog while it is open.
+    layer_import: Option<layer_import::LayerImportState>,
+    /// Layers awaiting a "delete non-empty layer(s)" confirmation: `(names,
+    /// total object count)`. Set when the user deletes one or more layers that
+    /// still have objects; the warning modal reads it, and confirming erases
+    /// those objects too.
+    layer_delete_pending: Option<(Vec<String>, usize)>,
+    /// Layer Manager Name column width in px, adjusted by the divider drag.
+    layer_name_col_w: f32,
+    /// Widths of the Layer Manager columns the user sized (the rest keep
+    /// their default).
+    layer_col_w: std::collections::HashMap<crate::ui::window::layers::LayerSortCol, f32>,
+    /// Widths of Layer Walk's name and object-count columns.
+    layer_walk_col_w: [f32; 2],
+    // ── Layer State Manager ───────────────────────────────────────────────
+    layer_state_selected: Option<String>,
+    layer_state_name_buf: String,
+    layer_state_description_buf: String,
+    layer_state_filter: String,
+    layer_state_edit_draft: Option<document::LayerState>,
+    layer_state_edit_filter: String,
+    layer_state_edit_color_open: Option<usize>,
+}
+
 
 /// The PDF attach, password, SHX and import dialogs.
 pub(crate) struct PdfDialogs {
@@ -2525,6 +2653,204 @@ impl OpenCADStudio {
         // explicitly (File → New); we never auto-spawn Drawing1.
         let start_tab = DocumentTab::new_start();
         let mut app = Self {
+            panels_shown: PanelsShown {
+                show_grid: false,
+                show_ucs_icon: true,
+                show_viewcube: true,
+                show_properties: true,
+                show_layers: false,
+                show_graphic_attributes: false,
+                show_command_history: false,
+                show_block_palette: false,
+                show_tool_palettes: false,
+                show_authoring_palettes: false,
+                show_parameters_manager: false,
+                show_node_graph: false,
+                show_external_references: false,
+                show_browser: false,
+                show_file_tabs: true,
+                show_layout_tabs: true,
+            },
+            pending: PendingWork {
+                pending_setvar: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                pending_plugin_grips_rearm: Default::default(),
+                pending_click_snap: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                pending_native_thumbnail_save: None,
+                #[cfg(target_arch = "wasm32")]
+                pending_web_thumbnail_save: None,
+                pending_startup_modals: std::collections::VecDeque::new(),
+                pending_conversion_save: None,
+                pending_ifccad_alpha_save: None,
+                pending_plugin_approvals: Vec::new(),
+                pending_command_editor_text: None,
+                pending_opens: std::collections::VecDeque::new(),
+                pending_startup_script_lines: Vec::new(),
+                pending_close: None,
+                pending_tab_closes: std::collections::VecDeque::new(),
+                pending_block_close: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                pending_save_leases: std::collections::HashMap::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                pending_save_failure: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                pending_external_change: None,
+            },
+            data_links: DataLinks {
+                data_link_cell_target: false,
+                data_link_manager: Default::default(),
+                data_link_parent_table: false,
+                data_extraction: Default::default(),
+            },
+            alias_editor: AliasEditor {
+                alias_editor_rows: Vec::new(),
+                alias_pending_add: false,
+                alias_reset_confirm: false,
+                alias_close_confirm: false,
+                alias_import_report: String::new(),
+            },
+            table_style_manager: TableStyleManager {
+                tablestyle_parent_table: false,
+                tablestyle_in_use_only: false,
+                // TableStyle dialog
+                tablestyle_selected: "Standard".to_string(),
+                tablestyle_tab: 0,
+                tablestyle_compare: String::new(),
+            },
+            mline_style_dialog: MlineStyleDialog {
+                mln_description: String::new(),
+                mln_start_angle: "90".to_string(),
+                mln_end_angle: "90".to_string(),
+                mln_fill_color: "256".to_string(),
+                mln_elements: Vec::new(),
+            },
+            save_dialog: SaveDialogState {
+                #[cfg(target_arch = "wasm32")]
+                save_plain_reuse_fs_handle: false,
+                #[cfg(not(target_arch = "wasm32"))]
+                save_job_serial: 0,
+                save_dialog_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
+                save_dialog_filename: "drawing.dwg".to_string(),
+                save_dialog_for_unsaved: false,
+            },
+            tool_ui: ToolWindowUi {
+                tool_palettes: Default::default(),
+                tool_windows: Vec::new(),
+                tool_focus: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                tool_window_to_raise: None,
+                tool_drag: None,
+            },
+            auto_constrain: AutoConstrainDialog {
+                auto_constrain_settings: settings::AutoConstrainSettings::default(),
+                auto_constrain_saved: None,
+                auto_constrain_selected_row: 0,
+                auto_constrain_distance_input: "0.05".to_string(),
+                auto_constrain_angle_input: "1".to_string(),
+            },
+            hatch_ui: HatchUi {
+                hatch_drafts: Default::default(),
+                hatch_gap_tolerance: 0.0,
+                hatch_prefs: Default::default(),
+                hatch_panel_shown: false,
+                hatch_boundary_warning: None,
+            },
+            xref_ui: XrefUi {
+                xref_attach: None,
+                xref_manager: Default::default(),
+                xref_col_drag: None,
+                xref_col_last: None,
+                xref_split_drag: false,
+            },
+            clean_screen_saved: CleanScreenSaved {
+                clean_screen_properties: false,
+                clean_screen_parameters_manager: false,
+                clean_screen_authoring_palettes: false,
+                clean_screen_tool_palettes: false,
+            },
+            layout_ui: LayoutUi {
+                layout_list_open: false,
+                layout_create_viewport: true,
+                layout_rename_state: None,
+                layout_settling: false,
+                // Layout Manager
+                layout_manager_selected: "Model".to_string(),
+                layout_manager_rename_buf: String::new(),
+            },
+            anno_scale: AnnotationScaleUi {
+                anno_scale_prompt: None,
+                anno_scale_asked: false,
+                anno_scale_after_first_point: false,
+                anno_monitor: -2,
+                anno_object_scale_target: None,
+                anno_object_scale_extra: Vec::new(),
+                anno_object_scale: Default::default(),
+            },
+            snap_ui: SnapUi {
+                snap_popup_open: false,
+                snap_marker_color: None,
+                snap_marker_color_input: String::new(),
+                snap_angle_input: "0".to_string(),
+                snap_angle_deg: 0.0,
+                snap_dwell: None,
+                snap_override_popup: None,
+            },
+            plot_ui: PlotUi {
+                plot_preview: None,
+                plot_window: None,
+                plot_paper: crate::io::paper_catalog::default_paper().clone(),
+                plot_orientation: crate::io::paper_catalog::Orientation::Landscape,
+                plot_dialog: crate::ui::window::plot::PlotDialogState::default(),
+                plot_prev: None,
+                plot_prev_context: None,
+                plot_reconcile_printer_media: None,
+                plot_setup_template: None,
+            },
+            selection_ui: SelectionUi {
+                selection_filter_popup_open: false,
+                selection_cycling: 0,
+                selection_reprompt: false,
+                selection_anno_display: 1,
+                selection_report: None,
+                selection_undo: (0, Vec::new()),
+                selection_undoing: false,
+                selection_group_pending: false,
+                selection_named_set_pending: false,
+                selection_group_named: false,
+                selection_subobject: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                selection_revision_by_tab: rustc_hash::FxHashMap::default(),
+            },
+            table_edit_ui: TableEditUi {
+                table_cell_borders: None,
+                table_cell_contents: None,
+                table_cell_block: None,
+                table_cell_format: None,
+                table_cell_warning: None,
+                table_cell_entry: None,
+                table_cell_entry_typed: false,
+                table_popup: None,
+                table_cell_editor: None,
+                table_edit_command_line: false,
+                table_insert: Default::default(),
+            },
+            layer_manager: LayerManagerUi {
+                layer_filters: Vec::new(),
+                layer_translator: None,
+                layer_import: None,
+                layer_delete_pending: None,
+                layer_name_col_w: 130.0,
+                layer_col_w: std::collections::HashMap::new(),
+                layer_walk_col_w: crate::ui::window::layer_walk::DEFAULT_COL_W,
+                layer_state_selected: None,
+                layer_state_name_buf: String::new(),
+                layer_state_description_buf: String::new(),
+                layer_state_filter: String::new(),
+                layer_state_edit_draft: None,
+                layer_state_edit_filter: String::new(),
+                layer_state_edit_color_open: None,
+            },
             prefs: config.settings.clone(),
             pdf_dialogs: PdfDialogs {
                 pdf_attach: None,
@@ -2807,7 +3133,6 @@ impl OpenCADStudio {
             discussions: Vec::new(),
             discussions_loading: false,
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
-            layer_filters: Vec::new(),
             start_section: StartSection::default(),
             start_action_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             history_content: iced::widget::text_editor::Content::new(),
@@ -2819,17 +3144,14 @@ impl OpenCADStudio {
             vp_size: (1280.0, 720.0),
             win_size: (1280.0, 720.0),
             snapper: Snapper::default(),
-            snap_popup_open: false,
             drafting_settings_state: None,
             drafting_settings_saved: None,
             drafting_settings_close_confirm: false,
             polar_popup_open: false,
             polar_custom_input: String::new(),
             statusbar_menu_open: false,
-            layout_list_open: false,
             units_popup_open: false,
             isolate_popup_open: false,
-            selection_filter_popup_open: false,
             status_menu_tooltip_hidden: false,
             statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig::default(),
             annotation_auto_scale: -4,
@@ -2838,22 +3160,15 @@ impl OpenCADStudio {
             otrack_cross: None,
             otrack_kind: None,
             clean_screen: false,
-            clean_screen_properties: false,
-            clean_screen_parameters_manager: false,
-            clean_screen_authoring_palettes: false,
-            clean_screen_tool_palettes: false,
             block_picker_dismissed: false,
             quick_properties_anchor: Point::new(12.0, 12.0),
             quick_properties_pos: Point::new(40.0, 40.0),
-            selection_cycling: 0,
             cycle_badge: None,
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             pick_add: true,
             pick_add_retains: true,
             select_remove_mode: false,
-            selection_reprompt: false,
             last_layer_translation: None,
-            layer_translator: None,
             drawing_units: None,
             block_definition: None,
             block_definition_open_editor: None,
@@ -2891,34 +3206,18 @@ impl OpenCADStudio {
             view_background: None,
             image_adjust: None,
             refedit_dialog: None,
-            plot_preview: None,
             dim_inspect_dialog: None,
-            table_cell_borders: None,
-            table_cell_contents: None,
-            table_cell_block: None,
-            table_cell_format: None,
-            anno_scale_prompt: None,
-            anno_scale_asked: false,
-            anno_scale_after_first_point: false,
             surface_list: None,
             point_tools: Default::default(),
             surface_dialogs: Default::default(),
             mtext_dialog: None,
-            table_cell_warning: None,
-            table_cell_entry: None,
-            table_cell_entry_typed: false,
-            data_link_cell_target: false,
             underlay_layers: None,
             import_dialogs: Default::default(),
-            xref_attach: None,
             wblock: None,
             geometric_tolerance: None,
             pick_drag_mode: 2,
             pick_auto: 5,
-            selection_anno_display: 1,
-            anno_monitor: -2,
             pick_locked: true,
-            layout_create_viewport: true,
             surface_associativity: true,
             fades: Default::default(),
             perf_hud: false,
@@ -2937,16 +3236,11 @@ impl OpenCADStudio {
             zoom_factor_input: 60.to_string(),
             cursor_size: 5,
             pick_box: 5,
-            hatch_drafts: Default::default(),
             modemacro: String::new(),
             context_menu_custom: Default::default(),
             ribbon_customize: None,
             context_menu_editing: None,
-            hatch_gap_tolerance: 0.0,
-            hatch_prefs: Default::default(),
-            hatch_panel_shown: false,
             outline_switch_hover: false,
-            hatch_boundary_warning: None,
             interface_settings: Default::default(),
             main_maximized: true,
             title_bar_pressed: false,
@@ -2954,15 +3248,10 @@ impl OpenCADStudio {
             hover_move_seq: 0,
             crosshair_color: None,
             crosshair_color_input: String::new(),
-            snap_marker_color: None,
-            snap_marker_color_input: String::new(),
             command_text_color: None,
             command_text_color_input: String::new(),
             isolines_awaiting_regen: false,
-            snap_angle_input: "0".to_string(),
             lineweight_display_scale: 100,
-            snap_angle_deg: 0.0,
-            show_grid: false,
             grid_spacing_x: 10.0,
             grid_spacing_y: 10.0,
             grid_major_every: 5,
@@ -2976,17 +3265,12 @@ impl OpenCADStudio {
             },
             quick_dimension_snap_priority: 0,
             dimension_continue_mode: 1,
-            auto_constrain_settings: settings::AutoConstrainSettings::default(),
             txt2mtxt_settings: settings::Txt2MtxtSettings::default(),
             spell_prefs: settings::SpellPrefs::default(),
             spell: None,
             dim_inspect_settings: settings::DimInspectSettings::default(),
             txt2mtxt_dialog: None,
             matchprop_dialog: None,
-            auto_constrain_saved: None,
-            auto_constrain_selected_row: 0,
-            auto_constrain_distance_input: "0.05".to_string(),
-            auto_constrain_angle_input: "1".to_string(),
             result_depth: 0,
             constraint_bar_display: 3,
             constraint_form_annotational: false,
@@ -3002,16 +3286,9 @@ impl OpenCADStudio {
             block_mru: Vec::new(),
             block_freq: std::collections::HashMap::new(),
             block_mru_list: 50,
-            selection_report: None,
             last_pick: None,
-            selection_undo: (0, Vec::new()),
-            selection_undoing: false,
-            selection_group_pending: false,
-            selection_named_set_pending: false,
-            selection_group_named: false,
             last_pick_groups: 0,
             last_entered_point: None,
-            selection_subobject: None,
             typed_window_corner: None,
             refedit_options: Default::default(),
             block_redefine_mode: 1,
@@ -3019,7 +3296,6 @@ impl OpenCADStudio {
             block_usage_last_persist: None,
             awaiting_vports: false,
             vpmax_state: None,
-            pending_setvar: None,
             step_schema: crate::io::step::Schema::Ap214,
             delete_objects: 1,
             ucs_icon_hover: false,
@@ -3029,10 +3305,7 @@ impl OpenCADStudio {
             dyn_user_reshaped: false,
             dyn_coord_absolute: false,
             dyn_coord_wcs: false,
-            #[cfg(not(target_arch = "wasm32"))]
-            pending_plugin_grips_rearm: Default::default(),
             visibility_popup: None,
-            table_popup: None,
             hover_dwell: None,
             hover_pick_due: iced::time::Instant::now(),
             move_owed: None,
@@ -3042,37 +3315,21 @@ impl OpenCADStudio {
             box_preview_cache: None,
             move_pass_due: None,
             move_withheld: 0,
-            snap_dwell: None,
             constraint_glyph_tooltip: None,
             qselect: None,
             filter_dialog: None,
             restoring_layer_previous: false,
-            layer_import: None,
             transparent_select: None,
             qselect_settings: None,
-            show_ucs_icon: true,
-            show_viewcube: true,
             navvcube_opacity: 50,
             render_bar_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             render_mode_menu_open: false,
             render_mode_preview: None,
-            show_properties: true,
-            show_layers: false,
-            show_graphic_attributes: false,
-            show_command_history: false,
             points_menu: Default::default(),
             graphic_attributes: Default::default(),
-            show_block_palette: false,
-            show_tool_palettes: false,
-            tool_palettes: Default::default(),
-            show_authoring_palettes: false,
-            show_parameters_manager: false,
             authoring_palette_tab: Default::default(),
-            show_node_graph: false,
             property_target_override: None,
             graph_undo_open: false,
-            show_external_references: false,
-            show_browser: false,
             pc_manager: Default::default(),
             count_palette: Default::default(),
             geometry_cleanup: Default::default(),
@@ -3085,14 +3342,8 @@ impl OpenCADStudio {
             sheet_set_pending_layout: None,
             sheet_set_import_parent: None,
             block_palette: Default::default(),
-            xref_manager: Default::default(),
             dock: Default::default(),
-            tool_windows: Vec::new(),
-            tool_focus: None,
             keyboard_tool: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            tool_window_to_raise: None,
-            tool_drag: None,
             #[cfg(not(target_arch = "wasm32"))]
             os_windows: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -3102,24 +3353,12 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             pointer_feed: None,
             calendar_dismissed: None,
-            xref_col_drag: None,
-            xref_col_last: None,
-            xref_split_drag: false,
-            show_file_tabs: true,
             file_tabs_above_docks: false,
-            show_layout_tabs: true,
             last_point: None,
             vp_snap_frame: None,
             accepted_snaps: Vec::new(),
-            pending_click_snap: None,
             main_window: None,
             thumbnail_capture_clean: false,
-            #[cfg(not(target_arch = "wasm32"))]
-            pending_native_thumbnail_save: None,
-            #[cfg(target_arch = "wasm32")]
-            pending_web_thumbnail_save: None,
-            #[cfg(target_arch = "wasm32")]
-            save_plain_reuse_fs_handle: false,
             #[cfg(target_arch = "wasm32")]
             web_autosave_in_flight: false,
             #[cfg(target_arch = "wasm32")]
@@ -3147,7 +3386,6 @@ impl OpenCADStudio {
                 crate::app::panel_events::PanelEventRouter::new(),
             panel_widget_ui: std::collections::BTreeMap::new(),
             panel_table_ui: std::collections::BTreeMap::new(),
-            pending_startup_modals: std::collections::VecDeque::new(),
             gpu_status: crate::scene::pipeline::GpuStatus::Unknown,
             gpu_status_generation: 0,
             plotstyle_parent_plot_geometry: None,
@@ -3157,23 +3395,14 @@ impl OpenCADStudio {
             aec_drop_acknowledged: false,
             aec_drop_count: 0,
             conversion_losses: Vec::new(),
-            pending_conversion_save: None,
-            pending_ifccad_alpha_save: None,
             conversion_loss_allowed: false,
-            layer_delete_pending: None,
-            layer_name_col_w: 130.0,
-            layer_col_w: std::collections::HashMap::new(),
-            layer_walk_col_w: crate::ui::window::layer_walk::DEFAULT_COL_W,
             disabled_plugins: rustc_hash::FxHashSet::default(),
             #[cfg(not(target_arch = "wasm32"))]
             last_plugin_selection: None,
             #[cfg(not(target_arch = "wasm32"))]
-            selection_revision_by_tab: rustc_hash::FxHashMap::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             last_plugin_document: None,
             external_plugins: Vec::new(),
             loaded_plugin_ids: rustc_hash::FxHashSet::default(),
-            pending_plugin_approvals: Vec::new(),
             repo_release_tags: rustc_hash::FxHashMap::default(),
             repo_selected_tag: rustc_hash::FxHashMap::default(),
             selected_plugin_repo: None,
@@ -3198,33 +3427,19 @@ impl OpenCADStudio {
             ctrl_down: false,
             cont_anchor: None,
             mtext_editor: None,
-            table_cell_editor: None,
-            table_edit_command_line: false,
             command_mtext_input: false,
-            pending_command_editor_text: None,
             text_inline: None,
-            snap_override_popup: None,
             held_override: None,
             axis_lock_dir: None,
             angle_override: None,
             drag_move: None,
-            layout_rename_state: None,
             last_vp_click_time: None,
             last_vp_click_pos: None,
             mtext_click_time: None,
             mtext_click_off: 0,
             mtext_click_count: 0,
             mtext_clipboard: None,
-            plot_window: None,
-            plot_paper: crate::io::paper_catalog::default_paper().clone(),
-            plot_orientation: crate::io::paper_catalog::Orientation::Landscape,
-            plot_dialog: crate::ui::window::plot::PlotDialogState::default(),
-            plot_prev: None,
-            plot_prev_context: None,
-            plot_reconcile_printer_media: None,
-            plot_setup_template: None,
             opening: None,
-            layout_settling: false,
             open_job_serial: 0,
             recovery_report: None,
             missing_fonts: None,
@@ -3232,8 +3447,6 @@ impl OpenCADStudio {
             missing_fonts_downloading: false,
             missing_fonts_silence: false,
             suppressed_missing_fonts: rustc_hash::FxHashSet::default(),
-            pending_opens: std::collections::VecDeque::new(),
-            pending_startup_script_lines: Vec::new(),
             script_queue: std::collections::VecDeque::new(),
             script_running: false,
             script_paused: false,
@@ -3243,9 +3456,6 @@ impl OpenCADStudio {
             terminating: false,
             active_interaction_index: None,
             queued_interaction_indices: std::collections::VecDeque::new(),
-            pending_close: None,
-            pending_tab_closes: std::collections::VecDeque::new(),
-            pending_block_close: None,
             #[cfg(not(target_arch = "wasm32"))]
             active_save_jobs: std::collections::HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -3254,19 +3464,8 @@ impl OpenCADStudio {
             saves_after_autosave: std::collections::HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
             sheet_publish: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            save_job_serial: 0,
-            #[cfg(not(target_arch = "wasm32"))]
-            pending_save_leases: std::collections::HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            pending_save_failure: None,
             extraction_outdated: None,
             extraction_checked: false,
-            #[cfg(not(target_arch = "wasm32"))]
-            pending_external_change: None,
-            save_dialog_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
-            save_dialog_filename: "drawing.dwg".to_string(),
-            save_dialog_for_unsaved: false,
             default_save_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
             language: crate::i18n::Language::default(),
             // Plot style
@@ -3295,48 +3494,15 @@ impl OpenCADStudio {
             // Command aliases (populated from ocad.pgp just after construction)
             command_aliases: rustc_hash::FxHashMap::default(),
             menu_bar_popup: None,
-            alias_editor_rows: Vec::new(),
-            alias_pending_add: false,
-            alias_reset_confirm: false,
-            alias_close_confirm: false,
-            alias_import_report: String::new(),
             named_parameter_editor_rows: Vec::new(),
             cal_context: calc::CalcContext::default(),
-            // Layout Manager
-            layout_manager_selected: "Model".to_string(),
-            layer_state_selected: None,
-            layer_state_name_buf: String::new(),
-            layer_state_description_buf: String::new(),
-            layer_state_filter: String::new(),
-            layer_state_edit_draft: None,
-            layer_state_edit_filter: String::new(),
-            layer_state_edit_color_open: None,
-            anno_object_scale_target: None,
-            anno_object_scale_extra: Vec::new(),
-            anno_object_scale: Default::default(),
-            table_insert: Default::default(),
-            data_link_manager: Default::default(),
-            data_link_parent_table: false,
-            tablestyle_parent_table: false,
-            tablestyle_in_use_only: false,
-            data_extraction: Default::default(),
-            layout_manager_rename_buf: String::new(),
             plotstyle_panel_aci: 1,
             ps_color_buf: String::new(),
             ps_lineweight_buf: "255".to_string(),
             ps_screening_buf: "100".to_string(),
-            // TableStyle dialog
-            tablestyle_selected: "Standard".to_string(),
-            tablestyle_tab: 0,
-            tablestyle_compare: String::new(),
             mlstyle_selected: "Standard".to_string(),
             mlstyle_tab: 0,
             mlstyle_compare: String::new(),
-            mln_description: String::new(),
-            mln_start_angle: "90".to_string(),
-            mln_end_angle: "90".to_string(),
-            mln_fill_color: "256".to_string(),
-            mln_elements: Vec::new(),
             // MLeaderStyle dialog
             mleaderstyle_selected: "Standard".to_string(),
             mls: Default::default(),
@@ -3386,11 +3552,11 @@ impl OpenCADStudio {
             crate::sys::startup_times::mark("App::new: external plugins loaded");
             app.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
             app.external_plugins = crate::plugin::external::discover();
-            app.pending_plugin_approvals =
+            app.pending.pending_plugin_approvals =
                 crate::plugin::external::collect_pending_approvals(&app.external_plugins);
             app.plugins.plugin_lockfile_error = crate::plugin::external::lockfile_error_summary();
-            if !app.pending_plugin_approvals.is_empty() {
-                app.pending_startup_modals
+            if !app.pending.pending_plugin_approvals.is_empty() {
+                app.pending.pending_startup_modals
                     .push_back(ModalKind::PluginConsent);
             }
             app.rebuild_ribbon_modules();
@@ -3852,7 +4018,7 @@ impl OpenCADStudio {
         let script: Task<Message> = if cfg.script_lines.is_empty() {
             Task::none()
         } else if has_files {
-            s.pending_startup_script_lines = cfg.script_lines;
+            s.pending.pending_startup_script_lines = cfg.script_lines;
             Task::none()
         } else {
             s.script_queue.extend(cfg.script_lines);
@@ -3876,11 +4042,11 @@ impl OpenCADStudio {
                 .values()
                 .any(|e| !crate::plugin::external::is_consent_hold_error(e))
         {
-            if s.pending_startup_modals.is_empty() {
+            if s.pending.pending_startup_modals.is_empty() {
                 Task::done(Message::Plugin(crate::ui::messages::PluginMsg::ManagerOpen))
             } else {
                 // Behind the prompts already queued, one at a time.
-                s.pending_startup_modals.push_back(ModalKind::PluginManager);
+                s.pending.pending_startup_modals.push_back(ModalKind::PluginManager);
                 Task::none()
             }
         } else {

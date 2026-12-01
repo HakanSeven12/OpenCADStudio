@@ -190,7 +190,7 @@ fn app_with_untitled_drawing(scratch: &Scratch) -> OpenCADStudio {
 /// The answer of the system save dialog: the save goes to `folder`, with
 /// the name and format that the app suggested.
 fn save_dialog_answer(app: &mut OpenCADStudio, folder: &Path) -> SaveOutcome {
-    let path = folder.join(&app.save_dialog_filename);
+    let path = folder.join(&app.save_dialog.save_dialog_filename);
     finished(app.on_save_dialog_path_picked(Some(path)))
 }
 
@@ -236,7 +236,7 @@ fn a_failed_save_from_the_close_prompt_keeps_the_drawing_open_and_asks_again() {
     assert!(has_tab(&app, id), "the drawing stays open");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert_eq!(app.tabs[i].current_path, None);
-    assert!(matches!(app.pending_close, Some(PendingClose::Tab(tab)) if tab == id));
+    assert!(matches!(app.pending.pending_close, Some(PendingClose::Tab(tab)) if tab == id));
     assert_eq!(
         app.active_modal,
         Some(ModalKind::Unsaved),
@@ -251,7 +251,7 @@ fn a_failed_save_from_the_close_prompt_keeps_the_drawing_open_and_asks_again() {
     let _ = app.on_save_finished(saved);
     assert!(drawing.is_file());
     assert!(!has_tab(&app, id), "the saved drawing closes");
-    assert!(app.pending_close.is_none());
+    assert!(app.pending.pending_close.is_none());
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn a_failed_save_at_quit_keeps_the_app_open_and_asks_again() {
     assert!(error.starts_with("Save failed"), "{error}");
     assert!(!app.exit_requested, "the app does not quit");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
-    assert!(matches!(app.pending_close, Some(PendingClose::Quit)));
+    assert!(matches!(app.pending.pending_close, Some(PendingClose::Quit)));
     assert_eq!(
         app.active_modal,
         Some(ModalKind::Unsaved),

@@ -259,8 +259,8 @@ impl OpenCADStudio {
                 };
                 let is_dxf = fmt.eq_ignore_ascii_case("dxf");
                 let ext = if is_dxf { "dxf" } else { "dwg" };
-                self.save_plain_reuse_fs_handle = false;
-                self.save_dialog_format =
+                self.save_dialog.save_plain_reuse_fs_handle = false;
+                self.save_dialog.save_dialog_format =
                     crate::io::format_for_version(tab.scene.session.document.version, is_dxf);
                 let stem = tab
                     .current_path
@@ -268,7 +268,7 @@ impl OpenCADStudio {
                     .and_then(|p| p.file_stem())
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| tab.tab_display_name());
-                self.save_dialog_filename = format!("{stem}.{ext}");
+                self.save_dialog.save_dialog_filename = format!("{stem}.{ext}");
                 self.aec_drop_acknowledged = false;
                 self.on_save_dialog_confirm()
             }

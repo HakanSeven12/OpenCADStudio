@@ -15,7 +15,7 @@ impl OpenCADStudio {
                     "GROUPDISPLAYMODE",
                     &app.prefs.group_display_mode,
                 ));
-            app.pending_setvar = Some("GROUPDISPLAYMODE".to_string());
+            app.pending.pending_setvar = Some("GROUPDISPLAYMODE".to_string());
         };
         let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
             ask(self);
@@ -47,7 +47,7 @@ impl OpenCADStudio {
             let (name, current) = ("MATCHMODE", match_mode());
             app.command_line
                 .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
-            app.pending_setvar = Some("MATCHMODE".to_string());
+            app.pending.pending_setvar = Some("MATCHMODE".to_string());
         };
         let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
             ask(self);
@@ -83,7 +83,7 @@ impl OpenCADStudio {
             let (name, current) = ("MEASUREMODE", u8::from(quick_default()));
             app.command_line
                 .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
-            app.pending_setvar = Some("MEASUREMODE".to_string());
+            app.pending.pending_setvar = Some("MEASUREMODE".to_string());
         };
         let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
             ask(self);
@@ -114,7 +114,7 @@ impl OpenCADStudio {
             let (name, current) = ("OFFSETGAPTYPE", gap_type());
             app.command_line
                 .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
-            app.pending_setvar = Some("OFFSETGAPTYPE".to_string());
+            app.pending.pending_setvar = Some("OFFSETGAPTYPE".to_string());
         };
         let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
             ask(self);

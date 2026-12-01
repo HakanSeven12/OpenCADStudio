@@ -57,10 +57,10 @@ impl OpenCADStudio {
             }
             MlMsg::StyleEdit { field, value } => {
                 match field {
-                    "description" => self.mln_description = value,
-                    "start_angle" => self.mln_start_angle = value,
-                    "end_angle" => self.mln_end_angle = value,
-                    "fill_color" => self.mln_fill_color = value,
+                    "description" => self.mline_style_dialog.mln_description = value,
+                    "start_angle" => self.mline_style_dialog.mln_start_angle = value,
+                    "end_angle" => self.mline_style_dialog.mln_end_angle = value,
+                    "fill_color" => self.mline_style_dialog.mln_fill_color = value,
                     _ => {}
                 }
                 self.stage_mlstyle_bufs();
@@ -94,7 +94,7 @@ impl OpenCADStudio {
                 field,
                 value,
             } => {
-                if let Some(element) = self.mln_elements.get_mut(index) {
+                if let Some(element) = self.mline_style_dialog.mln_elements.get_mut(index) {
                     match field {
                         "offset" => element[0] = value,
                         "color" => element[1] = value,

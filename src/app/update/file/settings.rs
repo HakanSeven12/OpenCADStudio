@@ -112,18 +112,18 @@ impl OpenCADStudio {
             cursor_size: self.cursor_size,
             pick_box: self.pick_box,
             aperture: self.snapper.osnap_radius_px,
-            hatch_gap_tolerance: self.hatch_gap_tolerance,
-            hatch_start_method: self.hatch_prefs.method,
-            hatch_draw_path: self.hatch_prefs.path,
-            hatch_path_width: self.hatch_prefs.width,
-            hatch_path_alignment: self.hatch_prefs.alignment,
+            hatch_gap_tolerance: self.hatch_ui.hatch_gap_tolerance,
+            hatch_start_method: self.hatch_ui.hatch_prefs.method,
+            hatch_draw_path: self.hatch_ui.hatch_prefs.path,
+            hatch_path_width: self.hatch_ui.hatch_prefs.width,
+            hatch_path_alignment: self.hatch_ui.hatch_prefs.alignment,
             layer_columns: crate::ui::window::layers::column_layout_names(),
             options_tab: self.options_dialog.options_tab,
-            show_viewcube: self.show_viewcube,
+            show_viewcube: self.panels_shown.show_viewcube,
             navvcube_opacity: self.navvcube_opacity,
-            show_ucs_icon: self.show_ucs_icon,
-            selection_cycling: self.selection_cycling > 0,
-            selection_cycling_mode: Some(self.selection_cycling),
+            show_ucs_icon: self.panels_shown.show_ucs_icon,
+            selection_cycling: self.selection_ui.selection_cycling > 0,
+            selection_cycling_mode: Some(self.selection_ui.selection_cycling),
             select_similar_mode: self.select_similar_mode,
             right_click_hold_ms: self.right_click_hold_ms,
             quad_on_hover: self.quad_menu.quad_on_hover,
@@ -155,8 +155,8 @@ impl OpenCADStudio {
             file_dia: crate::sys::file_dia(),
             ole_hide: crate::entities::ole2frame::hide_mode(),
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
-            selection_anno_display: self.selection_anno_display,
-            anno_monitor: self.anno_monitor,
+            selection_anno_display: self.selection_ui.selection_anno_display,
+            anno_monitor: self.anno_scale.anno_monitor,
             log_file_mode: crate::app::commands::log_file_mode(),
             log_file_path: crate::app::commands::log_file_folder_setting(),
             offset_gap_type: crate::modules::draw::modify::offset::gap_type(),
@@ -180,15 +180,15 @@ impl OpenCADStudio {
             surface_associativity: self.surface_associativity,
             ucs_ortho: crate::modules::view::view_cmd::ucs_ortho(),
             ucs_view: crate::modules::view::view_cmd::ucs_view(),
-            layout_create_viewport: self.layout_create_viewport,
+            layout_create_viewport: self.layout_ui.layout_create_viewport,
             pick_locked: self.pick_locked,
             pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
             dgn_import: crate::modules::insert::dgn_import::settings(),
             crosshair_color: self.crosshair_color,
-            snap_marker_color: self.snap_marker_color,
+            snap_marker_color: self.snap_ui.snap_marker_color,
             command_text_color: self.command_text_color,
             lineweight_display_scale: self.lineweight_display_scale,
-            snap_angle_deg: self.snap_angle_deg,
+            snap_angle_deg: self.snap_ui.snap_angle_deg,
             otrack: self.snapper.otrack_enabled,
             font_source_url: self.font_source_url.clone(),
             disabled_plugins: {
@@ -206,7 +206,7 @@ impl OpenCADStudio {
             dimension_continue_mode: self.dimension_continue_mode,
             delete_objects: self.delete_objects,
             textfill: crate::scene::text::sdf_atlas::textfill(),
-            auto_constrain: self.auto_constrain_settings.clone(),
+            auto_constrain: self.auto_constrain.auto_constrain_settings.clone(),
             txt2mtxt: self.txt2mtxt_settings,
             spell: self.spell_prefs.clone(),
             dim_inspect: self.dim_inspect_settings.clone(),
@@ -267,7 +267,7 @@ impl OpenCADStudio {
             count_invalid_area: self.count_palette.invalid_choice,
             sheet_set: self.sheet_set.settings,
             quick_calc: self.quick_calc.settings(),
-            tool_palettes: self.tool_palettes.to_persisted(),
+            tool_palettes: self.tool_ui.tool_palettes.to_persisted(),
             ..self.prefs.clone()
         }
     }
@@ -296,11 +296,11 @@ impl OpenCADStudio {
             crate::snap::DEFAULT_OSNAP_RADIUS_PX
         };
         let max_gap = crate::modules::draw::draw::hatch::MAX_GAP_TOLERANCE;
-        self.hatch_gap_tolerance = s.hatch_gap_tolerance;
-        if !(0.0..=max_gap).contains(&self.hatch_gap_tolerance) {
-            self.hatch_gap_tolerance = 0.0;
+        self.hatch_ui.hatch_gap_tolerance = s.hatch_gap_tolerance;
+        if !(0.0..=max_gap).contains(&self.hatch_ui.hatch_gap_tolerance) {
+            self.hatch_ui.hatch_gap_tolerance = 0.0;
         }
-        self.hatch_prefs = crate::modules::draw::draw::hatch::HatchPrefs {
+        self.hatch_ui.hatch_prefs = crate::modules::draw::draw::hatch::HatchPrefs {
             method: s.hatch_start_method.min(2),
             path: s.hatch_draw_path,
             width: if s.hatch_path_width.is_finite() && s.hatch_path_width > 0.0 {
@@ -316,13 +316,13 @@ impl OpenCADStudio {
         // These four drive real features with commands and status-bar pills,
         // but they lived only on the app struct: turning the ViewCube off and
         // restarting brought it straight back.
-        self.show_viewcube = s.show_viewcube;
+        self.panels_shown.show_viewcube = s.show_viewcube;
         self.navvcube_opacity = s.navvcube_opacity.min(100);
-        self.show_ucs_icon = s.show_ucs_icon;
+        self.panels_shown.show_ucs_icon = s.show_ucs_icon;
         // The ribbon's toggles keep their own copy of both.
-        self.ribbon.set_viewcube(self.show_viewcube);
-        self.ribbon.set_ucs_icon(self.show_ucs_icon);
-        self.selection_cycling = s
+        self.ribbon.set_viewcube(self.panels_shown.show_viewcube);
+        self.ribbon.set_ucs_icon(self.panels_shown.show_ucs_icon);
+        self.selection_ui.selection_cycling = s
             .selection_cycling_mode
             .filter(|mode| (-2..=2).contains(mode))
             .unwrap_or(if s.selection_cycling { 2 } else { 0 });
@@ -398,8 +398,8 @@ impl OpenCADStudio {
             .crosshair_color
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
-        self.snap_marker_color = s.snap_marker_color;
-        self.snap_marker_color_input = s
+        self.snap_ui.snap_marker_color = s.snap_marker_color;
+        self.snap_ui.snap_marker_color_input = s
             .snap_marker_color
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
@@ -410,14 +410,14 @@ impl OpenCADStudio {
             .unwrap_or_default();
         crate::ui::command_line::set_text_color(s.command_text_color);
         self.lineweight_display_scale = s.lineweight_display_scale.clamp(25, 200);
-        self.snap_angle_deg = if s.snap_angle_deg.is_finite() {
+        self.snap_ui.snap_angle_deg = if s.snap_angle_deg.is_finite() {
             s.snap_angle_deg.rem_euclid(360.0)
         } else {
             0.0
         };
         // The Options field edits a buffer rather than the value, so it has to
         // be reseeded whenever the value is restored from behind it.
-        self.snap_angle_input = crate::app::settings::format_snap_angle(self.snap_angle_deg);
+        self.snap_ui.snap_angle_input = crate::app::settings::format_snap_angle(self.snap_ui.snap_angle_deg);
         // Ortho + running OSNAP are per-drawing (adopted from the header on
         // open / tab switch), not app-global, so they are not applied here.
         self.snapper.otrack_enabled = s.otrack;
@@ -440,15 +440,15 @@ impl OpenCADStudio {
         self.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
         self.delete_objects = s.delete_objects.clamp(0, 3);
         crate::scene::text::sdf_atlas::set_textfill(s.textfill);
-        self.auto_constrain_settings = s.auto_constrain.clone();
+        self.auto_constrain.auto_constrain_settings = s.auto_constrain.clone();
         self.txt2mtxt_settings = s.txt2mtxt;
         self.spell_prefs = s.spell.clone();
         self.dim_inspect_settings = s.dim_inspect.clone();
-        self.auto_constrain_settings.sanitize();
-        self.auto_constrain_distance_input =
-            format!("{}", self.auto_constrain_settings.distance_tolerance);
-        self.auto_constrain_angle_input =
-            format!("{}", self.auto_constrain_settings.angle_tolerance_deg);
+        self.auto_constrain.auto_constrain_settings.sanitize();
+        self.auto_constrain.auto_constrain_distance_input =
+            format!("{}", self.auto_constrain.auto_constrain_settings.distance_tolerance);
+        self.auto_constrain.auto_constrain_angle_input =
+            format!("{}", self.auto_constrain.auto_constrain_settings.angle_tolerance_deg);
         self.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
         self.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
         self.default_save_format =
@@ -508,7 +508,7 @@ impl OpenCADStudio {
         self.count_palette.invalid_choice = s.count_invalid_area.min(2);
         self.sheet_set.settings = s.sheet_set;
         self.quick_calc.apply_settings(&s.quick_calc);
-        self.tool_palettes.apply_persisted(s.tool_palettes.clone());
+        self.tool_ui.tool_palettes.apply_persisted(s.tool_palettes.clone());
         self.refresh_tool_palettes();
         self.block_palette.recent = s.block_recent.clone();
         self.block_palette.favorites = s.block_favorites.clone();
@@ -679,11 +679,11 @@ impl OpenCADStudio {
         tab.scene.display_settings.selection_color = self.model_space.resolve_selection_color();
         tab.scene.display_settings.selection_effect = self.model_space.selection_effect;
         tab.scene.display_settings.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
-        tab.scene.display_settings.selection_anno_display = self.selection_anno_display;
-        tab.scene.display_settings.anno_monitor = self.anno_monitor;
+        tab.scene.display_settings.selection_anno_display = self.selection_ui.selection_anno_display;
+        tab.scene.display_settings.anno_monitor = self.anno_scale.anno_monitor;
         tab.scene.display_settings.pick_locked = self.pick_locked;
         tab.scene.display_settings.fades = self.fades;
-        tab.scene.layout_setup.create_viewport = self.layout_create_viewport;
+        tab.scene.layout_setup.create_viewport = self.layout_ui.layout_create_viewport;
         tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
             return;
@@ -707,11 +707,11 @@ impl OpenCADStudio {
         let i = self.active_tab;
         if let Some(mut cmd) = self.tabs[i].suspended_cmd.take() {
             if committed {
-                if let Some(value) = self.pending_command_editor_text.take() {
+                if let Some(value) = self.pending.pending_command_editor_text.take() {
                     cmd.text_editing_mut().map(|c| c.on_editor_text(value));
                 }
             } else {
-                self.pending_command_editor_text = None;
+                self.pending.pending_command_editor_text = None;
             }
             let res = cmd.on_editor_closed(committed);
             self.tabs[i].active_cmd = Some(cmd);
@@ -914,25 +914,25 @@ impl OpenCADStudio {
                 dock.ensure_settings();
                 dock
             },
-            show_graphic_attributes: self.show_graphic_attributes,
-            show_tool_palettes: self.show_tool_palettes,
-            show_command_history: self.show_command_history,
+            show_graphic_attributes: self.panels_shown.show_graphic_attributes,
+            show_tool_palettes: self.panels_shown.show_tool_palettes,
+            show_command_history: self.panels_shown.show_command_history,
             geometry_cleanup: self.geometry_cleanup.settings.clone(),
             geometry_cleanup_file: self.geometry_cleanup.settings_file.clone(),
             geometry_cleanup_kept: self.geometry_cleanup.kept.clone(),
-            show_layers: self.show_layers,
-            show_block_palette: self.show_block_palette,
+            show_layers: self.panels_shown.show_layers,
+            show_block_palette: self.panels_shown.show_block_palette,
             show_files_palette: self.files_palette.show,
-            show_external_references: self.show_external_references,
-            show_file_tabs: self.show_file_tabs,
+            show_external_references: self.panels_shown.show_external_references,
+            show_file_tabs: self.panels_shown.show_file_tabs,
             file_tabs_above_docks: self.file_tabs_above_docks,
-            show_layout_tabs: self.show_layout_tabs,
+            show_layout_tabs: self.panels_shown.show_layout_tabs,
             graphic_fills_on_current_layer: self.graphic_attributes.fill_on_current_layer,
             annotation_auto_scale: self.annotation_auto_scale,
             ribbon: crate::app::config::RibbonConfig {
                 layout: self.ribbon.layout().clone(),
             },
-            plot: self.plot_dialog.clone(),
+            plot: self.plot_ui.plot_dialog.clone(),
             context_menu: self.context_menu_custom.clone(),
             mcp_enabled: self.control.start_enabled,
             shortcuts: crate::app::config::ShortcutConfig {
@@ -1002,41 +1002,41 @@ impl OpenCADStudio {
         let mut dock = cfg.dock;
         dock.ensure_settings();
         self.dock = dock;
-        self.show_graphic_attributes = cfg.show_graphic_attributes;
-        self.show_tool_palettes = cfg.show_tool_palettes;
-        self.ribbon.show_tool_palettes = self.show_tool_palettes;
-        self.show_command_history = cfg.show_command_history;
+        self.panels_shown.show_graphic_attributes = cfg.show_graphic_attributes;
+        self.panels_shown.show_tool_palettes = cfg.show_tool_palettes;
+        self.ribbon.show_tool_palettes = self.panels_shown.show_tool_palettes;
+        self.panels_shown.show_command_history = cfg.show_command_history;
         self.geometry_cleanup.settings = cfg.geometry_cleanup.clone();
         self.geometry_cleanup.settings_file = cfg.geometry_cleanup_file.clone();
         self.geometry_cleanup.kept = cfg.geometry_cleanup_kept.clone();
-        if self.show_command_history {
+        if self.panels_shown.show_command_history {
             self.sync_command_history_panel();
         }
         // The pallets and tabs come back as they were left (#2616).
-        self.show_layers = cfg.show_layers && self.dock.is_placed(crate::ui::dock::PanelId::Layers);
-        self.show_block_palette =
+        self.panels_shown.show_layers = cfg.show_layers && self.dock.is_placed(crate::ui::dock::PanelId::Layers);
+        self.panels_shown.show_block_palette =
             cfg.show_block_palette && self.dock.is_placed(crate::ui::dock::PanelId::BlockPalette);
         self.files_palette.show =
             cfg.show_files_palette && self.dock.is_placed(crate::ui::dock::PanelId::Files);
         self.files_palette_restore();
-        self.show_external_references = cfg.show_external_references
+        self.panels_shown.show_external_references = cfg.show_external_references
             && self.dock.is_placed(crate::ui::dock::PanelId::ExternalReferences);
-        self.show_file_tabs = cfg.show_file_tabs;
+        self.panels_shown.show_file_tabs = cfg.show_file_tabs;
         self.control.start_enabled = cfg.mcp_enabled;
         self.file_tabs_above_docks = cfg.file_tabs_above_docks;
-        self.ribbon.set_file_tabs(self.show_file_tabs);
-        self.show_layout_tabs = cfg.show_layout_tabs;
-        self.ribbon.set_layout_tabs(self.show_layout_tabs);
+        self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);
+        self.panels_shown.show_layout_tabs = cfg.show_layout_tabs;
+        self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);
         self.graphic_attributes.fill_on_current_layer = cfg.graphic_fills_on_current_layer;
-        if self.show_graphic_attributes {
+        if self.panels_shown.show_graphic_attributes {
             self.dock
                 .dock_below_properties(crate::ui::dock::PanelId::GraphicAttributes);
         }
         self.ribbon
-            .set_graphic_attributes(self.show_graphic_attributes);
+            .set_graphic_attributes(self.panels_shown.show_graphic_attributes);
         self.annotation_auto_scale = cfg.annotation_auto_scale.clamp(-4, 4);
         self.ribbon.set_layout(cfg.ribbon.layout);
-        self.plot_dialog = cfg.plot;
+        self.plot_ui.plot_dialog = cfg.plot;
         self.context_menu_custom = cfg.context_menu;
         let known = cfg.shortcuts.known_defaults;
         self.shortcut_editor.shortcut_bindings = cfg.shortcuts.bindings.into_iter().collect();

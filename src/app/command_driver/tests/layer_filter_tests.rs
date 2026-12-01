@@ -14,7 +14,7 @@ mod layer_filter_tests {
 
     fn matching(app: &OpenCADStudio, filter: &str) -> Vec<String> {
         let filter = app
-            .layer_filters
+            .layer_manager.layer_filters
             .iter()
             .find(|f| f.name.eq_ignore_ascii_case(filter))
             .expect("filter");

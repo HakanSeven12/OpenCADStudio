@@ -12,7 +12,7 @@ impl OpenCADStudio {
         vw: f32,
         vh: f32,
     ) -> Option<crate::ui::overlay::UcsIconHit> {
-        if !self.show_ucs_icon
+        if !self.panels_shown.show_ucs_icon
             || self.tabs[i].active_cmd.is_some()
             || self.tabs[i].active_block_edit_session().is_some()
         {
@@ -356,7 +356,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn focus_model_pane(&mut self, idx: usize) {
         let i = self.active_tab;
         if self.tabs[i].scene.set_active_model_tile(idx) {
-            self.snap_dwell = None;
+            self.snap_ui.snap_dwell = None;
             self.tabs[i].snap_result = None;
             self.tabs[i].scene.epochs.camera_generation += 1;
             self.sync_render_mode_to_active_tile(i);

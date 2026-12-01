@@ -233,7 +233,7 @@ impl crate::app::OpenCADStudio {
     /// it was not, the editor and its draft stay as they were, except that
     /// closing an empty new text discards it.
     pub(super) fn commit_mtext_draft(&mut self, keep_open: bool) -> bool {
-        if self.table_cell_editor.is_some() {
+        if self.table_edit_ui.table_cell_editor.is_some() {
             return self.commit_table_cell_editor();
         }
         let i = self.active_tab;
@@ -248,7 +248,7 @@ impl crate::app::OpenCADStudio {
             if keep_open {
                 self.rebuild_mtext_preview();
             } else {
-                self.pending_command_editor_text = Some(ed.build_mtext().value);
+                self.pending.pending_command_editor_text = Some(ed.build_mtext().value);
                 self.command_mtext_input = false;
                 self.close_mtext_editor();
                 self.refresh_properties();

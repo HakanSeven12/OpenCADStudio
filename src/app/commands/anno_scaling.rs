@@ -251,9 +251,9 @@ fn scale_table(rows: &[(String, f64, f64)]) -> Vec<String> {
 impl OpenCADStudio {
     /// SELECTIONANNODISPLAY, a profile setting every drawing's scene follows.
     pub(crate) fn set_selection_anno_display(&mut self, value: i16) {
-        self.selection_anno_display = value.clamp(0, 1);
+        self.selection_ui.selection_anno_display = value.clamp(0, 1);
         for tab in &mut self.tabs {
-            tab.scene.display_settings.selection_anno_display = self.selection_anno_display;
+            tab.scene.display_settings.selection_anno_display = self.selection_ui.selection_anno_display;
         }
     }
 
@@ -267,7 +267,7 @@ impl OpenCADStudio {
 
     /// LAYOUTCREATEVIEWPORT, a profile setting every drawing's scene follows.
     pub(crate) fn set_layout_create_viewport(&mut self, on: bool) {
-        self.layout_create_viewport = on;
+        self.layout_ui.layout_create_viewport = on;
         for tab in &mut self.tabs {
             tab.scene.layout_setup.create_viewport = on;
         }
@@ -289,9 +289,9 @@ impl OpenCADStudio {
 
     /// ANNOMONITOR, a profile setting every drawing's scene follows.
     pub(crate) fn set_anno_monitor(&mut self, value: i16) {
-        self.anno_monitor = value.clamp(-2, 2);
+        self.anno_scale.anno_monitor = value.clamp(-2, 2);
         for tab in &mut self.tabs {
-            tab.scene.display_settings.anno_monitor = self.anno_monitor;
+            tab.scene.display_settings.anno_monitor = self.anno_scale.anno_monitor;
         }
     }
 
@@ -594,7 +594,7 @@ impl OpenCADStudio {
     /// scales staged for it and loses the ones taken off, as one undo step.
     pub(crate) fn apply_anno_object_scale(&mut self) {
         let i = self.active_tab;
-        let staged = std::mem::take(&mut self.anno_object_scale.staged);
+        let staged = std::mem::take(&mut self.anno_scale.anno_object_scale.staged);
         let mut edits: Vec<(Handle, Vec<String>, Vec<Handle>)> = Vec::new();
         for (handle, names) in staged {
             if self.tabs[i].scene.is_layer_locked(handle) {
@@ -1179,7 +1179,7 @@ impl OpenCADStudio {
                             "CANNOSCALE",
                             &format!("\"{current}\""),
                         ));
-                    self.pending_setvar = Some("CANNOSCALE".into());
+                    self.pending.pending_setvar = Some("CANNOSCALE".into());
                 }
                 Some(value) => {
                     let previous = self.tabs[i].scene.displayed_annotation_scale_handle();
@@ -1210,7 +1210,7 @@ impl OpenCADStudio {
                 let ask = |app: &mut Self| {
                     app.command_line
                         .push_output(&crate::ui::command_line::value_prompt(name, &current));
-                    app.pending_setvar = Some(name.to_string());
+                    app.pending.pending_setvar = Some(name.to_string());
                 };
                 let Some(value) = value else {
                     ask(self);
@@ -1240,8 +1240,8 @@ impl OpenCADStudio {
             "ANNOAUTOSCALE" => self.annotation_auto_scale as i16,
             "ANNOALLVISIBLE" => i16::from(self.tabs[i].scene.annotation_all_visible()),
             "MSLTSCALE" => i16::from(self.tabs[i].scene.model_linetype_scaling()),
-            "SELECTIONANNODISPLAY" => self.selection_anno_display,
-            "ANNOMONITOR" => self.anno_monitor,
+            "SELECTIONANNODISPLAY" => self.selection_ui.selection_anno_display,
+            "ANNOMONITOR" => self.anno_scale.anno_monitor,
             _ => 0,
         }
     }

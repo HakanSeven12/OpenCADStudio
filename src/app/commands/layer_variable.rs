@@ -76,7 +76,7 @@ impl OpenCADStudio {
                 name = name,
                 current = current
             ));
-            self.pending_setvar = Some(name.to_string());
+            self.pending.pending_setvar = Some(name.to_string());
             return Some(Task::none());
         }
         let stored = if value == "." { "." } else { value };

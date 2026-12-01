@@ -52,7 +52,7 @@ impl OpenCADStudio {
             let session = &self.tabs[i].block_edits[target_index];
             (session.br_handle, session.editor_camera.clone())
         };
-        self.layout_rename_state = None;
+        self.layout_ui.layout_rename_state = None;
         self.tabs[i].scene.session.active_viewport = None;
         self.tabs[i].scene.set_current_layout("Model".to_string());
         self.tabs[i].scene.block_edit.block_edit_block = Some(br_handle);
@@ -66,7 +66,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.visibility_popup = None;
-        self.table_popup = None;
+        self.table_edit_ui.table_popup = None;
         self.tabs[i].refresh_active_ucs();
         self.tabs[i].scene.bump_geometry_no_blocks();
         self.refresh_properties();
@@ -155,7 +155,7 @@ impl OpenCADStudio {
         self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         let sync_ms = perf_phase.elapsed().as_secs_f64() * 1000.0;
         // Cancel any pending rename and active viewport when switching.
-        self.layout_rename_state = None;
+        self.layout_ui.layout_rename_state = None;
         self.tabs[i].scene.session.active_viewport = None;
         let perf_phase = Instant::now();
         self.tabs[i].scene.set_current_layout(name.clone());
@@ -193,7 +193,7 @@ impl OpenCADStudio {
         self.walk_space_changed();
         let layers_ms = perf_phase.elapsed().as_secs_f64() * 1000.0;
         // Give the layout rebuild a visible notice first.
-        self.layout_settling = true;
+        self.layout_ui.layout_settling = true;
         if perf {
             crate::perf_record!(
                 "[perf] layout-switch from={} to={} total={:.2}ms sync={:.2}ms switch={:.2}ms restore={:.2}ms layers={:.2}ms epoch={}",
@@ -280,7 +280,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.fit_all();
                 // Opened, it already has its first viewport unless
                 // LAYOUTCREATEVIEWPORT is off.
-                if self.layout_create_viewport {
+                if self.layout_ui.layout_create_viewport {
                     let name = new_name.clone();
                     self.command_line
                         .push_output(crate::tf!("Layout '{name}' created.").as_ref());
@@ -291,7 +291,7 @@ impl OpenCADStudio {
                     );
                 }
                 // The option that greets every new layout with its page setup.
-                let switch_task = if self.plot_dialog.page_setup_on_new_layout {
+                let switch_task = if self.plot_ui.plot_dialog.page_setup_on_new_layout {
                     Task::batch([switch_task, self.on_plot_dialog_open()])
                 } else {
                     switch_task
@@ -475,7 +475,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_layout_rename_commit(&mut self) -> Task<Message> {
-        if let Some((orig, new_name)) = self.layout_rename_state.take() {
+        if let Some((orig, new_name)) = self.layout_ui.layout_rename_state.take() {
             let new_name = new_name.trim().to_string();
             if !new_name.is_empty() && new_name != orig {
                 let i = self.active_tab;

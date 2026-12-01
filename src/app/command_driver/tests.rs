@@ -3701,9 +3701,9 @@ mod xref_palette_op_tests {
         app.tabs[i].scene.session.document.block_records.add(block).unwrap();
 
         let _ = app.run_command_line("EXTERNALREFERENCES");
-        assert!(app.show_external_references, "the panel opened");
+        assert!(app.panels_shown.show_external_references, "the panel opened");
         let row = app
-            .xref_manager
+            .xref_ui.xref_manager
             .entries
             .iter()
             .find(|entry| entry.name == "PLAN")

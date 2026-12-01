@@ -679,7 +679,7 @@ impl OpenCADStudio {
                 SETTLE_STRIKES_UNTIL_TEARDOWN
             ));
             self.plugins.plugin_grip_settle_strikes.remove(&plugin);
-            self.pending_plugin_grips_rearm.insert(plugin);
+            self.pending.pending_plugin_grips_rearm.insert(plugin);
         } else {
             crate::plugin::push_guard_error(format!(
                 "custom-grip settle delivery to {plugin:?} exceeded its {budget:?} deadline \
@@ -807,11 +807,11 @@ impl OpenCADStudio {
     /// so the plugin re-declares its grips without human intervention
     /// (a mouse-only session never issues a dispatch of its own).
     fn rearm_struck_plugin_grips(&mut self, visible: &impl Fn(&str) -> bool) {
-        if self.pending_plugin_grips_rearm.is_empty() {
+        if self.pending.pending_plugin_grips_rearm.is_empty() {
             return;
         }
         let back: Vec<String> = self
-            .pending_plugin_grips_rearm
+            .pending.pending_plugin_grips_rearm
             .iter()
             .filter(|plugin| visible(plugin))
             .cloned()
@@ -820,7 +820,7 @@ impl OpenCADStudio {
             return;
         }
         for plugin in back {
-            self.pending_plugin_grips_rearm.remove(&plugin);
+            self.pending.pending_plugin_grips_rearm.remove(&plugin);
         }
         self.last_plugin_selection = None;
         self.notify_plugins_selection_changed();

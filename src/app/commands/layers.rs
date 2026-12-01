@@ -1997,7 +1997,7 @@ impl OpenCADStudio {
         &mut self,
         preload: Option<std::path::PathBuf>,
     ) -> Task<Message> {
-        self.layer_translator.get_or_insert_with(Default::default);
+        self.layer_manager.layer_translator.get_or_insert_with(Default::default);
         self.active_modal = Some(crate::app::ModalKind::LayerTranslator);
         match preload {
             Some(path) => Task::done(Message::LayerTranslator(LayerTranslatorMsg::Loaded(path))),
@@ -2018,7 +2018,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         use super::layer_file_reads::{LayerFileJob, LayerFiles};
         if save {
-            let Some(state) = self.layer_translator.as_ref() else {
+            let Some(state) = self.layer_manager.layer_translator.as_ref() else {
                 return Task::none();
             };
             match crate::modules::draw::layers::laytrans::save_mappings(path, &state.mappings) {
@@ -2053,7 +2053,7 @@ impl OpenCADStudio {
             }
         };
         let count = parsed.len();
-        if let Some(state) = self.layer_translator.as_mut() {
+        if let Some(state) = self.layer_manager.layer_translator.as_mut() {
             state.mappings = parsed;
         }
         self.command_line

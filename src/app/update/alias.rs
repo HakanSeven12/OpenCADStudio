@@ -15,11 +15,11 @@ impl OpenCADStudio {
                     .map(|(a, c)| (a.clone(), c.clone()))
                     .collect();
                 rows.sort_by(|a, b| a.0.cmp(&b.0));
-                self.alias_editor_rows = rows;
-                self.alias_import_report.clear();
-                self.alias_pending_add = false;
-                self.alias_reset_confirm = false;
-                self.alias_close_confirm = false;
+                self.alias_editor.alias_editor_rows = rows;
+                self.alias_editor.alias_import_report.clear();
+                self.alias_editor.alias_pending_add = false;
+                self.alias_editor.alias_reset_confirm = false;
+                self.alias_editor.alias_close_confirm = false;
                 self.active_modal = Some(super::super::ModalKind::Aliases);
                 Task::none()
             }
@@ -28,7 +28,7 @@ impl OpenCADStudio {
                 // Aliases and commands are stored uppercase; uppercasing as the
                 // user types keeps display and the committed table consistent.
                 let value = value.to_uppercase();
-                if let Some(rowdata) = self.alias_editor_rows.get_mut(idx) {
+                if let Some(rowdata) = self.alias_editor.alias_editor_rows.get_mut(idx) {
                     match field {
                         AliasField::Alias => rowdata.0 = value,
                         AliasField::Command => rowdata.1 = value,
@@ -68,14 +68,14 @@ impl OpenCADStudio {
                 Task::none()
             }
             AliasMsg::EditorAdd => {
-                if self.alias_pending_add {
+                if self.alias_editor.alias_pending_add {
                     // One draft at a time: keep the existing top draft.
                 } else {
                     // The draft row goes to the top of the list so it is
                     // visible without scrolling.
-                    self.alias_editor_rows
+                    self.alias_editor.alias_editor_rows
                         .insert(0, (String::new(), String::new()));
-                    self.alias_pending_add = true;
+                    self.alias_editor.alias_pending_add = true;
                 }
                 Task::none()
             }
@@ -88,19 +88,19 @@ impl OpenCADStudio {
             }
             AliasMsg::EditorDraftCancel => {
                 // Esc backs out and abandons an unfinished draft.
-                if self.alias_pending_add && !self.alias_editor_rows.is_empty() {
-                    self.alias_editor_rows.remove(0);
-                    self.alias_pending_add = false;
+                if self.alias_editor.alias_pending_add && !self.alias_editor.alias_editor_rows.is_empty() {
+                    self.alias_editor.alias_editor_rows.remove(0);
+                    self.alias_editor.alias_pending_add = false;
                 }
                 Task::none()
             }
             AliasMsg::EditorRemove(idx) => {
-                if idx < self.alias_editor_rows.len() {
-                    self.alias_editor_rows.remove(idx);
+                if idx < self.alias_editor.alias_editor_rows.len() {
+                    self.alias_editor.alias_editor_rows.remove(idx);
                 }
                 if idx == 0 {
                     // Removing the draft row is the ✕ cancel path.
-                    self.alias_pending_add = false;
+                    self.alias_editor.alias_pending_add = false;
                 }
                 Task::none()
             }
@@ -114,11 +114,11 @@ impl OpenCADStudio {
                 Task::none()
             }
             AliasMsg::EditorResetAsk => {
-                self.alias_reset_confirm = true;
+                self.alias_editor.alias_reset_confirm = true;
                 Task::none()
             }
             AliasMsg::EditorResetDeny => {
-                self.alias_reset_confirm = false;
+                self.alias_editor.alias_reset_confirm = false;
                 Task::none()
             }
             AliasMsg::EditorResetConfirm => {
@@ -129,12 +129,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             AliasMsg::EditorCloseDiscard => {
-                self.alias_close_confirm = false;
+                self.alias_editor.alias_close_confirm = false;
                 self.close_active_modal();
                 Task::none()
             }
             AliasMsg::EditorCloseKeep => {
-                self.alias_close_confirm = false;
+                self.alias_editor.alias_close_confirm = false;
                 Task::none()
             }
         }

@@ -411,7 +411,7 @@ impl OpenCADStudio {
         &mut self,
         expected_viewport: Option<document::Handle>,
     ) -> Task<Message> {
-        if self.table_cell_editor.is_some() && self.tabs[self.active_tab].active_cmd.is_none() {
+        if self.table_edit_ui.table_cell_editor.is_some() && self.tabs[self.active_tab].active_cmd.is_none() {
             return self.table_editor_click(self.cursor_pos);
         }
         let i = self.active_tab;
@@ -703,7 +703,7 @@ impl OpenCADStudio {
         // skip the wire test rather than stall the UI thread (#3339). Click
         // picks keep their full sweep — a deliberate user action earns it.
         let over_candidate_cap = candidate_count > crate::app::HOVER_CANDIDATE_CAP;
-        self.cycle_badge = if self.selection_cycling > 0
+        self.cycle_badge = if self.selection_ui.selection_cycling > 0
             && !over_candidate_cap
             && (is_gathering || (self.tabs[i].active_cmd.is_none() && self.prefs.pick_first))
         {
@@ -938,7 +938,7 @@ impl OpenCADStudio {
     /// pointer position runs the full snap pipeline. Preview work is limited
     /// to one rebuild per frame while the pointer is still moving.
     pub(in crate::app) fn on_snap_dwell_tick(&mut self) -> Task<Message> {
-        let Some(dwell) = self.snap_dwell.clone() else {
+        let Some(dwell) = self.snap_ui.snap_dwell.clone() else {
             return Task::none();
         };
         if dwell.snap_resolved && !dwell.preview_dirty {
@@ -948,7 +948,7 @@ impl OpenCADStudio {
         // between the move that armed the dwell and this tick.
         let i = dwell.tab;
         if i >= self.tabs.len() || i != self.active_tab || self.tabs[i].active_cmd.is_none() {
-            self.snap_dwell = None;
+            self.snap_ui.snap_dwell = None;
             return Task::none();
         }
         let now = Instant::now();
@@ -957,7 +957,7 @@ impl OpenCADStudio {
         {
             if dwell.preview_dirty {
                 self.refresh_active_cmd_preview(i);
-                if let Some(pending) = self.snap_dwell.as_mut() {
+                if let Some(pending) = self.snap_ui.snap_dwell.as_mut() {
                     pending.preview_dirty = false;
                 }
             }
@@ -965,13 +965,13 @@ impl OpenCADStudio {
         }
         // Resolve synchronously. Queuing ViewportMove here can replay this
         // old position AFTER a newer move/press and send the cursor backwards.
-        self.snap_dwell = None;
+        self.snap_ui.snap_dwell = None;
         // on_viewport_move re-arms the throttle. Pending stationary tracking
         // acquisition keeps it unresolved until the candidate is acquired.
         // Other resolved snaps stop requesting ticks until the next move.
         let task = self.on_viewport_move(dwell.point);
         let cost = now.elapsed();
-        if let Some(armed) = self.snap_dwell.as_mut() {
+        if let Some(armed) = self.snap_ui.snap_dwell.as_mut() {
             let gap = std::time::Duration::from_millis(crate::app::SNAP_MOVING_MS).max(cost * 4);
             armed.full_snap_due = Instant::now() + gap;
         }

@@ -76,7 +76,7 @@ impl OpenCADStudio {
                         self.command_line.push_output(
                             &crate::ui::command_line::value_prompt_or_none(&name, &current),
                         );
-                        self.pending_setvar = Some(name);
+                        self.pending.pending_setvar = Some(name);
                     }
                 }
             }
@@ -91,7 +91,7 @@ impl OpenCADStudio {
                 let ask = |app: &mut Self, name: String| {
                     app.command_line
                         .push_output(&crate::ui::command_line::value_prompt(&name, &current));
-                    app.pending_setvar = Some(name);
+                    app.pending.pending_setvar = Some(name);
                 };
                 match value {
                     None => ask(self, name),

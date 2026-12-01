@@ -714,10 +714,10 @@ impl OpenCADStudio {
     pub(in crate::app) fn script_busy(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         let saving =
-            !self.active_save_jobs.is_empty() || self.pending_native_thumbnail_save.is_some();
+            !self.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some();
         #[cfg(target_arch = "wasm32")]
         let saving = false;
-        self.opening.is_some() || !self.pending_opens.is_empty() || saving || self.plugin_running()
+        self.opening.is_some() || !self.pending.pending_opens.is_empty() || saving || self.plugin_running()
     }
 
     /// File commands ask on the command line, not in a dialog.
@@ -791,7 +791,7 @@ impl OpenCADStudio {
                 return Task::done(Message::Tab(TabMsg::Switch(idx)));
             }
             if self.opening.is_some() {
-                self.pending_opens.push_back(path);
+                self.pending.pending_opens.push_back(path);
                 return Task::none();
             }
             // As a message: under SDI the open closes this tab, which the

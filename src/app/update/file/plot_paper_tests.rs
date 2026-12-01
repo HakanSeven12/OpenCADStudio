@@ -170,8 +170,8 @@ fn a_new_drawing_starts_with_a_compatible_default_layout() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let _ = app.on_plot_dialog_open();
-    assert_eq!(app.plot_dialog.orientation, "Landscape");
-    assert!(!app.plot_dialog.upside_down);
+    assert_eq!(app.plot_ui.plot_dialog.orientation, "Landscape");
+    assert!(!app.plot_ui.plot_dialog.upside_down);
 }
 
 #[test]
@@ -219,9 +219,9 @@ fn orientation_is_stored_as_a_rotation_of_the_medium() {
             );
             // The next dialog reads the same choices back out of the rotation.
             let _ = app.on_plot_dialog_open();
-            assert_eq!(app.plot_dialog.orientation, orientation);
-            assert_eq!(app.plot_dialog.upside_down, upside_down);
-            let sheet = super::plot_dialog_sheet_mm(&app.plot_dialog);
+            assert_eq!(app.plot_ui.plot_dialog.orientation, orientation);
+            assert_eq!(app.plot_ui.plot_dialog.upside_down, upside_down);
+            let sheet = super::plot_dialog_sheet_mm(&app.plot_ui.plot_dialog);
             let long_side = medium.0.max(medium.1);
             assert_eq!(sheet.0 > sheet.1, orientation == "Landscape", "{sheet:?}");
             assert_eq!(sheet.0.max(sheet.1), long_side);
@@ -238,7 +238,7 @@ fn standard_scales_are_written_by_code_and_others_as_ratios() {
     let _ = app.on_plot_dlg(PlotDlgMsg::Flag(
         crate::ui::window::plot::PlotFlag::FitToPaper,
     ));
-    assert!(!app.plot_dialog.fit_to_paper);
+    assert!(!app.plot_ui.plot_dialog.fit_to_paper);
     let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:100".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = layout_settings(&app);
@@ -251,7 +251,7 @@ fn standard_scales_are_written_by_code_and_others_as_ratios() {
     // The stored factor follows the millimetre convention: ratio × 25.4.
     assert!((ps.standard_scale_factor - 0.254).abs() < 1e-12);
     let _ = app.on_plot_dialog_open();
-    assert_eq!(app.plot_dialog.scale, "1:100");
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:100");
     // A ratio the format has no code for is a custom scale, spelled as the ratio.
     let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:3".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
@@ -261,8 +261,8 @@ fn standard_scales_are_written_by_code_and_others_as_ratios() {
     assert_eq!((ps.scale_numerator, ps.scale_denominator), (1.0, 3.0));
     // …and survives a reopen even though the drawing's scale list lacks it.
     let _ = app.on_plot_dialog_open();
-    assert_eq!(app.plot_dialog.scale, "1:3");
-    assert!((super::plot_dialog_scale_factor(&app.plot_dialog) - 1.0 / 3.0).abs() < 1e-12);
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:3");
+    assert!((super::plot_dialog_scale_factor(&app.plot_ui.plot_dialog) - 1.0 / 3.0).abs() < 1e-12);
     // Fit to paper is its own scale type and carries the bit; a Layout
     // plot goes back to the 1:1 the dialog holds it at.
     let _ = app.on_plot_dlg(PlotDlgMsg::Flag(
@@ -297,7 +297,7 @@ fn a_metre_drawing_stores_the_millimetres_it_really_plots_per_unit() {
         crate::ui::window::plot::PlotFlag::FitToPaper,
     ));
     let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:100".into()));
-    assert!((super::plot_dialog_scale_factor(&app.plot_dialog) - 10.0).abs() < 1e-9);
+    assert!((super::plot_dialog_scale_factor(&app.plot_ui.plot_dialog) - 10.0).abs() < 1e-9);
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = layout_settings(&app);
     assert_eq!(
@@ -308,7 +308,7 @@ fn a_metre_drawing_stores_the_millimetres_it_really_plots_per_unit() {
     assert_eq!((ps.scale_numerator, ps.scale_denominator), (10.0, 1.0));
     assert!((ps.standard_scale_factor - 254.0).abs() < 1e-9);
     let _ = app.on_plot_dialog_open();
-    assert_eq!(app.plot_dialog.scale, "1:100");
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:100");
 }
 
 #[test]
@@ -385,7 +385,7 @@ fn an_inch_layout_keeps_its_unit_and_converts_the_scale() {
     assert_eq!((ps.scale_numerator, ps.scale_denominator), (1.0, 2540.0));
     assert!((ps.standard_scale_factor - 1.0 / 2540.0).abs() < 1e-15);
     let _ = app.on_plot_dialog_open();
-    assert_eq!(app.plot_dialog.scale, "1:100");
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:100");
     // A layout plot keeps the paper space in millimetres: "1:1" is
     // `1 in = 25.4 units`.
     let _ = app.on_plot_dlg(PlotDlgMsg::Area("Layout".into()));
@@ -725,7 +725,7 @@ fn fixture_page_setups_round_trip_through_the_dialog_unchanged() {
         );
         assert_eq!(before.scale_type, ScaledType::OneToOne, "{layout}");
         let _ = app.on_plot_dialog_open();
-        let d = &app.plot_dialog;
+        let d = &app.plot_ui.plot_dialog;
         assert_eq!(d.orientation, orientation, "{layout}");
         assert!(!d.upside_down);
         assert_eq!(d.area, "Layout");
@@ -787,7 +787,7 @@ fn hide_paperspace_objects_is_its_own_flag() {
     use crate::ui::window::plot::PlotFlag;
     let mut app = app_with_printer_named_sheet();
     let _ = app.on_plot_dialog_open();
-    assert!(!app.plot_dialog.hide_paperspace);
+    assert!(!app.plot_ui.plot_dialog.hide_paperspace);
     // Shade plot "Hidden Line" is a shade mode, not this flag.
     let _ = app.on_plot_dlg(PlotDlgMsg::Shade("Hidden Line".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
@@ -796,7 +796,7 @@ fn hide_paperspace_objects_is_its_own_flag() {
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     assert!(layout_settings(&app).flags.plot_hidden);
     let _ = app.on_plot_dialog_open();
-    assert!(app.plot_dialog.hide_paperspace);
+    assert!(app.plot_ui.plot_dialog.hide_paperspace);
 }
 
 #[test]
@@ -812,7 +812,7 @@ fn switching_the_page_setup_unit_respells_offsets_and_keeps_the_output() {
     let _ = app.on_plot_dlg(PlotDlgMsg::OffsetX("25.4".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:100".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::PaperUnits("Inches".into()));
-    let d = &app.plot_dialog;
+    let d = &app.plot_ui.plot_dialog;
     assert_eq!(d.offset_x, "1", "25.4 mm is 1 inch");
     assert_eq!(
         (
@@ -832,8 +832,8 @@ fn switching_the_page_setup_unit_respells_offsets_and_keeps_the_output() {
     assert_eq!((ps.scale_numerator, ps.scale_denominator), (1.0, 2540.0));
     // Back to millimetres: the same physical setup, spelled in mm.
     let _ = app.on_plot_dlg(PlotDlgMsg::PaperUnits("Millimeters".into()));
-    assert_eq!(app.plot_dialog.offset_x, "25.4");
-    assert_eq!(app.plot_dialog.custom_scale_drawing, "100");
+    assert_eq!(app.plot_ui.plot_dialog.offset_x, "25.4");
+    assert_eq!(app.plot_ui.plot_dialog.custom_scale_drawing, "100");
     let _ = app.on_plot_dlg(PlotDlgMsg::Area("Layout".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::PaperUnits("Inches".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
@@ -867,10 +867,10 @@ fn a_fitted_window_plot_leaves_the_sheet_it_plotted() {
     let _ = app.on_plot_dialog_open();
     let _ = app.on_plot_dlg(PlotDlgMsg::Area("Window".into()));
     // A window away from the sheet's centre, smaller than the sheet.
-    app.plot_window = Some((20.0, 120.0, 170.0, 200.0));
-    app.plot_dialog.window = app.plot_window;
-    app.plot_dialog.fit_to_paper = true;
-    app.plot_dialog.center = true;
+    app.plot_ui.plot_window = Some((20.0, 120.0, 170.0, 200.0));
+    app.plot_ui.plot_dialog.window = app.plot_ui.plot_window;
+    app.plot_ui.plot_dialog.fit_to_paper = true;
+    app.plot_ui.plot_dialog.center = true;
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     assert_eq!(
         layout_settings(&app).scale_type,
@@ -895,7 +895,7 @@ fn custom_scale_fields_follow_and_drive_the_picker() {
     let _ = app.on_plot_dlg(PlotDlgMsg::Area("Extents".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::Flag(PlotFlag::FitToPaper));
     let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:100".into()));
-    let d = &app.plot_dialog;
+    let d = &app.plot_ui.plot_dialog;
     assert_eq!(
         (
             d.custom_scale_paper.as_str(),
@@ -905,19 +905,19 @@ fn custom_scale_fields_follow_and_drive_the_picker() {
     );
     // A typed ratio the list knows is picked under its name…
     let _ = app.on_plot_dlg(PlotDlgMsg::CustomScalePaper("2".into()));
-    assert_eq!(app.plot_dialog.scale, "1:50");
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:50");
     // …one it does not know becomes a ratio entry of its own.
     let _ = app.on_plot_dlg(PlotDlgMsg::CustomScaleDrawing("6".into()));
-    assert_eq!(app.plot_dialog.scale, "1:3");
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:3");
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = layout_settings(&app);
     assert_eq!(ps.scale_type, ScaledType::CustomScale);
     assert_eq!((ps.scale_numerator, ps.scale_denominator), (1.0, 3.0));
     // Half-typed or nonsense values leave the scale alone.
     let _ = app.on_plot_dlg(PlotDlgMsg::CustomScaleDrawing("".into()));
-    assert_eq!(app.plot_dialog.scale, "1:3");
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:3");
     let _ = app.on_plot_dlg(PlotDlgMsg::CustomScaleDrawing("-4".into()));
-    assert_eq!(app.plot_dialog.scale, "1:3");
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:3");
 }
 
 #[test]
@@ -947,7 +947,7 @@ fn sending_a_plot_saves_the_dialog_into_the_layout_when_asked() {
     let mut app = app_with_printer_named_sheet();
     let _ = app.on_plot_dialog_open();
     assert!(
-        app.plot_dialog.save_to_layout,
+        app.plot_ui.plot_dialog.save_to_layout,
         "on by default, as expected of a page setup"
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
@@ -987,7 +987,7 @@ fn paperupdate_decides_what_happens_to_an_unsupported_sheet() {
     // PAPERUPDATE 0: the sheet is kept and the mismatch reported.
     let media = |caps| PlotDlgMsg::PrinterMedia("OCS Test Printer".into(), Some(caps));
     let _ = app.on_plot_dlg(media(caps.clone()));
-    assert_eq!(app.plot_dialog.paper, "ISO_A4_(210.00_x_297.00_MM)");
+    assert_eq!(app.plot_ui.plot_dialog.paper, "ISO_A4_(210.00_x_297.00_MM)");
     let last = app
         .command_line
         .history
@@ -1001,9 +1001,9 @@ fn paperupdate_decides_what_happens_to_an_unsupported_sheet() {
     // dialog's orientation.
     let _ = app.run_command_line("PAPERUPDATE 1");
     let _ = app.on_plot_dlg(media(caps));
-    assert_eq!(app.plot_dialog.paper, "ISO_A3_(297.00_x_420.00_MM)");
+    assert_eq!(app.plot_ui.plot_dialog.paper, "ISO_A3_(297.00_x_420.00_MM)");
     assert_eq!(
-        super::plot_dialog_sheet_mm(&app.plot_dialog),
+        super::plot_dialog_sheet_mm(&app.plot_ui.plot_dialog),
         (420.0, 297.0)
     );
 }
@@ -1040,10 +1040,10 @@ fn scale_names_parse_to_their_ratios() {
 fn dialog_shows_the_catalogue_sheet_for_a_driver_name() {
     let mut app = app_with_printer_named_sheet();
     let _ = app.on_plot_dialog_open();
-    assert_eq!(app.plot_dialog.paper, "ISO_A4_(210.00_x_297.00_MM)");
-    assert_eq!(app.plot_dialog.orientation, "Landscape");
+    assert_eq!(app.plot_ui.plot_dialog.paper, "ISO_A4_(210.00_x_297.00_MM)");
+    assert_eq!(app.plot_ui.plot_dialog.orientation, "Landscape");
     assert_eq!(
-        super::plot_dialog_sheet_mm(&app.plot_dialog),
+        super::plot_dialog_sheet_mm(&app.plot_ui.plot_dialog),
         (297.0, 210.0)
     );
 }
@@ -1069,7 +1069,7 @@ fn picking_another_sheet_writes_the_canonical_name() {
     let _ = app.on_plot_dialog_open();
     let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A3_(297.00_x_420.00_MM)".into()));
     assert_eq!(
-        super::plot_dialog_sheet_mm(&app.plot_dialog),
+        super::plot_dialog_sheet_mm(&app.plot_ui.plot_dialog),
         (420.0, 297.0)
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
@@ -1081,7 +1081,7 @@ fn picking_another_sheet_writes_the_canonical_name() {
         document::objects::PlotRotation::Degrees90
     );
     // The next dialog remembers the sheet the user chose.
-    assert_eq!(app.plot_paper.canonical, "ISO_A3_(297.00_x_420.00_MM)");
+    assert_eq!(app.plot_ui.plot_paper.canonical, "ISO_A3_(297.00_x_420.00_MM)");
 }
 
 #[test]
@@ -1108,12 +1108,12 @@ fn svg_device_is_session_state_and_stores_as_pdf() {
     let _ = app.on_plot_dialog_open();
     // The SVG device behaves like file output…
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_SVG.into()));
-    assert!(app.plot_dialog.to_file);
-    assert!(app.plot_dialog.file_svg);
+    assert!(app.plot_ui.plot_dialog.to_file);
+    assert!(app.plot_ui.plot_dialog.file_svg);
     // …but switching back to PDF (or a printer) clears it.
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
-    assert!(app.plot_dialog.to_file);
-    assert!(!app.plot_dialog.file_svg);
+    assert!(app.plot_ui.plot_dialog.to_file);
+    assert!(!app.plot_ui.plot_dialog.file_svg);
     // The drawing never learns about SVG: page setups only know printers
     // and PDF drivers, so an SVG plot stores the PDF driver spelling.
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_SVG.into()));
@@ -1135,7 +1135,7 @@ fn legacy_pdf_label_is_upgraded_on_save() {
     assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &ps));
     let _ = app.on_plot_dialog_open();
     assert!(
-        app.plot_dialog.to_file,
+        app.plot_ui.plot_dialog.to_file,
         "the legacy label still means PDF output"
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
@@ -1154,7 +1154,7 @@ fn a_plotter_configuration_from_source_app_is_preserved_with_its_margins() {
     assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &ps));
     let _ = app.on_plot_dialog_open();
     assert!(
-        app.plot_dialog.to_file,
+        app.plot_ui.plot_dialog.to_file,
         "an unknown plotter plots to PDF here"
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
@@ -1201,7 +1201,7 @@ fn a_selected_printer_is_stored_by_name() {
     let mut app = app_with_printer_named_sheet();
     let _ = app.on_plot_dialog_open();
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer("OCS Test Printer".into()));
-    assert!(!app.plot_dialog.to_file);
+    assert!(!app.plot_ui.plot_dialog.to_file);
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = app.tabs[app.active_tab]
         .scene
@@ -1210,7 +1210,7 @@ fn a_selected_printer_is_stored_by_name() {
     assert_eq!(ps.printer_name, "OCS Test Printer");
     // Reopening resolves the stored name back to the same printer.
     let _ = app.on_plot_dialog_open();
-    assert_eq!(app.plot_dialog.printer.as_deref(), Some("OCS Test Printer"));
+    assert_eq!(app.plot_ui.plot_dialog.printer.as_deref(), Some("OCS Test Printer"));
     // A media answer for a printer that is no longer selected is ignored.
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
     let caps = std::sync::Arc::new(crate::output::plot_device::PrinterCapabilities::default());
@@ -1218,7 +1218,7 @@ fn a_selected_printer_is_stored_by_name() {
         "OCS Test Printer".into(),
         Some(caps),
     ));
-    assert!(app.plot_dialog.printer_media.is_none());
+    assert!(app.plot_ui.plot_dialog.printer_media.is_none());
 }
 
 #[test]
@@ -1230,7 +1230,7 @@ fn a_custom_sheet_is_added_selected_persisted_and_written_with_its_margins() {
     let custom = |m: C| PlotDlgMsg::CustomPaper(m);
     let _ = app.on_plot_dlg(custom(C::Open));
     // Seeded from the selected ISO A4 on the PDF driver, nameless.
-    let draft = app.plot_dialog.custom_editor.clone().expect("editor open");
+    let draft = app.plot_ui.plot_dialog.custom_editor.clone().expect("editor open");
     assert_eq!(
         (draft.width.as_str(), draft.height.as_str()),
         ("210", "297")
@@ -1244,12 +1244,12 @@ fn a_custom_sheet_is_added_selected_persisted_and_written_with_its_margins() {
     let _ = app.on_plot_dlg(custom(C::Margin(MarginSide::Top, "4".into())));
     let _ = app.on_plot_dlg(custom(C::Add));
     assert!(
-        app.plot_dialog.custom_editor.is_none(),
+        app.plot_ui.plot_dialog.custom_editor.is_none(),
         "Add closes the editor"
     );
-    assert_eq!(app.plot_dialog.paper, "Roll_24_(609.60_x_1500.00_MM)");
+    assert_eq!(app.plot_ui.plot_dialog.paper, "Roll_24_(609.60_x_1500.00_MM)");
     assert_eq!(
-        super::plot_dialog_sheet_mm(&app.plot_dialog),
+        super::plot_dialog_sheet_mm(&app.plot_ui.plot_dialog),
         (1500.0, 609.6)
     );
     assert_eq!(
@@ -1272,7 +1272,7 @@ fn a_custom_sheet_is_added_selected_persisted_and_written_with_its_margins() {
     // Re-adding the same size replaces the definition instead of duplicating it.
     let _ = app.on_plot_dlg(custom(C::Open));
     assert_eq!(
-        app.plot_dialog
+        app.plot_ui.plot_dialog
             .custom_editor
             .as_ref()
             .map(|d| d.name.as_str()),
@@ -1280,12 +1280,12 @@ fn a_custom_sheet_is_added_selected_persisted_and_written_with_its_margins() {
     );
     let _ = app.on_plot_dlg(custom(C::Margin(MarginSide::Left, "9".into())));
     let _ = app.on_plot_dlg(custom(C::Add));
-    assert_eq!(app.plot_dialog.custom_papers.len(), 1);
-    assert_eq!(app.plot_dialog.custom_papers[0].margins.left, 9.0);
+    assert_eq!(app.plot_ui.plot_dialog.custom_papers.len(), 1);
+    assert_eq!(app.plot_ui.plot_dialog.custom_papers[0].margins.left, 9.0);
     // Remove drops the definition; the sheet itself stays selectable.
     let _ = app.on_plot_dlg(custom(C::Remove));
-    assert!(app.plot_dialog.custom_papers.is_empty());
-    assert_eq!(app.plot_dialog.paper, "Roll_24_(609.60_x_1500.00_MM)");
+    assert!(app.plot_ui.plot_dialog.custom_papers.is_empty());
+    assert_eq!(app.plot_ui.plot_dialog.paper, "Roll_24_(609.60_x_1500.00_MM)");
 }
 
 #[test]
@@ -1297,23 +1297,23 @@ fn an_invalid_custom_sheet_is_refused_with_a_reason() {
     let _ = app.on_plot_dlg(PlotDlgMsg::CustomPaper(C::Width("-5".into())));
     let _ = app.on_plot_dlg(PlotDlgMsg::CustomPaper(C::Add));
     let draft = app
-        .plot_dialog
+        .plot_ui.plot_dialog
         .custom_editor
         .as_ref()
         .expect("editor stays open");
     assert_eq!(draft.error, Some(CustomPaperError::Size));
-    assert!(app.plot_dialog.custom_papers.is_empty());
+    assert!(app.plot_ui.plot_dialog.custom_papers.is_empty());
     // Typing again clears the message.
     let _ = app.on_plot_dlg(PlotDlgMsg::CustomPaper(C::Width("500".into())));
     assert!(app
-        .plot_dialog
+        .plot_ui.plot_dialog
         .custom_editor
         .as_ref()
         .unwrap()
         .error
         .is_none());
     let _ = app.on_plot_dlg(PlotDlgMsg::CustomPaper(C::Cancel));
-    assert!(app.plot_dialog.custom_editor.is_none());
+    assert!(app.plot_ui.plot_dialog.custom_editor.is_none());
 }
 
 // The driver-options editor is the CUPS flow; on Windows
@@ -1331,7 +1331,7 @@ cupsPrintQuality/Print Quality: *Normal High\n";
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer("OCS Test Printer".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterProperties);
     let draft = app
-        .plot_dialog
+        .plot_ui.plot_dialog
         .printer_editor
         .as_ref()
         .expect("editor opens");
@@ -1343,7 +1343,7 @@ cupsPrintQuality/Print Quality: *Normal High\n";
         Ok(parse_lpoptions(LPOPTIONS)),
     ));
     assert!(app
-        .plot_dialog
+        .plot_ui.plot_dialog
         .printer_editor
         .as_ref()
         .unwrap()
@@ -1353,7 +1353,7 @@ cupsPrintQuality/Print Quality: *Normal High\n";
         "OCS Test Printer".into(),
         Ok(parse_lpoptions(LPOPTIONS)),
     ));
-    let draft = app.plot_dialog.printer_editor.as_ref().unwrap();
+    let draft = app.plot_ui.plot_dialog.printer_editor.as_ref().unwrap();
     assert_eq!(draft.options.as_ref().map(|o| o.len()), Some(3));
     assert_eq!(draft.choices["ColorModel"], "RGB");
     assert!(draft.overrides().is_empty(), "defaults are not overrides");
@@ -1367,14 +1367,14 @@ cupsPrintQuality/Print Quality: *Normal High\n";
     ));
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterOptionsApply);
     assert!(
-        app.plot_dialog.printer_editor.is_none(),
+        app.plot_ui.plot_dialog.printer_editor.is_none(),
         "Apply closes the editor"
     );
-    let remembered = &app.plot_dialog.driver_options["OCS Test Printer"];
+    let remembered = &app.plot_ui.plot_dialog.driver_options["OCS Test Printer"];
     assert_eq!(remembered.len(), 2);
     assert_eq!(remembered["ColorModel"], "Gray");
     // The job carries exactly those overrides…
-    let opts = app.plot_print_options(&app.plot_dialog);
+    let opts = app.plot_print_options(&app.plot_ui.plot_dialog);
     assert_eq!(
         opts.driver_options,
         vec![
@@ -1386,7 +1386,7 @@ cupsPrintQuality/Print Quality: *Normal High\n";
     assert_eq!(app.current_config().plot.driver_options.len(), 1);
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer("Another".into()));
     assert!(app
-        .plot_print_options(&app.plot_dialog)
+        .plot_print_options(&app.plot_ui.plot_dialog)
         .driver_options
         .is_empty());
     // Reopening the editor starts from the remembered choices; Reset then
@@ -1398,13 +1398,13 @@ cupsPrintQuality/Print Quality: *Normal High\n";
         Ok(parse_lpoptions(LPOPTIONS)),
     ));
     assert_eq!(
-        app.plot_dialog.printer_editor.as_ref().unwrap().choices["ColorModel"],
+        app.plot_ui.plot_dialog.printer_editor.as_ref().unwrap().choices["ColorModel"],
         "Gray"
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterOptionsReset);
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterOptionsApply);
     assert!(app
-        .plot_dialog
+        .plot_ui.plot_dialog
         .driver_options
         .get("OCS Test Printer")
         .is_none());
@@ -1415,7 +1415,7 @@ cupsPrintQuality/Print Quality: *Normal High\n";
         Err("no cups".into()),
     ));
     assert_eq!(
-        app.plot_dialog
+        app.plot_ui.plot_dialog
             .printer_editor
             .as_ref()
             .unwrap()
@@ -1424,7 +1424,7 @@ cupsPrintQuality/Print Quality: *Normal High\n";
         Some("no cups")
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterOptionsCancel);
-    assert!(app.plot_dialog.printer_editor.is_none());
+    assert!(app.plot_ui.plot_dialog.printer_editor.is_none());
 }
 
 #[test]
@@ -1437,9 +1437,9 @@ fn an_unknown_sheet_from_a_drawing_keeps_its_own_dimensions() {
     ps.paper_height = 609.6;
     assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &ps));
     let _ = app.on_plot_dialog_open();
-    assert_eq!(app.plot_dialog.paper, "Roll_24_(609.60_x_1500.00_MM)");
+    assert_eq!(app.plot_ui.plot_dialog.paper, "Roll_24_(609.60_x_1500.00_MM)");
     assert_eq!(
-        super::plot_dialog_sheet_mm(&app.plot_dialog),
+        super::plot_dialog_sheet_mm(&app.plot_ui.plot_dialog),
         (1500.0, 609.6)
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
@@ -1467,19 +1467,19 @@ fn direct_model_preview_normalizes_inherited_paper_layout_scale() {
 
     // A saved paper setup uses the paper-only Layout area and a fixed 1:1
     // scale. Direct PREVIEW inherits those fields after switching to Model.
-    app.plot_dialog.area = "Layout".into();
-    app.plot_dialog.paper_space = true;
-    app.plot_dialog.fit_to_paper = false;
-    app.plot_dialog.scale = "1:1".into();
-    app.plot_dialog.center = true;
-    app.plot_dialog.paper_width_mm = 210.0;
-    app.plot_dialog.paper_height_mm = 297.0;
+    app.plot_ui.plot_dialog.area = "Layout".into();
+    app.plot_ui.plot_dialog.paper_space = true;
+    app.plot_ui.plot_dialog.fit_to_paper = false;
+    app.plot_ui.plot_dialog.scale = "1:1".into();
+    app.plot_ui.plot_dialog.center = true;
+    app.plot_ui.plot_dialog.paper_width_mm = 210.0;
+    app.plot_ui.plot_dialog.paper_height_mm = 297.0;
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Model".into())));
 
     app.refresh_current_plot_context();
-    assert_eq!(app.plot_dialog.area, "Extents");
-    assert!(app.plot_dialog.fit_to_paper);
-    assert!(!app.plot_dialog.paper_space);
+    assert_eq!(app.plot_ui.plot_dialog.area, "Extents");
+    assert!(app.plot_ui.plot_dialog.fit_to_paper);
+    assert!(!app.plot_ui.plot_dialog.paper_space);
 
     let page = app.direct_plot_page().expect("model line plots");
     let map = |point: Vector3| {
@@ -1504,16 +1504,16 @@ fn direct_model_preview_normalizes_inherited_paper_layout_scale() {
 fn direct_model_preview_keeps_an_explicit_non_fit_extents_scale() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    app.plot_dialog.area = "Extents".into();
-    app.plot_dialog.fit_to_paper = false;
-    app.plot_dialog.scale = "1:100".into();
-    app.plot_dialog.center = false;
-    app.plot_dialog.offset_x = "12.0".into();
+    app.plot_ui.plot_dialog.area = "Extents".into();
+    app.plot_ui.plot_dialog.fit_to_paper = false;
+    app.plot_ui.plot_dialog.scale = "1:100".into();
+    app.plot_ui.plot_dialog.center = false;
+    app.plot_ui.plot_dialog.offset_x = "12.0".into();
 
     app.refresh_current_plot_context();
 
-    assert!(!app.plot_dialog.fit_to_paper);
-    assert_eq!(app.plot_dialog.scale, "1:100");
-    assert!(!app.plot_dialog.center);
-    assert_eq!(app.plot_dialog.offset_x, "12.0");
+    assert!(!app.plot_ui.plot_dialog.fit_to_paper);
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:100");
+    assert!(!app.plot_ui.plot_dialog.center);
+    assert_eq!(app.plot_ui.plot_dialog.offset_x, "12.0");
 }

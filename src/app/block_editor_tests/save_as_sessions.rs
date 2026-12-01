@@ -1105,13 +1105,13 @@ fn quit_prompts_for_block_edits_before_unsaved_drawing_changes() {
     let _ = app.request_quit_with_block_edits();
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
     let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesCancel));
-    assert!(app.pending_close.is_none());
+    assert!(app.pending.pending_close.is_none());
     assert!(app.tabs[app.active_tab].active_block_edit.is_some());
     let _ = app.request_quit_with_block_edits();
     let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesSave));
     assert!(app.tabs[app.active_tab].active_block_edit.is_none());
     assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
-    assert!(matches!(app.pending_close, Some(super::super::PendingClose::Quit)));
+    assert!(matches!(app.pending.pending_close, Some(super::super::PendingClose::Quit)));
 }
 
 #[test]
@@ -1158,7 +1158,7 @@ fn close_all_resumes_after_discarding_a_dirty_block() {
         .tabs
         .iter()
         .any(|tab| tab.id == first || tab.id == second));
-    assert!(app.pending_tab_closes.is_empty());
+    assert!(app.pending.pending_tab_closes.is_empty());
 }
 
 #[test]

@@ -302,7 +302,7 @@ impl OpenCADStudio {
                 && self.needs_ifccad_alpha_consent(i, ext))
             .then_some(tab.id)
         }) {
-            self.pending_ifccad_alpha_save =
+            self.pending.pending_ifccad_alpha_save =
                 Some(crate::app::PendingConversionSave::WebSaveAll { tab_id });
             self.active_modal = Some(crate::app::ModalKind::IfccadAlphaWarning);
             return Task::none();
@@ -669,7 +669,7 @@ impl OpenCADStudio {
 
     #[cfg(target_arch = "wasm32")]
     pub(in crate::app) fn on_thumbnail_capture_frame(&mut self) -> Task<Message> {
-        let Some(pending) = self.pending_web_thumbnail_save.take() else {
+        let Some(pending) = self.pending.pending_web_thumbnail_save.take() else {
             return Task::none();
         };
         Task::done(Message::Web(WebMsg::SaveScreenshot {
@@ -684,7 +684,7 @@ impl OpenCADStudio {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn on_thumbnail_capture_frame(&mut self) -> Task<Message> {
-        let Some(pending) = self.pending_native_thumbnail_save.take() else {
+        let Some(pending) = self.pending.pending_native_thumbnail_save.take() else {
             return Task::none();
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == pending.tab_id) else {
@@ -1034,26 +1034,26 @@ impl OpenCADStudio {
     /// succeeded, or re-open the unsaved-changes dialog when it failed.
     #[cfg(target_arch = "wasm32")]
     pub(in crate::app) fn finish_web_save(&mut self, saved: bool) -> Task<Message> {
-        if self.save_dialog_for_unsaved {
+        if self.save_dialog.save_dialog_for_unsaved {
             if saved {
                 // Only a Tab pending is consumed here; a Quit pending must
                 // survive to continue the quit after this save.
                 if let Some(crate::app::PendingClose::Tab(tab_id)) = self
-                    .pending_close
+                    .pending.pending_close
                     .take_if(|pending| matches!(pending, crate::app::PendingClose::Tab(_)))
                 {
                     let continuation = self.update(Message::Tab(TabMsg::Close(tab_id)));
                     let rest = self.continue_tab_close_queue();
                     return Task::batch([continuation, rest]);
                 }
-            } else if matches!(self.pending_close, Some(crate::app::PendingClose::Quit)) {
+            } else if matches!(self.pending.pending_close, Some(crate::app::PendingClose::Quit)) {
                 // Mirror the native Quit continuation: offer to save the
                 // next dirty tab, or finish the quit.
                 if self.tabs.iter().any(|tab| tab.dirty) {
                     return self.open_unsaved_dialog_window();
                 }
                 return Task::batch([self.close_unsaved_dialog_window(), self.exit_app()]);
-            } else if self.pending_close.is_some() {
+            } else if self.pending.pending_close.is_some() {
                 return self.open_unsaved_dialog_window();
             }
         }
@@ -1120,13 +1120,13 @@ impl OpenCADStudio {
                 check_external_change,
                 allow_conversion_loss,
             };
-            self.pending_ifccad_alpha_save = Some(crate::app::PendingConversionSave::Native(save));
+            self.pending.pending_ifccad_alpha_save = Some(crate::app::PendingConversionSave::Native(save));
             self.active_modal = Some(crate::app::ModalKind::IfccadAlphaWarning);
             return Task::none();
         }
         let tab_id = self.tabs[i].id;
         if self
-            .pending_native_thumbnail_save
+            .pending.pending_native_thumbnail_save
             .as_ref()
             .is_some_and(|pending| pending.tab_id == tab_id)
         {
@@ -1137,7 +1137,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         let capture_ready =
-            self.thumbnail_capture_clean && self.pending_native_thumbnail_save.is_none();
+            self.thumbnail_capture_clean && self.pending.pending_native_thumbnail_save.is_none();
         if self.active_save_jobs.contains_key(&tab_id) {
             if purpose != crate::app::SavePurpose::Autosave && self.autosave_is_running(tab_id) {
                 // The autosave writes only the recovery copy.
@@ -1175,7 +1175,7 @@ impl OpenCADStudio {
                 .push_error_once(crate::tr!("recovery", "save-new-file-required").as_ref());
             self.restore_failed_save_continuation(continuation, i);
             self.active_tab = i;
-            self.save_dialog_for_unsaved = continuation != crate::app::SaveContinuation::None;
+            self.save_dialog.save_dialog_for_unsaved = continuation != crate::app::SaveContinuation::None;
             if capture_ready {
                 self.thumbnail_capture_clean = false;
             }
@@ -1195,7 +1195,7 @@ impl OpenCADStudio {
                 )
                 .as_ref(),
             );
-            self.pending_save_failure = Some(crate::app::PendingSaveFailure {
+            self.pending.pending_save_failure = Some(crate::app::PendingSaveFailure {
                 tab_id,
                 path,
                 version,
@@ -1219,7 +1219,7 @@ impl OpenCADStudio {
             && crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID)
                 .is_some()
         {
-            self.pending_native_thumbnail_save = Some(crate::app::PendingNativeThumbnailSave {
+            self.pending.pending_native_thumbnail_save = Some(crate::app::PendingNativeThumbnailSave {
                 tab_id,
                 path,
                 version,
@@ -1236,7 +1236,7 @@ impl OpenCADStudio {
         if set_current_path && !destination_is_current {
             match crate::io::edit_lock::EditLease::acquire(&path) {
                 Ok(lease) => {
-                    self.pending_save_leases.insert(tab_id, lease);
+                    self.pending.pending_save_leases.insert(tab_id, lease);
                 }
                 Err(crate::io::edit_lock::EditLeaseError::Locked(error)) => {
                     self.command_line.push_error_once(
@@ -1248,7 +1248,7 @@ impl OpenCADStudio {
                         )
                         .as_ref(),
                     );
-                    self.pending_save_failure = Some(crate::app::PendingSaveFailure {
+                    self.pending.pending_save_failure = Some(crate::app::PendingSaveFailure {
                         tab_id,
                         path,
                         version,
@@ -1318,8 +1318,8 @@ impl OpenCADStudio {
             );
         }
 
-        self.save_job_serial = self.save_job_serial.wrapping_add(1);
-        let job_id = self.save_job_serial;
+        self.save_dialog.save_job_serial = self.save_dialog.save_job_serial.wrapping_add(1);
+        let job_id = self.save_dialog.save_job_serial;
         self.active_save_jobs.insert(tab_id, job_id);
         if purpose == crate::app::SavePurpose::Autosave {
             self.autosave_jobs.insert(job_id);
@@ -1334,10 +1334,10 @@ impl OpenCADStudio {
             } else {
                 None
             };
-            if self.pending_save_leases.contains_key(&tab_id) {
+            if self.pending.pending_save_leases.contains_key(&tab_id) {
                 Self::native_save_verification(
                     &path,
-                    self.pending_save_leases.get_mut(&tab_id),
+                    self.pending.pending_save_leases.get_mut(&tab_id),
                     expected,
                 )
             } else if destination_is_current {
@@ -1559,7 +1559,7 @@ impl OpenCADStudio {
         if latest {
             self.active_save_jobs.remove(&outcome.tab_id);
         }
-        let destination_lease = self.pending_save_leases.remove(&outcome.tab_id);
+        let destination_lease = self.pending.pending_save_leases.remove(&outcome.tab_id);
 
         let Some(i) = self.tabs.iter().position(|tab| tab.id == outcome.tab_id) else {
             if outcome.purpose == crate::app::SavePurpose::Autosave {
@@ -1599,7 +1599,7 @@ impl OpenCADStudio {
                     crate::tf!("Save stopped: \"{file_name}\" changed outside Open CAD Studio.")
                         .as_ref(),
                 );
-                self.pending_external_change = Some(crate::app::PendingExternalChange {
+                self.pending.pending_external_change = Some(crate::app::PendingExternalChange {
                     tab_id: outcome.tab_id,
                     path: outcome.path.clone(),
                     version: outcome.version,
@@ -1623,7 +1623,7 @@ impl OpenCADStudio {
                     )
                     .as_ref(),
                 );
-                self.pending_save_failure = Some(crate::app::PendingSaveFailure {
+                self.pending.pending_save_failure = Some(crate::app::PendingSaveFailure {
                     tab_id: outcome.tab_id,
                     path: outcome.path.clone(),
                     version: outcome.version,
@@ -1634,10 +1634,10 @@ impl OpenCADStudio {
                 });
                 match outcome.continuation {
                     crate::app::SaveContinuation::CloseTab => {
-                        self.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));
+                        self.pending.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));
                     }
                     crate::app::SaveContinuation::Quit => {
-                        self.pending_close = Some(crate::app::PendingClose::Quit);
+                        self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                     }
                     crate::app::SaveContinuation::None => {}
                 }
@@ -1648,11 +1648,11 @@ impl OpenCADStudio {
                 .push_error(crate::tf!("Save failed: {error}").as_ref());
             return match outcome.continuation {
                 crate::app::SaveContinuation::CloseTab => {
-                    self.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));
+                    self.pending.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));
                     self.open_unsaved_dialog_window()
                 }
                 crate::app::SaveContinuation::Quit => {
-                    self.pending_close = Some(crate::app::PendingClose::Quit);
+                    self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                     self.open_unsaved_dialog_window()
                 }
                 crate::app::SaveContinuation::None => Task::none(),
@@ -1742,19 +1742,19 @@ impl OpenCADStudio {
         match outcome.continuation {
             crate::app::SaveContinuation::None => {}
             crate::app::SaveContinuation::CloseTab if snapshot_is_current => {
-                self.pending_close = None;
+                self.pending.pending_close = None;
                 tasks.push(self.close_unsaved_dialog_window());
                 tasks.push(self.update(Message::Tab(TabMsg::Close(self.tabs[i].id))));
                 tasks.push(self.continue_tab_close_queue());
             }
             crate::app::SaveContinuation::Quit if snapshot_is_current => {
-                self.pending_close = None;
+                self.pending.pending_close = None;
                 if self.file_prompts_on_command_line() {
                     // EXIT on the command line asks about the next drawing.
                     tasks.push(self.close_unsaved_dialog_window());
                     tasks.push(self.exit_from_command_line());
                 } else if self.tabs.iter().any(|tab| tab.dirty) {
-                    self.pending_close = Some(crate::app::PendingClose::Quit);
+                    self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                     tasks.push(self.open_unsaved_dialog_window());
                 } else {
                     tasks.push(self.close_unsaved_dialog_window());
@@ -1762,11 +1762,11 @@ impl OpenCADStudio {
                 }
             }
             crate::app::SaveContinuation::CloseTab => {
-                self.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));
+                self.pending.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));
                 tasks.push(self.open_unsaved_dialog_window());
             }
             crate::app::SaveContinuation::Quit => {
-                self.pending_close = Some(crate::app::PendingClose::Quit);
+                self.pending.pending_close = Some(crate::app::PendingClose::Quit);
                 tasks.push(self.open_unsaved_dialog_window());
             }
         }
@@ -1779,7 +1779,7 @@ impl OpenCADStudio {
         continuation: crate::app::SaveContinuation,
         tab_idx: usize,
     ) {
-        self.pending_close = match continuation {
+        self.pending.pending_close = match continuation {
             crate::app::SaveContinuation::None => None,
             crate::app::SaveContinuation::CloseTab => self
                 .tabs
@@ -1791,7 +1791,7 @@ impl OpenCADStudio {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn on_save_file_in_use_retry(&mut self) -> Task<Message> {
-        let Some(mut failure) = self.pending_save_failure.take() else {
+        let Some(mut failure) = self.pending.pending_save_failure.take() else {
             self.close_active_modal();
             return Task::none();
         };
@@ -1803,7 +1803,7 @@ impl OpenCADStudio {
             if let Err(error) = self.retry_native_edit_guard(i, &failure.path) {
                 let continuation = failure.continuation;
                 failure.error = error.clone();
-                self.pending_save_failure = Some(failure);
+                self.pending.pending_save_failure = Some(failure);
                 self.restore_failed_save_continuation(continuation, i);
                 self.command_line
                     .push_error_once(crate::tf!("Unable to acquire edit lock: {error}").as_ref());
@@ -1828,7 +1828,7 @@ impl OpenCADStudio {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn on_save_file_in_use_save_as(&mut self) -> Task<Message> {
-        let Some(failure) = self.pending_save_failure.take() else {
+        let Some(failure) = self.pending.pending_save_failure.take() else {
             self.close_active_modal();
             return Task::none();
         };
@@ -1839,13 +1839,13 @@ impl OpenCADStudio {
         self.close_active_modal();
         self.restore_failed_save_continuation(failure.continuation, i);
         self.active_tab = i;
-        self.save_dialog_for_unsaved = failure.continuation != crate::app::SaveContinuation::None;
+        self.save_dialog.save_dialog_for_unsaved = failure.continuation != crate::app::SaveContinuation::None;
         self.open_save_dialog_window(i)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn on_external_change_overwrite(&mut self) -> Task<Message> {
-        let Some(conflict) = self.pending_external_change.take() else {
+        let Some(conflict) = self.pending.pending_external_change.take() else {
             self.close_active_modal();
             return Task::none();
         };
@@ -1876,7 +1876,7 @@ impl OpenCADStudio {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn on_external_change_save_as(&mut self) -> Task<Message> {
-        let Some(conflict) = self.pending_external_change.take() else {
+        let Some(conflict) = self.pending.pending_external_change.take() else {
             self.close_active_modal();
             return Task::none();
         };
@@ -1887,13 +1887,13 @@ impl OpenCADStudio {
         self.close_active_modal();
         self.restore_failed_save_continuation(conflict.continuation, i);
         self.active_tab = i;
-        self.save_dialog_for_unsaved = conflict.continuation != crate::app::SaveContinuation::None;
+        self.save_dialog.save_dialog_for_unsaved = conflict.continuation != crate::app::SaveContinuation::None;
         self.open_save_dialog_window(i)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn on_external_change_reload(&mut self) -> Task<Message> {
-        let Some(conflict) = self.pending_external_change.take() else {
+        let Some(conflict) = self.pending.pending_external_change.take() else {
             self.close_active_modal();
             return Task::none();
         };
@@ -1911,7 +1911,7 @@ impl OpenCADStudio {
             }
         };
         self.close_active_modal();
-        self.pending_close = None;
+        self.pending.pending_close = None;
         // The drawing on this slot is replaced whole and its identity goes
         // with it, so the positions it remembered go too: the drawing read
         // back from disk is not the one that placed them.
@@ -1994,7 +1994,7 @@ impl OpenCADStudio {
                 );
             }
         }
-        self.save_dialog_for_unsaved = false;
+        self.save_dialog.save_dialog_for_unsaved = false;
         self.save_with_default_format(i)
     }
 
@@ -2013,9 +2013,9 @@ impl OpenCADStudio {
         // the dialog modal instead (open_save_dialog_window resets this).
         #[cfg(target_arch = "wasm32")]
         {
-            self.save_plain_reuse_fs_handle = true;
+            self.save_dialog.save_plain_reuse_fs_handle = true;
         }
-        self.save_dialog_format = if self.tabs[tab_idx].recovery_save_as_required {
+        self.save_dialog.save_dialog_format = if self.tabs[tab_idx].recovery_save_as_required {
             let document = &self.tabs[tab_idx].scene.session.document;
             let is_dxf =
                 crate::io::source_is_dxf(self.tabs[tab_idx].current_path.as_deref(), document);
@@ -2032,20 +2032,20 @@ impl OpenCADStudio {
         } else {
             self.default_save_format.clone()
         };
-        let (ext, _) = crate::io::parse_save_format(&self.save_dialog_format);
-        self.save_dialog_filename = self.tabs[tab_idx]
+        let (ext, _) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
+        self.save_dialog.save_dialog_filename = self.tabs[tab_idx]
             .current_path
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{}.{ext}", self.tabs[tab_idx].tab_display_name()));
         if self.tabs[tab_idx].recovery_save_as_required {
-            let path = std::path::Path::new(&self.save_dialog_filename);
+            let path = std::path::Path::new(&self.save_dialog.save_dialog_filename);
             let stem = path
                 .file_stem()
                 .map(|value| value.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "drawing".to_string());
-            self.save_dialog_filename = format!("{stem}_recovered.{ext}");
+            self.save_dialog.save_dialog_filename = format!("{stem}_recovered.{ext}");
         }
         self.aec_drop_acknowledged = false;
         self.on_save_dialog_confirm()
@@ -2080,7 +2080,7 @@ impl OpenCADStudio {
             }
             return self.close_save_dialog_window();
         }
-        let (ext, version) = crate::io::parse_save_format(&self.save_dialog_format);
+        let (ext, version) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
         // Warn before a lossy Save-As that would drop unsupported
         // (AEC / application) objects kept only as verbatim
         // source-version bytes — let the user keep them by saving in the
@@ -2100,7 +2100,7 @@ impl OpenCADStudio {
         }
         // The user need not type an extension: append the selected
         // format's one when the entered name carries none.
-        let name = self.save_dialog_filename.trim();
+        let name = self.save_dialog.save_dialog_filename.trim();
         let filename = if name.is_empty() {
             format!("drawing.{ext}")
         } else if std::path::Path::new(name).extension().is_none() {
@@ -2108,7 +2108,7 @@ impl OpenCADStudio {
         } else {
             name.to_string()
         };
-        self.save_dialog_filename = filename.clone();
+        self.save_dialog.save_dialog_filename = filename.clone();
         let i = self.active_tab;
 
         // Native: hand the destination choice to the OS save dialog —
@@ -2202,7 +2202,7 @@ impl OpenCADStudio {
                 crate::io::fs_access::supported()
                     && crate::sys::save_hook().is_none()
                     && !crate::io::host_bridge::is_embed_mode(),
-                self.save_plain_reuse_fs_handle,
+                self.save_dialog.save_plain_reuse_fs_handle,
                 crate::io::fs_access::handle_ext(tab_id).as_deref(),
                 ext,
             );
@@ -2281,7 +2281,7 @@ impl OpenCADStudio {
         }
         if let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) {
             if self.needs_ifccad_alpha_consent(i, &ext) {
-                self.pending_ifccad_alpha_save = Some(crate::app::PendingConversionSave::Web {
+                self.pending.pending_ifccad_alpha_save = Some(crate::app::PendingConversionSave::Web {
                     tab_id,
                     filename,
                     ext,
@@ -2309,7 +2309,7 @@ impl OpenCADStudio {
                 screenshot: None,
             }));
         };
-        self.pending_web_thumbnail_save = Some(crate::app::PendingWebThumbnailSave {
+        self.pending.pending_web_thumbnail_save = Some(crate::app::PendingWebThumbnailSave {
             tab_id,
             filename,
             ext,
@@ -2346,7 +2346,7 @@ impl OpenCADStudio {
                 // surprise the user with a stray "drawing (1).dwg"). If
                 // this came from the unsaved-changes → save → close flow,
                 // re-show the confirmation so the tab isn't lost.
-                if self.save_dialog_for_unsaved && self.pending_close.is_some() {
+                if self.save_dialog.save_dialog_for_unsaved && self.pending.pending_close.is_some() {
                     return self.open_unsaved_dialog_window();
                 }
                 Task::none()
@@ -2380,16 +2380,16 @@ impl OpenCADStudio {
         let Some(path) = picked else {
             // Cancelled the OS dialog — if this came from the unsaved-changes →
             // save → close flow, re-show the confirmation so the tab isn't lost.
-            if self.save_dialog_for_unsaved && self.pending_close.is_some() {
+            if self.save_dialog.save_dialog_for_unsaved && self.pending.pending_close.is_some() {
                 return self.open_unsaved_dialog_window();
             }
             return Task::none();
         };
-        let (_ext, version) = crate::io::parse_save_format(&self.save_dialog_format);
+        let (_ext, version) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
         let i = self.active_tab;
         self.prepare_native_save(i);
-        let continuation = if self.save_dialog_for_unsaved {
-            match self.pending_close {
+        let continuation = if self.save_dialog.save_dialog_for_unsaved {
+            match self.pending.pending_close {
                 Some(crate::app::PendingClose::Tab(_)) => crate::app::SaveContinuation::CloseTab,
                 Some(crate::app::PendingClose::Quit) => crate::app::SaveContinuation::Quit,
                 None => crate::app::SaveContinuation::None,
@@ -2482,7 +2482,7 @@ impl OpenCADStudio {
         self.conversion_losses = losses;
         let ifccad = pending.format_name() == "IFCCAD"
             && (cfg!(target_arch = "wasm32") || self.main_window.is_some());
-        self.pending_conversion_save = Some(pending);
+        self.pending.pending_conversion_save = Some(pending);
         self.active_modal = Some(if ifccad {
             crate::app::ModalKind::IfccadAlphaWarning
         } else {
@@ -2496,7 +2496,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn on_conversion_loss_proceed(&mut self) -> Task<Message> {
         self.active_modal = None;
         self.conversion_losses.clear();
-        let Some(pending) = self.pending_conversion_save.take() else {
+        let Some(pending) = self.pending.pending_conversion_save.take() else {
             return Task::none();
         };
         self.conversion_loss_allowed = true;
@@ -2511,11 +2511,11 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_ifccad_alpha_proceed(&mut self) -> Task<Message> {
         self.active_modal = None;
-        let accepted_losses = self.pending_conversion_save.is_some();
+        let accepted_losses = self.pending.pending_conversion_save.is_some();
         let pending = self
-            .pending_ifccad_alpha_save
+            .pending.pending_ifccad_alpha_save
             .take()
-            .or_else(|| self.pending_conversion_save.take());
+            .or_else(|| self.pending.pending_conversion_save.take());
         let Some(pending) = pending else {
             return Task::none();
         };
@@ -2593,13 +2593,13 @@ impl OpenCADStudio {
         } else {
             document.dwg_source_version.unwrap_or(document.version)
         };
-        self.save_dialog_format = crate::io::format_for_version(src, is_dxf);
+        self.save_dialog.save_dialog_format = crate::io::format_for_version(src, is_dxf);
         // Strip the old extension so the confirm path appends the source type.
-        let stem = std::path::Path::new(&self.save_dialog_filename)
+        let stem = std::path::Path::new(&self.save_dialog.save_dialog_filename)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.save_dialog_filename.clone());
-        self.save_dialog_filename = stem;
+            .unwrap_or_else(|| self.save_dialog.save_dialog_filename.clone());
+        self.save_dialog.save_dialog_filename = stem;
         self.aec_drop_acknowledged = true;
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
         self.on_save_dialog_confirm()

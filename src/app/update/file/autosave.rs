@@ -163,7 +163,7 @@ impl OpenCADStudio {
     /// not retain every drawing's baked geometry simultaneously.
     #[cfg(target_arch = "wasm32")]
     pub(in crate::app) fn on_autosave(&mut self) -> Task<Message> {
-        if self.web_autosave_in_flight || self.pending_web_thumbnail_save.is_some() {
+        if self.web_autosave_in_flight || self.pending.pending_web_thumbnail_save.is_some() {
             return Task::none();
         }
         let mut pending = Vec::new();

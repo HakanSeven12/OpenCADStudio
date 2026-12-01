@@ -685,7 +685,7 @@ impl OpenCADStudio {
             "selection":tab.scene.selected_handles_in_order().iter().map(|h|format!("{:X}",h.value())).collect::<Vec<_>>(),
             "selection_revision":self.control.selection_revision,
             "command":command,"command_owner_client_id":self.control.owner.as_ref().filter(|(owner_tab,_)|*owner_tab==tab.id).map(|(_,owner)|owner.clone()),"modal":self.active_modal.as_ref().map(|m|format!("{m:?}")),
-            "tool_windows":self.tool_windows.iter().map(|t|format!("{:?}",t.kind)).collect::<Vec<_>>(),
+            "tool_windows":self.tool_ui.tool_windows.iter().map(|t|format!("{:?}",t.kind)).collect::<Vec<_>>(),
             "layout":tab.scene.session.current_layout,
             "block_editor":tab.active_block_edit
                 .and_then(|index| tab.block_edits.get(index))
@@ -721,7 +721,7 @@ impl OpenCADStudio {
         if !self.control.automation_seen && self.control.enabled {
             self.control.automation_seen = true;
             if !self.dialog_open(super::ModalKind::DonationPrompt) {
-                self.pending_startup_modals
+                self.pending.pending_startup_modals
                     .retain(|kind| kind != &super::ModalKind::DonationPrompt);
             }
         }
@@ -1938,7 +1938,7 @@ impl OpenCADStudio {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if !force
-            && (!self.active_save_jobs.is_empty() || self.pending_native_thumbnail_save.is_some())
+            && (!self.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some())
         {
             return;
         }
@@ -5974,10 +5974,10 @@ mod tests {
         let crs = crate::io::crs::CrsDefinition::from_epsg(5514).unwrap();
         crate::io::crs::set_document_crs(&mut app.tabs[app.active_tab].scene.session.document, &crs)
             .unwrap();
-        app.plot_dialog.geopdf = true;
+        app.plot_ui.plot_dialog.geopdf = true;
         // The destination extension, not this stale device selection, decides
         // whether the output is PDF and needs GeoPDF validation.
-        app.plot_dialog.file_svg = true;
+        app.plot_ui.plot_dialog.file_svg = true;
         let model_index = app.tabs[app.active_tab]
             .scene
             .layout_names()
@@ -6060,8 +6060,8 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 100,80"}));
-        app.plot_dialog.geopdf = true;
-        app.plot_dialog.file_svg = true;
+        app.plot_ui.plot_dialog.geopdf = true;
+        app.plot_ui.plot_dialog.file_svg = true;
         let pdf = std::env::temp_dir().join(format!(
             "ocs-geopdf-control-missing-crs-{}.pdf",
             std::process::id()
@@ -6846,8 +6846,8 @@ mod tests {
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 100,100"}));
         // A previous non-fit preference must not leak into an API request whose
         // documented default is fit when neither scale nor fit is supplied.
-        app.plot_dialog.fit_to_paper = false;
-        app.plot_dialog.scale = "1000:1".into();
+        app.plot_ui.plot_dialog.fit_to_paper = false;
+        app.plot_ui.plot_dialog.scale = "1000:1".into();
         let svg = std::env::temp_dir().join(format!("ocs-fit-default-{}.svg", std::process::id()));
         let response = request(&mut app, json!({"op":"plot","path":svg.to_string_lossy()}));
         assert_eq!(response["status"], "completed", "{response}");
@@ -6895,8 +6895,8 @@ mod tests {
         let _ = std::fs::remove_file(&svg);
 
         // An explicit non-fit request must not be replaced by the default.
-        app.plot_dialog.fit_to_paper = true;
-        app.plot_dialog.scale = "1000:1".into();
+        app.plot_ui.plot_dialog.fit_to_paper = true;
+        app.plot_ui.plot_dialog.scale = "1000:1".into();
         let explicit =
             std::env::temp_dir().join(format!("ocs-fit-explicit-{}.svg", std::process::id()));
         let response = request(

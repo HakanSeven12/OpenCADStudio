@@ -43,11 +43,11 @@ fn geopdf_model_app() -> OpenCADStudio {
     ));
     app.tabs[i].scene.session.document.header.insertion_units = 6;
     set_epsg(&mut app, 5514);
-    app.plot_dialog.geopdf = true;
-    app.plot_dialog.to_file = true;
-    app.plot_dialog.file_svg = false;
-    app.plot_dialog.paper_space = false;
-    app.plot_dialog.area = "Extents".into();
+    app.plot_ui.plot_dialog.geopdf = true;
+    app.plot_ui.plot_dialog.to_file = true;
+    app.plot_ui.plot_dialog.file_svg = false;
+    app.plot_ui.plot_dialog.paper_space = false;
+    app.plot_ui.plot_dialog.area = "Extents".into();
     app
 }
 
@@ -97,7 +97,7 @@ fn geopdf_extents_frame_preserves_original_f64_model_coordinates() {
     assert_eq!(explicit.geopdf.unwrap().model_window, survey_window);
 
     let mut changed_output = app;
-    changed_output.plot_dialog.file_svg = true;
+    changed_output.plot_ui.plot_dialog.file_svg = true;
     assert!(
         changed_output.extents_plot_job().unwrap().geopdf.is_some(),
         "a later PDF destination must not inherit the SVG device's suppression"
@@ -108,7 +108,7 @@ fn geopdf_extents_frame_preserves_original_f64_model_coordinates() {
 fn geopdf_missing_crs_or_units_falls_back_but_unsupported_scenes_are_errors() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    app.plot_dialog.geopdf = true;
+    app.plot_ui.plot_dialog.geopdf = true;
     let window = (
         GEO_ORIGIN[0],
         GEO_ORIGIN[1],
@@ -187,10 +187,10 @@ fn geopdf_opt_in_falls_back_to_plain_pdf_without_crs_or_units() {
                 document::types::Vector3::new(10.0, 10.0, 0.0),
             ),
         ));
-    app.plot_dialog.geopdf = true;
-    app.plot_dialog.to_file = true;
-    app.plot_dialog.file_svg = false;
-    app.plot_dialog.area = "Extents".into();
+    app.plot_ui.plot_dialog.geopdf = true;
+    app.plot_ui.plot_dialog.to_file = true;
+    app.plot_ui.plot_dialog.file_svg = false;
+    app.plot_ui.plot_dialog.area = "Extents".into();
     let _ = app.on_plot_dlg(PlotDlgMsg::Commit);
 
     let path = std::env::temp_dir().join(format!(
@@ -208,9 +208,9 @@ fn geopdf_opt_in_falls_back_to_plain_pdf_without_crs_or_units() {
 #[test]
 fn pdf_destination_controls_geopdf_even_when_svg_was_selected() {
     let mut app = geopdf_model_app();
-    app.plot_dialog.file_svg = true;
-    app.plot_dialog.background = false;
-    app.plot_dialog.open_when_done = false;
+    app.plot_ui.plot_dialog.file_svg = true;
+    app.plot_ui.plot_dialog.background = false;
+    app.plot_ui.plot_dialog.open_when_done = false;
     let gui_path = std::env::temp_dir().join(format!(
         "ocs-geopdf-pdf-after-svg-{}.pdf",
         std::process::id()
@@ -251,8 +251,8 @@ fn an_export_path_ending_in_dwf_writes_a_dwf() {
                 document::types::Vector3::new(10.0, 10.0, 0.0),
             ),
         ));
-    app.plot_dialog.background = false;
-    app.plot_dialog.open_when_done = false;
+    app.plot_ui.plot_dialog.background = false;
+    app.plot_ui.plot_dialog.open_when_done = false;
     let layout = app.tabs[app.active_tab].scene.session.current_layout.clone();
     let path = std::env::temp_dir().join(format!(
         "ocs-export-by-extension-{}.DWF",
@@ -280,16 +280,16 @@ fn quick_print_preserves_the_plot_area_instead_of_setting_window_permanently() {
                 document::types::Vector3::new(10.0, 10.0, 0.0),
             ),
         ));
-    app.plot_dialog.geopdf = true;
-    app.plot_dialog.file_svg = true;
-    app.plot_dialog.area = "Extents".into();
-    app.plot_dialog.background = false;
-    app.plot_dialog.open_when_done = false;
+    app.plot_ui.plot_dialog.geopdf = true;
+    app.plot_ui.plot_dialog.file_svg = true;
+    app.plot_ui.plot_dialog.area = "Extents".into();
+    app.plot_ui.plot_dialog.background = false;
+    app.plot_ui.plot_dialog.open_when_done = false;
     let old_error_revision = app.command_line.error_revision;
 
     let _ = app.on_quick_print_handles(vec![line]);
 
-    assert_eq!(app.plot_dialog.area, "Extents");
+    assert_eq!(app.plot_ui.plot_dialog.area, "Extents");
     assert_eq!(
         app.command_line.error_revision, old_error_revision,
         "QuickPrint with missing CRS falls back to ordinary PDF output"
@@ -299,23 +299,23 @@ fn quick_print_preserves_the_plot_area_instead_of_setting_window_permanently() {
 #[test]
 fn geopdf_flag_cannot_be_toggled_while_its_checkbox_is_hidden() {
     let mut app = geopdf_model_app();
-    app.plot_dialog.geopdf = false;
+    app.plot_ui.plot_dialog.geopdf = false;
     let flag = crate::ui::window::plot::PlotFlag::GeoPdf;
     let _ = app.on_plot_dlg(PlotDlgMsg::Flag(flag));
-    assert!(app.plot_dialog.geopdf);
+    assert!(app.plot_ui.plot_dialog.geopdf);
 
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_SVG.into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::Flag(flag));
     assert!(
-        app.plot_dialog.geopdf,
+        app.plot_ui.plot_dialog.geopdf,
         "hidden SVG state leaves it unchanged"
     );
 
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
-    app.plot_dialog.paper_space = true;
+    app.plot_ui.plot_dialog.paper_space = true;
     let _ = app.on_plot_dlg(PlotDlgMsg::Flag(flag));
     assert!(
-        app.plot_dialog.geopdf,
+        app.plot_ui.plot_dialog.geopdf,
         "hidden paper-space state leaves it unchanged"
     );
 }
@@ -325,10 +325,10 @@ fn svg_only_plot_preferences_are_stored_but_ignored_by_pdf() {
     // Both SVG-only flags follow the same path: stored when SVG is the output,
     // ignored by the PDF options. One app covers both instead of two.
     let mut app = OpenCADStudio::new_for_test();
-    assert!(!app.plot_dialog.non_scaling_stroke);
-    assert!(!app.plot_dialog.text_as_outlines);
-    assert!(!super::OpenCADStudio::pdf_plot_options(&app.plot_dialog).non_scaling_stroke);
-    assert!(!super::OpenCADStudio::pdf_plot_options(&app.plot_dialog).text_as_outlines);
+    assert!(!app.plot_ui.plot_dialog.non_scaling_stroke);
+    assert!(!app.plot_ui.plot_dialog.text_as_outlines);
+    assert!(!super::OpenCADStudio::pdf_plot_options(&app.plot_ui.plot_dialog).non_scaling_stroke);
+    assert!(!super::OpenCADStudio::pdf_plot_options(&app.plot_ui.plot_dialog).text_as_outlines);
 
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_SVG.into()));
     for flag in [
@@ -337,10 +337,10 @@ fn svg_only_plot_preferences_are_stored_but_ignored_by_pdf() {
     ] {
         let _ = app.on_plot_dlg(PlotDlgMsg::Flag(flag));
     }
-    assert!(app.plot_dialog.non_scaling_stroke);
-    assert!(app.plot_dialog.text_as_outlines);
-    assert!(super::OpenCADStudio::pdf_plot_options(&app.plot_dialog).non_scaling_stroke);
-    assert!(super::OpenCADStudio::pdf_plot_options(&app.plot_dialog).text_as_outlines);
+    assert!(app.plot_ui.plot_dialog.non_scaling_stroke);
+    assert!(app.plot_ui.plot_dialog.text_as_outlines);
+    assert!(super::OpenCADStudio::pdf_plot_options(&app.plot_ui.plot_dialog).non_scaling_stroke);
+    assert!(super::OpenCADStudio::pdf_plot_options(&app.plot_ui.plot_dialog).text_as_outlines);
 
     // PDF ignores the stored SVG preference, and its hidden checkbox cannot
     // be toggled by a synthetic message.
@@ -351,6 +351,6 @@ fn svg_only_plot_preferences_are_stored_but_ignored_by_pdf() {
     ] {
         let _ = app.on_plot_dlg(PlotDlgMsg::Flag(flag));
     }
-    assert!(app.plot_dialog.non_scaling_stroke);
-    assert!(app.plot_dialog.text_as_outlines);
+    assert!(app.plot_ui.plot_dialog.non_scaling_stroke);
+    assert!(app.plot_ui.plot_dialog.text_as_outlines);
 }

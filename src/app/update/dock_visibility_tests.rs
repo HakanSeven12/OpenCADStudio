@@ -20,11 +20,11 @@
     fn dock_panel_visible_covers_every_panel() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.show_properties = true;
-        app.show_block_palette = true;
-        app.show_external_references = true;
-        app.show_browser = true;
-        app.show_node_graph = true;
+        app.panels_shown.show_properties = true;
+        app.panels_shown.show_block_palette = true;
+        app.panels_shown.show_external_references = true;
+        app.panels_shown.show_browser = true;
+        app.panels_shown.show_node_graph = true;
         app.pc_manager.show = true;
         app.count_palette.show = true;
         app.sheet_set.show = true;

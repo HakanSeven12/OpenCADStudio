@@ -11,7 +11,7 @@ pub(super) fn fresh() -> OpenCADStudio {
         .identity()
         .or_else(|| crate::scene::pipeline::GpuStatus::NoRenderer.identity())
         .unwrap();
-    app.pending_startup_modals
+    app.pending.pending_startup_modals
         .retain(|modal| *modal != crate::app::ModalKind::GpuWarning);
     if app.active_modal == Some(crate::app::ModalKind::GpuWarning) {
         app.active_modal = None;
@@ -22,14 +22,14 @@ pub(super) fn fresh() -> OpenCADStudio {
 #[test]
 fn blockpalette_pin_toggles_autocollapse_and_close_hides() {
     let mut app = fresh();
-    app.show_block_palette = true;
+    app.panels_shown.show_block_palette = true;
     let id = crate::ui::dock::PanelId::BlockPalette;
     let _ = app.on_dock(crate::ui::dock::DockMsg::AutoCollapseToggle(id));
     assert!(app.dock.auto_hides(id), "pin enables auto-hide");
     let _ = app.on_dock(crate::ui::dock::DockMsg::AutoCollapseToggle(id));
     assert!(!app.dock.auto_hides(id), "second pin disables auto-hide");
     let _ = app.on_dock(crate::ui::dock::DockMsg::Close(id));
-    assert!(!app.show_block_palette, "close dismisses the sidebar");
+    assert!(!app.panels_shown.show_block_palette, "close dismisses the sidebar");
 }
 
 /// A hermetic app with a 1600×900 workspace and the default dock layout
@@ -53,8 +53,8 @@ fn dock_app() -> OpenCADStudio {
     // state so this stays hermetic.
     app.dock = Default::default();
     app.dock.ensure_settings();
-    app.show_properties = true;
-    app.show_block_palette = true;
+    app.panels_shown.show_properties = true;
+    app.panels_shown.show_block_palette = true;
     let i = app.active_tab;
     // A 900 px workspace: the docks run its full height, the drawing-tab
     // bar between them sits over the viewport.
@@ -202,7 +202,7 @@ fn dock_icon_press_switches_the_shown_group() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
-    app.show_browser = true;
+    app.panels_shown.show_browser = true;
     app.dock.left = vec![
         DockGroup::stack(vec![PanelId::Properties, PanelId::BlockPalette]),
         DockGroup::single(PanelId::Browser),
@@ -263,7 +263,7 @@ fn dock_grip_drag_moves_a_whole_group() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
-    app.show_browser = true;
+    app.panels_shown.show_browser = true;
     app.dock.left = vec![
         DockGroup::stack(vec![PanelId::Properties, PanelId::Browser]),
         DockGroup::single(PanelId::BlockPalette),
@@ -301,8 +301,8 @@ fn dock_closed_pallets_take_no_room_and_empty_groups_hide() {
         DockGroup::stack(vec![PanelId::BlockPalette, PanelId::Properties]),
         DockGroup::single(PanelId::Browser),
     ];
-    app.show_block_palette = false;
-    app.show_browser = false;
+    app.panels_shown.show_block_palette = false;
+    app.panels_shown.show_browser = false;
     // Only Properties is open: one listed group, full height.
     assert_eq!(app.dock_visible_groups(DockSide::Left), vec![0]);
     assert_eq!(app.dock_slot_spans(DockSide::Left), vec![(1, 0.0, 900.0)]);
@@ -337,7 +337,7 @@ fn dock_hover_reveals_groups_only_on_an_auto_hiding_edge() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
-    app.show_browser = true;
+    app.panels_shown.show_browser = true;
     app.dock.left.push(DockGroup::single(PanelId::Browser));
     // The pin on any docked pallet turns auto-hide on for its edge.
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
@@ -715,11 +715,11 @@ fn dock_edge_menu_adds_and_hides_pallets() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockMsg, PanelId};
     let mut app = dock_app();
-    app.show_browser = false;
+    app.panels_shown.show_browser = false;
     let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
     // Checking a closed pallet opens it as a new, shown group here.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
-    assert!(app.show_browser);
+    assert!(app.panels_shown.show_browser);
     assert_eq!(app.dock.left.len(), 2);
     assert_eq!(app.dock.left[1].panels, vec![PanelId::Browser]);
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(1));
@@ -727,7 +727,7 @@ fn dock_edge_menu_adds_and_hides_pallets() {
     let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
     // Unchecking hides it but keeps its place.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
-    assert!(!app.show_browser);
+    assert!(!app.panels_shown.show_browser);
     assert_eq!(
         app.dock.location(PanelId::Browser),
         Some((DockSide::Left, 1))
@@ -741,7 +741,7 @@ fn dock_edge_menu_adds_and_hides_pallets() {
         DockSide::Left,
         PanelId::BlockPalette,
     ));
-    assert!(app.show_block_palette);
+    assert!(app.panels_shown.show_block_palette);
     assert!(app.dock.right.is_empty());
     assert_eq!(
         app.dock.location(PanelId::BlockPalette),
@@ -833,7 +833,7 @@ fn layers_command_opens_a_floating_pallet_and_toggles_it_closed() {
     use crate::ui::dock::PanelId;
     let mut app = dock_app();
     let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
-    assert!(app.show_layers);
+    assert!(app.panels_shown.show_layers);
     assert!(app.active_modal.is_none(), "no modal backdrop");
     let f = app
         .dock
@@ -841,7 +841,7 @@ fn layers_command_opens_a_floating_pallet_and_toggles_it_closed() {
         .expect("floats on first use");
     assert!(f.x > 0.0 && f.y >= 0.0);
     let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
-    assert!(!app.show_layers);
+    assert!(!app.panels_shown.show_layers);
     // Its place is kept for next time.
     assert!(app.dock.float_rect(PanelId::Layers).is_some());
 }
@@ -1202,11 +1202,11 @@ fn layers_ribbon_button_opens_the_pallet_without_staying_highlighted() {
         event: crate::modules::ModuleEvent::Command("LAYERS".to_string()),
     });
     let _ = app.update(click());
-    assert!(app.show_layers);
+    assert!(app.panels_shown.show_layers);
     assert_eq!(app.ribbon.active_tool(), None);
     // Pressing it again keeps it open, like the Blocks palette's button.
     let _ = app.update(click());
-    assert!(app.show_layers);
+    assert!(app.panels_shown.show_layers);
 }
 
 #[test]
@@ -2129,7 +2129,7 @@ fn authoring_palettes_ribbon_toggle_and_dock_close_leave_document_and_history_un
     assert!(app.ribbon.show_authoring_palettes);
     let _ = app.on_dock(DockMsg::Close(PanelId::AuthoringPalettes));
     let _ = app.update(Message::Tick(std::time::Instant::now()));
-    assert!(!app.show_authoring_palettes);
+    assert!(!app.panels_shown.show_authoring_palettes);
     assert!(!app.ribbon.show_authoring_palettes);
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), history);
@@ -2150,7 +2150,7 @@ fn the_authoring_palettes_light_goes_out_with_the_session() {
         "the discarded session has no palette to show"
     );
     assert!(
-        app.show_authoring_palettes,
+        app.panels_shown.show_authoring_palettes,
         "the user never closed the pane, so it is still wanted"
     );
     assert!(
@@ -2175,7 +2175,7 @@ fn authoring_palettes_follow_editor_context_and_keep_the_docked_placement() {
     assert!(!app.dock_panel_visible(PanelId::AuthoringPalettes));
     let _ = app.dispatch_command("BAUTHORPALETTECLOSE");
     let _ = app.dispatch_command("BAUTHORPALETTE");
-    assert!(!app.show_authoring_palettes);
+    assert!(!app.panels_shown.show_authoring_palettes);
     assert!(!app.dock_panel_visible(PanelId::AuthoringPalettes));
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
     let _ = app.dispatch_command("BAUTHORPALETTE");
@@ -2185,7 +2185,7 @@ fn authoring_palettes_follow_editor_context_and_keep_the_docked_placement() {
     assert!(!app.dock_panel_visible(PanelId::AuthoringPalettes));
     let _ = app.dispatch_command("BAUTHORPALETTECLOSE");
     let _ = app.dispatch_command("BAUTHORPALETTE");
-    assert!(!app.show_authoring_palettes);
+    assert!(!app.panels_shown.show_authoring_palettes);
 }
 
 #[test]
@@ -2487,7 +2487,7 @@ fn labelled_strip_tabs_are_as_long_as_their_names() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockMsg, PanelId, STRIP_CELL_H};
     let mut app = dock_app();
-    app.show_browser = false;
+    app.panels_shown.show_browser = false;
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
     let (icons, _) = app.dock_strip_layout(DockSide::Left);
     assert!(icons
@@ -2526,7 +2526,7 @@ fn the_parameters_manager_docks_above_the_authoring_palettes() {
         .dock
         .location(crate::ui::dock::PanelId::ParametersManager)
         .expect("the manager is placed");
-    assert!(app.show_authoring_palettes && app.show_parameters_manager);
+    assert!(app.panels_shown.show_authoring_palettes && app.panels_shown.show_parameters_manager);
     assert_eq!(
         palettes.0,
         crate::app::config::DockSide::Right,
@@ -2663,7 +2663,7 @@ fn layer_tree_node_menu_items_act() {
     let i = app.active_tab;
     let _ = app.run_command_line("-LAYER N ZULU ");
     let _ = app.run_command_line("LAYERGROUP NEW GRP ZULU");
-    app.show_layers = true;
+    app.panels_shown.show_layers = true;
     app.dock
         .float(FloatPanel::new(PanelId::Layers, 50.0, 50.0, 1300.0, 700.0));
     app.refresh_layer_counts();
@@ -2912,8 +2912,8 @@ fn strip_drops_hit_the_same_cells_on_both_sides() {
     use crate::ui::dock::{DockGroup, DockMsg, DropTarget, PanelId, DOCK_STRIP_W, STRIP_CELL_H};
     for side in [DockSide::Left, DockSide::Right] {
         let mut app = dock_app();
-        app.show_browser = true;
-        app.show_layers = true;
+        app.panels_shown.show_browser = true;
+        app.panels_shown.show_layers = true;
         let groups = vec![
             DockGroup::stack(vec![PanelId::Properties, PanelId::Browser]),
             DockGroup::single(PanelId::Layers),
@@ -3125,7 +3125,7 @@ fn a_click_on_the_shown_icon_folds_the_edge() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockGroup, PanelId};
     let mut app = dock_app();
-    app.show_browser = true;
+    app.panels_shown.show_browser = true;
     app.dock.left = vec![
         DockGroup::single(PanelId::Properties),
         DockGroup::single(PanelId::Browser),

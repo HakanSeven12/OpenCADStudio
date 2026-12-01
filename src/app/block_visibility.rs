@@ -72,7 +72,7 @@ impl OpenCADStudio {
                 }
                 // A ribbon click can interrupt a running authoring command.
                 let cancellation =
-                    if self.tabs[i].active_cmd.is_some() || self.pending_setvar.is_some() {
+                    if self.tabs[i].active_cmd.is_some() || self.pending.pending_setvar.is_some() {
                         self.on_command_escape()
                     } else {
                         Task::none()
@@ -116,7 +116,7 @@ impl OpenCADStudio {
                 };
                 if self.visibility_current(i, target.definition) != index {
                     let cancellation =
-                        if self.tabs[i].active_cmd.is_some() || self.pending_setvar.is_some() {
+                        if self.tabs[i].active_cmd.is_some() || self.pending.pending_setvar.is_some() {
                             self.on_command_escape()
                         } else {
                             Task::none()

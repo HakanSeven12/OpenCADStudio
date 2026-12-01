@@ -790,7 +790,7 @@ impl OpenCADStudio {
 
         // Request → dialog vocabulary, before any stored setup is loaded so
         // the explicit choices can be re-applied on top of it.
-        let mut request = self.plot_dialog.clone();
+        let mut request = self.plot_ui.plot_dialog.clone();
         if let Some(paper) = req["paper"].as_str().filter(|p| !p.is_empty()) {
             request.paper = crate::io::paper_catalog::resolve(paper)
                 .ok_or_else(|| failure("invalid_paper", format!("Unknown paper '{paper}'")))?
@@ -907,8 +907,8 @@ impl OpenCADStudio {
             .header
             .paper_space_linetype_scaling;
         let original_plimcheck = self.tabs[i].scene.session.document.header.paper_space_limit_check;
-        let original_dialog = self.plot_dialog.clone();
-        let original_window = self.plot_window;
+        let original_dialog = self.plot_ui.plot_dialog.clone();
+        let original_window = self.plot_ui.plot_window;
         let original_style = self.active_plot_style.clone();
         let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         let original_camera_generation = self.tabs[i].scene.epochs.camera_generation;
@@ -942,10 +942,10 @@ impl OpenCADStudio {
                 } else if let Some(page_setup) = app.tabs[i].scene.session.plot_settings_for(name) {
                     // Stored page setup first, then the explicit request
                     // fields on top (a layout plot's behaviour).
-                    app.plot_dialog.paper_space = true;
-                    app.plot_dialog.window = None;
+                    app.plot_ui.plot_dialog.paper_space = true;
+                    app.plot_ui.plot_dialog.window = None;
                     app.load_plotsettings_into_dialog(&page_setup);
-                    page_dialog = app.plot_dialog.clone();
+                    page_dialog = app.plot_ui.plot_dialog.clone();
                     page_dialog.paper_space = true;
                     // An explicit area brings its window rect (the "Window"
                     // plot branch reads `page_dialog.window`): a named
@@ -1050,24 +1050,24 @@ impl OpenCADStudio {
                         app.active_plot_style = Some(table);
                     }
                 }
-                app.plot_dialog = page_dialog;
-                if app.plot_dialog.area == "Display" {
+                app.plot_ui.plot_dialog = page_dialog;
+                if app.plot_ui.plot_dialog.area == "Display" {
                     app.tabs[i].scene.restore_saved_camera();
                 }
-                if app.plot_dialog.style_missing && app.plot_dialog.apply_plot_styles {
+                if app.plot_ui.plot_dialog.style_missing && app.plot_ui.plot_dialog.apply_plot_styles {
                     return Err(format!(
                         "Plot style table '{}' is not loaded.",
-                        app.plot_dialog.style_name
+                        app.plot_ui.plot_dialog.style_name
                     ));
                 }
-                let page = match app.plot_dialog.area.as_str() {
+                let page = match app.plot_ui.plot_dialog.area.as_str() {
                     "Layout" => Some(app.layout_plot_page_for("Layout")),
                     "Display" => app.display_plot_job(),
                     "Extents" => app.extents_plot_job(),
                     "Limits" => app.limits_plot_job(),
                     "Window" => {
-                        if let Some((x0, y0, x1, y1)) = app.plot_dialog.window {
-                            app.plot_window = Some((x0, y0, x1, y1));
+                        if let Some((x0, y0, x1, y1)) = app.plot_ui.plot_dialog.window {
+                            app.plot_ui.plot_window = Some((x0, y0, x1, y1));
                         }
                         app.window_plot_job()
                     }
@@ -1092,8 +1092,8 @@ impl OpenCADStudio {
             .header
             .paper_space_linetype_scaling = original_psltscale;
         self.tabs[i].scene.session.document.header.paper_space_limit_check = original_plimcheck;
-        self.plot_dialog = original_dialog;
-        self.plot_window = original_window;
+        self.plot_ui.plot_dialog = original_dialog;
+        self.plot_ui.plot_window = original_window;
         self.active_plot_style = original_style;
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
@@ -1946,7 +1946,7 @@ impl OpenCADStudio {
                 | "table_cell_dialog"
         ) && self.active_modal.is_none()
         {
-            if let Some(kind) = self.tool_windows.last().map(|tool| tool.kind) {
+            if let Some(kind) = self.tool_ui.tool_windows.last().map(|tool| tool.kind) {
                 self.enter_tool(kind);
             }
         }
@@ -1965,7 +1965,7 @@ impl OpenCADStudio {
         }
         let msg = match name {
             // With no modal dialog up, the front-most open tool dialog.
-            "close_modal" => match (self.active_modal, self.tool_windows.last()) {
+            "close_modal" => match (self.active_modal, self.tool_ui.tool_windows.last()) {
                 (None, Some(tool)) => Message::ToolWindow(tool.kind, Box::new(Message::CloseModal)),
                 _ => Message::CloseModal,
             },
@@ -4950,7 +4950,7 @@ impl OpenCADStudio {
                     "object" => {
                         let (name, state) = named.ok_or_else(bad)?;
                         let index = self
-                            .data_extraction
+                            .data_links.data_extraction
                             .objects
                             .iter()
                             .position(|item| item.name.eq_ignore_ascii_case(name))
@@ -4960,7 +4960,7 @@ impl OpenCADStudio {
                     "property" => {
                         let (name, state) = named.ok_or_else(bad)?;
                         let index = self
-                            .data_extraction
+                            .data_links.data_extraction
                             .properties
                             .iter()
                             .position(|item| {
@@ -5016,14 +5016,14 @@ impl OpenCADStudio {
                     }))),
                     "cells" => Message::DataLink(DataLinkMsg::Field(F::Range(value.to_string()))),
                     "write" => {
-                        self.data_link_manager.more_options = true;
+                        self.data_links.data_link_manager.more_options = true;
                         Message::DataLink(DataLinkMsg::Field(F::AllowWrite(on(value)?)))
                     }
                     "insert_after" => Message::DataLink(DataLinkMsg::Field(F::InsertTable(on(value)?))),
                     "save" => Message::DataLink(DataLinkMsg::Save),
                     "cancel_edit" => Message::DataLink(DataLinkMsg::EditCancel),
                     "select" => Message::DataLink(DataLinkMsg::Select(
-                        self.data_link_manager
+                        self.data_links.data_link_manager
                             .links
                             .iter()
                             .find(|link| link.name.eq_ignore_ascii_case(value))
@@ -5150,7 +5150,7 @@ impl OpenCADStudio {
                         "The hatch boundary warning is not open",
                     ));
                 }
-                let state = self.hatch_boundary_warning.clone().unwrap_or_default();
+                let state = self.hatch_ui.hatch_boundary_warning.clone().unwrap_or_default();
                 match string(req, "value")? {
                     "details" => Message::HatchDialog(H::WarningDetails(!state.details)),
                     "dont_show" => Message::HatchDialog(H::WarningDontShow(true)),

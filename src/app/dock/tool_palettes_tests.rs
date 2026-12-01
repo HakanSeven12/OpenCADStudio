@@ -143,7 +143,7 @@ fn toolpalettes_panel_lifecycle_and_cleanscreen() {
     // Directly open through set_tool_palettes_open
     let _ = app.set_tool_palettes_open(true);
     assert!(app.dock_panel_visible(PanelId::ToolPalettes));
-    assert!(app.show_tool_palettes);
+    assert!(app.panels_shown.show_tool_palettes);
 
     // Toggle collapse/pin
     let _ = app.on_dock(crate::ui::dock::DockMsg::AutoCollapseToggle(
@@ -159,7 +159,7 @@ fn toolpalettes_panel_lifecycle_and_cleanscreen() {
     // Close through DockMsg::Close
     let _ = app.on_dock(crate::ui::dock::DockMsg::Close(PanelId::ToolPalettes));
     assert!(!app.dock_panel_visible(PanelId::ToolPalettes));
-    assert!(!app.show_tool_palettes);
+    assert!(!app.panels_shown.show_tool_palettes);
 
     // Reopen and test Clean Screen toggle
     let _ = app.set_tool_palettes_open(true);
@@ -187,7 +187,7 @@ fn tool_creation_from_drawing_block_and_tab_operations() {
     let added = app.add_block_to_tool_palette("CHAIR");
     assert!(added, "block CHAIR must be added to tool palette");
 
-    let active_tab = app.tool_palettes.active_tab();
+    let active_tab = app.tool_ui.tool_palettes.active_tab();
     assert_eq!(active_tab.tools.len(), 1);
     assert_eq!(active_tab.tools[0].name, "CHAIR");
     assert_eq!(active_tab.tools[0].scale, 1.0);
@@ -199,12 +199,12 @@ fn tool_creation_from_drawing_block_and_tab_operations() {
         "Furniture".to_string(),
     ));
     let _ = app.on_tool_palettes(ToolPalettesMsg::NewPalette);
-    assert_eq!(app.tool_palettes.palettes.len(), 2);
-    assert_eq!(app.tool_palettes.palettes[1].name, "Furniture");
+    assert_eq!(app.tool_ui.tool_palettes.palettes.len(), 2);
+    assert_eq!(app.tool_ui.tool_palettes.palettes[1].name, "Furniture");
 
     // Select the new tab
     let _ = app.on_tool_palettes(ToolPalettesMsg::SelectPalette(1));
-    assert_eq!(app.tool_palettes.active_palette, 1);
+    assert_eq!(app.tool_ui.tool_palettes.active_palette, 1);
 
     // Add another block
     define_block(&mut app, "DESK");
@@ -214,29 +214,29 @@ fn tool_creation_from_drawing_block_and_tab_operations() {
     let added_lamp = app.add_block_to_tool_palette("LAMP");
     assert!(added_lamp);
 
-    assert_eq!(app.tool_palettes.active_tab().tools.len(), 2);
-    assert_eq!(app.tool_palettes.active_tab().tools[0].name, "DESK");
-    assert_eq!(app.tool_palettes.active_tab().tools[1].name, "LAMP");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools.len(), 2);
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools[0].name, "DESK");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools[1].name, "LAMP");
 
     // Move tool down
     let _ = app.on_tool_palettes(ToolPalettesMsg::MoveToolDown(0));
-    assert_eq!(app.tool_palettes.active_tab().tools[0].name, "LAMP");
-    assert_eq!(app.tool_palettes.active_tab().tools[1].name, "DESK");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools[0].name, "LAMP");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools[1].name, "DESK");
 
     // Move tool up
     let _ = app.on_tool_palettes(ToolPalettesMsg::MoveToolUp(1));
-    assert_eq!(app.tool_palettes.active_tab().tools[0].name, "DESK");
-    assert_eq!(app.tool_palettes.active_tab().tools[1].name, "LAMP");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools[0].name, "DESK");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools[1].name, "LAMP");
 
     // Remove tool
     let _ = app.on_tool_palettes(ToolPalettesMsg::RemoveTool(0));
-    assert_eq!(app.tool_palettes.active_tab().tools.len(), 1);
-    assert_eq!(app.tool_palettes.active_tab().tools[0].name, "LAMP");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools.len(), 1);
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().tools[0].name, "LAMP");
 
     // Delete palette tab
     let _ = app.on_tool_palettes(ToolPalettesMsg::DeletePalette(1));
-    assert_eq!(app.tool_palettes.palettes.len(), 1);
-    assert_eq!(app.tool_palettes.active_palette, 0);
+    assert_eq!(app.tool_ui.tool_palettes.palettes.len(), 1);
+    assert_eq!(app.tool_ui.tool_palettes.active_palette, 0);
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn tool_creation_from_selected_insert_preserves_transform() {
     let count = app.add_selected_blocks_to_tool_palette();
     assert_eq!(count, 1, "must capture 1 selected block tool");
 
-    let active = app.tool_palettes.active_tab();
+    let active = app.tool_ui.tool_palettes.active_tab();
     let tool = active
         .tools
         .iter()
@@ -381,7 +381,7 @@ fn dynamic_block_preservation_across_drawings() {
     let added = app.add_block_to_tool_palette(&dyn_name);
     assert!(added);
     let tool = app
-        .tool_palettes
+        .tool_ui.tool_palettes
         .active_tab()
         .tools
         .iter()
@@ -660,9 +660,9 @@ fn removing_an_earlier_palette_keeps_the_active_palette_selected() {
         let _ = app.on_tool_palettes(ToolPalettesMsg::NewPaletteNameChanged(name.into()));
         let _ = app.on_tool_palettes(ToolPalettesMsg::NewPalette);
     }
-    assert_eq!(app.tool_palettes.active_tab().name, "Third");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().name, "Third");
     let _ = app.on_tool_palettes(ToolPalettesMsg::DeletePalette(0));
-    assert_eq!(app.tool_palettes.active_tab().name, "Third");
+    assert_eq!(app.tool_ui.tool_palettes.active_tab().name, "Third");
 }
 
 #[test]
@@ -674,9 +674,9 @@ fn cancelled_tool_placement_clears_the_palette_highlight() {
     let before = app.tabs[i].scene.session.document.clone();
     let _ = app.insert_from_tool_palette(0, None);
     assert!(app.tabs[i].active_cmd.is_some());
-    assert!(app.tool_palettes.placing.is_some());
+    assert!(app.tool_ui.tool_palettes.placing.is_some());
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[i].active_cmd.is_none());
-    assert!(app.tool_palettes.placing.is_none());
+    assert!(app.tool_ui.tool_palettes.placing.is_none());
     assert_eq!(app.tabs[i].scene.session.document, before);
 }

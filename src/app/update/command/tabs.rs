@@ -3,8 +3,8 @@ use super::super::util::*;
 
 impl OpenCADStudio {
     pub(in crate::app) fn begin_tab_close_queue(&mut self, tab_ids: Vec<u64>) -> Task<Message> {
-        self.pending_tab_closes.clear();
-        self.pending_tab_closes.extend(tab_ids);
+        self.pending.pending_tab_closes.clear();
+        self.pending.pending_tab_closes.extend(tab_ids);
         self.continue_tab_close_queue()
     }
 
@@ -13,7 +13,7 @@ impl OpenCADStudio {
     /// every later vector index.
     pub(in crate::app) fn continue_tab_close_queue(&mut self) -> Task<Message> {
         let mut tasks = Vec::new();
-        while let Some(tab_id) = self.pending_tab_closes.pop_front() {
+        while let Some(tab_id) = self.pending.pending_tab_closes.pop_front() {
             let Some(idx) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
                 continue;
             };
@@ -22,13 +22,13 @@ impl OpenCADStudio {
             }
             if self.tabs[idx].active_block_edit.is_some() || self.tabs[idx].block_test.is_some() {
                 tasks.push(self.on_tab_close(idx));
-                if self.pending_block_close.is_some() || self.pending_close.is_some() {
+                if self.pending.pending_block_close.is_some() || self.pending.pending_close.is_some() {
                     break;
                 }
                 continue;
             }
             if self.tabs[idx].dirty {
-                self.pending_close = Some(crate::app::PendingClose::Tab(tab_id));
+                self.pending.pending_close = Some(crate::app::PendingClose::Tab(tab_id));
                 tasks.push(self.open_unsaved_dialog_window());
                 break;
             }
@@ -54,7 +54,7 @@ impl OpenCADStudio {
         let closing_was_active = idx == self.active_tab;
 
         self.cancel_attr_editor();
-        self.table_popup = None;
+        self.table_edit_ui.table_popup = None;
         if self.focus_dialog(crate::app::ModalKind::InsertAttributes) {
             self.cancel_insert_attr_dialog();
             self.close_active_modal();
@@ -171,7 +171,7 @@ impl OpenCADStudio {
                 self.cancel_active_grip_edit();
                 self.grip_edit.grip_pending = None;
                 self.visibility_popup = None;
-                self.table_popup = None;
+                self.table_edit_ui.table_popup = None;
                 self.grip_edit.grip_popup = None;
                 self.grip_edit.grip_hover = None;
             }
@@ -197,7 +197,7 @@ impl OpenCADStudio {
         self.cancel_attr_editor();
         // The Block Properties Table list names an insert of the tab being
         // closed, so it goes with that tab.
-        self.table_popup = None;
+        self.table_edit_ui.table_popup = None;
         // The insertion attribute form parks a placement on the tab it belongs
         // to, so a closed tab has to take the form — and the placement — with it.
         if self.focus_dialog(crate::app::ModalKind::InsertAttributes) {
@@ -205,7 +205,7 @@ impl OpenCADStudio {
             self.close_active_modal();
         }
         if self.tabs.get(idx).is_some_and(|t| t.dirty) {
-            self.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[idx].id));
+            self.pending.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[idx].id));
             return self.open_unsaved_dialog_window();
         }
         self.close_tab_at(idx, test_return_id, false);

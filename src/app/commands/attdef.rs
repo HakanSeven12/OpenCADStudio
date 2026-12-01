@@ -101,7 +101,7 @@ impl OpenCADStudio {
             None => {
                 self.command_line
                     .push_output(&crate::ui::command_line::value_prompt("AFLAGS", &current));
-                self.pending_setvar = Some("AFLAGS".to_string());
+                self.pending.pending_setvar = Some("AFLAGS".to_string());
             }
             Some(v) => match v.parse::<u8>().ok().filter(|v| *v <= 63) {
                 Some(v) => attdef::session().aflags = v,
@@ -110,7 +110,7 @@ impl OpenCADStudio {
                         .push_rejection("Requires an integer between 0 and 63.");
                     self.command_line
                         .push_output(&crate::ui::command_line::value_prompt("AFLAGS", &current));
-                    self.pending_setvar = Some("AFLAGS".to_string());
+                    self.pending.pending_setvar = Some("AFLAGS".to_string());
                 }
             },
         }

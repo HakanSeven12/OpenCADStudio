@@ -1589,16 +1589,16 @@ mod tests {
     fn graphic_attributes_starts_hidden_and_toggle_is_persisted() {
         let mut app = OpenCADStudio::new_for_test();
         app.apply_config(crate::app::config::AppConfig::default());
-        assert!(!app.show_graphic_attributes);
+        assert!(!app.panels_shown.show_graphic_attributes);
         assert!(!app.ribbon.show_graphic_attributes);
 
         let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
-        assert!(app.show_graphic_attributes);
+        assert!(app.panels_shown.show_graphic_attributes);
         assert!(app.ribbon.show_graphic_attributes);
         assert!(app.current_config().show_graphic_attributes);
 
         let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
-        assert!(!app.show_graphic_attributes);
+        assert!(!app.panels_shown.show_graphic_attributes);
         assert!(!app.ribbon.show_graphic_attributes);
         assert!(!app.current_config().show_graphic_attributes);
     }

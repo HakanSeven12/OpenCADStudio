@@ -1201,9 +1201,9 @@ impl OpenCADStudio {
                 let defaults = PlotDefaults {
                     layout: self.tabs[i].scene.session.current_layout.clone(),
                     stem,
-                    paper: self.plot_dialog.paper.clone(),
-                    orientation: self.plot_dialog.orientation.clone(),
-                    style: self.plot_dialog.style_name.clone(),
+                    paper: self.plot_ui.plot_dialog.paper.clone(),
+                    orientation: self.plot_ui.plot_dialog.orientation.clone(),
+                    style: self.plot_ui.plot_dialog.style_name.clone(),
                 };
                 start(self, ScriptPromptCommand::new("-PLOT", plot_flow(defaults)));
             }
@@ -1220,7 +1220,7 @@ impl OpenCADStudio {
     fn listed_layers(&mut self, i: usize, list: &str) -> Vec<String> {
         let names = crate::app::layer_filters::expand_layer_list(
             self.tabs[i].scene.session.document.layers.iter(),
-            &self.layer_filters,
+            &self.layer_manager.layer_filters,
             list,
         );
         if names.is_empty() {
@@ -2462,7 +2462,7 @@ impl OpenCADStudio {
             "NEW" => self.create_layout_named(Some(arg(1)).filter(|name| !name.is_empty())),
             "RENAME" => match find(&arg(1)).filter(|name| name != "Model") {
                 Some(old) => {
-                    self.layout_rename_state = Some((old, arg(2)));
+                    self.layout_ui.layout_rename_state = Some((old, arg(2)));
                     self.on_layout_rename_commit()
                 }
                 None => missing(self, &arg(1)),

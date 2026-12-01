@@ -314,16 +314,6 @@ impl OpenCADStudio {
             .and_then(arch_entity)
             .and_then(|a| a.corridor_definition().map(|d| d.name).filter(|n| !n.is_empty()).or_else(|| a.decode().strings.into_iter().find(|t| !t.is_empty() && !t.starts_with("AeccImp"))))
             .unwrap_or_default();
-        // The names the surfaces get, each the lowest free "<name> (n)".
-        let mut taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
-        let new_names = rows
-            .iter()
-            .map(|r| {
-                let n = numbered(&r.0, &taken);
-                taken.push(n.clone());
-                n
-            })
-            .collect();
         let mut materials: Vec<String> = doc.objects.values().filter_map(|o| match o {
             ObjectType::Material(m) if !["ByBlock", "Global"].iter().any(|n| n.eq_ignore_ascii_case(&m.name)) => Some(m.name.clone()),
             _ => None,
@@ -333,7 +323,7 @@ impl OpenCADStudio {
             materials.insert(0, "ByLayer".into());
         }
         let styles = styles.into_iter().map(|s| s.0).collect();
-        self.dialogs.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, corridor_name, rows, new_names, styles, materials, selected: None });
+        self.dialogs.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, corridor_name, rows, styles, materials, only_picked: false, search: String::new() });
         self.active_modal = Some(ModalKind::CorridorSurfaces);
     }
 
@@ -556,7 +546,11 @@ impl OpenCADStudio {
                 }
             }
             M::CorridorAll(on) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).for_each(|r| r.1 = on),
-            M::CorridorSelect(k) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.selected = Some(k)),
+            M::CorridorFilter(only) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.only_picked = only),
+            M::CorridorSearch(text) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.search = text.clone()),
+            // The bulk lists change the checked rows only.
+            M::CorridorBulkStyle(v) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).filter(|r| r.1).for_each(|r| r.2 = v.clone()),
+            M::CorridorBulkMaterial(v) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).filter(|r| r.1).for_each(|r| r.3 = v.clone()),
             M::CorridorStyle(k, s) => {
                 if let Some(row) = self.dialogs.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
                     row.2 = s;

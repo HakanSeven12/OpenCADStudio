@@ -1524,10 +1524,13 @@ impl OpenCADStudio {
                             })
                             .unwrap_or_else(|| "Standard".to_string());
                         update_row_text(&mut sections, "tbl_cell_text_style", text_style_name);
-                        let text_height = local(CellStylePropertyFlags::TEXT_HEIGHT)
-                            .map(|style| style.text_height)
-                            .or_else(|| document_row_style.map(|style| style.text_height))
-                            .unwrap_or(0.18);
+                        let text_height = crate::entities::table::panel_cell_text_height(
+                            table,
+                            row,
+                            column_index,
+                            cell,
+                            document_row_style.map(|style| style.text_height),
+                        );
                         update_row_text(
                             &mut sections,
                             "tbl_cell_text_height",

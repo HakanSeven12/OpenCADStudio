@@ -185,8 +185,8 @@ impl OpenCADStudio {
         let custom_grip_at_cursor =
             self.tabs[i].active_cmd.is_none() && self.custom_block_grip_at_cursor(i, p, vw, vh);
         if custom_grip_at_cursor {
-            self.ucs_icon_selected = false;
-            self.ucs_icon_hover = false;
+            self.ucs_icon_ui.ucs_icon_selected = false;
+            self.ucs_icon_ui.ucs_icon_hover = false;
         }
 
         // UCS icon: click to select (grips appear), then drag a grip to
@@ -199,22 +199,22 @@ impl OpenCADStudio {
         {
             if let Some(hit) = self.ucs_icon_hit_info(i, vw, vh) {
                 // Already selected → a press on a grip starts the drag.
-                if self.ucs_icon_selected {
+                if self.ucs_icon_ui.ucs_icon_selected {
                     if let Some(kind) = ucs_grip_under(p, &hit) {
-                        self.ucs_grip_drag = Some(kind);
+                        self.ucs_icon_ui.ucs_grip_drag = Some(kind);
                         return Task::none();
                     }
                 }
                 // Press on the icon body selects it (and shows grips).
                 if over_ucs_icon(p, &hit) {
-                    self.ucs_icon_selected = true;
-                    self.ucs_icon_hover = true;
+                    self.ucs_icon_ui.ucs_icon_selected = true;
+                    self.ucs_icon_ui.ucs_icon_hover = true;
                     return Task::none();
                 }
             }
             // Press elsewhere drops the selection, then falls through to
             // the normal pick / box-select so the click still lands.
-            self.ucs_icon_selected = false;
+            self.ucs_icon_ui.ucs_icon_selected = false;
         }
 
         // Divider resize is handled natively by the input pane_grid
@@ -557,7 +557,7 @@ impl OpenCADStudio {
                     .clear_left_selection_gesture();
                 self.command_line
                     .push_info(&format!("{}: {url}", crate::t!("Hyperlink")));
-                return crate::sys::open_url(&url, self.main_window);
+                return crate::sys::open_url(&url, self.windows.main_window);
             }
         }
 
@@ -762,9 +762,9 @@ impl OpenCADStudio {
         // A click fires after the cursor has settled — clear any pending
         // deferred snap so the release's own snap runs at full fidelity.
         self.snap_ui.snap_dwell = None;
-        self.box_preview_pending = None;
-        self.box_preview_due = None;
-        self.box_preview_cache = None;
+        self.pointer_pulses.box_preview_pending = None;
+        self.pointer_pulses.box_preview_due = None;
+        self.pointer_pulses.box_preview_cache = None;
         // The release commits (or restarts) any box; its preview is done. A
         // Fence / polygon being picked keeps its own: the click only adds a
         // vertex where the cursor already stands.
@@ -832,7 +832,7 @@ impl OpenCADStudio {
         // Commit a UCS icon grip drag: persist the new UCS so it
         // round-trips, and clear the lingering press state. In BEDIT this
         // rebases only the block; elsewhere it writes the model/viewport UCS.
-        if self.ucs_grip_drag.take().is_some() {
+        if self.ucs_icon_ui.ucs_grip_drag.take().is_some() {
             self.commit_active_ucs_change(i, "UCS");
             self.tabs[i].snap_result = None;
             self.snapper.from_point = None;
@@ -2173,8 +2173,8 @@ properties={:.1}ms picked={}",
                                 scope,
                                 canvas_sz,
                                 self.prefs.show_constraint_values,
-                                self.constraint_bar_display,
-                                self.constraint_bar_mode,
+                                self.constraint_ui.constraint_bar_display,
+                                self.constraint_ui.constraint_bar_mode,
                                 p_full,
                             )
                         })

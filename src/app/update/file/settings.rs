@@ -116,7 +116,7 @@ impl OpenCADStudio {
             hatch_path_width: self.hatch_ui.hatch_prefs.width,
             hatch_path_alignment: self.hatch_ui.hatch_prefs.alignment,
             layer_columns: crate::ui::window::layers::column_layout_names(),
-            navvcube_opacity: self.navvcube_opacity,
+            navvcube_opacity: self.render_menu.navvcube_opacity,
             selection_cycling: self.selection_ui.selection_cycling > 0,
             selection_cycling_mode: Some(self.selection_ui.selection_cycling),
             select_similar_mode: self.select_similar_mode,
@@ -178,9 +178,9 @@ impl OpenCADStudio {
             lineweight_display_scale: self.lineweight_display_scale,
             snap_angle_deg: self.snap_ui.snap_angle_deg,
             otrack: self.snapper.otrack_enabled,
-            font_source_url: self.font_source_url.clone(),
+            font_source_url: self.missing_fonts_ui.font_source_url.clone(),
             disabled_plugins: {
-                let mut v: Vec<String> = self.disabled_plugins.iter().cloned().collect();
+                let mut v: Vec<String> = self.plugin_ui.disabled_plugins.iter().cloned().collect();
                 v.sort();
                 v
             },
@@ -193,8 +193,8 @@ impl OpenCADStudio {
             dimension_continue_mode: self.dimension_continue_mode,
             delete_objects: self.delete_objects,
             textfill: crate::scene::text::sdf_atlas::textfill(),
-            constraint_bar_display: self.constraint_bar_display,
-            constraint_bar_mode: self.constraint_bar_mode,
+            constraint_bar_display: self.constraint_ui.constraint_bar_display,
+            constraint_bar_mode: self.constraint_ui.constraint_bar_mode,
             default_save_format: self.default_save_format.clone(),
             pick_add: self.pick_add,
             pick_add_retains: self.pick_add_retains,
@@ -294,7 +294,7 @@ impl OpenCADStudio {
         // These four drive real features with commands and status-bar pills,
         // but they lived only on the app struct: turning the ViewCube off and
         // restarting brought it straight back.
-        self.navvcube_opacity = s.navvcube_opacity.min(100);
+        self.render_menu.navvcube_opacity = s.navvcube_opacity.min(100);
         // The ribbon's toggles keep their own copy of both.
         self.ribbon.set_viewcube(self.prefs.show_viewcube);
         self.ribbon.set_ucs_icon(self.prefs.show_ucs_icon);
@@ -390,9 +390,9 @@ impl OpenCADStudio {
         // Ortho + running OSNAP are per-drawing (adopted from the header on
         // open / tab switch), not app-global, so they are not applied here.
         self.snapper.otrack_enabled = s.otrack;
-        self.font_source_url = s.font_source_url.clone();
-        self.font_source_input = s.font_source_url.clone();
-        self.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
+        self.missing_fonts_ui.font_source_url = s.font_source_url.clone();
+        self.missing_fonts_ui.font_source_input = s.font_source_url.clone();
+        self.plugin_ui.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
         self.command_line.history_height = if s.command_history_height.is_finite() {
             s.command_history_height.clamp(
                 crate::ui::command_line::HISTORY_HEIGHT_MIN,
@@ -413,8 +413,8 @@ impl OpenCADStudio {
             format!("{}", self.prefs.auto_constrain.distance_tolerance);
         self.auto_constrain.auto_constrain_angle_input =
             format!("{}", self.prefs.auto_constrain.angle_tolerance_deg);
-        self.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
-        self.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
+        self.constraint_ui.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
+        self.constraint_ui.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
         self.default_save_format =
             crate::io::canonical_save_format(&s.default_save_format).to_string();
         self.pick_add = s.pick_add;
@@ -631,22 +631,22 @@ impl OpenCADStudio {
 
     /// Apply persisted viewport display defaults to tab `idx`.
     pub(in crate::app) fn apply_display_defaults(&mut self, idx: usize) {
-        let bg = self.default_bg_color;
-        let paper_bg = self.default_paper_bg_color;
+        let bg = self.theme.default_bg_color;
+        let paper_bg = self.theme.default_paper_bg_color;
         let tab = &mut self.tabs[idx];
         if tab.is_start {
             return;
         }
         tab.scene.display_settings.model_lineweight_scale = self.lineweight_display_scale as f32 / 100.0;
-        tab.scene.display_settings.selection_color = self.model_space.resolve_selection_color();
-        tab.scene.display_settings.selection_effect = self.model_space.selection_effect;
-        tab.scene.display_settings.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
+        tab.scene.display_settings.selection_color = self.theme.model_space.resolve_selection_color();
+        tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;
+        tab.scene.display_settings.selection_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
         tab.scene.display_settings.selection_anno_display = self.selection_ui.selection_anno_display;
         tab.scene.display_settings.anno_monitor = self.anno_scale.anno_monitor;
         tab.scene.display_settings.pick_locked = self.pick_locked;
         tab.scene.display_settings.display_options = self.display_options;
         tab.scene.layout_setup.create_viewport = self.layout_ui.layout_create_viewport;
-        tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
+        tab.scene.view_state.desk_bg_color = self.theme.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
             return;
         }
@@ -686,12 +686,12 @@ impl OpenCADStudio {
     /// Rebuild the ribbon's tab list from the registry, dropping the tabs of any
     /// disabled plugins. Call after `disabled_plugins` changes.
     pub(in crate::app) fn rebuild_ribbon_modules(&mut self) {
-        let modules = crate::plugin::ribbon_modules_enabled(&self.disabled_plugins);
+        let modules = crate::plugin::ribbon_modules_enabled(&self.plugin_ui.disabled_plugins);
         self.ribbon.set_modules(modules);
         // Refresh the command-line autocomplete pool so a newly enabled plugin's
         // commands become typeable (and a disabled one's drop out). This runs on
         // startup load, settings reload, and every enable/disable toggle (#272).
-        let mut cmds = crate::plugin::plugin_command_names(&self.disabled_plugins);
+        let mut cmds = crate::plugin::plugin_command_names(&self.plugin_ui.disabled_plugins);
         for state in self.plugin_panels.values() {
             if let Some(ref c) = state.def.command {
                 let cu = c.to_uppercase();
@@ -743,7 +743,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        self.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
+        self.plugin_ui.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
         self.rebuild_ribbon_modules();
     }
 
@@ -751,7 +751,7 @@ impl OpenCADStudio {
     /// holds a `&mut` borrow of the app via `HostSession`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn disabled_plugin_ids(&self) -> rustc_hash::FxHashSet<String> {
-        self.disabled_plugins.clone()
+        self.plugin_ui.disabled_plugins.clone()
     }
 
     /// Background task: fetch the curated plugin registry.
@@ -856,7 +856,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn current_config(&self) -> crate::app::config::AppConfig {
         crate::app::config::AppConfig {
             settings: self.current_settings(),
-            theme: self.ui_theme.clone(),
+            theme: self.theme.ui_theme.clone(),
             recent: crate::app::config::RecentConfig {
                 files: self
                     .recent.recent_files
@@ -870,7 +870,7 @@ impl OpenCADStudio {
             start: crate::app::config::StartConfig {
                 section: self.start_page.start_section,
             },
-            statusbar: self.statusbar_config.clone(),
+            statusbar: self.status_ui.statusbar_config.clone(),
             dock: {
                 let mut dock = self.dock.clone();
                 dock.ensure_settings();
@@ -887,7 +887,7 @@ impl OpenCADStudio {
             show_files_palette: self.files_palette.show,
             show_external_references: self.panels_shown.show_external_references,
             show_file_tabs: self.panels_shown.show_file_tabs,
-            file_tabs_above_docks: self.file_tabs_above_docks,
+            file_tabs_above_docks: self.doc_tabs_ui.file_tabs_above_docks,
             show_layout_tabs: self.panels_shown.show_layout_tabs,
             graphic_fills_on_current_layer: self.graphic_attributes.fill_on_current_layer,
             annotation_auto_scale: self.annotation_auto_scale,
@@ -908,37 +908,37 @@ impl OpenCADStudio {
                     .into_keys()
                     .collect(),
             },
-            model_space: self.model_space.clone(),
+            model_space: self.theme.model_space.clone(),
         }
     }
 
     /// Distribute a loaded config into live app state (called once at startup).
     pub(in crate::app) fn apply_config(&mut self, cfg: crate::app::config::AppConfig) {
         self.apply_settings(&cfg.settings);
-        self.ui_theme = cfg.theme.clone();
+        self.theme.ui_theme = cfg.theme.clone();
         // A saved `System` scheme re-resolves at boot: the stored palette is
         // whatever the last resolution produced, so refresh it alongside the
         // live theme (COLORSCHEME SYSTEM documents this boot-time read).
-        if self.ui_theme.name.eq_ignore_ascii_case("System") {
-            self.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(
+        if self.theme.ui_theme.name.eq_ignore_ascii_case("System") {
+            self.theme.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(
                 crate::app::config::resolve_system_theme().seed(),
             );
         }
-        self.active_theme = self.ui_theme.to_iced();
-        self.theme_color_inputs = self.ui_theme.palette.hex_values();
-        self.model_space = cfg.model_space;
-        self.model_bg_input = self
-            .model_space
+        self.theme.active_theme = self.theme.ui_theme.to_iced();
+        self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
+        self.theme.model_space = cfg.model_space;
+        self.theme.model_bg_input = self
+            .theme.model_space
             .custom_bg
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
-        self.paper_bg_input = self
-            .model_space
+        self.theme.paper_bg_input = self
+            .theme.model_space
             .custom_paper_bg
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
-        self.desk_bg_input = self
-            .model_space
+        self.theme.desk_bg_input = self
+            .theme.model_space
             .custom_desk_bg
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
@@ -960,7 +960,7 @@ impl OpenCADStudio {
         // Thumbnails are decoded by a background task queued at boot
         // (`refresh_recent_thumbs`) — never here on the boot path.
         self.start_page.start_section = cfg.start.section;
-        self.statusbar_config = cfg.statusbar;
+        self.status_ui.statusbar_config = cfg.statusbar;
         let mut dock = cfg.dock;
         dock.ensure_settings();
         self.dock = dock;
@@ -985,7 +985,7 @@ impl OpenCADStudio {
             && self.dock.is_placed(crate::ui::dock::PanelId::ExternalReferences);
         self.panels_shown.show_file_tabs = cfg.show_file_tabs;
         self.control.start_enabled = cfg.mcp_enabled;
-        self.file_tabs_above_docks = cfg.file_tabs_above_docks;
+        self.doc_tabs_ui.file_tabs_above_docks = cfg.file_tabs_above_docks;
         self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);
         self.panels_shown.show_layout_tabs = cfg.show_layout_tabs;
         self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);
@@ -1051,7 +1051,7 @@ impl OpenCADStudio {
     /// and the application default background settings.
     pub(in crate::app) fn sync_model_space_theme(&mut self, geometry_changed: bool) {
         // VSEDGESMOOTH: meshes draw their edges again when the angle changes.
-        let smooth = self.model_space.edge_smooth.clamp(0.0, 180.0);
+        let smooth = self.theme.model_space.edge_smooth.clamp(0.0, 180.0);
         if (crate::entities::mesh::edge_smooth_degrees() - smooth).abs() > f32::EPSILON {
             crate::entities::mesh::set_edge_smooth_degrees(smooth);
             // Block definitions hold meshes too, so every mesh is built again.
@@ -1059,14 +1059,14 @@ impl OpenCADStudio {
                 tab.scene.populate_meshes_from_document();
             }
         }
-        let model_bg = self.model_space.resolve_model_bg(&self.active_theme);
-        let paper_bg = self.model_space.resolve_paper_bg();
-        let desk_bg = self.model_space.resolve_desk_bg();
-        let sel_color = self.model_space.resolve_selection_color();
-        let sel_effect = self.model_space.selection_effect;
-        let sel_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
-        self.default_bg_color = Some(model_bg);
-        self.default_paper_bg_color = Some(paper_bg);
+        let model_bg = self.theme.model_space.resolve_model_bg(&self.theme.active_theme);
+        let paper_bg = self.theme.model_space.resolve_paper_bg();
+        let desk_bg = self.theme.model_space.resolve_desk_bg();
+        let sel_color = self.theme.model_space.resolve_selection_color();
+        let sel_effect = self.theme.model_space.selection_effect;
+        let sel_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));
+        self.theme.default_bg_color = Some(model_bg);
+        self.theme.default_paper_bg_color = Some(paper_bg);
 
         for tab in &mut self.tabs {
             let old_bg = tab.scene.view_state.bg_color;
@@ -1079,8 +1079,8 @@ impl OpenCADStudio {
             tab.scene.display_settings.selection_color = sel_color;
             tab.scene.display_settings.selection_effect = sel_effect;
             let old_sel_widen = std::mem::replace(&mut tab.scene.display_settings.selection_widen, sel_widen);
-            tab.scene.display_settings.edge_color = self.model_space.edge_color;
-            tab.scene.display_settings.occluded_edges = self.model_space.occluded_edges;
+            tab.scene.display_settings.edge_color = self.theme.model_space.edge_color;
+            tab.scene.display_settings.occluded_edges = self.theme.model_space.occluded_edges;
             tab.bg_color = Some(model_bg);
             tab.paper_bg_color = Some(paper_bg);
 

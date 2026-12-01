@@ -89,7 +89,7 @@ impl OpenCADStudio {
         let scene = &tab.scene;
         let available = self.space_mouse.spacemouse_preferences.enabled
             && !tab.is_start
-            && self.opening.is_none()
+            && self.file_jobs.opening.is_none()
             && self.spacemouse.status() == crate::input::spacemouse::Status::Ready;
         if !available {
             self.spacemouse.sync(None, false);
@@ -299,7 +299,7 @@ impl OpenCADStudio {
         } else {
             "https://3dconnexion.com/drivers/"
         };
-        crate::sys::open_url(url, self.main_window)
+        crate::sys::open_url(url, self.windows.main_window)
     }
 }
 

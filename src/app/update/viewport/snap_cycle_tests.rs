@@ -63,7 +63,7 @@ fn screen(app: &OpenCADStudio, point: DVec3) -> Point {
 /// One pointer move, with the coalescing gate shut (see
 /// `rapid_drawing_tests::move_to`).
 fn move_to(app: &mut OpenCADStudio, at: Point) {
-    app.move_pass_due = None;
+    app.pointer_pulses.move_pass_due = None;
     let _ = app.update(Message::Viewport(ViewportMsg::Move(at)));
 }
 

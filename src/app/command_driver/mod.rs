@@ -304,7 +304,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
         }
         if self.table_edit_ui.table_cell_editor.is_some()
-            && self.field_dialog.is_some()
+            && self.field_dialogs.field_dialog.is_some()
             && self.tabs[i].active_cmd.is_none()
         {
             self.refresh_table_cell_picture();
@@ -427,7 +427,7 @@ impl OpenCADStudio {
         if hit.locked {
             return TableCellEditStart::LockedCell;
         }
-        if !self.script_running && !self.table_edit_ui.table_edit_command_line {
+        if !self.scripts.script_running && !self.table_edit_ui.table_edit_command_line {
             return if self.open_table_cell_editor(handle, hit.row, hit.column) {
                 TableCellEditStart::Started
             } else {
@@ -2024,7 +2024,7 @@ impl OpenCADStudio {
         let mut points = path.points;
         points.push([cursor.x, cursor.y]);
         let enough = if path.closed { 3 } else { 2 };
-        if self.model_space.selection_preview & bit == 0 || navigating || points.len() < enough {
+        if self.theme.model_space.selection_preview & bit == 0 || navigating || points.len() < enough {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
             return;
         }
@@ -2036,7 +2036,7 @@ impl OpenCADStudio {
         self.filter_handles_reject_locked(i, &mut handles);
         self.tabs[i].scene.set_box_hover_highlights_limited(
             &handles,
-            self.model_space.selection_preview_limit as usize,
+            self.theme.model_space.selection_preview_limit as usize,
         );
     }
 
@@ -2160,9 +2160,9 @@ impl OpenCADStudio {
             .is_some_and(|command| command.name() == "DIMCONSTRAINT");
         if from_menu {
             match cmd.as_str() {
-                "DCRADIUS" => self.dim_constraint_last = "Radius",
-                "DCDIAMETER" => self.dim_constraint_last = "Diameter",
-                "DCCONVERT" => self.dim_constraint_last = "Convert",
+                "DCRADIUS" => self.constraint_ui.dim_constraint_last = "Radius",
+                "DCDIAMETER" => self.constraint_ui.dim_constraint_last = "Diameter",
+                "DCCONVERT" => self.constraint_ui.dim_constraint_last = "Convert",
                 _ => {}
             }
         }

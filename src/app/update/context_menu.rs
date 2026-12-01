@@ -100,7 +100,7 @@ impl OpenCADStudio {
                 .take(crate::ui::popup::context_menu::RECENT_LIMIT)
                 .cloned()
                 .collect(),
-            clipboard_nonempty: !self.clipboard.is_empty(),
+            clipboard_nonempty: !self.copied.clipboard.is_empty(),
             undo_label: tab
                 .history
                 .undo_stack
@@ -797,7 +797,7 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         let plugin_panels: Vec<crate::ui::popup::quad_menu::QuadPanel> = Vec::new();
         #[cfg(not(target_arch = "wasm32"))]
-        let plugin_panels = crate::app::plugin_host::plugin_quad_panels(&self.disabled_plugins);
+        let plugin_panels = crate::app::plugin_host::plugin_quad_panels(&self.plugin_ui.disabled_plugins);
         let mut panels = quad_panels_for_target(
             &target,
             &self.quad_menu.quad_mru,

@@ -1496,7 +1496,7 @@ impl OpenCADStudio {
                     }
                     "" | "LOAD" => {
                         let active = self
-                            .active_plot_style
+                            .plot_style_panel.active_plot_style
                             .as_ref()
                             .map(|t| crate::tf!("Active: {}", t.name).into_owned())
                             .unwrap_or_else(|| crate::t!("No plot style loaded.").into_owned());
@@ -1505,7 +1505,7 @@ impl OpenCADStudio {
                     }
                     "?" | "STATUS" => {
                         let msg = self
-                            .active_plot_style
+                            .plot_style_panel.active_plot_style
                             .as_ref()
                             .map(|t| {
                                 crate::tf!(

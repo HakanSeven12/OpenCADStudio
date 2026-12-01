@@ -132,7 +132,7 @@ impl OpenCADStudio {
                     .ifccad_session
                     .as_ref()
                     .is_some_and(ocs_save::IfccadSession::has_blocked_entities)
-                || self.active_save_jobs.contains_key(&self.tabs[i].id)
+                || self.file_jobs.active_save_jobs.contains_key(&self.tabs[i].id)
             {
                 continue;
             }

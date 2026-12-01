@@ -1138,10 +1138,10 @@ impl OpenCADStudio {
         }
         let capture_ready =
             self.thumbnail_capture_clean && self.pending.pending_native_thumbnail_save.is_none();
-        if self.active_save_jobs.contains_key(&tab_id) {
+        if self.file_jobs.active_save_jobs.contains_key(&tab_id) {
             if purpose != crate::app::SavePurpose::Autosave && self.autosave_is_running(tab_id) {
                 // The autosave writes only the recovery copy.
-                self.saves_after_autosave.insert(
+                self.file_jobs.saves_after_autosave.insert(
                     tab_id,
                     crate::app::PendingNativeThumbnailSave {
                         tab_id,
@@ -1215,7 +1215,7 @@ impl OpenCADStudio {
         if purpose != crate::app::SavePurpose::Autosave
             && i == self.active_tab
             && !self.thumbnail_capture_clean
-            && self.main_window.is_some()
+            && self.windows.main_window.is_some()
             && crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID)
                 .is_some()
         {
@@ -1320,9 +1320,9 @@ impl OpenCADStudio {
 
         self.save_dialog.save_job_serial = self.save_dialog.save_job_serial.wrapping_add(1);
         let job_id = self.save_dialog.save_job_serial;
-        self.active_save_jobs.insert(tab_id, job_id);
+        self.file_jobs.active_save_jobs.insert(tab_id, job_id);
         if purpose == crate::app::SavePurpose::Autosave {
-            self.autosave_jobs.insert(job_id);
+            self.file_jobs.autosave_jobs.insert(job_id);
         }
         let previous_autosave =
             (purpose != crate::app::SavePurpose::Autosave).then(|| self.autosave_target(i));
@@ -1384,7 +1384,7 @@ impl OpenCADStudio {
         } else {
             path.clone()
         };
-        let capture_window = thumbnail.and(capture_bounds).and(self.main_window);
+        let capture_window = thumbnail.and(capture_bounds).and(self.windows.main_window);
         let ifccad_session = self.tabs[i].ifccad_session.clone();
         let mut work = Some((
             snapshot,
@@ -1513,9 +1513,9 @@ impl OpenCADStudio {
     /// Whether the running save job of tab `tab_id` is an autosave.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn autosave_is_running(&self, tab_id: u64) -> bool {
-        self.active_save_jobs
+        self.file_jobs.active_save_jobs
             .get(&tab_id)
-            .is_some_and(|job| self.autosave_jobs.contains(job))
+            .is_some_and(|job| self.file_jobs.autosave_jobs.contains(job))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1524,7 +1524,7 @@ impl OpenCADStudio {
         outcome: crate::app::SaveOutcome,
     ) -> Task<Message> {
         let tab_id = outcome.tab_id;
-        let autosave = self.autosave_jobs.remove(&outcome.job_id);
+        let autosave = self.file_jobs.autosave_jobs.remove(&outcome.job_id);
         let task = self.apply_save_outcome(outcome);
         if !autosave {
             return task;
@@ -1535,7 +1535,7 @@ impl OpenCADStudio {
     /// Starts the save that waited for the autosave of tab `tab_id`.
     #[cfg(not(target_arch = "wasm32"))]
     fn start_save_after_autosave(&mut self, tab_id: u64) -> Task<Message> {
-        let Some(save) = self.saves_after_autosave.remove(&tab_id) else {
+        let Some(save) = self.file_jobs.saves_after_autosave.remove(&tab_id) else {
             return Task::none();
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
@@ -1555,9 +1555,9 @@ impl OpenCADStudio {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn apply_save_outcome(&mut self, mut outcome: crate::app::SaveOutcome) -> Task<Message> {
-        let latest = self.active_save_jobs.get(&outcome.tab_id).copied() == Some(outcome.job_id);
+        let latest = self.file_jobs.active_save_jobs.get(&outcome.tab_id).copied() == Some(outcome.job_id);
         if latest {
-            self.active_save_jobs.remove(&outcome.tab_id);
+            self.file_jobs.active_save_jobs.remove(&outcome.tab_id);
         }
         let destination_lease = self.pending.pending_save_leases.remove(&outcome.tab_id);
 
@@ -2142,7 +2142,7 @@ impl OpenCADStudio {
             // closes loses the key window and dismisses itself (#3055);
             // attach it to the main window as a sheet instead.
             #[cfg(target_os = "macos")]
-            if let Some(window_id) = self.main_window {
+            if let Some(window_id) = self.windows.main_window {
                 let title = crate::t!("Save Drawing As").to_string();
                 let filter_label = filter_label.to_string();
                 let filter_ext = filter_ext.to_string();
@@ -2481,7 +2481,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         self.conversion_losses = losses;
         let ifccad = pending.format_name() == "IFCCAD"
-            && (cfg!(target_arch = "wasm32") || self.main_window.is_some());
+            && (cfg!(target_arch = "wasm32") || self.windows.main_window.is_some());
         self.pending.pending_conversion_save = Some(pending);
         self.active_modal = Some(if ifccad {
             crate::app::ModalKind::IfccadAlphaWarning
@@ -2504,7 +2504,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn needs_ifccad_alpha_consent(&self, i: usize, ext: &str) -> bool {
-        (cfg!(target_arch = "wasm32") || self.main_window.is_some())
+        (cfg!(target_arch = "wasm32") || self.windows.main_window.is_some())
             && (ext.eq_ignore_ascii_case("ifccad") || ext.eq_ignore_ascii_case("ifcx"))
             && !self.tabs[i].ifccad_alpha_acknowledged
     }

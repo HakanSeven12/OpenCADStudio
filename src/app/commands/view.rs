@@ -260,7 +260,7 @@ impl OpenCADStudio {
                     .push_info(crate::t!("Opening Patreon page...").as_ref());
                 return Some(crate::sys::open_url(
                     "https://patreon.com/HakanSeven12",
-                    self.main_window,
+                    self.windows.main_window,
                 ));
             }
 
@@ -269,7 +269,7 @@ impl OpenCADStudio {
                     .push_info(crate::t!("Opening OCS Web...").as_ref());
                 return Some(crate::sys::open_url(
                     "https://hakanseven12.github.io/OpenCADStudio/",
-                    self.main_window,
+                    self.windows.main_window,
                 ));
             }
 
@@ -290,7 +290,7 @@ impl OpenCADStudio {
                 let url = help_url(topic.as_deref());
                 self.command_line
                     .push_info(crate::tf!("Opening help: {}", url).as_ref());
-                return Some(crate::sys::open_url(&url, self.main_window));
+                return Some(crate::sys::open_url(&url, self.windows.main_window));
             }
 
             // ── DWGPROPS — Drawing Properties dialog ─────────────────────
@@ -386,7 +386,7 @@ impl OpenCADStudio {
                 );
                 self.command_line
                     .push_info(crate::t!("Opening feedback page...").as_ref());
-                return Some(crate::sys::open_url(&url, self.main_window));
+                return Some(crate::sys::open_url(&url, self.windows.main_window));
             }
 
             "ABOUT" => {
@@ -440,7 +440,7 @@ impl OpenCADStudio {
                     .push_info(crate::t!("Opening release notes...").as_ref());
                 return Some(crate::sys::open_url(
                     "https://github.com/HakanSeven12/OpenCADStudio/releases",
-                    self.main_window,
+                    self.windows.main_window,
                 ));
             }
 
@@ -616,7 +616,7 @@ impl OpenCADStudio {
                 ));
                 self.command_line.push_info(&crate::tf!(
                     "Current color scheme: <{}>",
-                    self.ui_theme.name
+                    self.theme.ui_theme.name
                 ));
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
@@ -628,7 +628,7 @@ impl OpenCADStudio {
                 if upper_sub.is_empty() {
                     self.command_line.push_output(&crate::tf!(
                         "Current color scheme: <{}>",
-                        self.ui_theme.name
+                        self.theme.ui_theme.name
                     ));
                     return Some(Task::none());
                 }
@@ -654,16 +654,16 @@ impl OpenCADStudio {
                 // setting natively. Re-running the command re-resolves; there
                 // is no live preference listener.
                 if upper_sub == "SYSTEM" {
-                    if self.ui_theme.name == "Custom" {
-                        self.saved_custom_palette = Some(self.ui_theme.palette);
+                    if self.theme.ui_theme.name == "Custom" {
+                        self.theme.saved_custom_palette = Some(self.theme.ui_theme.palette);
                     }
                     let resolved = crate::app::config::resolve_system_theme();
                     let name = resolved.to_string();
-                    self.ui_theme.name = "System".to_string();
-                    self.ui_theme.palette =
+                    self.theme.ui_theme.name = "System".to_string();
+                    self.theme.ui_theme.palette =
                         crate::app::config::UiThemePalette::from_iced(resolved.seed());
-                    self.theme_color_inputs = self.ui_theme.palette.hex_values();
-                    self.active_theme = resolved;
+                    self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
+                    self.theme.active_theme = resolved;
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                     self.command_line.push_output(
@@ -673,14 +673,14 @@ impl OpenCADStudio {
                 }
                 let theme = crate::app::config::parse_theme_name(sub);
                 if let Some(t) = theme {
-                    if self.ui_theme.name == "Custom" {
-                        self.saved_custom_palette = Some(self.ui_theme.palette);
+                    if self.theme.ui_theme.name == "Custom" {
+                        self.theme.saved_custom_palette = Some(self.theme.ui_theme.palette);
                     }
                     let name = t.to_string();
-                    self.ui_theme.name = t.to_string();
-                    self.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(t.seed());
-                    self.theme_color_inputs = self.ui_theme.palette.hex_values();
-                    self.active_theme = t.clone();
+                    self.theme.ui_theme.name = t.to_string();
+                    self.theme.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(t.seed());
+                    self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
+                    self.theme.active_theme = t.clone();
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                     self.command_line
@@ -4243,9 +4243,9 @@ mod viewport_highlight_tests {
     fn the_ribbon_switch_and_the_variables_control_the_hover_outline() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        assert!(app.model_space.viewport_hover_highlight, "on by default");
+        assert!(app.theme.model_space.viewport_hover_highlight, "on by default");
         assert_eq!(
-            app.model_space.viewport_hover_opacity, 50,
+            app.theme.model_space.viewport_hover_opacity, 50,
             "soft by default"
         );
         let t = tool();
@@ -4254,7 +4254,7 @@ mod viewport_highlight_tests {
             event: t.event.clone(),
         }));
         assert!(
-            !app.model_space.viewport_hover_highlight,
+            !app.theme.model_space.viewport_hover_highlight,
             "the switch turns it off"
         );
         assert!(
@@ -4265,16 +4265,16 @@ mod viewport_highlight_tests {
             tool_id: t.id.to_string(),
             event: t.event.clone(),
         }));
-        assert!(app.model_space.viewport_hover_highlight, "and on again");
+        assert!(app.theme.model_space.viewport_hover_highlight, "and on again");
         assert!(app.ribbon.show_viewport_highlight);
 
         let _ = app.run_command_line("VPHIGHLIGHT 0");
-        assert!(!app.model_space.viewport_hover_highlight);
+        assert!(!app.theme.model_space.viewport_hover_highlight);
         let _ = app.run_command_line("VPHIGHLIGHTOPACITY 40");
-        assert_eq!(app.model_space.viewport_hover_opacity, 40);
+        assert_eq!(app.theme.model_space.viewport_hover_opacity, 40);
         let _ = app.run_command_line("VPHIGHLIGHTOPACITY 140");
         assert_eq!(
-            app.model_space.viewport_hover_opacity, 40,
+            app.theme.model_space.viewport_hover_opacity, 40,
             "out of range is refused"
         );
     }

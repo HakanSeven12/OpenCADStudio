@@ -377,7 +377,7 @@ fn a_drawing_changed_outside_at_quit_is_kept_until_the_user_overwrites_it() {
 /// yet run: the autosave runs until the task is given to `finished`.
 fn autosave_running(app: &mut OpenCADStudio) -> iced::Task<Message> {
     let task = app.on_autosave();
-    assert!(!app.active_save_jobs.is_empty(), "the autosave runs");
+    assert!(!app.file_jobs.active_save_jobs.is_empty(), "the autosave runs");
     task
 }
 

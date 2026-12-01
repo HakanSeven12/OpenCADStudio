@@ -362,10 +362,10 @@ impl OpenCADStudio {
             return;
         }
         if self.active_modal == Some(Plotstyle) {
-            if let Some(baseline) = self.plotstyle_panel_baseline.take() {
-                self.active_plot_style = baseline;
+            if let Some(baseline) = self.plot_style_panel.plotstyle_panel_baseline.take() {
+                self.plot_style_panel.active_plot_style = baseline;
             }
-            if let Some((plot_offset, plot_resize)) = self.plotstyle_parent_plot_geometry.take() {
+            if let Some((plot_offset, plot_resize)) = self.plot_style_panel.plotstyle_parent_plot_geometry.take() {
                 self.active_modal = Some(Plot);
 
                 self.reset_modal_geometry();
@@ -380,7 +380,7 @@ impl OpenCADStudio {
                 self.plot_ui.plot_dialog = previous;
             }
             if let Some(previous) = self.print_all.print_all_plot_style_prev.take() {
-                self.active_plot_style = previous;
+                self.plot_style_panel.active_plot_style = previous;
             }
             if let Some(previous) = self.print_all.print_all_plot_window_prev.take() {
                 self.plot_ui.plot_window = previous;
@@ -420,9 +420,9 @@ impl OpenCADStudio {
         }
         if self.active_modal == Some(DraftingSettings) {
             self.snap_ui.snap_popup_open = false;
-            self.drafting_settings_close_confirm = false;
-            self.drafting_settings_state = None;
-            self.drafting_settings_saved = None;
+            self.drafting_settings.drafting_settings_close_confirm = false;
+            self.drafting_settings.drafting_settings_state = None;
+            self.drafting_settings.drafting_settings_saved = None;
         }
         if self.active_modal == Some(Options) {
             self.options_dialog.options_saved = None;
@@ -449,7 +449,7 @@ impl OpenCADStudio {
             Some(AttributeEditor) => self.attr_editor_end(false),
             Some(GeometricTolerance) => self.geometric_tolerance = None,
             Some(BlockDefinition) => self.block_dialogs.block_definition = None,
-            Some(AttMan) => self.attman = None,
+            Some(AttMan) => self.attribute_dialogs.attman = None,
             Some(BlockEditPicker) => self.block_dialogs.block_edit_picker = None,
             Some(Rename) => self.rename_dialog = None,
             Some(Purge) => self.purge_dialog = None,
@@ -564,7 +564,7 @@ impl OpenCADStudio {
                 self.layer_manager.layer_state_edit_color_open = None;
             }
             Some(PluginDialog) => self.plugins.plugin_dialog_state = None,
-            Some(Recovery) => self.recovery_report = None,
+            Some(Recovery) => self.file_jobs.recovery_report = None,
             _ => {}
         }
         // The tool that opened this dialog is done with it now. Keep the
@@ -615,15 +615,15 @@ impl OpenCADStudio {
         let tab_id = self.tabs[i].id;
         let fingerprint = self.tabs[i].scene.selection_fingerprint();
         let key = (tab_id, fingerprint);
-        if self.last_plugin_selection == Some(key) {
+        if self.plugin_ui.last_plugin_selection == Some(key) {
             return;
         }
-        self.last_plugin_selection = Some(key);
+        self.plugin_ui.last_plugin_selection = Some(key);
         let revision = self.bump_selection_revision(tab_id);
         let handles = self.tabs[i].scene.selected_handles_in_order();
         let document = &self.tabs[i].scene.session.document;
         let (contextual, on) = crate::plugin::registry::plugin_context_tabs(
-            &self.disabled_plugins,
+            &self.plugin_ui.disabled_plugins,
             handles.iter().filter_map(|handle| document.get_entity(*handle)),
         );
         self.ribbon.set_plugin_contextual(contextual);
@@ -658,10 +658,10 @@ impl OpenCADStudio {
         }
         let tab = &self.tabs[self.active_tab];
         let key = (tab.id, tab.scene.epochs.geometry_epoch);
-        if self.last_plugin_document == Some(key) {
+        if self.plugin_ui.last_plugin_document == Some(key) {
             return;
         }
-        self.last_plugin_document = Some(key);
+        self.plugin_ui.last_plugin_document = Some(key);
         crate::plugin::v4_support::publish_drawing_changed(tab.id, tab.scene.epochs.geometry_epoch);
         // Publish/correlate the shared snapshot FIRST: the delta below cites
         // exactly the (version, generation) this call published, so a plugin
@@ -809,8 +809,8 @@ impl OpenCADStudio {
         task = Task::batch([task, self.palette_thumbnail_task()]);
         // A script waiting on an open or a save goes on once it is done,
         // however that open or save ended.
-        if self.script_paused && !self.script_busy() {
-            self.script_paused = false;
+        if self.scripts.script_paused && !self.script_busy() {
+            self.scripts.script_paused = false;
             task = Task::batch([task, Task::done(Message::ScriptPump)]);
         }
         self.restore_dynamic_ucs_after_command();
@@ -855,7 +855,7 @@ impl OpenCADStudio {
             self.dock_panel_visible(crate::ui::dock::PanelId::AuthoringPalettes);
         self.ribbon.show_tool_palettes =
             self.dock_panel_visible(crate::ui::dock::PanelId::ToolPalettes);
-        self.ribbon.show_viewport_highlight = self.model_space.viewport_hover_highlight;
+        self.ribbon.show_viewport_highlight = self.theme.model_space.viewport_hover_highlight;
         task
     }
 
@@ -1411,12 +1411,12 @@ impl OpenCADStudio {
         let i = self.active_tab;
         if self.tabs[i].active_cmd.is_none()
             && self.tabs[i].active_grip.is_none()
-            && (!self.snapper.tracking_points.is_empty() || self.otrack_active.is_some())
+            && (!self.snapper.tracking_points.is_empty() || self.otrack.otrack_active.is_some())
         {
             self.snapper.clear_tracking();
-            self.otrack_active = None;
-            self.otrack_cross = None;
-            self.otrack_kind = None;
+            self.otrack.otrack_active = None;
+            self.otrack.otrack_cross = None;
+            self.otrack.otrack_kind = None;
         }
         if let Some((started, tab_id, before)) = perf_edit_before {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {
@@ -1477,9 +1477,9 @@ impl OpenCADStudio {
         // dwell-acquired corners are dropped here. Command end clears all.
         self.snapper.clear_acquired_tracking_points();
         self.snapper.end_cycle();
-        self.otrack_active = None;
-        self.otrack_cross = None;
-        self.otrack_kind = None;
+        self.otrack.otrack_active = None;
+        self.otrack.otrack_cross = None;
+        self.otrack.otrack_kind = None;
     }
 
 }

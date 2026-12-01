@@ -2136,7 +2136,7 @@ impl OpenCADStudio {
                     e,
                     detail,
                     crate::plugin::entity_labels::custom_entity_class_label(
-                        &self.disabled_plugins,
+                        &self.plugin_ui.disabled_plugins,
                         e,
                     ),
                 )
@@ -2677,14 +2677,14 @@ mod tests {
     fn built_in_edits_advance_plugin_document_fingerprint_once() {
         let mut app = super::OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let before = app.last_plugin_document.expect("new drawing published");
+        let before = app.plugin_ui.last_plugin_document.expect("new drawing published");
         app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
-        let after = app.last_plugin_document.expect("line edit published");
+        let after = app.plugin_ui.last_plugin_document.expect("line edit published");
         assert_eq!(after.0, app.tabs[app.active_tab].id);
         assert_ne!(after, before);
         assert_eq!(after.1, app.tabs[app.active_tab].scene.epochs.geometry_epoch);
         app.automation_op(r#"{"op":"query","type":"Line"}"#);
-        assert_eq!(app.last_plugin_document, Some(after));
+        assert_eq!(app.plugin_ui.last_plugin_document, Some(after));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -2698,9 +2698,9 @@ mod tests {
         let tab = app.active_tab;
         let mut host = super::super::plugin_host::HostSession::new(&mut app, tab);
         host.add_entity(EntityType::Point(Point::new()));
-        let published = app.last_plugin_document.expect("plugin write published");
+        let published = app.plugin_ui.last_plugin_document.expect("plugin write published");
         app.notify_plugins_document_changed();
-        assert_eq!(app.last_plugin_document, Some(published));
+        assert_eq!(app.plugin_ui.last_plugin_document, Some(published));
     }
 
     // ── Native-plugin notification dispatch (API v9) ─────────────────────
@@ -3039,7 +3039,7 @@ mod tests {
         crate::io::save(&app.tabs[app.active_tab].scene.session.document, &path)
             .expect("save the open fixture");
 
-        app.opening = Some(crate::app::OpenProgress {
+        app.file_jobs.opening = Some(crate::app::OpenProgress {
             id: 7,
             name: "ocs_opened_dispatch.dxf".to_string(),
             source_path: Some(path.clone()),
@@ -6968,7 +6968,7 @@ DEAD
         let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(canon.clone())));
         assert_eq!(app.active_tab, target, "should have switched to the tab");
         assert!(
-            app.opening.is_none(),
+            app.file_jobs.opening.is_none(),
             "an already-open drawing must not start a load"
         );
         assert!(
@@ -6988,7 +6988,7 @@ DEAD
             app.active_tab, target,
             "an unresolved spelling of the same path must still match the tab"
         );
-        assert!(app.opening.is_none(), "still no second load");
+        assert!(app.file_jobs.opening.is_none(), "still no second load");
 
         let _ = std::fs::remove_file(&path);
     }
@@ -7008,7 +7008,7 @@ DEAD
         std::fs::write(&b, b"x").unwrap();
         let finish = |app: &mut OpenCADStudio, path: &std::path::Path| {
             let id = app
-                .opening
+                .file_jobs.opening
                 .as_ref()
                 .map(|o| o.id)
                 .expect("an open in flight");
@@ -7043,7 +7043,7 @@ DEAD
             prompt_open(&app),
             "the second drawing's prompt must still be up"
         );
-        assert!(app.missing_fonts.is_some());
+        assert!(app.missing_fonts_ui.missing_fonts.is_some());
 
         let _ = std::fs::remove_file(&a);
         let _ = std::fs::remove_file(&b);
@@ -7069,7 +7069,7 @@ DEAD
 
         let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(a.clone())));
         assert!(
-            app.opening.is_some(),
+            app.file_jobs.opening.is_some(),
             "first handoff should start an open, not queue"
         );
         assert!(app.pending.pending_opens.is_empty(), "nothing to queue yet");
@@ -7083,7 +7083,7 @@ DEAD
         assert_eq!(app.pending.pending_opens.front(), Some(&b));
 
         // A failed drawing pauses the queue while its recovery report is shown.
-        let open_id = app.opening.as_ref().map(|opening| opening.id).unwrap();
+        let open_id = app.file_jobs.opening.as_ref().map(|opening| opening.id).unwrap();
         let _ = app.update(Message::FileOpened(open_id, Err("boom".into())));
         assert!(
             app.active_modal == Some(crate::app::ModalKind::Recovery),
@@ -7400,7 +7400,7 @@ DEAD
             }
             app.tabs[0].last_cursor_world = glam::DVec3::new(20.0, 0.0, 0.0);
             if tracked {
-                app.otrack_active = Some((glam::DVec3::splat(100.0), glam::DVec3::Y));
+                app.otrack.otrack_active = Some((glam::DVec3::splat(100.0), glam::DVec3::Y));
             }
             from_submit(&mut app, "7");
             assert!(app.tabs[0].scene.session.document.entities().next().is_none());

@@ -1519,7 +1519,7 @@ impl OpenCADStudio {
                             self.tabs[i].scene.note_parametric_constraint_applied(
                                 scope,
                                 id,
-                                self.constraint_bar_display,
+                                self.constraint_ui.constraint_bar_display,
                             );
                         }
                         let changes: Vec<_> = handles
@@ -1561,7 +1561,7 @@ impl OpenCADStudio {
 
             "GCSMOOTH" => {
                 use crate::modules::parametric::SmoothConstraintCommand;
-                self.geom_constraint_last = "Smooth";
+                self.constraint_ui.geom_constraint_last = "Smooth";
                 let handles = self.tabs[i].scene.selected_handles_in_order();
                 if handles.is_empty() {
                     let command = SmoothConstraintCommand::new();
@@ -1631,7 +1631,7 @@ impl OpenCADStudio {
 
                 let scope = self.tabs[i].current_parametric_scope();
                 let handles = self.tabs[i].scene.selected_handles_in_order();
-                let annotational = self.constraint_form_annotational;
+                let annotational = self.constraint_ui.constraint_form_annotational;
                 let mut table = self.tabs[i].scene.named_parameters().clone();
                 let mut conversions = Vec::new();
                 let mut refused = 0usize;
@@ -1786,7 +1786,7 @@ impl OpenCADStudio {
                     self.tabs[i].scene.note_parametric_constraint_applied(
                         scope,
                         id,
-                        self.constraint_bar_display,
+                        self.constraint_ui.constraint_bar_display,
                     );
                 }
                 let changes: Vec<_> = touched
@@ -1831,7 +1831,7 @@ impl OpenCADStudio {
                         "Horizontal constraint",
                     )
                 };
-                self.geom_constraint_last = axis;
+                self.constraint_ui.geom_constraint_last = axis;
                 let new_command = || {
                     if vertical {
                         HorizontalConstraintCommand::vertical()
@@ -1886,7 +1886,7 @@ impl OpenCADStudio {
                 use crate::modules::parametric::FixConstraintCommand;
                 use crate::scene::parametric_constraints::ConstraintKind;
 
-                self.geom_constraint_last = "Fix";
+                self.constraint_ui.geom_constraint_last = "Fix";
 
                 // One preselected whole curve applies at once (ribbon
                 // "select first, then click"); anything else goes through
@@ -1920,7 +1920,7 @@ impl OpenCADStudio {
 
             "CCONSTRAINT" | "GCCOINCIDENT" => {
                 use crate::modules::parametric::CoincidentConstraintCommand;
-                self.geom_constraint_last = "Coincident";
+                self.constraint_ui.geom_constraint_last = "Coincident";
                 let new_cmd = CoincidentConstraintCommand::new();
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -1928,7 +1928,7 @@ impl OpenCADStudio {
 
             "GEOMCONSTRAINT" => {
                 use crate::modules::parametric::GeomConstraintCommand;
-                let new_cmd = GeomConstraintCommand::new(self.geom_constraint_last);
+                let new_cmd = GeomConstraintCommand::new(self.constraint_ui.geom_constraint_last);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -1939,14 +1939,14 @@ impl OpenCADStudio {
                     "Current settings:  Constraint form = {}",
                     self.constraint_form_name()
                 ));
-                let new_cmd = DimConstraintMenuCommand::new(self.dim_constraint_last);
+                let new_cmd = DimConstraintMenuCommand::new(self.constraint_ui.dim_constraint_last);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
 
             "DCFORM" => {
                 use crate::modules::parametric::ConstraintFormCommand;
-                let new_cmd = ConstraintFormCommand::new(self.constraint_form_annotational);
+                let new_cmd = ConstraintFormCommand::new(self.constraint_ui.constraint_form_annotational);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -1972,7 +1972,7 @@ impl OpenCADStudio {
                         })
                         .collect();
                     if changing.is_empty() {
-                        self.constraint_form_annotational = annotational;
+                        self.constraint_ui.constraint_form_annotational = annotational;
                         self.command_line.push_output(&format!(
                             "The selected dimensional constraint already uses the {form} form."
                         ));
@@ -1993,7 +1993,7 @@ impl OpenCADStudio {
                         }
                     }
                     if converted > 0 {
-                        self.constraint_form_annotational = annotational;
+                        self.constraint_ui.constraint_form_annotational = annotational;
                         self.tabs[i].scene.refresh_dynamic_dimension_texts();
                         self.tabs[i].scene.refresh_dynamic_dimension_scales(true);
                         self.tabs[i].scene.refresh_hidden_dynamic_dimensions();
@@ -2033,12 +2033,12 @@ impl OpenCADStudio {
                     self.tabs[i].snap_result = None;
                     return Some(self.finish_dispatch(cmd));
                 }
-                self.constraint_form_annotational = annotational;
+                self.constraint_ui.constraint_form_annotational = annotational;
                 self.command_line.push_output(&format!(
                     "Current settings:  Constraint form = {} (used by new dimensional constraints).",
                     self.constraint_form_name()
                 ));
-                let new_cmd = DimConstraintMenuCommand::new(self.dim_constraint_last);
+                let new_cmd = DimConstraintMenuCommand::new(self.constraint_ui.dim_constraint_last);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -2125,7 +2125,7 @@ impl OpenCADStudio {
                 use crate::command::CmdResult;
                 use crate::modules::parametric::PerpendicularConstraintCommand;
 
-                self.geom_constraint_last = "Perpendicular";
+                self.constraint_ui.geom_constraint_last = "Perpendicular";
                 let handles = self.tabs[i].scene.selected_handles_in_order();
                 if handles.is_empty() {
                     let command = PerpendicularConstraintCommand::new();
@@ -2165,7 +2165,7 @@ impl OpenCADStudio {
                 use crate::command::CmdResult;
                 use crate::modules::parametric::TangentConstraintCommand;
 
-                self.geom_constraint_last = "Tangent";
+                self.constraint_ui.geom_constraint_last = "Tangent";
                 let handles = self.tabs[i].scene.selected_handles_in_order();
                 if handles.is_empty() {
                     let command = TangentConstraintCommand::new();
@@ -2200,7 +2200,7 @@ impl OpenCADStudio {
             "ECONSTRAINT" | "GCEQUAL" => {
                 use crate::command::CmdResult;
                 use crate::modules::parametric::EqualConstraintCommand;
-                self.geom_constraint_last = "Equal";
+                self.constraint_ui.geom_constraint_last = "Equal";
                 // A live selection is the set the constraint is about: the
                 // umbrella dispatches the type while the picks are still in
                 // place, and the reference consumes a pickfirst selection
@@ -2236,8 +2236,8 @@ impl OpenCADStudio {
 
             "PCONSTRAINT" | "LCONSTRAINT" | "NRCONSTRAINT" | "GCPARALLEL" | "GCCOLLINEAR" => {
                 match cmd {
-                    "PCONSTRAINT" | "GCPARALLEL" => self.geom_constraint_last = "Parallel",
-                    "LCONSTRAINT" | "GCCOLLINEAR" => self.geom_constraint_last = "Collinear",
+                    "PCONSTRAINT" | "GCPARALLEL" => self.constraint_ui.geom_constraint_last = "Parallel",
+                    "LCONSTRAINT" | "GCCOLLINEAR" => self.constraint_ui.geom_constraint_last = "Collinear",
                     _ => {}
                 }
                 let handles = self.tabs[i].scene.selected_handles_in_order();
@@ -2279,7 +2279,7 @@ impl OpenCADStudio {
                 use crate::command::CmdResult;
                 use crate::modules::parametric::ConcentricConstraintCommand;
 
-                self.geom_constraint_last = "Concentric";
+                self.constraint_ui.geom_constraint_last = "Concentric";
                 let handles = self.tabs[i].scene.selected_handles_in_order();
                 if handles.is_empty() {
                     let command = ConcentricConstraintCommand::new();
@@ -2318,7 +2318,7 @@ impl OpenCADStudio {
             }
 
             "SYCONSTRAINT" | "GCSYMMETRIC" => {
-                self.geom_constraint_last = "Symmetric";
+                self.constraint_ui.geom_constraint_last = "Symmetric";
                 let handles = self.tabs[i].scene.selected_handles_in_order();
                 if handles.is_empty() {
                     use crate::modules::parametric::SymmetricConstraintCommand;
@@ -2403,7 +2403,7 @@ impl OpenCADStudio {
                     "DCALIGNED" => DimConstraintAxis::Aligned,
                     _ => DimConstraintAxis::Linear,
                 };
-                self.dim_constraint_last = match cmd {
+                self.constraint_ui.dim_constraint_last = match cmd {
                     "DCHORIZONTAL" => "Horizontal",
                     "DCVERTICAL" => "Vertical",
                     "DCALIGNED" => "Aligned",
@@ -2486,7 +2486,7 @@ impl OpenCADStudio {
                 use crate::scene::parametric_constraints::{
                     angle_decimals, next_angular_parameter_name,
                 };
-                self.dim_constraint_last = "ANgular";
+                self.constraint_ui.dim_constraint_last = "ANgular";
                 let name = next_angular_parameter_name(self.tabs[i].scene.named_parameters());
                 let decimals = angle_decimals(&self.tabs[i].scene.session.document, None);
                 // Both sides are picked inside the command.
@@ -3730,7 +3730,7 @@ impl OpenCADStudio {
         let delta_safe = self.delta_erase_safe(i, handles);
         let pending = self.begin_undo(i, "ERASE", handles.len(), delta_safe);
         // Stash the erased entities so OOPS can restore them.
-        self.oops_cache = handles
+        self.copied.oops_cache = handles
             .iter()
             .filter_map(|h| self.tabs[i].scene.session.document.get_entity_arc(*h))
             .collect();

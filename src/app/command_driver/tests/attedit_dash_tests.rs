@@ -273,7 +273,7 @@ mod attedit_dash_tests {
 
         let _ = app.dispatch_command("BATTMAN");
 
-        let state = app.attman.as_ref().expect("the manager opens");
+        let state = app.attribute_dialogs.attman.as_ref().expect("the manager opens");
         let blocks: Vec<(&str, usize)> = state
             .blocks
             .iter()

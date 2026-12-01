@@ -338,7 +338,7 @@ impl OpenCADStudio {
                     .widget(&owner, &panel)
                     .and_then(|surface| surface.rows.get(&node))
                     .map(|row| row.children.clone());
-                let ui = self.panel_widget_ui.entry(panel.clone()).or_default();
+                let ui = self.plugin_ui.panel_widget_ui.entry(panel.clone()).or_default();
                 let notify = match children.as_ref() {
                     Some(children) => ui.toggle_expanded(node, children),
                     None => false,
@@ -362,7 +362,7 @@ impl OpenCADStudio {
                 text,
             } => {
                 // Host-local draft state; the stored table is untouched.
-                self.panel_table_ui
+                self.plugin_ui.panel_table_ui
                     .entry(panel.clone())
                     .or_default()
                     .set_draft(row, column, text);
@@ -370,7 +370,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginPanelMsg::TableCellSelected { owner, panel, row, column } => {
-                self.panel_table_ui
+                self.plugin_ui.panel_table_ui
                     .entry(panel.clone())
                     .or_default()
                     .select((row, column));
@@ -400,7 +400,7 @@ impl OpenCADStudio {
                             .cloned()
                     });
                 let value = self
-                    .panel_table_ui
+                    .plugin_ui.panel_table_ui
                     .entry(panel.clone())
                     .or_default()
                     .commit_draft(row, column, stored.as_ref());

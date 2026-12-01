@@ -306,7 +306,7 @@ fn selected_ctb_is_resolved_when_active_table_is_stale() {
 
     // Reproduce a fresh-session mismatch: the visible selection exists,
     // but no matching parsed table is active yet.
-    app.active_plot_style = None;
+    app.plot_style_panel.active_plot_style = None;
 
     let table = app
         .dialog_plot_style(&app.plot_ui.plot_dialog)

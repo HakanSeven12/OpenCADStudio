@@ -183,7 +183,7 @@ use crate::ui::messages::ClipboardMsg;
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         app.command_line.input = "EXISTING".into();
-        app.clipboard = vec![document::EntityType::Line(
+        app.copied.clipboard = vec![document::EntityType::Line(
             document::entities::Line::default(),
         )];
 
@@ -207,7 +207,7 @@ use crate::ui::messages::ClipboardMsg;
         assert!(app.tabs[0].active_cmd.is_none());
 
         // Copied objects paste even though the command line holds focus.
-        app.clipboard = vec![document::EntityType::Line(
+        app.copied.clipboard = vec![document::EntityType::Line(
             document::entities::Line::default(),
         )];
         let _ = app.update(Message::Clipboard(ClipboardMsg::PasteShortcutResolved(PasteFocus::CommandLine)));

@@ -147,10 +147,10 @@ impl OpenCADStudio {
             DockMsg::WindowResize(window, direction) => {
                 iced::window::drag_resize(window, direction)
             }
-            DockMsg::WindowPointer(window, point) if Some(window) == self.main_window => {
+            DockMsg::WindowPointer(window, point) if Some(window) == self.windows.main_window => {
                 self.dock_main_pointer(point)
             }
-            DockMsg::WindowRelease(window) if Some(window) == self.main_window => {
+            DockMsg::WindowRelease(window) if Some(window) == self.windows.main_window => {
                 self.dock_main_release()
             }
             DockMsg::WindowPointer(window, point) => self.dock_window_drag_move(window, point),
@@ -211,7 +211,7 @@ impl OpenCADStudio {
         &self,
         window: iced::window::Id,
     ) -> Option<(PanelId, crate::app::tool_windows::OsWindow)> {
-        let os = self.os_windows.iter().find(|w| w.id == window).copied()?;
+        let os = self.windows.os_windows.iter().find(|w| w.id == window).copied()?;
         match os.content {
             Detached::Panel(panel) => Some((panel, os)),
             Detached::Tool(_) => None,
@@ -247,7 +247,7 @@ impl OpenCADStudio {
                 .map(move |at| Message::Dock(DockMsg::WindowAt(window, at))),
             workspace_origin().map(|at| Message::Dock(DockMsg::WorkspaceOrigin(at))),
         ];
-        if let Some(main) = self.main_window {
+        if let Some(main) = self.windows.main_window {
             asks.push(
                 iced::window::position(main)
                     .map(move |at| Message::Dock(DockMsg::WindowAt(main, at))),
@@ -409,7 +409,7 @@ impl OpenCADStudio {
         // No move event reliably follows a move the app asks for (X11
         // reports none): it is where the window is from now on. Kept for the
         // next open once the drag ends (`dock_window_drag_release`).
-        if let Some(os) = self.os_windows.iter_mut().find(|w| w.id == window) {
+        if let Some(os) = self.windows.os_windows.iter_mut().find(|w| w.id == window) {
             os.placement.x = logical.x * scale;
             os.placement.y = logical.y * scale;
         }
@@ -430,7 +430,7 @@ impl OpenCADStudio {
     ) -> Option<DropTarget> {
         let main = screen_to_main(
             screen,
-            self.main_window_at?,
+            self.windows.main_window_at?,
             crate::ui::icons::scale_factor(),
             SCREEN_IN_POINTS,
         );
@@ -609,7 +609,7 @@ impl OpenCADStudio {
         if dragged != window {
             return;
         }
-        let Some(os) = self.os_windows.iter_mut().find(|w| w.id == window) else {
+        let Some(os) = self.windows.os_windows.iter_mut().find(|w| w.id == window) else {
             return;
         };
         // Where it is, while it may still count as being placed.
@@ -639,7 +639,7 @@ impl OpenCADStudio {
     /// there next time. Its own move events may not say so (none follows a
     /// move the app asks for on X11), nor count while it is being placed.
     fn keep_pallet_window_at(&mut self, window: iced::window::Id, at: Point) {
-        let Some(os) = self.os_windows.iter_mut().find(|w| w.id == window) else {
+        let Some(os) = self.windows.os_windows.iter_mut().find(|w| w.id == window) else {
             return;
         };
         os.placement.x = at.x;
@@ -653,9 +653,9 @@ impl OpenCADStudio {
     /// while that is not known yet (no move event since it opened): a drag
     /// past its edge needs it.
     pub(crate) fn ask_main_window_at(&self) -> Task<Message> {
-        match self.main_window {
+        match self.windows.main_window {
             Some(main)
-                if self.main_window_at.is_none() && crate::app::tool_windows::can_drag_dock() =>
+                if self.windows.main_window_at.is_none() && crate::app::tool_windows::can_drag_dock() =>
             {
                 iced::window::position(main)
                     .map(move |at| Message::Dock(DockMsg::WindowAt(main, at)))
@@ -672,7 +672,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let auto_hides = self.dock.auto_collapse(panel);
-        let Some(os) = self.os_windows.iter_mut().find(|w| w.id == window) else {
+        let Some(os) = self.windows.os_windows.iter_mut().find(|w| w.id == window) else {
             return Task::none();
         };
         // A newer hover of this window always wins over a pending one; other
@@ -722,7 +722,7 @@ impl OpenCADStudio {
         window: iced::window::Id,
         fold: bool,
     ) -> Task<Message> {
-        let Some(os) = self.os_windows.iter_mut().find(|w| w.id == window) else {
+        let Some(os) = self.windows.os_windows.iter_mut().find(|w| w.id == window) else {
             return Task::none();
         };
         if os.folded == fold {
@@ -752,7 +752,7 @@ impl OpenCADStudio {
     /// opens again.
     pub(crate) fn unfold_pallet_windows(&mut self, panel: PanelId) -> Task<Message> {
         let folded: Vec<iced::window::Id> = self
-            .os_windows
+            .windows.os_windows
             .iter()
             .filter(|w| w.content == Detached::Panel(panel) && w.folded)
             .map(|w| w.id)
@@ -782,9 +782,9 @@ impl OpenCADStudio {
                         ..
                     },
                 ..
-            } => self.main_window,
+            } => self.windows.main_window,
             drag if drag.own_window().is_some() => drag.own_window(),
-            _ => self.dock_drag_out_possible().then_some(self.main_window?),
+            _ => self.dock_drag_out_possible().then_some(self.windows.main_window?),
         }
     }
 
@@ -799,7 +799,7 @@ impl OpenCADStudio {
                 source: DragSource::Workspace,
                 ..
             })
-        ) && self.main_window_at.is_some()
+        ) && self.windows.main_window_at.is_some()
             && crate::app::tool_windows::can_drag_dock()
     }
 
@@ -810,7 +810,7 @@ impl OpenCADStudio {
     /// as that window's (the main window keeps feeding the pointer). After a
     /// tear-out, it moves that window.
     fn dock_main_pointer(&mut self, p: Point) -> Task<Message> {
-        let Some(main_at) = self.main_window_at else {
+        let Some(main_at) = self.windows.main_window_at else {
             return Task::none();
         };
         let main_scale = crate::ui::icons::scale_factor();
@@ -853,7 +853,7 @@ impl OpenCADStudio {
         self.detach_panel_at(panel, at);
         let opened = self.reconcile_os_windows();
         let Some(window) = self
-            .os_windows
+            .windows.os_windows
             .iter()
             .find(|w| w.content == Detached::Panel(panel))
             .map(|w| w.id)

@@ -220,7 +220,7 @@ impl OpenCADStudio {
                 self.cursor_pos.x - tile.x,
                 self.cursor_pos.y - tile.y,
                 tile.width,
-                self.navvcube_opacity,
+                self.render_menu.navvcube_opacity,
             ),
         );
         Task::none()
@@ -273,7 +273,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn defer_pointer_move(&mut self, p: Point) -> bool {
         // `None` until a pass expensive enough to need coalescing: on a
         // drawing where the pass fits inside a frame, no move is ever withheld.
-        let Some(due) = self.move_pass_due else {
+        let Some(due) = self.pointer_pulses.move_pass_due else {
             return false;
         };
         if Instant::now() >= due {
@@ -291,8 +291,8 @@ impl OpenCADStudio {
         {
             return false;
         }
-        self.move_owed = Some((p, i));
-        self.move_withheld = self.move_withheld.saturating_add(1);
+        self.pointer_pulses.move_owed = Some((p, i));
+        self.pointer_pulses.move_withheld = self.pointer_pulses.move_withheld.saturating_add(1);
         true
     }
 
@@ -302,7 +302,7 @@ impl OpenCADStudio {
     /// A move and its own tick are exempt: the first supersedes the withheld
     /// position and the second is what finally answers it.
     pub(in crate::app) fn flush_owed_pointer_move(&mut self, msg: &Message) -> Task<Message> {
-        if self.move_owed.is_none()
+        if self.pointer_pulses.move_owed.is_none()
             || matches!(
                 msg,
                 Message::Viewport(ViewportMsg::Move(_))
@@ -313,7 +313,7 @@ impl OpenCADStudio {
         {
             return Task::none();
         }
-        let Some((p, tab)) = self.move_owed.take() else {
+        let Some((p, tab)) = self.pointer_pulses.move_owed.take() else {
             return Task::none();
         };
         if tab >= self.tabs.len() || tab != self.active_tab {
@@ -324,16 +324,16 @@ impl OpenCADStudio {
 
     /// Answer the position a coalesced move withheld.
     pub(in crate::app) fn on_move_coalesce_tick(&mut self) -> Task<Message> {
-        let Some((p, tab)) = self.move_owed else {
+        let Some((p, tab)) = self.pointer_pulses.move_owed else {
             return Task::none();
         };
         if tab >= self.tabs.len() || tab != self.active_tab {
-            self.move_owed = None;
+            self.pointer_pulses.move_owed = None;
             return Task::none();
         }
         // Still resting. The subscription brings another frame, and the
         // position stays owed until one of them is past the gap.
-        if self.move_pass_due.is_some_and(|due| Instant::now() < due) {
+        if self.pointer_pulses.move_pass_due.is_some_and(|due| Instant::now() < due) {
             return Task::none();
         }
         self.on_viewport_move(p)
@@ -354,18 +354,18 @@ impl OpenCADStudio {
         // instead of growing, and the one that outlives the gap is the only
         // position the cursor is actually at. A pass under the threshold
         // leaves the gate shut: it is already keeping up.
-        self.move_pass_due = (cost.as_millis() as u64 >= crate::app::MOVE_COALESCE_FROM_MS)
+        self.pointer_pulses.move_pass_due = (cost.as_millis() as u64 >= crate::app::MOVE_COALESCE_FROM_MS)
             .then(|| Instant::now() + cost);
         if crate::perf::enabled() {
             crate::perf_record!(
                 "[perf] move-pass {:>7.2}ms withheld={} gate={}",
                 cost.as_secs_f64() * 1000.0,
-                self.move_withheld,
-                self.move_pass_due.is_some(),
+                self.pointer_pulses.move_withheld,
+                self.pointer_pulses.move_pass_due.is_some(),
             );
         }
-        self.move_withheld = 0;
-        self.move_owed = None;
+        self.pointer_pulses.move_withheld = 0;
+        self.pointer_pulses.move_owed = None;
         if typing {
             self.tabs[self.active_tab].snap_result = None;
             self.snap_ui.snap_dwell = None;
@@ -404,7 +404,7 @@ impl OpenCADStudio {
         if self.selection_ui.selection_cycling != mode {
             self.selection_ui.selection_cycling = mode;
             self.cycle_candidates = None;
-            self.cycle_badge = None;
+            self.status_ui.cycle_badge = None;
             self.tabs[self.active_tab].scene.set_hover_highlight(None);
         }
     }
@@ -514,7 +514,7 @@ impl OpenCADStudio {
                 tab.scene.set_hover_highlight(None);
             }
             self.cycle_candidates = None;
-            self.cycle_badge = None;
+            self.status_ui.cycle_badge = None;
             self.refresh_properties();
         }
     }

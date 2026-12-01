@@ -391,7 +391,7 @@ impl<'a> HostSession<'a> {
                     | (i16::from(self.document().header.paper_space_limit_check) << 1);
                 let plot_style = self
                     .app
-                    .active_plot_style
+                    .plot_style_panel.active_plot_style
                     .as_ref()
                     .map(|style| style.name.clone())
                     .unwrap_or_default();

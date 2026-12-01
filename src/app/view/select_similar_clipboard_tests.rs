@@ -147,7 +147,7 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
         assert!(!messages
             .iter()
             .any(|m| matches!(m, Message::Shortcut(ShortcutMsg::Pressed(_)))));
-        assert!(app.clipboard.is_empty());
+        assert!(app.copied.clipboard.is_empty());
         let task = app.update(start);
         let _ = apply_focus_task(&app, &mut renderer, &mut cache, task);
     }
@@ -166,7 +166,7 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
         let _ = app.update(message);
     }
     assert_eq!(
-        app.clipboard.len(),
+        app.copied.clipboard.len(),
         expected,
         "COPYCLIP must copy the committed selection"
     );
@@ -265,8 +265,8 @@ fn copied_blocks_follow_cursor_when_pasted_via_iced_keyboard() {
             pending.extend(apply_focus_task(&app, &mut renderer, &mut cache, task));
         }
     }
-    assert_eq!(app.clipboard.len(), 2);
-    let base = app.clipboard_base;
+    assert_eq!(app.copied.clipboard.len(), 2);
+    let base = app.copied.clipboard_base;
     let command = app.tabs[i]
         .active_cmd
         .as_mut()
@@ -404,7 +404,7 @@ fn a_polygon_picked_from_a_clicked_box_copies_via_iced_keyboard() {
         let _ = app.update(message);
     }
     assert_eq!(
-        app.clipboard.len(),
+        app.copied.clipboard.len(),
         1,
         "COPYCLIP must copy what the polygon selected"
     );
@@ -459,7 +459,7 @@ fn objects_gathered_by_select_copy_via_iced_keyboard() {
         let _ = app.update(message);
     }
     assert_eq!(
-        app.clipboard.len(),
+        app.copied.clipboard.len(),
         2,
         "COPYCLIP must copy what SELECT gathered"
     );

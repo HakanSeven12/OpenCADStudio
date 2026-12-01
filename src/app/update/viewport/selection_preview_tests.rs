@@ -807,7 +807,7 @@ fn constraint_glyph_tooltip_appears_after_hover_dwell() {
             Vector3::new(-1.0, 0.0, 0.0),
             Vector3::new(1.0, 0.0, 0.0),
         )));
-    app.constraint_bar_display = 3;
+    app.constraint_ui.constraint_bar_display = 3;
     let _ = app.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::AddParametricConstraint {
         kind: ConstraintKind::Horizontal,
         refs: vec![ParametricRef::whole(handle)],
@@ -834,13 +834,13 @@ fn constraint_glyph_tooltip_appears_after_hover_dwell() {
         .expect("projected constraint glyph should be hit-testable");
 
     let _ = app.on_viewport_move(point);
-    assert_eq!(app.constraint_glyph_tooltip, None);
-    app.hover_dwell.as_mut().unwrap().last_move_at =
+    assert_eq!(app.constraint_ui.constraint_glyph_tooltip, None);
+    app.pointer_pulses.hover_dwell.as_mut().unwrap().last_move_at =
         Instant::now() - std::time::Duration::from_millis(crate::app::HOVER_DWELL_MS as u64 + 1);
     let _ = app.on_hover_dwell_tick();
 
     assert_eq!(
-        app.constraint_glyph_tooltip,
+        app.constraint_ui.constraint_glyph_tooltip,
         Some(ConstraintKind::Horizontal)
     );
 }
@@ -860,7 +860,7 @@ fn hyperlink_click_respects_existing_pointer_owners() {
         let i = app.active_tab;
         app.prefs.show_ucs_icon = false;
         // Keep the browser-opening window task deferred during this test.
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         let mut line =
             Line::from_points(Vector3::new(-10.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
         let mut record = ExtendedDataRecord::new("PE_URL");
@@ -910,14 +910,14 @@ fn rollover_hits(preview: u8) -> bool {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    app.model_space.selection_preview = preview;
+    app.theme.model_space.selection_preview = preview;
     let _ = app.run_command_line("LINE 0,0 10,10");
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let _ = app.run_command_line("ZOOM EXTENTS");
 
     // The pick only runs once the cursor has been still for the dwell
     // window, so the arming timestamp is backdated past it.
-    app.hover_dwell = Some(HoverDwell {
+    app.pointer_pulses.hover_dwell = Some(HoverDwell {
         last_move_at: Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 * 2),
         point: iced::Point::new(400.0, 300.0),
         tile_size: (800.0, 600.0),
@@ -961,7 +961,7 @@ fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.model_space.selection_preview = 3;
+        app.theme.model_space.selection_preview = 3;
         let _ = app.run_command_line("LINE 0,0 10,10");
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         let _ = app.run_command_line("ZOOM EXTENTS");
@@ -984,7 +984,7 @@ fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
                 "SELECT gathers a selection",
             );
         }
-        app.hover_dwell = Some(HoverDwell {
+        app.pointer_pulses.hover_dwell = Some(HoverDwell {
             last_move_at: Instant::now()
                 - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 * 2),
             point: iced::Point::new(400.0, 300.0),
@@ -1016,7 +1016,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
     let _ = app.run_command_line("ZOOM EXTENTS");
     app.prefs.quad = true;
     app.quad_menu.quad_hover_delay_ms = 700; // past HOVER_DWELL_MS: the poll continues
-    app.hover_dwell = Some(HoverDwell {
+    app.pointer_pulses.hover_dwell = Some(HoverDwell {
         last_move_at: Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 + 1),
         point: iced::Point::new(400.0, 300.0),
         tile_size: (800.0, 600.0),
@@ -1043,7 +1043,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
     // dropped by hand stays dropped (a re-pick would restore it), and
     // the disqualified counting dwell tears down like the settled tail.
     app.tabs[i].scene.set_hover_highlight(None);
-    app.hover_dwell.as_mut().unwrap().last_move_at =
+    app.pointer_pulses.hover_dwell.as_mut().unwrap().last_move_at =
         Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 + 1);
     let _ = app.on_hover_dwell_tick();
     assert!(
@@ -1058,8 +1058,8 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
     // A cursor move back onto the same point (the move count changed)
     // re-runs the pick: the line is highlighted again.
     app.quad_menu.quad_hover_since = Some(std::time::Instant::now());
-    app.hover_move_seq += 1;
-    app.hover_dwell = Some(HoverDwell {
+    app.pointer_pulses.hover_move_seq += 1;
+    app.pointer_pulses.hover_dwell = Some(HoverDwell {
         last_move_at: Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 + 1),
         point: iced::Point::new(400.0, 300.0),
         tile_size: (800.0, 600.0),

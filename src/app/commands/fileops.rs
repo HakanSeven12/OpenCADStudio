@@ -109,7 +109,7 @@ impl OpenCADStudio {
                             continue;
                         }
                         if let Some(path) = self.tabs[t].current_path.clone() {
-                            if self.active_save_jobs.contains_key(&self.tabs[t].id) {
+                            if self.file_jobs.active_save_jobs.contains_key(&self.tabs[t].id) {
                                 self.command_line.push_info(
                                     crate::tf!(
                                         "SAVEALL: {} already has a save running",
@@ -249,11 +249,11 @@ impl OpenCADStudio {
             // OOPS — restore the objects removed by the most recent ERASE,
             // without undoing any work done since.
             "OOPS" => {
-                if self.oops_cache.is_empty() {
+                if self.copied.oops_cache.is_empty() {
                     self.command_line
                         .push_info(crate::t!("OOPS: nothing to restore.").as_ref());
                 } else {
-                    let restored = std::mem::take(&mut self.oops_cache);
+                    let restored = std::mem::take(&mut self.copied.oops_cache);
                     let pending = self.begin_undo(i, "OOPS", restored.len(), true);
                     let restored = self.tabs[i].scene.restore_erased_entities(restored);
                     let n = restored.len();
@@ -277,7 +277,7 @@ impl OpenCADStudio {
             // VISUALSTYLES opens the manager; VS, VSCURRENT and SHADEMODE ask
             // for a style at the command line.
             "VISUALSTYLES" => {
-                self.visual_styles_crease = Some(self.model_space.edge_smooth.to_string());
+                self.visual_styles_crease = Some(self.theme.model_space.edge_smooth.to_string());
                 self.active_modal = Some(crate::app::ModalKind::VisualStyles);
                 self.modal_frame.modal_resize = iced::Vector::ZERO;
                 return Some(Task::none());
@@ -364,7 +364,7 @@ impl OpenCADStudio {
                 // Funnel through the OS close path so the unsaved-changes
                 // dialog runs before `iced::exit()`. Falls back to a hard
                 // exit if there's no main window registered yet.
-                if let Some(id) = self.main_window {
+                if let Some(id) = self.windows.main_window {
                     return Some(Task::done(Message::Window(WindowMsg::CloseRequested(id))));
                 }
                 return Some(self.exit_app());
@@ -411,14 +411,14 @@ impl OpenCADStudio {
                 let is_paper = self.tabs[i].scene.session.current_layout != "Model";
                 let first_arg = args.first().map(|s| s.to_uppercase()).unwrap_or_default();
                 if first_arg == "THEME" || first_arg == "AUTO" {
-                    self.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
+                    self.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                     self.command_line.push_output(
                         crate::t!("Model space background set to Match Theme.").as_ref(),
                     );
                 } else if first_arg == "CLASSIC" {
-                    self.model_space.mode = crate::app::config::ModelSpaceMode::ClassicDark;
+                    self.theme.model_space.mode = crate::app::config::ModelSpaceMode::ClassicDark;
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
                     self.command_line.push_output(
@@ -426,12 +426,12 @@ impl OpenCADStudio {
                     );
                 } else if first_arg == "DEFAULT" || first_arg == "RESET" {
                     if is_paper {
-                        self.model_space.custom_paper_bg = None;
-                        self.paper_bg_input.clear();
+                        self.theme.model_space.custom_paper_bg = None;
+                        self.theme.paper_bg_input.clear();
                     } else {
-                        self.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
-                        self.model_space.custom_bg = None;
-                        self.model_bg_input.clear();
+                        self.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
+                        self.theme.model_space.custom_bg = None;
+                        self.theme.model_bg_input.clear();
                     }
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
@@ -444,7 +444,7 @@ impl OpenCADStudio {
                         .map(|s| s.to_uppercase())
                         .unwrap_or_default();
                     if sub_first == "DEFAULT" || sub_first == "RESET" {
-                        self.model_space.custom_desk_bg = None;
+                        self.theme.model_space.custom_desk_bg = None;
                         self.sync_model_space_theme(false);
                         self.persist_settings_if_changed();
                         self.command_line.push_output(
@@ -457,7 +457,7 @@ impl OpenCADStudio {
                             (g * 255.0).round() as u8,
                             (b * 255.0).round() as u8,
                         ];
-                        self.model_space.custom_desk_bg = Some(rgb);
+                        self.theme.model_space.custom_desk_bg = Some(rgb);
                         self.sync_model_space_theme(false);
                         self.persist_settings_if_changed();
                         self.command_line.push_output(
@@ -482,12 +482,12 @@ impl OpenCADStudio {
                         (b * 255.0).round() as u8,
                     ];
                     if is_paper {
-                        self.model_space.custom_paper_bg = Some(rgb);
-                        self.paper_bg_input = crate::app::config::rgb_to_hex(rgb);
+                        self.theme.model_space.custom_paper_bg = Some(rgb);
+                        self.theme.paper_bg_input = crate::app::config::rgb_to_hex(rgb);
                     } else {
-                        self.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
-                        self.model_space.custom_bg = Some(rgb);
-                        self.model_bg_input = crate::app::config::rgb_to_hex(rgb);
+                        self.theme.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
+                        self.theme.model_space.custom_bg = Some(rgb);
+                        self.theme.model_bg_input = crate::app::config::rgb_to_hex(rgb);
                     }
                     self.sync_model_space_theme(true);
                     self.persist_settings_if_changed();
@@ -596,7 +596,7 @@ impl OpenCADStudio {
         self.command_line.push_output(
             crate::tf!("SCRIPT: running {} command(s) from {p}.", lines.len()).as_ref(),
         );
-        self.script_queue.extend(lines);
+        self.scripts.script_queue.extend(lines);
         Task::done(Message::ScriptPump)
     }
 
@@ -641,12 +641,12 @@ impl OpenCADStudio {
     /// command line. Stops at EXIT / QUIT.
     #[cfg(not(target_arch = "wasm32"))]
     fn run_batch_rows(&mut self, rows: Vec<String>) {
-        self.script_queue.extend(rows);
-        while let Some(row) = self.script_queue.pop_front() {
+        self.scripts.script_queue.extend(rows);
+        while let Some(row) = self.scripts.script_queue.pop_front() {
             if self.exit_requested {
                 break;
             }
-            self.script_running = true;
+            self.scripts.script_running = true;
             self.command_line.history.clear();
             let task = self.update(Message::ScriptLine(row));
             if let Err(error) = self.drive_headless_task(task) {
@@ -667,7 +667,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        self.script_queue.clear();
+        self.scripts.script_queue.clear();
     }
 
     /// Run the next script row once the previous one has finished,
@@ -675,24 +675,24 @@ impl OpenCADStudio {
     /// script when that work ends.
     pub(in crate::app) fn pump_script(&mut self) -> Task<Message> {
         if self.script_busy() {
-            self.script_paused = true;
+            self.scripts.script_paused = true;
             return Task::none();
         }
         // Rows run back to back; before one that starts a plugin command the
         // window draws once, and the row waits for it in the queue (#3650).
-        if let Some(line) = self.script_queue.front().cloned() {
+        if let Some(line) = self.scripts.script_queue.front().cloned() {
             if let Some(task) =
                 self.defer_plugin_row(&line, || crate::app::plugin_frame::Resume::ScriptRow)
             {
-                self.script_running = true;
+                self.scripts.script_running = true;
                 return task;
             }
         }
-        let Some(line) = self.script_queue.pop_front() else {
-            self.script_running = false;
+        let Some(line) = self.scripts.script_queue.pop_front() else {
+            self.scripts.script_running = false;
             return Task::none();
         };
-        self.script_running = true;
+        self.scripts.script_running = true;
         self.feed_script_line(&line)
             .chain(Task::done(Message::ScriptPump))
     }
@@ -702,15 +702,15 @@ impl OpenCADStudio {
     pub(in crate::app) fn script_busy(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         let saving =
-            !self.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some();
+            !self.file_jobs.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some();
         #[cfg(target_arch = "wasm32")]
         let saving = false;
-        self.opening.is_some() || !self.pending.pending_opens.is_empty() || saving || self.plugin_running()
+        self.file_jobs.opening.is_some() || !self.pending.pending_opens.is_empty() || saving || self.plugin_running()
     }
 
     /// File commands ask on the command line, not in a dialog.
     pub(in crate::app) fn file_prompts_on_command_line(&self) -> bool {
-        !crate::sys::file_dia() || self.script_running
+        !crate::sys::file_dia() || self.scripts.script_running
     }
 
     /// The drawing's file name, or its tab title before its first save.
@@ -778,7 +778,7 @@ impl OpenCADStudio {
             if let Some(idx) = self.tab_showing(&path) {
                 return Task::done(Message::Tab(TabMsg::Switch(idx)));
             }
-            if self.opening.is_some() {
+            if self.file_jobs.opening.is_some() {
                 self.pending.pending_opens.push_back(path);
                 return Task::none();
             }
@@ -827,7 +827,7 @@ impl OpenCADStudio {
                 let dxf = dxf || crate::io::source_is_dxf(None, &self.tabs[i].scene.session.document);
                 path.set_extension(if dxf { "dxf" } else { "dwg" });
             }
-            if self.main_window.is_none() {
+            if self.windows.main_window.is_none() {
                 match self.save_tab_synchronously_protected_as(i, path.clone(), version, true, false) {
                     Ok(()) => {
                         let filename = path.display().to_string();
@@ -879,7 +879,7 @@ impl OpenCADStudio {
                 return Task::none();
             };
             let version = self.tabs[i].scene.session.document.version;
-            if self.main_window.is_none() {
+            if self.windows.main_window.is_none() {
                 if let Err(error) =
                     self.save_tab_synchronously_protected_as(i, path, version, false, false)
                 {
@@ -1048,7 +1048,7 @@ impl OpenCADStudio {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{stem}.dwg"));
         let active_plot_style = self
-            .active_plot_style
+            .plot_style_panel.active_plot_style
             .as_ref()
             .map(|table| table.name.clone());
         let package = match crate::io::transmit::collect_native(
@@ -1184,7 +1184,7 @@ impl OpenCADStudio {
         // serialized below. Nested xrefs are inspected from registered bytes;
         // unavailable original resources are reported, never substituted.
         let active_plot_style = self
-            .active_plot_style
+            .plot_style_panel.active_plot_style
             .as_ref()
             .map(|table| table.name.clone());
         let save_document = self.tabs[i].document_for_save();
@@ -1339,7 +1339,7 @@ mod tests {
         let out = dir.join("out file.dwg");
         let _ = std::fs::remove_file(&out);
         let mut app = OpenCADStudio::new_for_test();
-        app.script_queue.extend([
+        app.scripts.script_queue.extend([
             format!("OPEN \"{}\"", a.display()),
             "CIRCLE 0,0 5".to_string(),
             format!("SAVEAS 2013 \"{}\"", out.display()),

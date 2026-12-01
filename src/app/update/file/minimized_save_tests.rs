@@ -27,7 +27,7 @@ fn a_minimized_window_saves_without_reading_the_screen_back() {
     app.tabs
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = app.tabs.len() - 1;
-    app.main_window = Some(iced::window::Id::unique());
+    app.windows.main_window = Some(iced::window::Id::unique());
     // A drawn viewport from before the window was minimized.
     crate::ui::wrap_bar::set_drawn_bounds(
         crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID,

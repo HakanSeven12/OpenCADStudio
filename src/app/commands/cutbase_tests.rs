@@ -95,8 +95,8 @@ fn cutbase_copies_with_the_picked_base_point_and_erases() {
     );
     type_line(&mut app, "3.5,-2.25");
 
-    assert_eq!(app.clipboard.len(), 2);
-    assert_eq!(app.clipboard_base, glam::DVec3::new(3.5, -2.25, 0.0));
+    assert_eq!(app.copied.clipboard.len(), 2);
+    assert_eq!(app.copied.clipboard_base, glam::DVec3::new(3.5, -2.25, 0.0));
     assert!(!exists(&app, lines[0]) && !exists(&app, lines[1]));
     assert!(app.tabs[app.active_tab]
         .scene
@@ -139,8 +139,8 @@ fn cutbase_without_a_selection_asks_for_the_base_point_first() {
     type_line(&mut app, "ALL");
     type_line(&mut app, "");
 
-    assert_eq!(app.clipboard.len(), 2);
-    assert_eq!(app.clipboard_base, glam::DVec3::new(-1.5, 4.75, 0.0));
+    assert_eq!(app.copied.clipboard.len(), 2);
+    assert_eq!(app.copied.clipboard_base, glam::DVec3::new(-1.5, 4.75, 0.0));
     assert!(!exists(&app, lines[0]) && !exists(&app, lines[1]));
     assert!(app.tabs[i].active_cmd.is_none());
 }
@@ -161,7 +161,7 @@ fn enter_with_no_objects_cuts_nothing() {
     );
     type_line(&mut app, "");
 
-    assert!(app.clipboard.is_empty());
+    assert!(app.copied.clipboard.is_empty());
     assert!(exists(&app, lines[0]) && exists(&app, lines[1]));
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
     assert!(!app.tabs[app.active_tab].dirty);
@@ -181,7 +181,7 @@ fn one_undo_puts_back_every_cut_object() {
         exists(&app, lines[0]) && exists(&app, lines[1]),
         "one undo step restores both"
     );
-    assert_eq!(app.clipboard.len(), 2, "the clipboard keeps the copy");
+    assert_eq!(app.copied.clipboard.len(), 2, "the clipboard keeps the copy");
 
     let _ = app.update(Message::History(HistoryMsg::Redo));
     assert!(!exists(&app, lines[0]) && !exists(&app, lines[1]));
@@ -207,7 +207,7 @@ fn cutbase_leaves_objects_on_locked_layers() {
     type_line(&mut app, "CUTBASE");
     type_line(&mut app, "3.5,-2.25");
 
-    assert_eq!(app.clipboard.len(), 1, "only the unlocked line is cut");
+    assert_eq!(app.copied.clipboard.len(), 1, "only the unlocked line is cut");
     assert!(!exists(&app, lines[0]));
     assert!(exists(&app, lines[1]), "the locked line stays");
 }
@@ -251,8 +251,8 @@ fn copybase_still_keeps_the_objects() {
     );
     type_line(&mut app, "3.5,-2.25");
 
-    assert_eq!(app.clipboard.len(), 2);
-    assert_eq!(app.clipboard_base, glam::DVec3::new(3.5, -2.25, 0.0));
+    assert_eq!(app.copied.clipboard.len(), 2);
+    assert_eq!(app.copied.clipboard_base, glam::DVec3::new(3.5, -2.25, 0.0));
     assert!(exists(&app, lines[0]) && exists(&app, lines[1]));
     assert!(!app.tabs[app.active_tab].dirty, "a copy changes nothing");
     assert!(
@@ -305,9 +305,9 @@ fn cutclip_still_cuts_from_the_lower_left_corner_in_one_undo_step() {
 
     type_line(&mut app, "CUTCLIP");
 
-    assert_eq!(app.clipboard.len(), 2, "the locked line is not cut");
+    assert_eq!(app.copied.clipboard.len(), 2, "the locked line is not cut");
     // The lower-left corner of the two cut lines, not of the locked one.
-    assert_eq!(app.clipboard_base, glam::DVec3::new(-3.5, 2.5, 0.0));
+    assert_eq!(app.copied.clipboard_base, glam::DVec3::new(-3.5, 2.5, 0.0));
     assert!(!exists(&app, lines[0]) && !exists(&app, lines[1]));
     assert!(exists(&app, extra));
     assert!(
@@ -328,19 +328,19 @@ fn a_point_token_with_no_point_or_no_objects_does_nothing() {
     let lines = add_lines(&mut app);
     select(&mut app, &lines[..1]);
     let _ = app.dispatch_command("COPYCLIP");
-    let base = app.clipboard_base;
+    let base = app.copied.clipboard_base;
     app.tabs[app.active_tab].scene.session.deselect_all();
 
     let _ = app.dispatch_command("COPYBASE_AT 1 2 3");
-    assert_eq!(app.clipboard.len(), 1, "no selection: nothing copied");
-    assert_eq!(app.clipboard_base, base);
+    assert_eq!(app.copied.clipboard.len(), 1, "no selection: nothing copied");
+    assert_eq!(app.copied.clipboard_base, base);
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
 
     select(&mut app, &lines);
     for token in ["COPYBASE_AT 1 2", "CUTBASE_AT 1 x 3"] {
         let _ = app.dispatch_command(token);
-        assert_eq!(app.clipboard.len(), 1, "{token}: nothing copied");
-        assert_eq!(app.clipboard_base, base, "{token}");
+        assert_eq!(app.copied.clipboard.len(), 1, "{token}: nothing copied");
+        assert_eq!(app.copied.clipboard_base, base, "{token}");
         assert!(exists(&app, lines[0]) && exists(&app, lines[1]), "{token}");
         assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{token}");
     }

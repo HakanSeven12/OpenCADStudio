@@ -496,7 +496,7 @@ impl OpenCADStudio {
 
     pub(super) fn on_command_finalize(&mut self) -> Task<Message> {
         if self.table_edit_ui.table_cell_editor.is_some() {
-            if self.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
+            if self.field_dialogs.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
                 return self.feed_command(crate::command::StepInput::Enter);
             }
             return self.table_editor_step(1, 0, false);
@@ -631,7 +631,7 @@ impl OpenCADStudio {
         // Clear the deferred snap dwell — the command is being cancelled.
         self.snap_ui.snap_dwell = None;
         if self.table_edit_ui.table_cell_editor.is_some()
-            && self.field_dialog.is_some()
+            && self.field_dialogs.field_dialog.is_some()
             && self.tabs[self.active_tab].active_cmd.is_some()
         {
             return self.feed_command(crate::command::StepInput::Escape);
@@ -665,17 +665,17 @@ impl OpenCADStudio {
         // UCS icon: Esc ends any grip drag and clears the selection
         // (only when no command owns Escape).
         if self.tabs[self.active_tab].active_cmd.is_none()
-            && (self.ucs_grip_drag.is_some() || self.ucs_icon_selected)
+            && (self.ucs_icon_ui.ucs_grip_drag.is_some() || self.ucs_icon_ui.ucs_icon_selected)
         {
             let i = self.active_tab;
             // A UCS grip drag is live-only until mouse release. Reload
             // the persisted pane UCS so Escape really cancels it.
-            if self.ucs_grip_drag.take().is_some() {
+            if self.ucs_icon_ui.ucs_grip_drag.take().is_some() {
                 self.tabs[i].refresh_active_ucs();
                 self.tabs[i].scene.epochs.camera_generation += 1;
             }
-            self.ucs_icon_selected = false;
-            self.ucs_icon_hover = false;
+            self.ucs_icon_ui.ucs_icon_selected = false;
+            self.ucs_icon_ui.ucs_icon_hover = false;
             self.tabs[i].snap_result = None;
             return Task::none();
         }

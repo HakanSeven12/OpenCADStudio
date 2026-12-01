@@ -25,7 +25,7 @@ impl OpenCADStudio {
                 "The user is already interacting with a command or dialog",
             ));
         }
-        if self.main_window.is_none() {
+        if self.windows.main_window.is_none() {
             return Err(failure(
                 "gui_required",
                 "user_select needs the desktop GUI where a person can answer",
@@ -197,7 +197,7 @@ impl OpenCADStudio {
                             entity,
                             &session.detail,
                             crate::plugin::entity_labels::custom_entity_class_label(
-                                &self.disabled_plugins,
+                                &self.plugin_ui.disabled_plugins,
                                 entity,
                             ),
                         );
@@ -264,7 +264,7 @@ impl OpenCADStudio {
                 "Another interactive request is already waiting for the user",
             ));
         }
-        if self.main_window.is_none() {
+        if self.windows.main_window.is_none() {
             return Err(failure(
                 "gui_required",
                 "getpoint needs the desktop GUI where a person can answer",
@@ -397,7 +397,7 @@ impl OpenCADStudio {
                         entity,
                         "full",
                         crate::plugin::entity_labels::custom_entity_class_label(
-                            &self.disabled_plugins,
+                            &self.plugin_ui.disabled_plugins,
                             entity,
                         ),
                     );

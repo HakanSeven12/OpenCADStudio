@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn bridge_serves_get_selection_over_http_and_refuses_unknown_paths() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         let _ = app.control_request(json!({"protocol":1,"op":"new","request_id":"n1"}));
         app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,10"}"#);
         let handle = app.automation_op(r#"{"op":"query","type":"LINE","detail":"summary"}"#)
@@ -540,7 +540,7 @@ mod tests {
     #[test]
     fn bridge_parks_getpoint_without_blocking_other_reads() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         let _ = app.control_request(json!({"protocol":1,"op":"new","request_id":"n1"}));
         app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,10"}"#);
         let handle = app.automation_op(r#"{"op":"query","type":"LINE","detail":"summary"}"#)
@@ -609,7 +609,7 @@ mod tests {
     #[test]
     fn bridge_cancels_a_parked_pick_when_the_client_disconnects() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         let _ = app.control_request(json!({"protocol":1,"op":"new","request_id":"n1"}));
 
         let (sender, mut receiver) = mpsc::channel::<Envelope>(8);
@@ -678,7 +678,7 @@ mod tests {
     #[test]
     fn bridge_parks_user_select_until_the_person_answers() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         let _ = app.control_request(json!({"protocol":1,"op":"new","request_id":"n1"}));
         app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,10"}"#);
         let handle = app.automation_op(r#"{"op":"query","type":"LINE","detail":"summary"}"#)
@@ -773,7 +773,7 @@ mod tests {
     #[test]
     fn bridge_runs_the_full_rest_surface_against_the_live_gui() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         let _ = app.control_request(json!({"protocol":1,"op":"new","request_id":"n1"}));
 
         let (sender, mut receiver) = mpsc::channel::<Envelope>(8);
@@ -869,7 +869,7 @@ mod tests {
     #[test]
     fn parked_pick_saturation_returns_503_without_starving_fast_reads_and_cancels() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         let _ = app.control_request(json!({"protocol":1,"op":"new","request_id":"n1"}));
 
         let (sender, mut receiver) = mpsc::channel::<Envelope>(16);

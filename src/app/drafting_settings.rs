@@ -84,8 +84,8 @@ impl OpenCADStudio {
         set: impl Fn(&mut DraftingSettingsState),
     ) {
         for state in [
-            &mut self.drafting_settings_state,
-            &mut self.drafting_settings_saved,
+            &mut self.drafting_settings.drafting_settings_state,
+            &mut self.drafting_settings.drafting_settings_saved,
         ]
         .into_iter()
         .flatten()
@@ -95,7 +95,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn drafting_settings_dirty(&self) -> bool {
-        match (&self.drafting_settings_state, &self.drafting_settings_saved) {
+        match (&self.drafting_settings.drafting_settings_state, &self.drafting_settings.drafting_settings_saved) {
             (Some(curr), Some(saved)) => curr.is_dirty(saved),
             (Some(_), None) => true,
             _ => false,
@@ -103,7 +103,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn apply_drafting_settings(&mut self) -> bool {
-        let Some(state) = &self.drafting_settings_state.clone() else {
+        let Some(state) = &self.drafting_settings.drafting_settings_state.clone() else {
             return true;
         };
         use crate::ui::window::drafting_settings::applied_spacing;
@@ -116,7 +116,7 @@ impl OpenCADStudio {
         };
         // When locked, Y follows X so the two can never diverge.
         let sy = if state.snap_equal { sx } else { sy };
-        if let Some(live) = &mut self.drafting_settings_state {
+        if let Some(live) = &mut self.drafting_settings.drafting_settings_state {
             if live.snap_equal {
                 live.snap_y_input = live.snap_x_input.clone();
             }

@@ -647,7 +647,7 @@ impl OpenCADStudio {
         let command = tab.active_cmd.as_deref().map(active_command_metadata);
         let missing_fonts = crate::io::font_repo::missing_shx_fonts(&tab.scene.session.document);
         json!({"ok":true,"protocol":1,"session_id":session_id(),"version":env!("OCS_APP_VERSION"),
-            "mode":if self.main_window.is_some(){"gui"}else{"headless"},"enabled":self.control.enabled,
+            "mode":if self.windows.main_window.is_some(){"gui"}else{"headless"},"enabled":self.control.enabled,
             "read_only":self.read_only,"missing_fonts":missing_fonts,
             "xrefs":tab.xref_report.iter().map(|(name,path,status)|json!({"name":name,"path":path,"status":status})).collect::<Vec<_>>(),
             "document_id":tab.id,"revision":tab.edit_revision,"geometry_revision":tab.scene.epochs.geometry_epoch,"camera_revision":tab.scene.epochs.camera_generation,
@@ -1346,7 +1346,7 @@ impl OpenCADStudio {
                 let (name, bytes) = open_bytes_request(req)?;
                 #[cfg(target_arch = "wasm32")]
                 {
-                    if self.opening.is_some() {
+                    if self.file_jobs.opening.is_some() {
                         return Err(failure("busy", "Another drawing is still opening"));
                     }
                     self.open_web_bytes(name, bytes)
@@ -1619,7 +1619,7 @@ impl OpenCADStudio {
                     "target_version":format!("{version:?}"),"dropped_on_save":dropped,
                     "mtext_losses":losses.mtext_json(),
                 }));
-                if self.main_window.is_none() {
+                if self.windows.main_window.is_none() {
                     self.save_tab_synchronously_protected_as(
                         i,
                         path,
@@ -1733,7 +1733,7 @@ impl OpenCADStudio {
                 if offscreen_capture::is_offscreen_capture(req) {
                     return self.control_capture_offscreen(req);
                 }
-                self.main_window
+                self.windows.main_window
                     .ok_or_else(|| failure("gui_required", "Capture requires a GUI window"))?;
                 string(req, "path")?;
                 let was_minimized = crate::sys::restore_window_if_minimized();
@@ -1933,12 +1933,12 @@ impl OpenCADStudio {
         if self.control.pending.as_ref().is_none_or(|p| p.pending != 0) {
             return;
         }
-        if !force && self.opening.is_some() {
+        if !force && self.file_jobs.opening.is_some() {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if !force
-            && (!self.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some())
+            && (!self.file_jobs.active_save_jobs.is_empty() || self.pending.pending_native_thumbnail_save.is_some())
         {
             return;
         }
@@ -2329,7 +2329,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|pending| pending.request["os_window"].as_str())
                 .and_then(|name| {
-                    self.os_windows
+                    self.windows.os_windows
                         .iter()
                         .find(|window| {
                             format!("{:?}", window.content).contains(name)
@@ -2339,7 +2339,7 @@ impl OpenCADStudio {
                         })
                         .map(|window| window.id)
                 });
-            let Some(window) = named.or(self.main_window) else {
+            let Some(window) = named.or(self.windows.main_window) else {
                 return Task::done(Message::Control(ControlMsg::Screenshot(path, None)));
             };
             // A minimized window reports a failed capture instead.
@@ -2571,7 +2571,7 @@ mod tests {
         // losses with allow_lossy must not be parked behind the confirmation.
         for allow_lossy in [false, true] {
             let mut app = OpenCADStudio::new_for_test();
-            app.main_window = Some(iced::window::Id::unique());
+            app.windows.main_window = Some(iced::window::Id::unique());
             assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
             let i = app.active_tab;
             app.tabs[i].scene.session.document.summary_info.custom_properties =
@@ -2600,7 +2600,7 @@ mod tests {
         // allow_lossy only waives the drawing-properties warning; a converter
         // target keeps its parked loss prompt.
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
         let i = app.active_tab;
         app.tabs[i].scene.session.document.summary_info.custom_properties =
@@ -2633,7 +2633,7 @@ mod tests {
     #[test]
     fn capture_parks_for_the_next_frame_then_finishes_with_its_result() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert_eq!(request(&mut app, json!({"op":"new"}))["ok"], true);
         let path = std::env::temp_dir().join(format!("ocs-capture-frame-{}.png", session_id()));
         let state = app.control_state();
@@ -4815,7 +4815,7 @@ mod tests {
     }
 
     fn recoverable_open_failure(app: &mut OpenCADStudio) {
-        app.opening = Some(crate::app::OpenProgress {
+        app.file_jobs.opening = Some(crate::app::OpenProgress {
             id: 7,
             name: "damaged.dwg".to_string(),
             source_path: None,
@@ -4883,7 +4883,7 @@ mod tests {
             failure: None,
         });
         recoverable_open_failure(&mut app);
-        assert!(app.opening.is_none());
+        assert!(app.file_jobs.opening.is_none());
         assert_ne!(
             app.active_modal,
             Some(crate::app::ModalKind::RecoveryPrompt)
@@ -4916,7 +4916,7 @@ mod tests {
             json!({"op":"action","request_id":"decline","name":"close_modal"}),
         );
         assert_eq!(reply["status"], "completed", "{reply}");
-        assert!(app.opening.is_none());
+        assert!(app.file_jobs.opening.is_none());
         assert_ne!(
             app.active_modal,
             Some(crate::app::ModalKind::RecoveryPrompt)
@@ -5132,7 +5132,7 @@ mod tests {
     #[test]
     fn pending_request_id_reuse_rejects_changed_payload() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert_eq!(
             request(&mut app, json!({"op":"new"}))["status"],
             "completed"
@@ -5375,7 +5375,7 @@ mod tests {
         );
         assert_eq!(reply["code"], "invalid_request", "{reply}");
         assert_eq!(app.tabs.len(), tabs);
-        assert!(app.opening.is_none());
+        assert!(app.file_jobs.opening.is_none());
     }
 
     #[test]
@@ -5502,7 +5502,7 @@ mod tests {
     #[test]
     fn user_select_stays_running_until_the_user_confirms_then_returns_entities() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         assert_eq!(
             request(&mut app, json!({"op":"new"}))["status"],
             "completed"
@@ -5535,7 +5535,7 @@ mod tests {
     #[test]
     fn user_select_hands_over_constraints_from_geometry_detail_up() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(
@@ -5580,7 +5580,7 @@ mod tests {
     #[test]
     fn user_select_filter_deselects_entities_outside_the_request() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(&mut app, json!({"op":"run","cmd":"CIRCLE 0,0 5"}));
@@ -5609,7 +5609,7 @@ mod tests {
     #[test]
     fn user_select_escape_cancels_and_an_empty_enter_confirms_zero() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(&mut app, json!({"op":"user_select","request_id":"us-x"}));
@@ -5635,7 +5635,7 @@ mod tests {
     #[test]
     fn user_select_request_is_printed_and_stays_visible_until_answered() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(
@@ -5688,7 +5688,7 @@ mod tests {
     #[test]
     fn getpoint_resolves_with_the_clicked_point_and_esc_cancels() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         let asked = request(
             &mut app,
@@ -5718,7 +5718,7 @@ mod tests {
     #[test]
     fn getpoint_snap_marker_and_snapped_answer_while_pending() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 100,0"}));
         let i = app.active_tab;
@@ -5779,7 +5779,7 @@ mod tests {
     #[test]
     fn user_select_snap_marker_shows_while_pending() {
         let mut app = OpenCADStudio::new_for_test();
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 100,0"}));
         let i = app.active_tab;

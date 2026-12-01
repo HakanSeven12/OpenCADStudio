@@ -197,7 +197,7 @@ fn only_dimensions_drawn_from_geometry_are_converted() {
 #[test]
 fn an_annotational_conversion_leaves_the_dimension_where_it_is() {
     let (mut app, i, _line, dimension) = fixture();
-    app.constraint_form_annotational = true;
+    app.constraint_ui.constraint_form_annotational = true;
     let drawn_layer = layer(&app, i, dimension);
     let drawn_color = app.tabs[i]
         .scene

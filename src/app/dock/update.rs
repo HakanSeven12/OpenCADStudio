@@ -1058,7 +1058,7 @@ impl OpenCADStudio {
     /// Whether the drawing-tab bar sits over the drawing, between the
     /// docks, rather than across the window above them.
     pub(crate) fn doc_tabs_in_center(&self) -> bool {
-        self.panels_shown.show_file_tabs && !self.file_tabs_above_docks
+        self.panels_shown.show_file_tabs && !self.doc_tabs_ui.file_tabs_above_docks
     }
 
     /// The open pallets of group `gi` on `side`, top → bottom. Closed
@@ -1280,7 +1280,7 @@ impl OpenCADStudio {
         // it floats at once it comes back (the drop preview places that).
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(window) = self
-            .os_windows
+            .windows.os_windows
             .iter()
             .find(|w| w.content == crate::app::tool_windows::Detached::Panel(id))
         {

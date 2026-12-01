@@ -230,7 +230,7 @@ impl<'a> HostSession<'a> {
         plugin_id: &str,
         grips: Vec<ocs_plugin_api::host::PluginGrip>,
     ) -> Result<(), String> {
-        let known = crate::plugin::grip_points::visibility(&self.app.disabled_plugins)(plugin_id);
+        let known = crate::plugin::grip_points::visibility(&self.app.plugin_ui.disabled_plugins)(plugin_id);
         if !known {
             return Err(format!(
                 "plugin {plugin_id:?} is not a loaded, alive plugin; custom grips must be \
@@ -273,7 +273,7 @@ impl<'a> HostSession<'a> {
         plugin_id: &str,
         panels: &[ocs_plugin_api::dialog::QuadPanelDef],
     ) -> Vec<bool> {
-        let known = crate::plugin::grip_points::visibility(&self.app.disabled_plugins)(plugin_id);
+        let known = crate::plugin::grip_points::visibility(&self.app.plugin_ui.disabled_plugins)(plugin_id);
         if !known {
             if plugin_id.is_empty() {
                 // The boot-window registration storm fires before the handshake

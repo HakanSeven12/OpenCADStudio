@@ -239,7 +239,7 @@ fn find_inserts_a_native_cell_field_and_editor_undo_is_local() {
     assert_eq!(source(&app, handle), before);
     let _ = app.run_action("FIND");
     assert!(
-        app.field_dialog.is_some(),
+        app.field_dialogs.field_dialog.is_some(),
         "FIND must insert a field while editing"
     );
     let category = CATEGORIES
@@ -248,7 +248,7 @@ fn find_inserts_a_native_cell_field_and_editor_undo_is_local() {
         .unwrap();
     let _ = app.on_field_dialog(FieldDialogMsg::Category(category));
     let pick = app
-        .field_dialog
+        .field_dialogs.field_dialog
         .as_ref()
         .unwrap()
         .entries()
@@ -475,7 +475,7 @@ fn field_object_pick_suspends_the_surface_and_returns_to_the_same_draft() {
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), "draft!");
     assert_eq!(source(&app, handle), "draft");
     assert_eq!(
-        app.field_dialog.as_ref().unwrap().target,
+        app.field_dialogs.field_dialog.as_ref().unwrap().target,
         FieldTarget::EditorInsert
     );
     app.close_field_dialog();
@@ -515,7 +515,7 @@ fn a_field_in_one_cell_leaves_the_other_cells_editable() {
         .unwrap();
     let _ = app.on_field_dialog(FieldDialogMsg::Category(category));
     let pick = app
-        .field_dialog
+        .field_dialogs.field_dialog
         .as_ref()
         .unwrap()
         .entries()
@@ -590,7 +590,7 @@ fn table_of_every_kind() -> (OpenCADStudio, Handle) {
         .unwrap();
     let _ = app.on_field_dialog(FieldDialogMsg::Category(category));
     let pick = app
-        .field_dialog
+        .field_dialogs.field_dialog
         .as_ref()
         .unwrap()
         .entries()
@@ -1634,9 +1634,9 @@ fn double_clicking_a_field_in_a_shown_formula_opens_the_field_window() {
     let field = cell_field_handle(&app, handle);
     start(&mut app, handle);
     app.mtext_select_word(2);
-    assert!(app.field_dialog.is_none(), "B2 is not a field");
+    assert!(app.field_dialogs.field_dialog.is_none(), "B2 is not a field");
     app.mtext_select_word(6);
-    let dialog = app.field_dialog.as_ref().expect("the Field window");
+    let dialog = app.field_dialogs.field_dialog.as_ref().expect("the Field window");
     assert_eq!(dialog.target, FieldTarget::CellOperand(handle));
     assert!(
         dialog.code().0.contains("Power"),

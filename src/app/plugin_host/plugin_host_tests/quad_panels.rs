@@ -40,7 +40,7 @@ fn quad_panels_register_replace_per_owner_and_reject_foreign() {
     {
         // The feed probe is a read-only snapshot: read it before the
         // session borrows `app` mutably (the store is process-global).
-        let feed = crate::app::plugin_host::plugin_quad_panels(&app.disabled_plugins);
+        let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
         let mut host = HostSession::new(&mut app, 0);
         let mine = feed
             .iter()
@@ -55,7 +55,7 @@ fn quad_panels_register_replace_per_owner_and_reject_foreign() {
             host.register_quad_panels("PLUGIN", &[quad_panel("qtest.align", &["flip", "other"])]);
         assert_eq!(results, vec![true]);
         drop(host);
-        let feed = crate::app::plugin_host::plugin_quad_panels(&app.disabled_plugins);
+        let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
         assert_eq!(
             feed.iter()
                 .find(|panel| panel.id == "plugin:PLUGIN:qtest.align")
@@ -82,7 +82,7 @@ fn quad_panels_register_replace_per_owner_and_reject_foreign() {
             vec![false]
         );
     }
-    let feed = crate::app::plugin_host::plugin_quad_panels(&app.disabled_plugins);
+    let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
     assert!(
         feed.iter()
             .all(|panel| panel.id != "plugin:PLUGIN:qtest.align"),
@@ -151,7 +151,7 @@ fn quad_feed_has_no_v14_auto_tab_per_plugin() {
     crate::plugin::grip_points::install_in_process_sink("PLUGIN_NO_QUAD", |_host, _event| {
         ocs_plugin_api::host::CustomGripResponse::default()
     });
-    let feed = crate::app::plugin_host::plugin_quad_panels(&app.disabled_plugins);
+    let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
     assert_eq!(
         feed.iter()
             .filter(|panel| panel.id.ends_with(":auto"))

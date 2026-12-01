@@ -1998,8 +1998,8 @@ impl BlockBenchHarness {
 
     pub fn paste_new_block_step(&mut self, snap: &BlockBenchClipboard, step: usize) -> usize {
         let i = self.0.active_tab;
-        self.0.clipboard = snap.entities.clone();
-        self.0.clipboard_deps = snap.deps.clone();
+        self.0.copied.clipboard = snap.entities.clone();
+        self.0.copied.clipboard_deps = snap.deps.clone();
         let _ = self.0.finalize_paste(
             i,
             Some(crate::command::EntityTransform::Translate(

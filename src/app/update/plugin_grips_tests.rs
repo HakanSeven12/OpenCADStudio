@@ -1297,7 +1297,7 @@ fn disabled_plugins_grips_are_invisible() {
     let i = tab(&app);
     let screen = screen_of(&app, [1.0, 1.0, 0.0]);
     assert!(app.hit_plugin_grip(i, screen).is_some());
-    app.disabled_plugins.insert(TEST_PLUGIN.to_string());
+    app.plugin_ui.disabled_plugins.insert(TEST_PLUGIN.to_string());
     assert!(
         app.hit_plugin_grip(i, screen).is_none(),
         "disabled plugins' grips disappear"
@@ -1307,7 +1307,7 @@ fn disabled_plugins_grips_are_invisible() {
         read["plugin_grips"].as_array().expect("plugin_grips").len(),
         0
     );
-    app.disabled_plugins.remove(TEST_PLUGIN);
+    app.plugin_ui.disabled_plugins.remove(TEST_PLUGIN);
     grip_points::remove_in_process_sink(TEST_PLUGIN);
 }
 

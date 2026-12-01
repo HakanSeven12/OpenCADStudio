@@ -22,7 +22,7 @@ fn open_dialog(app: &mut OpenCADStudio) -> DraftingSettingsState {
     let _ = app.update(Message::OpenDraftingSettings(
         DraftingSettingsTab::SnapAndGrid,
     ));
-    app.drafting_settings_state
+    app.drafting_settings.drafting_settings_state
         .clone()
         .expect("the dialog is open")
 }

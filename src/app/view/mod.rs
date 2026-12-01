@@ -1018,7 +1018,7 @@ impl OpenCADStudio {
         // ── Windows of their own ──────────────────────────────────────────
         // A tool dialog or dock pallet moved out of the main window draws
         // its content there; every other window is the main one.
-        if Some(window_id) != self.main_window {
+        if Some(window_id) != self.windows.main_window {
             if let Some(element) = self.os_window_view(window_id) {
                 return element;
             }
@@ -1071,7 +1071,7 @@ impl OpenCADStudio {
         ));
         crate::ui::color_select::set_recent_colors(&tab.recent_colors);
         let thumbnail_capture_clean = self.thumbnail_capture_clean;
-        let theme_text = self.active_theme.palette().background.base.text;
+        let theme_text = self.theme.active_theme.palette().background.base.text;
         let viewcube_text_color = [theme_text.r, theme_text.g, theme_text.b, theme_text.a];
         let is_paper = tab.scene.session.current_layout != "Model";
         let committed_render_mode = if is_paper {
@@ -1084,8 +1084,8 @@ impl OpenCADStudio {
         // Gallery hover is a non-destructive live preview: only the shader's
         // input changes. Dismissal restores the committed mode, while clicking
         // a row follows the normal SetRenderMode path and persists it.
-        let viewport_render_mode = if self.render_mode_menu_open {
-            self.render_mode_preview.unwrap_or(committed_render_mode)
+        let viewport_render_mode = if self.render_menu.render_mode_menu_open {
+            self.render_menu.render_mode_preview.unwrap_or(committed_render_mode)
         } else {
             committed_render_mode
         };
@@ -1097,7 +1097,7 @@ impl OpenCADStudio {
         // they never overlap. The bar itself hides independently (its own
         // DensitySwap) only when it no longer fits at all.
         let render_bar_w =
-            f32::from_bits(self.render_bar_w.load(std::sync::atomic::Ordering::Relaxed));
+            f32::from_bits(self.render_menu.render_bar_w.load(std::sync::atomic::Ordering::Relaxed));
         let active_vp_w = if is_paper {
             tab.scene
                 .session.active_viewport
@@ -1150,12 +1150,12 @@ impl OpenCADStudio {
             .into()
         } else if tab.is_start {
             let page = start_page_view(
-                &self.patrons,
-                &self.videos,
-                self.videos_loading,
-                &self.video_thumbs,
-                &self.discussions,
-                self.discussions_loading,
+                &self.start_feeds.patrons,
+                &self.start_feeds.videos,
+                self.start_feeds.videos_loading,
+                &self.start_feeds.video_thumbs,
+                &self.start_feeds.discussions,
+                self.start_feeds.discussions_loading,
                 &self.recent.recent_files,
                 self.recent.recent_pinned,
                 &self.recent_thumbs,
@@ -1354,7 +1354,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 opacity: if in_block_editor {
                     38
                 } else {
-                    self.model_space.grid_opacity
+                    self.theme.model_space.grid_opacity
                 },
                 bg_luminance: bg_lum,
                 color: if in_block_editor {
@@ -1748,8 +1748,8 @@ bg={bg_ms:.1}ms n={view_count}"
                         canvas: (vw, vh),
                         axes: (ux.as_vec3(), uy.as_vec3(), uz.as_vec3()),
                         origin_screen,
-                        hover: self.ucs_icon_hover,
-                        selected: self.ucs_icon_selected,
+                        hover: self.ucs_icon_ui.ucs_icon_hover,
+                        selected: self.ucs_icon_ui.ucs_icon_selected,
                     }]
                 } else if !is_paper {
                     // One icon per Model pane — each at its own UCS origin, projected
@@ -1789,8 +1789,8 @@ bg={bg_ms:.1}ms n={view_count}"
                                 canvas: (vw, vh),
                                 axes: (ux.as_vec3(), uy.as_vec3(), uz.as_vec3()),
                                 origin_screen,
-                                hover: i == active && self.ucs_icon_hover,
-                                selected: i == active && self.ucs_icon_selected,
+                                hover: i == active && self.ucs_icon_ui.ucs_icon_hover,
+                                selected: i == active && self.ucs_icon_ui.ucs_icon_selected,
                             }
                         })
                         .collect()
@@ -1932,9 +1932,9 @@ bg={bg_ms:.1}ms n={view_count}"
             // both are drawn — one guide alone hides what the point is (#1313).
             let otrack_lines: Vec<(iced::Point, iced::Point)> = match otrack_proj {
                 Some((view_rot, eye, ob)) => {
-                    self.otrack_active
+                    self.otrack.otrack_active
                         .into_iter()
-                        .chain(self.otrack_cross)
+                        .chain(self.otrack.otrack_cross)
                         .filter_map(|(base, dir)| {
                             // Draw the acquired geometrical ray, not the line
                             // from its origin to the moving cursor. The latter
@@ -2042,8 +2042,8 @@ bg={bg_ms:.1}ms n={view_count}"
                     scope,
                     sel_ref.view.vp_size,
                     self.prefs.show_constraint_values,
-                    self.constraint_bar_display,
-                    self.constraint_bar_mode,
+                    self.constraint_ui.constraint_bar_display,
+                    self.constraint_ui.constraint_bar_mode,
                 )
             };
             // Selection stays OUTSIDE the cache (applied post-hoc): a selection
@@ -2369,7 +2369,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         .as_ref()
                         .is_some_and(|c| matches!(c.name(), "XLINE" | "RAY")),
                     snap_color: self.prefs.snap_marker_color,
-                    snap_size: self.model_space.snap_marker_size as f32,
+                    snap_size: self.theme.model_space.snap_marker_size as f32,
                     magnet: self.prefs.autosnap_magnet,
                 },
                 // MATCHPROP paints properties onto destinations; it gets the
@@ -2378,20 +2378,20 @@ bg={bg_ms:.1}ms n={view_count}"
                     .as_ref()
                     .is_some_and(|c| c.name() == "MATCHPROP"),
                 crate::ui::overlay::SelectionVisualOptions {
-                    area: self.model_space.selection_area,
-                    opacity: self.model_space.selection_opacity,
-                    window_color: self.model_space.selection_window_color,
-                    crossing_color: self.model_space.selection_crossing_color,
-                    highlight_color: self.model_space.selection_highlight_color,
-                    grip_size: self.model_space.grip_size as f32,
-                    grip_color: self.model_space.grip_color,
-                    grip_hot: self.model_space.grip_hot,
-                    grip_hover: self.model_space.grip_hover,
+                    area: self.theme.model_space.selection_area,
+                    opacity: self.theme.model_space.selection_opacity,
+                    window_color: self.theme.model_space.selection_window_color,
+                    crossing_color: self.theme.model_space.selection_crossing_color,
+                    highlight_color: self.theme.model_space.selection_highlight_color,
+                    grip_size: self.theme.model_space.grip_size as f32,
+                    grip_color: self.theme.model_space.grip_color,
+                    grip_hot: self.theme.model_space.grip_hot,
+                    grip_hover: self.theme.model_space.grip_hover,
                     grip_dynamic: self.prefs.block_editor.dynamic_grip_color,
                 },
                 constraint_glyphs,
                 constraint_glyph_selected,
-                self.constraint_glyph_tooltip
+                self.constraint_ui.constraint_glyph_tooltip
                     .map(|kind| crate::t!(kind.label()).into_owned()),
                 constraint_cursor_badge,
                 authoring_visibility,
@@ -2429,7 +2429,7 @@ bg={bg_ms:.1}ms n={view_count}"
         .on_scroll(|v0| Message::Viewport(ViewportMsg::Scroll(v0)))
         .on_exit(Message::Viewport(ViewportMsg::Exit));
 
-        let desk_bg = self.model_space.resolve_desk_bg();
+        let desk_bg = self.theme.model_space.resolve_desk_bg();
         let desk_color = Color {
             r: desk_bg[0],
             g: desk_bg[1],
@@ -2688,7 +2688,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 prompt = format!("{prompt} {}", self.command_line.input);
             }
 
-            let tracking_hint = match self.otrack_kind {
+            let tracking_hint = match self.otrack.otrack_kind {
                 Some(crate::snap::TrackingKind::Perpendicular) => {
                     Some(crate::tr!("common", "perpendicular"))
                 }
@@ -2805,12 +2805,12 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.snapper.grid_snap(),
                     true,
                     tab.scene.view_state.model_tiles.borrow().len(),
-                    self.render_mode_menu_open,
-                    self.render_mode_preview,
+                    self.render_menu.render_mode_menu_open,
+                    self.render_menu.render_mode_preview,
                     style_name,
                     (
-                        self.model_space.viewport_hover_highlight,
-                        self.model_space.viewport_hover_opacity,
+                        self.theme.model_space.viewport_hover_highlight,
+                        self.theme.model_space.viewport_hover_opacity,
                     ),
                 );
                 // Adaptive: DensitySwap measures the bar's real width every frame
@@ -2825,7 +2825,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         .height(iced::Length::Fixed(0.0))
                         .into(),
                 ])
-                .report_width0(self.render_bar_w.clone())
+                .report_width0(self.render_menu.render_bar_w.clone())
                 .report_width0(tab.scene.model_pane_min_reporter())
                 .into();
                 // Pin the bar to the active model tile's top-left corner so it
@@ -2909,8 +2909,8 @@ bg={bg_ms:.1}ms n={view_count}"
                         self.snapper.grid_snap(),
                         false,
                         0,
-                        self.render_mode_menu_open,
-                        self.render_mode_preview,
+                        self.render_menu.render_mode_menu_open,
+                        self.render_menu.render_mode_preview,
                         named_visual_style(&tab.scene, vp_mode),
                         (false, 0),
                     );
@@ -2921,7 +2921,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             .height(iced::Length::Fixed(0.0))
                             .into(),
                     ])
-                    .report_width0(self.render_bar_w.clone())
+                    .report_width0(self.render_menu.render_bar_w.clone())
                     .into();
                     let picker_layer = iced::widget::pin(
                         container(adaptive)
@@ -3017,7 +3017,7 @@ bg={bg_ms:.1}ms n={view_count}"
 
             // HATCH's settings float at the drawing's top left (HPDLGMODE,
             // or seTtings).
-            if self.model_space.hatch_dialog_mode != 0 || self.hatch_ui.hatch_panel_shown {
+            if self.theme.model_space.hatch_dialog_mode != 0 || self.hatch_ui.hatch_panel_shown {
                 if let Some(settings) = tab
                     .active_cmd
                     .as_ref()
@@ -3508,7 +3508,7 @@ bg={bg_ms:.1}ms n={view_count}"
             }
 
             if self.selection_ui.selection_cycling > 0 && self.cycle_candidates.is_none() {
-                if let Some((_, point)) = self.cycle_badge.filter(|&(id, point)| {
+                if let Some((_, point)) = self.status_ui.cycle_badge.filter(|&(id, point)| {
                     id == tab.id
                         && tab.scene.selection.borrow().input.last_move_pos == Some(point)
                         && !tab.scene.selection.borrow().input.pointer_away
@@ -3786,9 +3786,9 @@ bg={bg_ms:.1}ms n={view_count}"
                 doc_tab_bar(
                     &self.tabs,
                     self.active_tab,
-                    self.hovered_doc_tab,
-                    self.doc_tab_menu,
-                    self.file_tabs_above_docks,
+                    self.doc_tabs_ui.hovered_doc_tab,
+                    self.doc_tabs_ui.doc_tab_menu,
+                    self.doc_tabs_ui.file_tabs_above_docks,
                 ),
                 viewport
             ]
@@ -3903,8 +3903,8 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.ribbon.title_bar_search(),
                     self.ribbon.interface_settings_button(),
                     self.ribbon.title_bar_room(),
-                    self.main_maximized,
-                    self.title_bar_pressed,
+                    self.windows.main_maximized,
+                    self.windows.title_bar_pressed,
                 ));
             }
             if self.clean_screen {
@@ -3944,13 +3944,13 @@ bg={bg_ms:.1}ms n={view_count}"
             // PERF; zero cost otherwise).
             mark("ribbon");
             // The ribbon's own 1 px bottom line runs across the docks too.
-            if self.panels_shown.show_file_tabs && self.file_tabs_above_docks {
+            if self.panels_shown.show_file_tabs && self.doc_tabs_ui.file_tabs_above_docks {
                 col = col.push(doc_tab_bar(
                     &self.tabs,
                     self.active_tab,
-                    self.hovered_doc_tab,
-                    self.doc_tab_menu,
-                    self.file_tabs_above_docks,
+                    self.doc_tabs_ui.hovered_doc_tab,
+                    self.doc_tabs_ui.doc_tab_menu,
+                    self.doc_tabs_ui.file_tabs_above_docks,
                 ));
             }
             let col = col.push(center_stack);
@@ -4013,14 +4013,14 @@ bg={bg_ms:.1}ms n={view_count}"
                     );
                     let status_menu_data = crate::ui::statusbar::StatusMenuData {
                         layout_names: Arc::clone(&layout_names),
-                        polar_custom_input: &self.polar_custom_input,
+                        polar_custom_input: &self.status_ui.polar_custom_input,
                         scale_is_model: is_model,
                         current_scale_name,
                         scale_list,
                         has_selection: !tab.scene.session.selection_set.selected.is_empty(),
                         selection_types,
                         selection_filter: &tab.scene.session.selection_set.selection_filter,
-                        tooltip_hidden: self.status_menu_tooltip_hidden,
+                        tooltip_hidden: self.status_ui.status_menu_tooltip_hidden,
                     };
                     self.status_bar.view(
                         &self.snapper,
@@ -4081,7 +4081,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 crate::app::commands::diesel(&tab.scene.session.document, &self.modemacro)
                             },
                         },
-                        &self.statusbar_config,
+                        &self.status_ui.statusbar_config,
                         status_menu_data,
                         tab.scene
                             .parametric_constraint_set(tab.current_parametric_scope())
@@ -4193,7 +4193,7 @@ bg={bg_ms:.1}ms n={view_count}"
             .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into());
 
         let open_progress_layer: Element<'_, Message> = if let Some(p) = self
-            .opening
+            .file_jobs.opening
             .as_ref()
             .filter(|progress| progress.recovery_error.is_none())
         {
@@ -4281,7 +4281,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let modal_underlay: Element<'_, Message> = if self.active_modal
             == Some(super::ModalKind::Plotstyle)
         {
-            if let Some((plot_offset, plot_resize)) = self.plotstyle_parent_plot_geometry.as_ref() {
+            if let Some((plot_offset, plot_resize)) = self.plot_style_panel.plotstyle_parent_plot_geometry.as_ref() {
                 let plot_content = self.plot_modal_content(*plot_resize);
 
                 crate::ui::modal::modal(
@@ -4403,7 +4403,7 @@ bg={bg_ms:.1}ms n={view_count}"
             return top;
         }
         let controls: Element<'a, Message> = if covered {
-            crate::ui::title_bar::controls(self.main_maximized, self.title_bar_pressed)
+            crate::ui::title_bar::controls(self.windows.main_maximized, self.windows.title_bar_pressed)
         } else {
             iced::widget::Space::new().width(0).height(0).into()
         };
@@ -4414,7 +4414,7 @@ bg={bg_ms:.1}ms n={view_count}"
             !covered && !self.title_buttons_overlaid(),
         );
         // Without a system frame and not maximized, the window's outline.
-        let outlined = crate::ui::title_bar::frameless() && !self.main_maximized;
+        let outlined = crate::ui::title_bar::frameless() && !self.windows.main_maximized;
         let framed = crate::ui::title_bar::window_outline(
             iced::widget::stack![top, controls],
             if outlined {
@@ -4425,7 +4425,7 @@ bg={bg_ms:.1}ms n={view_count}"
         );
         crate::ui::title_bar::with_resize_edges(
             framed,
-            crate::ui::title_bar::app_draws_edges() && !self.main_maximized,
+            crate::ui::title_bar::app_draws_edges() && !self.windows.main_maximized,
         )
     }
 
@@ -4477,7 +4477,7 @@ impl OpenCADStudio {
         // app burned 2-3% CPU continuously redrawing an unchanged view.
         // See #18.
         let needs_frames = self
-            .opening
+            .file_jobs.opening
             .as_ref()
             .is_some_and(|progress| progress.recovery_error.is_none());
         let frames = if needs_frames {
@@ -4513,19 +4513,19 @@ impl OpenCADStudio {
         // While a rollover pick is queued, drive ticks so it fires the
         // moment the cursor has been still for the dwell window — without
         // this `ViewportMove` alone never re-fires once the user stops.
-        let hover_dwell = if self.hover_dwell.is_some() {
+        let hover_dwell = if self.pointer_pulses.hover_dwell.is_some() {
             crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::HoverDwellTick))
         } else {
             Subscription::none()
         };
         // A withheld move may be the last one: the pointer can stop, and then
         // no further move arrives to answer it. Drive frames until it is.
-        let move_coalesce = if self.move_owed.is_some() {
+        let move_coalesce = if self.pointer_pulses.move_owed.is_some() {
             crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::MoveCoalesceTick))
         } else {
             Subscription::none()
         };
-        let box_preview = if self.box_preview_pending.is_some() {
+        let box_preview = if self.pointer_pulses.box_preview_pending.is_some() {
             crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::BoxPreviewTick))
         } else {
             Subscription::none()
@@ -4547,7 +4547,7 @@ impl OpenCADStudio {
         };
         // A deferred Properties rebuild (huge selection commit) runs on the
         // next frame instead of blocking the click that committed it.
-        let properties_refresh = if self.properties_refresh_pending.is_some() {
+        let properties_refresh = if self.pointer_pulses.properties_refresh_pending.is_some() {
             crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::PropertiesRefreshTick))
         } else {
             Subscription::none()
@@ -4965,9 +4965,9 @@ impl OpenCADStudio {
     /// anywhere else closes it and still reaches what is under it.
     fn doc_tab_menu_layer(&self) -> Element<'_, Message> {
         use crate::ui::style::kit_metrics as km;
-        let layer = self.doc_tab_menu.then_some(()).and_then(|()| {
+        let layer = self.doc_tabs_ui.doc_tab_menu.then_some(()).and_then(|()| {
             let bounds = crate::ui::wrap_bar::dropdown_bounds(DOC_TAB_MENU_ID)?;
-            let items = doc_tab_menu_items(&self.tabs, self.active_tab, self.file_tabs_above_docks);
+            let items = doc_tab_menu_items(&self.tabs, self.active_tab, self.doc_tabs_ui.file_tabs_above_docks);
             let width = crate::ui::kit::menu::width(&items);
             let x = (bounds.x + bounds.width - width)
                 .min(self.win_size.0 - width)
@@ -4993,7 +4993,7 @@ impl OpenCADStudio {
     /// press on another tab switches to it at once.
     fn doc_tab_layouts_layer(&self) -> Element<'_, Message> {
         use crate::ui::style::kit_metrics as km;
-        let layer = self.doc_tab_layouts.and_then(|idx| {
+        let layer = self.doc_tabs_ui.doc_tab_layouts.and_then(|idx| {
             let tab = self.tabs.get(idx)?;
             let bounds = crate::ui::wrap_bar::dropdown_bounds(&format!("DOC_TAB:{idx}"))?;
             let items = doc_tab_layout_items(tab, idx, idx == self.active_tab);
@@ -6921,7 +6921,7 @@ impl OpenCADStudio {
         &self,
         tab: &DocumentTab,
     ) -> Option<(iced::Rectangle, f32)> {
-        if !self.model_space.viewport_hover_highlight {
+        if !self.theme.model_space.viewport_hover_highlight {
             return None;
         }
         let selection = tab.scene.selection.borrow();
@@ -6938,7 +6938,7 @@ impl OpenCADStudio {
         rect.map(|r| {
             (
                 r,
-                f32::from(self.model_space.viewport_hover_opacity.min(100)) / 100.0,
+                f32::from(self.theme.model_space.viewport_hover_opacity.min(100)) / 100.0,
             )
         })
     }

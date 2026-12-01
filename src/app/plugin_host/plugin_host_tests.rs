@@ -4159,7 +4159,7 @@ fn parametric_validation_is_pure_and_rejects_a_hard_corner() {
     let document_before = host.document().clone();
     let undo_before = host.app.tabs[0].history.undo_stack.len();
     let dirty_before = host.app.tabs[0].dirty;
-    let published_before = host.app.last_plugin_document;
+    let published_before = host.app.plugin_ui.last_plugin_document;
     let had_document_view = host.doc_store.is_some();
 
     HostApi::validate_parametric_chain(&host, &chain, 1e-3)
@@ -4181,7 +4181,7 @@ fn parametric_validation_is_pure_and_rejects_a_hard_corner() {
     assert_eq!(host.document(), &document_before);
     assert_eq!(host.app.tabs[0].history.undo_stack.len(), undo_before);
     assert_eq!(host.app.tabs[0].dirty, dirty_before);
-    assert_eq!(host.app.last_plugin_document, published_before);
+    assert_eq!(host.app.plugin_ui.last_plugin_document, published_before);
     assert_eq!(host.doc_store.is_some(), had_document_view);
 }
 

@@ -4,7 +4,7 @@ use super::super::util::*;
 impl OpenCADStudio {
     pub(in crate::app) fn on_command_submit(&mut self) -> Task<Message> {
         if self.table_edit_ui.table_cell_editor.is_some() {
-            if self.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
+            if self.field_dialogs.field_dialog.is_some() && self.tabs[self.active_tab].active_cmd.is_some() {
                 return self.feed_command(crate::command::StepInput::Enter);
             }
             return self.table_editor_step(1, 0, false);

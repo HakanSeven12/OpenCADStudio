@@ -48,7 +48,7 @@ impl OpenCADStudio {
                     .unwrap_or_else(|| "drawing_layouts".into());
                 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
                 {
-                    let Some(window_id) = self.main_window else {
+                    let Some(window_id) = self.windows.main_window else {
                         return Task::done(Message::Print(PrintMsg::AllPdfPath(None)));
                     };
                     iced::window::run(window_id, move |parent| {

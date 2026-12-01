@@ -101,7 +101,7 @@ impl OpenCADStudio {
         resume: impl FnOnce() -> Resume,
     ) -> Option<Task<Message>> {
         if self.plugins.plugin_frame_pass
-            || self.main_window.is_none()
+            || self.windows.main_window.is_none()
             || !crate::plugin::registry::advertises(self, line)
         {
             return None;
@@ -143,9 +143,9 @@ impl OpenCADStudio {
                     chain,
                     script_restricted,
                 } => self.run_command_line_impl(&line, finish, chain, script_restricted),
-                Resume::ScriptRow => match self.script_queue.pop_front() {
+                Resume::ScriptRow => match self.scripts.script_queue.pop_front() {
                     Some(line) => {
-                        self.script_running = true;
+                        self.scripts.script_running = true;
                         self.feed_script_line(&line)
                             .chain(Task::done(Message::ScriptPump))
                     }
@@ -295,7 +295,7 @@ mod tests {
         TEST_ADVERTISED.with(|t| *t.borrow_mut() = verbs.iter().map(|v| v.to_string()).collect());
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
         app
     }
 
@@ -331,7 +331,7 @@ mod tests {
         );
         let _ = app.dispatch_command("(princ)");
         assert!(app.plugins.plugin_frame.is_none(), "Lisp is never a plugin command");
-        app.main_window = None;
+        app.windows.main_window = None;
         let _ = app.dispatch_command("EX_RUN");
         assert!(
             app.plugins.plugin_frame.is_none(),
@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn a_script_waits_only_before_plugin_lines() {
         let mut app = with_window(&["EX_RUN"]);
-        app.script_queue.extend([
+        app.scripts.script_queue.extend([
             "REGEN".to_string(),
             "EX_RUN".to_string(),
             "REGEN".to_string(),
@@ -363,13 +363,13 @@ mod tests {
         // The first row is no plugin command: it is fed at once.
         let _ = app.pump_script();
         assert!(app.plugins.plugin_frame.is_none());
-        assert_eq!(app.script_queue.len(), 2);
+        assert_eq!(app.scripts.script_queue.len(), 2);
         // The plugin row waits, still queued, until its frame.
         let _ = app.pump_script();
         assert_eq!(app.plugin_busy_label(), Some("EX_RUN"));
-        assert_eq!(app.script_queue.len(), 2);
+        assert_eq!(app.scripts.script_queue.len(), 2);
         let _ = app.resume_plugin_frame();
-        assert_eq!(app.script_queue.len(), 1, "after the frame the row runs");
+        assert_eq!(app.scripts.script_queue.len(), 1, "after the frame the row runs");
         assert!(app.plugins.plugin_frame.is_none());
         clear();
     }

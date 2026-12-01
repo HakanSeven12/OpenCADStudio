@@ -28,7 +28,7 @@ impl OpenCADStudio {
         if let Some(task) = self.start_drag_move(i, p) {
             return Task::batch([task, self.on_viewport_move(p)]);
         }
-        self.constraint_glyph_tooltip = None;
+        self.constraint_ui.constraint_glyph_tooltip = None;
         if self.tabs[i].active_cmd.is_none() {
             let constraint_hover = self
                 .constraint_glyph_under(i, p)
@@ -63,7 +63,7 @@ impl OpenCADStudio {
 
         // UCS icon grip drag: map the cursor onto the UCS plane and
         // slide the origin / rotate the axis. Short-circuits pan & snap.
-        if let Some(kind) = self.ucs_grip_drag {
+        if let Some(kind) = self.ucs_icon_ui.ucs_grip_drag {
             self.drag_ucs_grip(i, kind, p);
             self.tabs[i]
                 .scene
@@ -101,7 +101,7 @@ impl OpenCADStudio {
                 p.x - cube_tile.x,
                 p.y - cube_tile.y,
                 cube_tile.width,
-                self.navvcube_opacity,
+                self.render_menu.navvcube_opacity,
             ),
         );
 
@@ -116,7 +116,7 @@ impl OpenCADStudio {
             self.update_grip_hover(i, p);
 
             // UCS icon hover highlight (suppressed mid grip-drag).
-            self.ucs_icon_hover = self.ucs_grip_drag.is_none()
+            self.ucs_icon_ui.ucs_icon_hover = self.ucs_icon_ui.ucs_grip_drag.is_none()
                 && !self.custom_block_grip_at_cursor(i, p, svw, svh)
                 && self
                     .ucs_icon_hit_info(i, svw, svh)
@@ -482,9 +482,9 @@ impl OpenCADStudio {
             };
             let drafting_guide = construction_ray
                 .and_then(|(base, target)| Some((base, (target - base).try_normalize()?)));
-            self.otrack_active = otrack_hit.map(|hit| (hit.base, hit.dir)).or(drafting_guide);
-            self.otrack_cross = otrack_hit.and_then(|hit| hit.cross);
-            self.otrack_kind = otrack_hit.map(|hit| hit.kind);
+            self.otrack.otrack_active = otrack_hit.map(|hit| (hit.base, hit.dir)).or(drafting_guide);
+            self.otrack.otrack_cross = otrack_hit.and_then(|hit| hit.cross);
+            self.otrack.otrack_kind = otrack_hit.map(|hit| hit.kind);
 
             let mut point = if let Some(dir) = axis_lock {
                 axis_lock_apply(snap_hit.map(|hit| hit.world).unwrap_or(raw), base, dir)
@@ -879,10 +879,10 @@ impl OpenCADStudio {
                 let dir = (target - base).try_normalize()?;
                 Some((base, dir))
             });
-            self.otrack_active = otrack_hit.map(|hit| (hit.base, hit.dir)).or(drafting_guide);
-            self.otrack_cross = otrack_hit.and_then(|hit| hit.cross);
+            self.otrack.otrack_active = otrack_hit.map(|hit| (hit.base, hit.dir)).or(drafting_guide);
+            self.otrack.otrack_cross = otrack_hit.and_then(|hit| hit.cross);
 
-            self.otrack_kind = otrack_hit.map(|hit| hit.kind);
+            self.otrack.otrack_kind = otrack_hit.map(|hit| hit.kind);
 
             let mut snapped = if let Some(dir) = axis_lock {
                 axis_lock_apply(snap_hit.map(|hit| hit.world).unwrap_or(raw), base, dir)
@@ -918,9 +918,9 @@ impl OpenCADStudio {
             if table_fill_follows_cursor(&self.grip_edit.grip_originals, grip.handle, grip.grip_id) {
                 snapped = raw;
                 self.tabs[i].snap_result = None;
-                self.otrack_active = None;
-                self.otrack_cross = None;
-                self.otrack_kind = None;
+                self.otrack.otrack_active = None;
+                self.otrack.otrack_cross = None;
+                self.otrack.otrack_kind = None;
             }
 
             if let Some(axis) = grip.axis {
@@ -1495,8 +1495,8 @@ impl OpenCADStudio {
             // A cursor move is the strongest "the pick's inputs changed"
             // signal for the quad dwell poll: bump the move count first so
             // the recorded (or pending) settled pick is disqualified.
-            self.hover_move_seq += 1;
-            self.hover_dwell = Some(crate::app::HoverDwell {
+            self.pointer_pulses.hover_move_seq += 1;
+            self.pointer_pulses.hover_dwell = Some(crate::app::HoverDwell {
                 last_move_at: Instant::now(),
                 point: p,
                 tile_size: vp_size,
@@ -1506,7 +1506,7 @@ impl OpenCADStudio {
         } else {
             // Suppress the rollover during a command or a drag.
             self.tabs[i].scene.set_hover_highlight(None);
-            self.hover_dwell = None;
+            self.pointer_pulses.hover_dwell = None;
         }
         // The quad cursor menu's hover dwell (docs/quad-menu.md §3.4) rides
         // the same settled-rollover machinery: a move restarts nothing on its
@@ -1778,9 +1778,9 @@ impl OpenCADStudio {
                                 drafted_elevation = true;
                                 let up = (point - base).dot(self.tabs[i].ucs_xform().axes().3);
                                 if on_z && up != 0.0 {
-                                    self.otrack_active = Some((base, (point - base).normalize()));
-                                    self.otrack_cross = None;
-                                    self.otrack_kind = Some(if up > 0.0 {
+                                    self.otrack.otrack_active = Some((base, (point - base).normalize()));
+                                    self.otrack.otrack_cross = None;
+                                    self.otrack.otrack_kind = Some(if up > 0.0 {
                                         crate::snap::TrackingKind::PlusZ
                                     } else {
                                         crate::snap::TrackingKind::MinusZ
@@ -2147,9 +2147,9 @@ impl OpenCADStudio {
             } else {
                 None
             };
-            self.otrack_active = otrack_hit.map(|h| (h.base, h.dir));
-            self.otrack_cross = otrack_hit.and_then(|h| h.cross);
-            self.otrack_kind = otrack_hit.map(|h| h.kind);
+            self.otrack.otrack_active = otrack_hit.map(|h| (h.base, h.dir));
+            self.otrack.otrack_cross = otrack_hit.and_then(|h| h.cross);
+            self.otrack.otrack_kind = otrack_hit.map(|h| h.kind);
 
             // Parallel snap: with nothing else snapped or tracked, lock
             // the point onto the line through last_point parallel to the
@@ -2168,8 +2168,8 @@ impl OpenCADStudio {
                     if let (Some(base), Some((dir, _))) =
                         (self.last_point, self.snapper.parallel_ref)
                     {
-                        self.otrack_active = Some((base, dir));
-                        self.otrack_cross = None;
+                        self.otrack.otrack_active = Some((base, dir));
+                        self.otrack.otrack_cross = None;
                     }
                     self.tabs[i].snap_result = Some(par);
                 }
@@ -2228,9 +2228,9 @@ impl OpenCADStudio {
                         // guide, and the tip reads +Z / -Z (#2000).
                         let up = (point - base).dot(self.tabs[i].ucs_xform().axes().3);
                         if on_z && up != 0.0 {
-                            self.otrack_active = Some((base, (point - base).normalize()));
-                            self.otrack_cross = None;
-                            self.otrack_kind = Some(if up > 0.0 {
+                            self.otrack.otrack_active = Some((base, (point - base).normalize()));
+                            self.otrack.otrack_cross = None;
+                            self.otrack.otrack_kind = Some(if up > 0.0 {
                                 crate::snap::TrackingKind::PlusZ
                             } else {
                                 crate::snap::TrackingKind::MinusZ
@@ -2476,7 +2476,7 @@ impl OpenCADStudio {
                         )
                     })?
                 });
-                let preview_in_command = (self.model_space.selection_preview & 2) != 0;
+                let preview_in_command = (self.theme.model_space.selection_preview & 2) != 0;
                 let highlights_hover = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                     command.entity_pick_options().is_some_and(|c| c.entity_pick_highlights_hover())
                         && command.name() != "MATCHPROP"

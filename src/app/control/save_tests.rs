@@ -65,7 +65,7 @@ fn reopen_drawing(path: &Path, windowed: bool) -> OpenCADStudio {
             crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID)
                 .is_none()
         );
-        app.main_window = Some(iced::window::Id::unique());
+        app.windows.main_window = Some(iced::window::Id::unique());
     }
     app
 }
@@ -134,7 +134,7 @@ fn control_save_current_path_respects_another_editors_lock() {
         );
         assert!(app.tabs[i].edit_lock_conflict);
         if windowed {
-            app.main_window = Some(iced::window::Id::unique());
+            app.windows.main_window = Some(iced::window::Id::unique());
         }
         edit(&mut app);
         let saved = request(&mut app, json!({"op":"save","path":path,"overwrite":true}));

@@ -209,7 +209,7 @@ impl OpenCADStudio {
                 bytes,
                 read_only,
             } => {
-                if self.opening.is_some() {
+                if self.file_jobs.opening.is_some() {
                     host_bridge::requeue_front(HostCommand::Open {
                         name,
                         bytes,

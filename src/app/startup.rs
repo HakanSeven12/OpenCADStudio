@@ -38,7 +38,7 @@ impl OpenCADStudio {
             .is_some_and(|kind| self.tool_open(*kind));
         if self.active_modal.is_none()
             && !showing
-            && self.opening.is_none()
+            && self.file_jobs.opening.is_none()
             && self.pending.pending_opens.is_empty()
         {
             // A queued AutosaveRestore can outlive its pending list when a

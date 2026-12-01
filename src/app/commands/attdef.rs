@@ -60,7 +60,7 @@ impl OpenCADStudio {
             "ATTMODE2" => self.dispatch_draw("ATTDISP ON", i),
             "_ATTDEF_VALUE" => {
                 let value = attdef::session().editor_value.take();
-                if let Some(state) = self.attdef_dialog.as_mut() {
+                if let Some(state) = self.attribute_dialogs.attdef_dialog.as_mut() {
                     if let Some(value) = value {
                         state.default = value;
                         state.field = None;
@@ -72,7 +72,7 @@ impl OpenCADStudio {
             cmd if cmd == "_ATTDEF_PICKED" || cmd.starts_with("_ATTDEF_PICKED ") => {
                 let mut parts = cmd.split_whitespace().skip(1);
                 if let (Some(kind), Some(value), Some(state)) =
-                    (parts.next(), parts.next(), self.attdef_dialog.as_mut())
+                    (parts.next(), parts.next(), self.attribute_dialogs.attdef_dialog.as_mut())
                 {
                     match kind {
                         "H" => state.height = value.to_string(),
@@ -80,7 +80,7 @@ impl OpenCADStudio {
                         _ => state.width = value.to_string(),
                     }
                 }
-                if self.attdef_dialog.is_some() {
+                if self.attribute_dialogs.attdef_dialog.is_some() {
                     self.active_modal = Some(crate::app::ModalKind::AttDef);
                 }
                 Some(Task::none())
@@ -129,7 +129,7 @@ impl OpenCADStudio {
         styles.sort_by_key(|s| s.to_lowercase());
         let drawing = self.tabs[i].id;
         let session = attdef::session();
-        self.attdef_dialog = Some(AttdefDialogState {
+        self.attribute_dialogs.attdef_dialog = Some(AttdefDialogState {
             aflags: session.aflags,
             annotative: session.annotative,
             tag: String::new(),
@@ -165,7 +165,7 @@ impl OpenCADStudio {
         else {
             return;
         };
-        self.attdef_edit = Some(AttdefEditState {
+        self.attribute_dialogs.attdef_edit = Some(AttdefEditState {
             handle,
             tag: a.tag.clone(),
             prompt: a.prompt.clone(),
@@ -180,7 +180,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_attdef_dialog(&mut self, m: AttdefDialogMsg) -> Task<Message> {
         let i = self.active_tab;
-        if let Some(edit) = self.attdef_edit.as_mut() {
+        if let Some(edit) = self.attribute_dialogs.attdef_edit.as_mut() {
             match m {
                 AttdefDialogMsg::EditTag(v) => edit.tag = v,
                 AttdefDialogMsg::EditPrompt(v) => edit.prompt = v,
@@ -207,7 +207,7 @@ impl OpenCADStudio {
             }
             return Task::none();
         }
-        let Some(state) = self.attdef_dialog.as_mut() else {
+        let Some(state) = self.attribute_dialogs.attdef_dialog.as_mut() else {
             return Task::none();
         };
         match m {
@@ -279,14 +279,14 @@ impl OpenCADStudio {
 
     /// Show a validation message in the dialog; it stays open.
     fn attdef_dialog_error(&mut self, error: &str) -> Task<Message> {
-        if let Some(state) = self.attdef_dialog.as_mut() {
+        if let Some(state) = self.attribute_dialogs.attdef_dialog.as_mut() {
             state.error = Some(crate::t!(error).into_owned());
         }
         Task::none()
     }
 
     fn attdef_dialog_ok(&mut self, i: usize) -> Task<Message> {
-        let Some(state) = self.attdef_dialog.clone() else {
+        let Some(state) = self.attribute_dialogs.attdef_dialog.clone() else {
             return Task::none();
         };
         if let Some(error) = tag_error(&state.tag) {
@@ -321,7 +321,7 @@ impl OpenCADStudio {
             line_spacing: 1.0,
             field: state.field.clone(),
         };
-        self.attdef_dialog = None;
+        self.attribute_dialogs.attdef_dialog = None;
         self.close_active_modal();
         {
             let mut session = attdef::session();
@@ -366,16 +366,16 @@ impl OpenCADStudio {
     }
 
     fn attdef_edit_ok(&mut self, i: usize) -> Task<Message> {
-        let Some(state) = self.attdef_edit.clone() else {
+        let Some(state) = self.attribute_dialogs.attdef_edit.clone() else {
             return Task::none();
         };
         if let Some(error) = tag_error(&state.tag) {
-            if let Some(edit) = self.attdef_edit.as_mut() {
+            if let Some(edit) = self.attribute_dialogs.attdef_edit.as_mut() {
                 edit.error = Some(crate::t!(error).into_owned());
             }
             return Task::none();
         }
-        self.attdef_edit = None;
+        self.attribute_dialogs.attdef_edit = None;
         self.close_active_modal();
         let changed = matches!(
             self.tabs[i].scene.session.document.get_entity(state.handle),
@@ -419,7 +419,7 @@ mod tests {
     fn the_attribute_definition_dialog_seeds_its_numbers_at_drawing_precision() {
         let mut app = OpenCADStudio::new_for_test();
         app.open_attdef_dialog(0);
-        let state = app.attdef_dialog.as_ref().expect("the dialog is open");
+        let state = app.attribute_dialogs.attdef_dialog.as_ref().expect("the dialog is open");
         assert_eq!(state.height, "2.5000");
         assert_eq!(state.rotation, "0");
         assert_eq!(state.width, "0.0000");

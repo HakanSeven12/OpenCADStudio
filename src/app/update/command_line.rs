@@ -293,7 +293,7 @@ impl OpenCADStudio {
                 }
             }
             CommandLineMsg::PasteMarkup => {
-                if self.clipboard.is_empty() {
+                if self.copied.clipboard.is_empty() {
                     self.read_system_clipboard_for_paste()
                 } else {
                     Task::none()

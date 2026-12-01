@@ -139,9 +139,9 @@ impl OpenCADStudio {
         self.pending.pending_click_snap = None;
         self.snapper.from_point = None;
         self.snapper.clear_tracking();
-        self.otrack_active = None;
-        self.otrack_cross = None;
-        self.otrack_kind = None;
+        self.otrack.otrack_active = None;
+        self.otrack.otrack_cross = None;
+        self.otrack.otrack_kind = None;
         self.axis_lock_dir = None;
         self.angle_override = None;
         self.dyn_user_reshaped = false;
@@ -152,10 +152,10 @@ impl OpenCADStudio {
         self.grip_edit.grip_pending = None;
         self.visibility_popup = None;
         self.table_edit_ui.table_popup = None;
-        self.hover_dwell = None;
-        self.ucs_grip_drag = None;
-        self.ucs_icon_selected = false;
-        self.ucs_icon_hover = false;
+        self.pointer_pulses.hover_dwell = None;
+        self.ucs_icon_ui.ucs_grip_drag = None;
+        self.ucs_icon_ui.ucs_icon_selected = false;
+        self.ucs_icon_ui.ucs_icon_hover = false;
         self.tabs[i].pan_mode = false;
         self.tabs[i].orbit_mode = false;
         self.tabs[i].zoom_dynamic_mode = false;
@@ -1401,7 +1401,7 @@ impl OpenCADStudio {
         // the first-word + fed-tokens path below. (#162)
         // The window draws once before a plugin command starts (#3650).
         let frame_drawn = self.plugins.plugin_frame_drawn;
-        if !self.suppress_plugin_dispatch {
+        if !self.plugin_ui.suppress_plugin_dispatch {
             if let Some(task) =
                 self.defer_plugin_line(cmd, || crate::app::plugin_frame::Resume::Line {
                     line: cmd.to_string(),
@@ -1418,7 +1418,7 @@ impl OpenCADStudio {
                 return task;
             }
         }
-        if !self.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
+        if !self.plugin_ui.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
             self.tabs[i].last_cmd = Some(cmd.to_string());
             self.command_line.record_recent(cmd);
             // The plugin read the whole line, so its words were that command's

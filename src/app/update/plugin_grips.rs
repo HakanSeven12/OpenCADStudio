@@ -103,7 +103,7 @@ impl OpenCADStudio {
         if !any {
             return Vec::new();
         }
-        let visible = grip_points::visibility(&self.disabled_plugins);
+        let visible = grip_points::visibility(&self.plugin_ui.disabled_plugins);
         let candidates = self.tabs[i].plugin_grips.query_rect(min, max, &visible);
         let mut out = Vec::with_capacity(candidates.len());
         for candidate in candidates {
@@ -702,7 +702,7 @@ impl OpenCADStudio {
         self.plugins.plugin_grip_descriptor_drag = None;
         // The drag's snap and tracking state ends with it.
         self.snapper.from_point = None;
-        self.otrack_active = None;
+        self.otrack.otrack_active = None;
         self.tabs[tab].snap_result = None;
         self.tabs[tab].scene.set_preview_wires(Vec::new());
         self.tabs[tab].dirty = true;
@@ -730,7 +730,7 @@ impl OpenCADStudio {
     /// apply (loaded, alive, not disabled).
     pub(in crate::app) fn reap_plugin_grips(&mut self) {
         let (dying_drag, dead_hover) = {
-            let visible = grip_points::visibility(&self.disabled_plugins);
+            let visible = grip_points::visibility(&self.plugin_ui.disabled_plugins);
             // API v15: the quad panel store reaps with the same liveness — a
             // dead plugin's panels drop out of every quad. The store is
             // app-global, so one sweep covers every tab. Its reaper asks the
@@ -742,7 +742,7 @@ impl OpenCADStudio {
             // left to their explicit teardown; their user-visible drop-out
             // stays the feed-time `panels_for_visible` filter either way.
             crate::plugin::quad::retain_alive(|plugin| {
-                !self.disabled_plugins.contains(plugin)
+                !self.plugin_ui.disabled_plugins.contains(plugin)
                     && crate::plugin::external::with_manager(|manager| {
                         manager
                             .grip_endpoint(plugin)
@@ -793,7 +793,7 @@ impl OpenCADStudio {
         }
         // The visibility predicate borrows the disabled set; a copy lets the
         // re-arm take `&mut self` after the borrow-heavy reap work above.
-        let disabled = self.disabled_plugins.clone();
+        let disabled = self.plugin_ui.disabled_plugins.clone();
         let visible = grip_points::visibility(&disabled);
         self.rearm_struck_plugin_grips(&visible);
     }
@@ -822,7 +822,7 @@ impl OpenCADStudio {
         for plugin in back {
             self.pending.pending_plugin_grips_rearm.remove(&plugin);
         }
-        self.last_plugin_selection = None;
+        self.plugin_ui.last_plugin_selection = None;
         self.notify_plugins_selection_changed();
     }
 

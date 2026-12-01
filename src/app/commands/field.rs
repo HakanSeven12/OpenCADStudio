@@ -154,7 +154,7 @@ impl OpenCADStudio {
                     .nth(1)
                     .and_then(|h| u64::from_str_radix(h, 16).ok())
                     .map(document::Handle::new);
-                if let Some(state) = self.field_dialog.as_mut() {
+                if let Some(state) = self.field_dialogs.field_dialog.as_mut() {
                     if let Some(entity) =
                         handle.and_then(|h| self.tabs[i].scene.session.document.get_entity(h))
                     {
@@ -175,19 +175,19 @@ impl OpenCADStudio {
             cmd if cmd == "_FIELD_CELL" || cmd.starts_with("_FIELD_CELL ") => {
                 let parts: Vec<&str> = cmd.split_whitespace().skip(1).collect();
                 if let Some(expression) = self.table_cell_expression(i, &parts) {
-                    if let Some(state) = self.field_dialog.as_mut() {
+                    if let Some(state) = self.field_dialogs.field_dialog.as_mut() {
                         // The reference appends at the end, with no operator.
                         state.formula.push_str(&expression);
                     }
                     self.refresh_field_preview();
                     // A real result gets the Decimal format, as the reference picks it.
-                    if let Some(state) = self.field_dialog.as_mut() {
+                    if let Some(state) = self.field_dialogs.field_dialog.as_mut() {
                         if state.formula_format == 0 && state.preview.contains('.') {
                             state.formula_format = 2;
                         }
                     }
                 }
-                if self.field_dialog.is_some() {
+                if self.field_dialogs.field_dialog.is_some() {
                     self.active_modal = Some(crate::app::ModalKind::Field);
                     self.refresh_field_preview();
                 }
@@ -239,7 +239,7 @@ impl OpenCADStudio {
     /// Open the Field dialog for `target`.
     pub(in crate::app) fn open_field_dialog(&mut self, target: FieldTarget) {
         let mut state = FieldDialogState::new(target);
-        state.set_number_format(&self.field_number_format);
+        state.set_number_format(&self.field_dialogs.field_number_format);
         if matches!(target, FieldTarget::AttdefDefault | FieldTarget::AttdefEdit) {
             state.placeholder_block = self.tabs[self.active_tab]
                 .active_block_edit_session()
@@ -272,7 +272,7 @@ impl OpenCADStudio {
             .collect();
         state.ss_sets = self.sheet_set.sets.clone();
         state.ss_set = self.sheet_set.current.unwrap_or(0);
-        self.field_dialog = Some(state);
+        self.field_dialogs.field_dialog = Some(state);
         self.fill_named_objects();
         self.refresh_field_preview();
         self.active_modal = Some(crate::app::ModalKind::Field);
@@ -302,7 +302,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.open_field_dialog(target);
         let document = &self.tabs[i].scene.session.document;
-        if let Some(state) = self.field_dialog.as_mut() {
+        if let Some(state) = self.field_dialogs.field_dialog.as_mut() {
             // An existing field shows its own format, not the remembered one.
             state.set_number_format(&Default::default());
             let property = state.seed_from_code(code, objects);
@@ -345,15 +345,15 @@ impl OpenCADStudio {
             FieldTarget::EditText(host) | FieldTarget::CellOperand(host) => Some(host),
             _ => None,
         };
-        let state = self.field_dialog.as_ref()?;
+        let state = self.field_dialogs.field_dialog.as_ref()?;
         match state.target {
-            FieldTarget::FormulaOperand => self.field_formula_parent.as_ref().and_then(target),
+            FieldTarget::FormulaOperand => self.field_dialogs.field_formula_parent.as_ref().and_then(target),
             _ => target(state),
         }
     }
 
     fn refresh_field_preview(&mut self) {
-        let Some(state) = self.field_dialog.as_ref() else {
+        let Some(state) = self.field_dialogs.field_dialog.as_ref() else {
             return;
         };
         let (code, objects) = state.code();
@@ -370,7 +370,7 @@ impl OpenCADStudio {
             String::new()
         };
         let document = &self.tabs[self.active_tab].scene.session.document;
-        if let Some(state) = self.field_dialog.as_mut() {
+        if let Some(state) = self.field_dialogs.field_dialog.as_mut() {
             state.preview = preview;
             state.operand_labels = crate::ui::formula_input::operand_spans(&state.formula)
                 .into_iter()
@@ -381,7 +381,7 @@ impl OpenCADStudio {
 
     /// The names of the chosen named-object type, sorted.
     fn fill_named_objects(&mut self) {
-        let Some(state) = self.field_dialog.as_mut() else {
+        let Some(state) = self.field_dialogs.field_dialog.as_mut() else {
             return;
         };
         let document = &self.tabs[self.active_tab].scene.session.document;
@@ -427,7 +427,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_field_dialog(&mut self, m: FieldDialogMsg) -> Task<Message> {
         let i = self.active_tab;
-        let Some(state) = self.field_dialog.as_mut() else {
+        let Some(state) = self.field_dialogs.field_dialog.as_mut() else {
             return Task::none();
         };
         match m {
@@ -566,7 +566,7 @@ impl OpenCADStudio {
             FieldDialogMsg::ShowCountInstances => {
                 // The dialog closes and count mode shows what the expression counts.
                 let json = state.count_expression.clone();
-                self.field_dialog = None;
+                self.field_dialogs.field_dialog = None;
                 self.close_active_modal();
                 self.show_count_instances(i, &json);
                 return Task::none();
@@ -587,9 +587,9 @@ impl OpenCADStudio {
                 // The formula waits beneath the dialog that picks its operand.
                 if state.target != FieldTarget::FormulaOperand {
                     let shown = formula_with_marker(state);
-                    self.field_formula_parent = self.field_dialog.take();
+                    self.field_dialogs.field_formula_parent = self.field_dialogs.field_dialog.take();
                     self.open_field_dialog(FieldTarget::FormulaOperand);
-                    if let Some(operand) = self.field_dialog.as_mut() {
+                    if let Some(operand) = self.field_dialogs.field_dialog.as_mut() {
                         operand.parent_formula = Some(shown);
                     }
                 }
@@ -613,14 +613,14 @@ impl OpenCADStudio {
     }
 
     fn field_dialog_ok(&mut self, i: usize) -> Task<Message> {
-        let Some(state) = self.field_dialog.take() else {
+        let Some(state) = self.field_dialogs.field_dialog.take() else {
             return Task::none();
         };
         let (code, objects) = state.code();
         let value = state.preview.clone();
         let field = Some((code, objects));
         if let Some(format) = state.number_format() {
-            self.field_number_format = format;
+            self.field_dialogs.field_number_format = format;
         }
         match state.target {
             FieldTarget::NewText => {
@@ -641,7 +641,7 @@ impl OpenCADStudio {
                 return self.focus_cmd_input();
             }
             FieldTarget::AttdefDefault => {
-                if let Some(dialog) = self.attdef_dialog.as_mut() {
+                if let Some(dialog) = self.attribute_dialogs.attdef_dialog.as_mut() {
                     dialog.default = value;
                     dialog.field = field;
                 }
@@ -682,7 +682,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
             FieldTarget::AttdefEdit => {
-                if let Some(edit) = self.attdef_edit.as_mut() {
+                if let Some(edit) = self.attribute_dialogs.attdef_edit.as_mut() {
                     edit.default = value;
                     edit.field = field;
                     edit.field_changed = true;
@@ -690,7 +690,7 @@ impl OpenCADStudio {
                 self.active_modal = Some(crate::app::ModalKind::AttDefEdit);
             }
             FieldTarget::AttrEditor => {
-                self.field_dialog = None;
+                self.field_dialogs.field_dialog = None;
                 self.attr_editor_field_back(field, value);
             }
             FieldTarget::CellOperand(_) => {
@@ -704,12 +704,12 @@ impl OpenCADStudio {
             FieldTarget::FormulaOperand => {
                 // The field goes into the formula as an operand, `%<code>%`.
                 let (code, objects) = field.expect("set above");
-                if let Some(mut formula) = self.field_formula_parent.take() {
+                if let Some(mut formula) = self.field_dialogs.field_formula_parent.take() {
                     let operand = format!("%<{}>%", typed_object_ids(&code, &objects));
                     let at = insertion_point(&formula);
                     formula.formula.insert_str(at, &operand);
                     formula.formula_caret = Some(at + operand.len());
-                    self.field_dialog = Some(formula);
+                    self.field_dialogs.field_dialog = Some(formula);
                     self.active_modal = Some(crate::app::ModalKind::Field);
                     self.refresh_field_preview();
                 }
@@ -720,10 +720,10 @@ impl OpenCADStudio {
 
     /// The dialogs a Field dialog was opened from come back when it closes.
     pub(in crate::app) fn close_field_dialog(&mut self) {
-        let target = self.field_dialog.take().map(|s| s.target);
+        let target = self.field_dialogs.field_dialog.take().map(|s| s.target);
         if target == Some(FieldTarget::FormulaOperand) {
-            if let Some(formula) = self.field_formula_parent.take() {
-                self.field_dialog = Some(formula);
+            if let Some(formula) = self.field_dialogs.field_formula_parent.take() {
+                self.field_dialogs.field_dialog = Some(formula);
                 self.active_modal = Some(crate::app::ModalKind::Field);
                 self.refresh_field_preview();
                 return;
@@ -731,10 +731,10 @@ impl OpenCADStudio {
         }
         self.close_active_modal();
         self.active_modal = match target {
-            Some(FieldTarget::AttdefDefault) if self.attdef_dialog.is_some() => {
+            Some(FieldTarget::AttdefDefault) if self.attribute_dialogs.attdef_dialog.is_some() => {
                 Some(crate::app::ModalKind::AttDef)
             }
-            Some(FieldTarget::AttdefEdit) if self.attdef_edit.is_some() => {
+            Some(FieldTarget::AttdefEdit) if self.attribute_dialogs.attdef_edit.is_some() => {
                 Some(crate::app::ModalKind::AttDefEdit)
             }
             Some(FieldTarget::AttrEditor) if self.attribute_editor.attr_editor_session.is_some() => {
@@ -908,14 +908,14 @@ mod tests {
         let mut app = app_with_custom_properties();
         app.open_field_dialog(FieldTarget::NewText);
         let _ = app.on_field_dialog(FieldDialogMsg::Category(document_category()));
-        let state = app.field_dialog.as_ref().unwrap();
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
         let labels: Vec<String> = state.entries().into_iter().map(|row| row.0).collect();
         let own = crate::ui::window::field_dialog::fields_of(document_category()).len();
         assert_eq!(&labels[own..], ["Zeta", "Client", "Job No"]);
         assert_eq!(labels.len(), own + 3);
         // Other categories do not list them.
         let _ = app.on_field_dialog(FieldDialogMsg::Category(0));
-        let state = app.field_dialog.as_ref().unwrap();
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert!(state.entries().iter().all(|row| row.0 != "Client"));
     }
 
@@ -926,7 +926,7 @@ mod tests {
         app.open_field_dialog(FieldTarget::NewText);
         let _ = app.on_field_dialog(FieldDialogMsg::Category(document_category()));
         let pick = app
-            .field_dialog
+            .field_dialogs.field_dialog
             .as_ref()
             .unwrap()
             .entries()
@@ -934,7 +934,7 @@ mod tests {
             .find(|row| row.0 == "Job No")
             .expect("the property is listed");
         let _ = app.on_field_dialog(pick.2);
-        let state = app.field_dialog.as_ref().unwrap();
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert!(state.complete());
         let (code, objects) = state.code();
         assert_eq!(format!("%<{code}>%"), r"%<\AcVar CustomDP.Job No>%");
@@ -978,7 +978,7 @@ mod tests {
         );
 
         assert!(app.open_field_edit(text));
-        let state = app.field_dialog.as_ref().expect("the Field dialog opens");
+        let state = app.field_dialogs.field_dialog.as_ref().expect("the Field dialog opens");
         assert_eq!(state.target, FieldTarget::EditText(text));
         assert_eq!((state.name, state.object_prop), ("Object", Some("Area")));
         assert_eq!((state.formula_format, state.formula_precision), (2, 2));
@@ -1021,7 +1021,7 @@ mod tests {
         );
 
         assert!(app.open_field_edit(text));
-        assert!(app.field_dialog.is_some(), "the Field dialog opens");
+        assert!(app.field_dialogs.field_dialog.is_some(), "the Field dialog opens");
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
         let (written, objects) =
             crate::entities::field::whole_text_field(&app.tabs[i].scene.session.document, text).unwrap();
@@ -1053,7 +1053,7 @@ mod tests {
             "",
         );
         assert!(app.open_field_edit(text));
-        assert!(app.field_dialog.is_some(), "the Field dialog opens");
+        assert!(app.field_dialogs.field_dialog.is_some(), "the Field dialog opens");
         (app, text, object)
     }
 
@@ -1079,7 +1079,7 @@ mod tests {
         let _ = app.on_field_dialog(FieldDialogMsg::Conversion("0.0001".into()));
         let _ = app.on_field_dialog(FieldDialogMsg::Suffix(" m²".into()));
         let _ = app.on_field_dialog(FieldDialogMsg::DecimalSeparator(1));
-        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "15,00 m²");
+        assert_eq!(app.field_dialogs.field_dialog.as_ref().unwrap().preview, "15,00 m²");
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
 
         let (code, shown) = written(&app, text);
@@ -1097,7 +1097,7 @@ mod tests {
         let line = Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 3.5, 0.0));
         let code = "\\AcObjProp.16.2 Object(%<\\_ObjIdx 0>%).EndPoint \\f \"%lu2%pr2\"";
         let (mut app, text, _) = editing(code, EntityType::Line(line));
-        assert!(app.field_dialog.as_ref().unwrap().preview.contains(", "));
+        assert!(app.field_dialogs.field_dialog.as_ref().unwrap().preview.contains(", "));
 
         let _ = app.on_field_dialog(FieldDialogMsg::Coordinates(3));
         let _ = app.on_field_dialog(FieldDialogMsg::Prefix("+".into()));
@@ -1119,7 +1119,7 @@ mod tests {
         // The height of a block's insertion point, in the WCS.
         let code = "\\AcObjProp Object(%<\\_ObjIdx 0>%).InsertionPoint \\f \"%lu2%pt2%pr2\"";
         let (mut app, text, _) = editing(code, EntityType::Insert(door));
-        let state = app.field_dialog.as_ref().unwrap();
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert_eq!(state.object_prop, Some("InsertionPoint"));
 
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
@@ -1133,7 +1133,7 @@ mod tests {
         // Another text's contents, in upper case.
         let code = "\\AcObjProp Object(%<\\_ObjIdx 0>%).TextString \\f \"%tc1\"";
         let (mut app, text, _) = editing(code, EntityType::MText(Box::new(room)));
-        let state = app.field_dialog.as_ref().unwrap();
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert_eq!(state.object_prop, Some("TextString"));
 
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
@@ -1178,14 +1178,14 @@ mod tests {
             .unwrap();
 
         let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
-        let operand = app.field_dialog.as_ref().unwrap();
+        let operand = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert_eq!(operand.target, FieldTarget::FormulaOperand);
         let _ = app.on_field_dialog(FieldDialogMsg::Name("Object"));
         let _ = app.dispatch_field(&format!("_FIELD_OBJECT {:X}", room.value()), i);
         let _ = app.on_field_dialog(FieldDialogMsg::ObjectProp("Area"));
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
 
-        let formula = app.field_dialog.as_ref().expect("the formula comes back");
+        let formula = app.field_dialogs.field_dialog.as_ref().expect("the formula comes back");
         assert_eq!(formula.target, FieldTarget::NewText);
         assert_eq!(formula.name, "Formula");
         assert_eq!(formula.formula, format!("2*{}", area_operand(room)));
@@ -1203,14 +1203,14 @@ mod tests {
         let _ = app.on_field_dialog(FieldDialogMsg::FormulaCaret(1));
 
         let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
-        let operand = app.field_dialog.as_ref().unwrap();
+        let operand = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert_eq!(operand.parent_formula.as_deref(), Some("(▮*2)"));
         let _ = app.on_field_dialog(FieldDialogMsg::Name("Object"));
         let _ = app.dispatch_field(&format!("_FIELD_OBJECT {:X}", room.value()), i);
         let _ = app.on_field_dialog(FieldDialogMsg::ObjectProp("Area"));
         let _ = app.on_field_dialog(FieldDialogMsg::Ok);
 
-        let formula = app.field_dialog.as_ref().expect("the formula comes back");
+        let formula = app.field_dialogs.field_dialog.as_ref().expect("the formula comes back");
         assert_eq!(formula.formula, format!("({}*2)", area_operand(room)));
         assert_eq!(formula.preview, "8.000000");
         assert_eq!(formula.parent_formula, None);
@@ -1218,7 +1218,7 @@ mod tests {
         // A second field goes after the first, where the caret now is,
         // and the picker shows the first by its label.
         let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
-        let shown = app.field_dialog.as_ref().unwrap().parent_formula.clone();
+        let shown = app.field_dialogs.field_dialog.as_ref().unwrap().parent_formula.clone();
         assert_eq!(shown.as_deref(), Some("([Polyline Area]▮*2)"));
     }
 
@@ -1239,16 +1239,16 @@ mod tests {
         app.open_field_dialog(FieldTarget::TableCell(table, 3, 2));
         let _ = app.on_field_dialog(FieldDialogMsg::Name("Formula"));
         let _ = app.on_field_dialog(FieldDialogMsg::Formula("B3*2".into()));
-        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "10");
+        assert_eq!(app.field_dialogs.field_dialog.as_ref().unwrap().preview, "10");
 
         // Evaluate gives the same value, and so does an operand picked
         // for that formula.
         let _ = app.on_field_dialog(FieldDialogMsg::Evaluate);
-        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "10");
+        assert_eq!(app.field_dialogs.field_dialog.as_ref().unwrap().preview, "10");
         let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
         let _ = app.on_field_dialog(FieldDialogMsg::Name("Formula"));
         let _ = app.on_field_dialog(FieldDialogMsg::Formula("B3+1".into()));
-        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "6");
+        assert_eq!(app.field_dialogs.field_dialog.as_ref().unwrap().preview, "6");
     }
 
     /// A hatch has no boundary wire, so Select object must hit-test fills
@@ -1278,7 +1278,7 @@ mod tests {
         let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
         app.close_field_dialog();
 
-        let formula = app.field_dialog.as_ref().expect("the formula comes back");
+        let formula = app.field_dialogs.field_dialog.as_ref().expect("the formula comes back");
         assert_eq!(
             (formula.target, formula.formula.as_str()),
             (FieldTarget::NewText, "2*")
@@ -1309,7 +1309,7 @@ mod tests {
         );
 
         assert!(app.open_field_edit(text));
-        let state = app.field_dialog.as_ref().expect("the Field dialog opens");
+        let state = app.field_dialogs.field_dialog.as_ref().expect("the Field dialog opens");
         assert_eq!(state.name, "Formula");
         assert_eq!(
             state.formula,

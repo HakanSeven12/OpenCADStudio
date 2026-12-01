@@ -136,10 +136,10 @@ impl OpenCADStudio {
             handles,
         );
         let count = entities.len();
-        self.clipboard_base = base;
-        self.clipboard = entities;
-        self.clipboard_deps = deps;
-        self.clipboard_source_tab = self.tabs.get(i).map(|tab| tab.id);
+        self.copied.clipboard_base = base;
+        self.copied.clipboard = entities;
+        self.copied.clipboard_deps = deps;
+        self.copied.clipboard_source_tab = self.tabs.get(i).map(|tab| tab.id);
         count
     }
 
@@ -251,7 +251,7 @@ impl OpenCADStudio {
             .and_then(pastespec::grid_cells)
             .map(|cells| crate::app::annotation_data::pasted_table(document, &cells));
         Box::new(pastespec::PasteSpecCommand::new(
-            !self.clipboard.is_empty(),
+            !self.copied.clipboard.is_empty(),
             text,
             table,
             link,
@@ -489,11 +489,11 @@ impl OpenCADStudio {
             }
 
             "PASTE" | "PASTECLIP" => {
-                if self.clipboard.is_empty() {
+                if self.copied.clipboard.is_empty() {
                     return Some(self.read_system_clipboard_for_paste());
                 } else {
-                    let wires = self.tabs[i].scene.wires_for_entities(&self.clipboard);
-                    let base = self.clipboard_base;
+                    let wires = self.tabs[i].scene.wires_for_entities(&self.copied.clipboard);
+                    let base = self.copied.clipboard_base;
                     use crate::modules::draw::clipboard::paste::PasteCommand;
                     // The ghost anchor is a display-only offset; the precise
                     // paste delta is computed in f64 at commit time.
@@ -598,7 +598,7 @@ impl OpenCADStudio {
             // shown then.
             "PASTESPEC" => {
                 let command = crate::modules::draw::clipboard::pastespec::PasteSpecCommand::reading(
-                    !self.clipboard.is_empty(),
+                    !self.copied.clipboard.is_empty(),
                 );
                 self.reset_command_start_state(i);
                 self.tabs[i].active_cmd = Some(Box::new(command));
@@ -611,11 +611,11 @@ impl OpenCADStudio {
 
             // PASTEORIG — paste at the entities' original coordinates (no pick).
             "PASTEORIG" => {
-                if self.clipboard.is_empty() {
+                if self.copied.clipboard.is_empty() {
                     self.command_line
                         .push_error(crate::t!("PASTEORIG: clipboard is empty.").as_ref());
                 } else {
-                    let count = self.clipboard.len();
+                    let count = self.copied.clipboard.len();
                     self.push_undo_snapshot(i, "PASTEORIG");
                     // No transform: entities keep their original coordinates.
                     let _ = self.finalize_paste(i, None);
@@ -635,7 +635,7 @@ impl OpenCADStudio {
             // PASTEBLOCK — wrap the clipboard contents in a new block definition
             // and place one insert of it at the clipboard's original location.
             "PASTEBLOCK" => {
-                if self.clipboard.is_empty() {
+                if self.copied.clipboard.is_empty() {
                     self.command_line
                         .push_error(crate::t!("PASTEBLOCK: clipboard is empty.").as_ref());
                 } else {
@@ -651,8 +651,8 @@ impl OpenCADStudio {
                     // block's nested insert keeps its clip. (#xclip-paste)
                     let ext_roots = self.recreate_clipboard_ext_roots(i);
                     let name = self.unique_block_name("Block");
-                    let base = self.clipboard_base;
-                    let mut entities = self.clipboard.clone();
+                    let base = self.copied.clipboard_base;
+                    let mut entities = self.copied.clipboard.clone();
                     for entity in &mut entities {
                         super::super::command_driver::clipboard::remap_mleader(entity, &mleaders);
                     }
@@ -671,7 +671,7 @@ impl OpenCADStudio {
                                 .filter_map(|(&idx, &root)| {
                                     Some((
                                         root,
-                                        self.clipboard.get(idx)?.common().handle,
+                                        self.copied.clipboard.get(idx)?.common().handle,
                                         *entity_handles.get(idx)?,
                                     ))
                                 })
@@ -706,7 +706,7 @@ impl OpenCADStudio {
                             // clipboard lower-left corner as the block's base). The
                             // clipboard wires rubber-band under the cursor.
                             self.tabs[i].dirty = true;
-                            let wires = self.tabs[i].scene.wires_for_entities(&self.clipboard);
+                            let wires = self.tabs[i].scene.wires_for_entities(&self.copied.clipboard);
                             use crate::modules::insert::insert_block::InsertBlockCommand;
                             let cmd = InsertBlockCommand::new_for_block(name, wires, base);
                             self.command_line.push_info(&cmd.prompt());

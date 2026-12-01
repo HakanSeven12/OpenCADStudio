@@ -1119,7 +1119,7 @@ impl OpenCADStudio {
                 let path = std::path::PathBuf::from(cmd.trim_start_matches("COMPARE").trim());
                 match crate::io::load_file(&path) {
                     Ok(other) => {
-                        let theme = &self.model_space;
+                        let theme = &self.theme.model_space;
                         let settings = crate::scene::compare::CompareSettings {
                             colors: [
                                 theme.compare_added,
@@ -2197,46 +2197,46 @@ mod tests {
 
         // SELECTIONAREA toggle
         let _ = app.run_command_line("SETVAR SELECTIONAREA 0");
-        assert!(!app.model_space.selection_area);
+        assert!(!app.theme.model_space.selection_area);
         let _ = app.run_command_line("SELECTIONAREA 1");
-        assert!(app.model_space.selection_area);
+        assert!(app.theme.model_space.selection_area);
 
         // SELECTIONAREAOPACITY
         let _ = app.run_command_line("SETVAR SELECTIONAREAOPACITY 45");
-        assert_eq!(app.model_space.selection_opacity, 45);
+        assert_eq!(app.theme.model_space.selection_opacity, 45);
         let _ = app.run_command_line("SELECTIONAREAOPACITY 80");
-        assert_eq!(app.model_space.selection_opacity, 80);
+        assert_eq!(app.theme.model_space.selection_opacity, 80);
 
         // SELECTIONEFFECT
         let _ = app.run_command_line("SETVAR SELECTIONEFFECT 0");
-        assert!(!app.model_space.selection_effect);
+        assert!(!app.theme.model_space.selection_effect);
         assert!(!app.tabs[app.active_tab].scene.display_settings.selection_effect);
         let _ = app.run_command_line("SELECTIONEFFECT 1");
-        assert!(app.model_space.selection_effect);
+        assert!(app.theme.model_space.selection_effect);
         assert!(app.tabs[app.active_tab].scene.display_settings.selection_effect);
 
         // SELECTIONEFFECTCOLOR
         let _ = app.run_command_line("SETVAR SELECTIONEFFECTCOLOR 4");
-        assert_eq!(app.model_space.selection_highlight_color, 4);
+        assert_eq!(app.theme.model_space.selection_highlight_color, 4);
         assert_eq!(
             app.tabs[app.active_tab].scene.display_settings.selection_color,
-            app.model_space.resolve_selection_color()
+            app.theme.model_space.resolve_selection_color()
         );
 
         // WINDOWSAREACOLOR & CROSSINGAREACOLOR
         let _ = app.run_command_line("SETVAR WINDOWSAREACOLOR 5");
-        assert_eq!(app.model_space.selection_window_color, 5);
+        assert_eq!(app.theme.model_space.selection_window_color, 5);
         let _ = app.run_command_line("WINDOWSAREACOLOR 1");
-        assert_eq!(app.model_space.selection_window_color, 1);
+        assert_eq!(app.theme.model_space.selection_window_color, 1);
 
         let _ = app.run_command_line("SETVAR CROSSINGAREACOLOR 3");
-        assert_eq!(app.model_space.selection_crossing_color, 3);
+        assert_eq!(app.theme.model_space.selection_crossing_color, 3);
         let _ = app.run_command_line("CROSSINGAREACOLOR 2");
-        assert_eq!(app.model_space.selection_crossing_color, 2);
+        assert_eq!(app.theme.model_space.selection_crossing_color, 2);
 
         // SELECTIONPREVIEW
         let _ = app.run_command_line("SETVAR SELECTIONPREVIEW 2");
-        assert_eq!(app.model_space.selection_preview, 2);
+        assert_eq!(app.theme.model_space.selection_preview, 2);
 
         let _ = app.run_command_line("SETVAR GRIPOBJLIMIT 0");
         assert_eq!(app.grip_edit.grip_object_limit, 0);
@@ -2254,7 +2254,7 @@ mod tests {
         // BACKGROUND CLASSIC
         let _ = app.run_command_line("BACKGROUND CLASSIC");
         assert_eq!(
-            app.model_space.mode,
+            app.theme.model_space.mode,
             crate::app::config::ModelSpaceMode::ClassicDark
         );
         assert_eq!(
@@ -2265,10 +2265,10 @@ mod tests {
         // BACKGROUND RGB custom
         let _ = app.run_command_line("BACKGROUND 50 60 70");
         assert_eq!(
-            app.model_space.mode,
+            app.theme.model_space.mode,
             crate::app::config::ModelSpaceMode::Custom
         );
-        assert_eq!(app.model_space.custom_bg, Some([50, 60, 70]));
+        assert_eq!(app.theme.model_space.custom_bg, Some([50, 60, 70]));
         assert!((app.tabs[i].scene.view_state.bg_color[0] - 50.0 / 255.0).abs() < 1e-4);
         assert!((app.tabs[i].scene.view_state.bg_color[1] - 60.0 / 255.0).abs() < 1e-4);
         assert!((app.tabs[i].scene.view_state.bg_color[2] - 70.0 / 255.0).abs() < 1e-4);
@@ -2276,16 +2276,16 @@ mod tests {
         // BACKGROUND DEFAULT restores MatchTheme
         let _ = app.run_command_line("BACKGROUND DEFAULT");
         assert_eq!(
-            app.model_space.mode,
+            app.theme.model_space.mode,
             crate::app::config::ModelSpaceMode::MatchTheme
         );
-        assert_eq!(app.model_space.custom_bg, None);
+        assert_eq!(app.theme.model_space.custom_bg, None);
 
         // BACKGROUND DESK
         let _ = app.run_command_line("BACKGROUND DESK 80 85 90");
-        assert_eq!(app.model_space.custom_desk_bg, Some([80, 85, 90]));
+        assert_eq!(app.theme.model_space.custom_desk_bg, Some([80, 85, 90]));
         let _ = app.run_command_line("BACKGROUND DESK DEFAULT");
-        assert_eq!(app.model_space.custom_desk_bg, None);
+        assert_eq!(app.theme.model_space.custom_desk_bg, None);
     }
 
     #[test]
@@ -2295,28 +2295,28 @@ mod tests {
         // An empty background restores MatchTheme.
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::ModelSpaceBgChanged("".to_string())));
         assert_eq!(
-            app.model_space.mode,
+            app.theme.model_space.mode,
             crate::app::config::ModelSpaceMode::MatchTheme
         );
-        assert_eq!(app.model_space.custom_bg, None);
+        assert_eq!(app.theme.model_space.custom_bg, None);
 
         // Display and selection defaults are restored separately.
-        app.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
-        app.model_space.custom_bg = Some([10, 20, 30]);
-        app.model_space.selection_opacity = 99;
+        app.theme.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
+        app.theme.model_space.custom_bg = Some([10, 20, 30]);
+        app.theme.model_space.selection_opacity = 99;
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreModelSpaceDisplayDefaults));
         assert_eq!(
-            app.model_space.mode,
+            app.theme.model_space.mode,
             crate::app::config::ModelSpaceMode::MatchTheme
         );
         assert_eq!(
-            app.model_space.selection_opacity, 99,
+            app.theme.model_space.selection_opacity, 99,
             "Selection visual must not be wiped by display restore"
         );
 
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
         assert_eq!(
-            app.model_space.selection_opacity, 12,
+            app.theme.model_space.selection_opacity, 12,
             "Selection restore resets selection visual defaults"
         );
     }
@@ -2329,33 +2329,33 @@ mod tests {
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::DeskSpaceBgChanged(
             "#1a2b3c".to_string(),
         )));
-        assert_eq!(app.model_space.custom_desk_bg, Some([0x1a, 0x2b, 0x3c]));
-        assert_eq!(app.desk_bg_input, "#1a2b3c");
+        assert_eq!(app.theme.model_space.custom_desk_bg, Some([0x1a, 0x2b, 0x3c]));
+        assert_eq!(app.theme.desk_bg_input, "#1a2b3c");
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::DeskSpaceBgChanged("".to_string())));
-        assert_eq!(app.model_space.custom_desk_bg, None);
+        assert_eq!(app.theme.model_space.custom_desk_bg, None);
 
         // 2. GRIPSIZE, GRIPCOLOR, GRIPHOT, GRIPHOVER via command line & SETVAR
         let _ = app.run_command_line("GRIPSIZE 8");
-        assert_eq!(app.model_space.grip_size, 8);
+        assert_eq!(app.theme.model_space.grip_size, 8);
         let _ = app.run_command_line("GRIPCOLOR 4");
-        assert_eq!(app.model_space.grip_color, 4);
+        assert_eq!(app.theme.model_space.grip_color, 4);
         let _ = app.run_command_line("GRIPHOT 1");
-        assert_eq!(app.model_space.grip_hot, 1);
+        assert_eq!(app.theme.model_space.grip_hot, 1);
         let _ = app.run_command_line("GRIPHOVER 2");
-        assert_eq!(app.model_space.grip_hover, 2);
+        assert_eq!(app.theme.model_space.grip_hover, 2);
 
         // Direct messages
         let _ = app.update(crate::app::Message::Grip(GripMsg::SizeChanged(12)));
-        assert_eq!(app.model_space.grip_size, 12);
+        assert_eq!(app.theme.model_space.grip_size, 12);
         let _ = app.update(crate::app::Message::Grip(GripMsg::ColorChanged(5)));
-        assert_eq!(app.model_space.grip_color, 5);
+        assert_eq!(app.theme.model_space.grip_color, 5);
 
         // Restore defaults resets grips
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
-        assert_eq!(app.model_space.grip_size, 5);
-        assert_eq!(app.model_space.grip_color, 0);
-        assert_eq!(app.model_space.grip_hot, 0);
-        assert_eq!(app.model_space.grip_hover, 0);
+        assert_eq!(app.theme.model_space.grip_size, 5);
+        assert_eq!(app.theme.model_space.grip_color, 0);
+        assert_eq!(app.theme.model_space.grip_hot, 0);
+        assert_eq!(app.theme.model_space.grip_hover, 0);
     }
 
     #[test]

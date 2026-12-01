@@ -43,7 +43,7 @@ impl OpenCADStudio {
             return Some((base, dir));
         }
         // OTRACK already exposes its acquired world-space ray.
-        if let Some((base, dir)) = self.otrack_active {
+        if let Some((base, dir)) = self.otrack.otrack_active {
             return Some((base, dir));
         }
 

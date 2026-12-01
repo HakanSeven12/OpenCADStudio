@@ -70,7 +70,7 @@ impl OpenCADStudio {
                 }
             }
             InterfaceMsg::FileTabsAbove(above) => {
-                self.file_tabs_above_docks = above;
+                self.doc_tabs_ui.file_tabs_above_docks = above;
                 self.save_config();
             }
             InterfaceMsg::CommandLineShown(shown) => {
@@ -174,14 +174,14 @@ impl OpenCADStudio {
         Snapshot {
             toolbar_layout,
             themes: theme_names().to_vec(),
-            theme: self.ui_theme.name.clone(),
+            theme: self.theme.ui_theme.name.clone(),
             qat_shown: !layout.qat_hidden,
             qat_position: layout.qat_position,
             menu_bar_shown: self.prefs.show_menu_bar,
             menu_bar_position: self.prefs.menu_bar_position,
             menus_fall_back,
             file_tabs_shown: self.panels_shown.show_file_tabs,
-            file_tabs_above: self.file_tabs_above_docks,
+            file_tabs_above: self.doc_tabs_ui.file_tabs_above_docks,
             command_line_shown: !self.prefs.command_line_hidden,
             status_bar_shown: !self.prefs.status_bar_hidden,
             minimize_pref: layout.minimize_pref,

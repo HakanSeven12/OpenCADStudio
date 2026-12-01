@@ -910,7 +910,7 @@ impl OpenCADStudio {
     /// `gui_required`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn control_view_focus(&mut self, req: &Value) -> Result<Task<Message>, Value> {
-        if self.main_window.is_none() {
+        if self.windows.main_window.is_none() {
             return Err(failure(
                 "gui_required",
                 "view_focus needs the editor window",

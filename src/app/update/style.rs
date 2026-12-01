@@ -983,7 +983,7 @@ impl OpenCADStudio {
                 color => color,
             };
             if let Some((r, g, b)) = crate::ui::color_select::math::color_rgb(color) {
-                self.ps_color_buf = crate::ui::color_select::math::hex_string(r, g, b);
+                self.plot_style_panel.ps_color_buf = crate::ui::color_select::math::hex_string(r, g, b);
             }
 
             return self.on_plot_style_panel_apply();

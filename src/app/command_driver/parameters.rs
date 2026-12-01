@@ -39,7 +39,7 @@ impl OpenCADStudio {
 
     /// `Dynamic` or `Annotational`, the DCFORM setting.
     pub(crate) fn constraint_form_name(&self) -> &'static str {
-        if self.constraint_form_annotational {
+        if self.constraint_ui.constraint_form_annotational {
             "Annotational"
         } else {
             "Dynamic"
@@ -969,7 +969,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.note_parametric_constraint_applied(
                 scope,
                 id,
-                self.constraint_bar_display,
+                self.constraint_ui.constraint_bar_display,
             );
         }
         touched.sort_unstable_by_key(|handle| handle.value());

@@ -189,7 +189,7 @@ fn only_a_window_of_its_own_is_raised() {
         app.raise_tool_window(kind).is_none(),
         "no window of its own"
     );
-    app.os_windows.push(tool_windows::OsWindow {
+    app.windows.os_windows.push(tool_windows::OsWindow {
         id: iced::window::Id::unique(),
         content: tool_windows::Detached::Tool(kind),
         placement: tool_windows::WindowPlacement {

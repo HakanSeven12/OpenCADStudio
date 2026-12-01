@@ -284,7 +284,7 @@ impl OpenCADStudio {
                     crate::ui::window::visual_styles::View {
                         current: tab.render_mode,
                         crease: self.visual_styles_crease.as_deref()?,
-                        occluded: self.model_space.occluded_edges,
+                        occluded: self.theme.model_space.occluded_edges,
                         silhouette: tab.scene.session.document.header.display_silhouette,
                     },
                 )
@@ -297,8 +297,8 @@ impl OpenCADStudio {
                         &self.default_save_format,
                         self.prefs.file_assoc_enabled,
                         self.prefs.show_constraint_values,
-                        &self.ui_theme,
-                        &self.theme_color_inputs,
+                        &self.theme.ui_theme,
+                        &self.theme.theme_color_inputs,
                         self.language,
                         self.prefs.options_tab,
                         self.cursor_size,
@@ -442,10 +442,10 @@ impl OpenCADStudio {
                         self.tabs
                             .get(self.active_tab)
                             .is_some_and(|t| t.scene.session.document.header.lineweight_display),
-                        &self.model_space,
-                        &self.model_bg_input,
-                        &self.paper_bg_input,
-                        &self.desk_bg_input,
+                        &self.theme.model_space,
+                        &self.theme.model_bg_input,
+                        &self.theme.paper_bg_input,
+                        &self.theme.desk_bg_input,
                         dirty,
                         close_confirm,
                         flow,
@@ -453,9 +453,9 @@ impl OpenCADStudio {
                 })
             }
             super::super::ModalKind::DraftingSettings => {
-                let state = self.drafting_settings_state.as_ref();
+                let state = self.drafting_settings.drafting_settings_state.as_ref();
                 let dirty = self.drafting_settings_dirty();
-                let confirm = self.drafting_settings_close_confirm;
+                let confirm = self.drafting_settings.drafting_settings_close_confirm;
                 sized_flow(ex, 780, 500, |flow| {
                     if let Some(state) = state {
                         crate::ui::window::drafting_settings::view_window(
@@ -496,9 +496,9 @@ impl OpenCADStudio {
                 {
                     sized_flow(ex, 940, 600, |flow| {
                         crate::ui::window::plugin_manager::view_window(
-                            &self.disabled_plugins,
-                            &self.external_plugins,
-                            &self.loaded_plugin_ids,
+                            &self.plugin_ui.disabled_plugins,
+                            &self.plugin_ui.external_plugins,
+                            &self.plugin_ui.loaded_plugin_ids,
                             &self.plugins.plugin_load_errors,
                             crate::ui::window::plugin_manager::MarketView {
                                 registry: &self.plugins.plugin_registry,
@@ -509,9 +509,9 @@ impl OpenCADStudio {
                                 input: &self.plugins.plugin_repo_input,
                                 search: &self.plugins.plugin_search_input,
                                 repos: &self.prefs.plugin_repos,
-                                release_tags: &self.repo_release_tags,
-                                selected_tag: &self.repo_selected_tag,
-                                selected_repo: self.selected_plugin_repo.as_deref(),
+                                release_tags: &self.plugin_ui.repo_release_tags,
+                                selected_tag: &self.plugin_ui.repo_selected_tag,
+                                selected_repo: self.plugin_ui.selected_plugin_repo.as_deref(),
                                 readmes: &self.plugins.plugin_readmes,
                                 readme_loading: &self.plugins.plugin_readme_loading,
                                 releases_loading: &self.plugins.plugin_releases_loading,
@@ -524,11 +524,11 @@ impl OpenCADStudio {
                                         (id.clone(), tools.iter().map(|t| t.name.clone()).collect())
                                     })
                                     .collect(),
-                                status: &self.marketplace_status,
+                                status: &self.plugin_ui.marketplace_status,
                                 pending_approvals: &self.pending.pending_plugin_approvals,
                                 lockfile_error: self.plugins.plugin_lockfile_error.as_deref(),
                             },
-                            &self.active_theme,
+                            &self.theme.active_theme,
                             flow,
                         )
                     })
@@ -937,13 +937,13 @@ impl OpenCADStudio {
                 })
             }
             super::super::ModalKind::AttDef => {
-                let state = self.attdef_dialog.as_ref()?;
+                let state = self.attribute_dialogs.attdef_dialog.as_ref()?;
                 sized_flow(ex, 720, 520, |flow| {
                     crate::ui::window::attdef_dialog::view(state, flow)
                 })
             }
             super::super::ModalKind::InsertAttributes => {
-                let state = self.insert_attr_dialog.as_ref()?;
+                let state = self.attribute_dialogs.insert_attr_dialog.as_ref()?;
                 sized_flow(ex, 500, 740, |flow| {
                     crate::ui::window::insert_attr_dialog::view(state, flow)
                 })
@@ -969,7 +969,7 @@ impl OpenCADStudio {
                 })
             }
             super::super::ModalKind::Field => {
-                let state = self.field_dialog.as_ref()?;
+                let state = self.field_dialogs.field_dialog.as_ref()?;
                 // An operand picker also shows the formula it goes into.
                 let h = if state.parent_formula.is_some() { 730 } else { 660 };
                 sized_flow(ex, 760, h, |flow| {
@@ -980,13 +980,13 @@ impl OpenCADStudio {
                 crate::ui::window::count_palette::invalid_area_view(&self.count_palette, flow)
             }),
             super::super::ModalKind::AttMan => {
-                let state = self.attman.as_ref()?;
+                let state = self.attribute_dialogs.attman.as_ref()?;
                 sized_flow(ex, 880, 660, |flow| {
                     crate::ui::window::attman_dialog::view(state, flow)
                 })
             }
             super::super::ModalKind::AttDefEdit => {
-                let state = self.attdef_edit.as_ref()?;
+                let state = self.attribute_dialogs.attdef_edit.as_ref()?;
                 sized_flow(ex, 460, 220, |flow| {
                     crate::ui::window::attdef_dialog::view_edit(state, flow)
                 })
@@ -1237,11 +1237,11 @@ impl OpenCADStudio {
             super::super::ModalKind::Plotstyle => sized_flow(ex, 780, 540, |flow| {
                 crate::ui::style::plotstyle::view_window(
                     &self.tabs[self.active_tab].scene.session.document,
-                    self.active_plot_style.as_ref(),
-                    self.plotstyle_panel_aci,
-                    &self.ps_color_buf,
-                    &self.ps_lineweight_buf,
-                    &self.ps_screening_buf,
+                    self.plot_style_panel.active_plot_style.as_ref(),
+                    self.plot_style_panel.plotstyle_panel_aci,
+                    &self.plot_style_panel.ps_color_buf,
+                    &self.plot_style_panel.ps_lineweight_buf,
+                    &self.plot_style_panel.ps_screening_buf,
                     flow,
                 )
             }),
@@ -1982,20 +1982,20 @@ impl OpenCADStudio {
                 save_as_dialog_window(&self.save_dialog.save_dialog_filename, &self.save_dialog.save_dialog_format, flow)
             }),
             super::super::ModalKind::MissingFonts => {
-                let fonts = self.missing_fonts.as_ref()?;
-                let font_source = &self.font_source_input;
+                let fonts = self.missing_fonts_ui.missing_fonts.as_ref()?;
+                let font_source = &self.missing_fonts_ui.font_source_input;
                 automatic_flow(ex, |flow| {
                     crate::ui::window::missing_fonts::view_window(
                         fonts,
                         font_source,
-                        self.missing_fonts_downloading,
-                        self.missing_fonts_silence,
+                        self.missing_fonts_ui.missing_fonts_downloading,
+                        self.missing_fonts_ui.missing_fonts_silence,
                         flow,
                     )
                 })
             }
             super::super::ModalKind::Recovery => {
-                let report = self.recovery_report.as_ref()?;
+                let report = self.file_jobs.recovery_report.as_ref()?;
                 sized_flow(ex, 680, 460, |flow| {
                     crate::ui::window::recovery::view_window(
                         report,
@@ -2005,7 +2005,7 @@ impl OpenCADStudio {
                 })
             }
             super::super::ModalKind::RecoveryPrompt => {
-                let opening = self.opening.as_ref()?;
+                let opening = self.file_jobs.opening.as_ref()?;
                 let error = opening.recovery_error.as_deref()?;
                 automatic_flow(ex, |flow| {
                     crate::ui::window::recovery::view_prompt(&opening.name, error, flow)

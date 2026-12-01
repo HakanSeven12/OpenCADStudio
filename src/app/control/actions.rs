@@ -862,7 +862,7 @@ impl OpenCADStudio {
             }
         }
         if let Some(table) = &loaded_style {
-            self.active_plot_style = Some(table.clone());
+            self.plot_style_panel.active_plot_style = Some(table.clone());
             request.style_name = table.name.clone();
             // Selecting a table enables it by default, but an explicit false
             // still wins so callers can keep the table selected without using it.
@@ -909,7 +909,7 @@ impl OpenCADStudio {
         let original_plimcheck = self.tabs[i].scene.session.document.header.paper_space_limit_check;
         let original_dialog = self.plot_ui.plot_dialog.clone();
         let original_window = self.plot_ui.plot_window;
-        let original_style = self.active_plot_style.clone();
+        let original_style = self.plot_style_panel.active_plot_style.clone();
         let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         let original_camera_generation = self.tabs[i].scene.epochs.camera_generation;
         // A requested table is only a fallback when the request enables it.
@@ -1017,7 +1017,7 @@ impl OpenCADStudio {
                     // The requested table wins over the layout's own, which
                     // the stored page setup just loaded (or failed to find).
                     if let Some(table) = &loaded_style {
-                        app.active_plot_style = Some(table.clone());
+                        app.plot_style_panel.active_plot_style = Some(table.clone());
                         page_dialog.style_name = table.name.clone();
                         page_dialog.apply_plot_styles =
                             req["apply_plot_styles"].as_bool().unwrap_or(true);
@@ -1026,7 +1026,7 @@ impl OpenCADStudio {
                     }
                 }
                 if let Some(files) = &external_tables {
-                    app.active_plot_style = None;
+                    app.plot_style_panel.active_plot_style = None;
                     if page_dialog.apply_plot_styles && !page_dialog.style_name.is_empty() {
                         let tab = &app.tabs[i];
                         let document = &tab.scene.session.document;
@@ -1047,7 +1047,7 @@ impl OpenCADStudio {
                         .map_err(|error| format!("Layout {name:?}: {error}"))?;
                         page_dialog.style_missing = false;
                         page_dialog.style_error = None;
-                        app.active_plot_style = Some(table);
+                        app.plot_style_panel.active_plot_style = Some(table);
                     }
                 }
                 app.plot_ui.plot_dialog = page_dialog;
@@ -1094,7 +1094,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.document.header.paper_space_limit_check = original_plimcheck;
         self.plot_ui.plot_dialog = original_dialog;
         self.plot_ui.plot_window = original_window;
-        self.active_plot_style = original_style;
+        self.plot_style_panel.active_plot_style = original_style;
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
         let pages = built.map_err(|e| failure("plot_failed", e))?;
@@ -1198,7 +1198,7 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         let plugin_grips: Vec<Value> = Vec::new();
         #[cfg(not(target_arch = "wasm32"))]
-        let visible = crate::plugin::grip_points::visibility(&self.disabled_plugins);
+        let visible = crate::plugin::grip_points::visibility(&self.plugin_ui.disabled_plugins);
         #[cfg(not(target_arch = "wasm32"))]
         let plugin_grips = tab
             .plugin_grips
@@ -1264,7 +1264,7 @@ impl OpenCADStudio {
         to: [f64; 3],
     ) -> Result<Task<Message>, Value> {
         let candidate = {
-            let visible = crate::plugin::grip_points::visibility(&self.disabled_plugins);
+            let visible = crate::plugin::grip_points::visibility(&self.plugin_ui.disabled_plugins);
             self.tabs[i]
                 .plugin_grips
                 .find(plugin, grip_id, &visible)
@@ -2718,7 +2718,7 @@ impl OpenCADStudio {
             // `pick`, `sync`, `apply`, `ok`, `cancel`.
             "attman_dialog" => {
                 use crate::ui::window::attman_dialog::{AttManMsg as A, Column, EditTab};
-                let Some(state) = self.attman.as_ref() else {
+                let Some(state) = self.attribute_dialogs.attman.as_ref() else {
                     return Err(failure("no_dialog", "The attribute manager is not open"));
                 };
                 let value = string(req, "value")?;
@@ -2816,7 +2816,7 @@ impl OpenCADStudio {
                         .ok_or_else(|| failure("invalid_value", "index out of range"))
                 };
                 let named_len = self
-                    .field_dialog
+                    .field_dialogs.field_dialog
                     .as_ref()
                     .map_or(0, |d| d.named_names.len());
                 let known = |list: &[&'static str]| {
@@ -2868,7 +2868,7 @@ impl OpenCADStudio {
                     "ss_dst" => F::SsPicked(Some(std::path::PathBuf::from(v))),
                     "ss_node" => {
                         let state = self
-                            .field_dialog
+                            .field_dialogs.field_dialog
                             .as_ref()
                             .ok_or_else(|| failure("invalid_state", "No Field dialog"))?;
                         let db = state
@@ -5448,7 +5448,7 @@ impl OpenCADStudio {
                 let value = string(req, "value")?;
                 let rows = match self.active_modal {
                     Some(crate::app::ModalKind::InsertAttributes) => match self
-                        .insert_attr_dialog
+                        .attribute_dialogs.insert_attr_dialog
                         .as_ref()
                     {
                         Some(form) => &form.rows,

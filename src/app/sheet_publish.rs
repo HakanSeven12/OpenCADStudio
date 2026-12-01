@@ -143,8 +143,8 @@ impl OpenCADStudio {
             failed: 0,
             started: std::time::Instant::now(),
         }));
-        self.script_queue.push_front(NEXT_STEP.to_string());
-        if self.script_running {
+        self.scripts.script_queue.push_front(NEXT_STEP.to_string());
+        if self.scripts.script_running {
             Task::none()
         } else {
             Task::done(Message::ScriptPump)
@@ -214,8 +214,8 @@ impl OpenCADStudio {
                 continue;
             }
             job.opening = Some((drawing.clone(), start, end));
-            self.script_queue.push_front(NEXT_STEP.to_string());
-            self.script_queue
+            self.scripts.script_queue.push_front(NEXT_STEP.to_string());
+            self.scripts.script_queue
                 .push_front(format!("OPEN \"{}\"", drawing.display()));
             self.sheet_publish = Some(job);
             return Task::batch(tasks);
@@ -589,11 +589,11 @@ mod tests {
         )
         .unwrap();
         let mut app = OpenCADStudio::new_for_test();
-        app.script_queue
+        app.scripts.script_queue
             .push_back(format!("OPEN \"{}\"", a.display()));
         let task = app.update(crate::app::Message::ScriptPump);
         app.drive_headless_task(task).unwrap();
-        assert!(!app.script_running);
+        assert!(!app.scripts.script_running);
         let task = app.dispatch_command(&format!("PUBLISH \"{}\"", list.display()));
         app.drive_headless_task(task).unwrap();
         assert!(app.sheet_publish.is_none(), "the job ran to its end");

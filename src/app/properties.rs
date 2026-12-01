@@ -2318,7 +2318,7 @@ impl OpenCADStudio {
         // drawing, the label never does.
         let title = crate::plugin::entity_labels::display_type_title(
             crate::plugin::entity_labels::custom_entity_class_label(
-                &self.disabled_plugins,
+                &self.plugin_ui.disabled_plugins,
                 source_entity,
             ),
             title,
@@ -2394,7 +2394,7 @@ impl OpenCADStudio {
     /// release is not blocked behind it.
     pub(super) fn queue_properties_refresh(&mut self, i: usize) {
         if self.tabs[i].scene.session.selection_set.selected.len() > MAX_PROP_AGGREGATE {
-            self.properties_refresh_pending = Some(i);
+            self.pointer_pulses.properties_refresh_pending = Some(i);
             return;
         }
         self.refresh_properties();
@@ -2403,7 +2403,7 @@ impl OpenCADStudio {
     /// Runs the deferred Properties rebuild queued by
     /// [`Self::queue_properties_refresh`].
     pub(super) fn on_properties_refresh_tick(&mut self) -> iced::Task<super::Message> {
-        if let Some(i) = self.properties_refresh_pending.take() {
+        if let Some(i) = self.pointer_pulses.properties_refresh_pending.take() {
             if i < self.tabs.len() {
                 self.refresh_properties();
             }

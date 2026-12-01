@@ -2971,7 +2971,7 @@ mod attdef_dialog_automation_tests {
             let reply = field(&mut app, value);
             assert_eq!(reply["ok"], true, "{value}: {reply}");
         }
-        let state = app.attdef_dialog.as_ref().expect("the dialog state is live");
+        let state = app.attribute_dialogs.attdef_dialog.as_ref().expect("the dialog state is live");
         assert_eq!(state.tag, "DRAWING_NO");
         assert_eq!(state.prompt, "Drawing number");
         assert_eq!(state.default, "A-101");
@@ -2981,7 +2981,7 @@ mod attdef_dialog_automation_tests {
         let mut ok_req = serde_json::json!({"op":"action","name":"dialog_ok"});
         let applied = apply_control_request(&mut app, &mut ok_req);
         assert_ne!(applied["code"], "no_dialog", "{applied}");
-        assert!(app.attdef_dialog.is_none(), "Ok closes the dialog state");
+        assert!(app.attribute_dialogs.attdef_dialog.is_none(), "Ok closes the dialog state");
         assert_ne!(app.active_modal, Some(crate::app::ModalKind::AttDef));
 
         let definition = app.tabs[i]
@@ -3666,11 +3666,11 @@ mod plotstyle_command_tests {
             text.contains("Plot style: review.ctb"),
             "STATUS reports the active table: {text}"
         );
-        assert!(app.active_plot_style.is_some());
+        assert!(app.plot_style_panel.active_plot_style.is_some());
 
         let clear = app.run_command_line("PLOTSTYLE CLEAR");
         app.drive_headless_task(clear).unwrap();
-        assert!(app.active_plot_style.is_none(), "CLEAR removes the table");
+        assert!(app.plot_style_panel.active_plot_style.is_none(), "CLEAR removes the table");
         let _ = app.run_command_line("PLOTSTYLE STATUS");
         assert!(
             app.command_line.history_plain_text().contains("No plot style table loaded."),

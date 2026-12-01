@@ -48,7 +48,7 @@ fn drawing_app(command: &str) -> OpenCADStudio {
 /// would withhold the next move; these tests are about what each move
 /// does, not about the gate, whose own tests arm it explicitly.
 fn move_to(app: &mut OpenCADStudio, at: Point) {
-    app.move_pass_due = None;
+    app.pointer_pulses.move_pass_due = None;
     let _ = app.update(Message::Viewport(ViewportMsg::Move(at)));
 }
 
@@ -673,7 +673,7 @@ fn rapid_drafting_3d_matches_authoritative_z_axis() {
             let at = screen(&app, glam::DVec3::new(0.0, 0.0, 20.0));
             move_to(&mut app, at);
             assert_eq!(app.last_point, Some(anchor));
-            (app.tabs[i].last_cursor_world, app.otrack_kind)
+            (app.tabs[i].last_cursor_world, app.otrack.otrack_kind)
         };
         let full = exercise(true);
         let rapid = exercise(false);

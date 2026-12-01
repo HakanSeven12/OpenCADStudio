@@ -11,13 +11,13 @@ impl OpenCADStudio {
         // the shared `FileOpened` handler directly.
         // Web guard: a second open (Ctrl+O, the OPEN command, host
         // automation) while a drop/restore/picker open is still in flight
-        // would overwrite `self.opening` — the in-flight open's
+        // would overwrite `self.file_jobs.opening` — the in-flight open's
         // `WebFileOpened` then misses the id check and its bytes are lost,
         // and any pending restore prompt stalls for the session. Native
         // keeps the old behaviour: its `OpenPathPicked` round-trip is
         // guarded downstream.
         #[cfg(target_arch = "wasm32")]
-        if self.opening.is_some() {
+        if self.file_jobs.opening.is_some() {
             self.command_line
                 .push_info(crate::tf!("An open is already in progress.").as_ref());
             return Task::none();
@@ -61,7 +61,7 @@ impl OpenCADStudio {
             crate::app::OPEN_PHASE_READING,
         ));
         let open_id = self.next_open_id();
-        self.opening = Some(crate::app::OpenProgress {
+        self.file_jobs.opening = Some(crate::app::OpenProgress {
             id: open_id,
             name,
             source_path: None,
@@ -76,8 +76,8 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn next_open_id(&mut self) -> u64 {
-        self.open_job_serial = self.open_job_serial.wrapping_add(1).max(1);
-        self.open_job_serial
+        self.file_jobs.open_job_serial = self.file_jobs.open_job_serial.wrapping_add(1).max(1);
+        self.file_jobs.open_job_serial
     }
 
     /// Index of a tab already showing `path`, or `None`.
@@ -592,7 +592,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         // If the user clicked Cancel while the parser was running, the
         // overlay state was cleared and we silently drop the result.
-        if self.opening.is_none() {
+        if self.file_jobs.opening.is_none() {
             return Task::none();
         }
         let ui_started = iced::time::Instant::now();
@@ -612,9 +612,9 @@ impl OpenCADStudio {
                 .as_ref(),
             );
         }
-        let open_started = self.opening.as_ref().map(|p| p.started);
+        let open_started = self.file_jobs.opening.as_ref().map(|p| p.started);
         let size_bytes = self
-            .opening
+            .file_jobs.opening
             .as_ref()
             .map(|progress| progress.size_bytes)
             .unwrap_or(0);
@@ -789,7 +789,7 @@ impl OpenCADStudio {
 
         #[cfg(not(target_arch = "wasm32"))]
         let opened_fingerprint = self
-            .opening
+            .file_jobs.opening
             .as_ref()
             .and_then(|opening| opening.fingerprint.clone());
         self.tabs[i].current_path = Some(path.clone());
@@ -986,12 +986,12 @@ impl OpenCADStudio {
         };
         #[cfg(target_arch = "wasm32")]
         let interaction_task = Task::none();
-        if let Some(opening) = &self.opening {
+        if let Some(opening) = &self.file_jobs.opening {
             opening
                 .state
                 .set(crate::app::OPEN_PHASE_FINALIZING, 10000, 1, 1);
         }
-        self.opening.take();
+        self.file_jobs.opening.take();
         // The part of the open that blocks the UI thread, kept apart from the
         // loader-thread phases so a slow handoff shows up on its own.
         crate::perf_record!(
@@ -1011,10 +1011,10 @@ impl OpenCADStudio {
         // recovery dialog; the report is already written and the repairs
         // were on the command line.
         let recovery_report = recovery_report.filter(|_| {
-            !self.script_running && !crate::app::control::controlled_open_pending(self)
+            !self.scripts.script_running && !crate::app::control::controlled_open_pending(self)
         });
         let pending_open_task = if let Some(report) = recovery_report {
-            self.recovery_report = Some(report);
+            self.file_jobs.recovery_report = Some(report);
             self.active_modal = Some(crate::app::ModalKind::Recovery);
             Task::none()
         } else {
@@ -1028,7 +1028,7 @@ impl OpenCADStudio {
                     crate::io::font_repo::missing_shx_fonts(&self.tabs[i].scene.session.document);
                 missing.retain(|name| {
                     !self
-                        .suppressed_missing_fonts
+                        .missing_fonts_ui.suppressed_missing_fonts
                         .contains(&crate::io::font_repo::font_key(name))
                 });
                 // Read-only/MCP evaluation sessions must remain non-blocking:
@@ -1036,14 +1036,14 @@ impl OpenCADStudio {
                 // a network/download mutation from a read-only launch.
                 // A running script, or a user who turned the window off, gets
                 // them on the command line instead of a dialog.
-                if !missing.is_empty() && (self.script_running || !self.prefs.check_missing_fonts) {
+                if !missing.is_empty() && (self.scripts.script_running || !self.prefs.check_missing_fonts) {
                     let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
                     self.command_line.push_warning(&list);
                 } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.read_only {
-                    self.font_source_input = self.font_source_url.clone();
-                    self.missing_fonts = Some(missing);
-                    self.missing_fonts_path = self.tabs[i].current_path.clone();
-                    self.missing_fonts_downloading = false;
+                    self.missing_fonts_ui.font_source_input = self.missing_fonts_ui.font_source_url.clone();
+                    self.missing_fonts_ui.missing_fonts = Some(missing);
+                    self.missing_fonts_ui.missing_fonts_path = self.tabs[i].current_path.clone();
+                    self.missing_fonts_ui.missing_fonts_downloading = false;
                     self.active_modal = Some(crate::app::ModalKind::MissingFonts);
                 }
             }
@@ -1051,7 +1051,7 @@ impl OpenCADStudio {
         };
         let startup_script_task = if !self.pending.pending_startup_script_lines.is_empty() {
             let lines = std::mem::take(&mut self.pending.pending_startup_script_lines);
-            self.script_queue.extend(lines);
+            self.scripts.script_queue.extend(lines);
             Task::done(Message::ScriptPump)
         } else {
             Task::none()

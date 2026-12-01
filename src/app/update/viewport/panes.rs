@@ -62,8 +62,8 @@ impl OpenCADStudio {
             scope,
             vp_size,
             self.prefs.show_constraint_values,
-            self.constraint_bar_display,
-            self.constraint_bar_mode,
+            self.constraint_ui.constraint_bar_display,
+            self.constraint_ui.constraint_bar_mode,
             cursor,
         )?;
         let set = self.tabs[i].scene.parametric_constraint_set(scope)?;
@@ -407,7 +407,7 @@ impl OpenCADStudio {
         // This position supersedes anything the gate withheld; answering the
         // older one after the press would send the cursor backwards, the
         // hazard `on_snap_dwell_tick` documents for its own replay.
-        self.move_owed = None;
+        self.pointer_pulses.move_owed = None;
         self.tabs[i].last_cursor_world = self.cursor_world_at(i, position);
         self.tabs[i].last_cursor_screen = position;
         self.tabs[i]

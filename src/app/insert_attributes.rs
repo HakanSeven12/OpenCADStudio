@@ -16,7 +16,7 @@ impl OpenCADStudio {
         block_name: &str,
         attdefs: &[AttributeDefinition],
     ) {
-        self.insert_attr_dialog = Some(InsertAttrState {
+        self.attribute_dialogs.insert_attr_dialog = Some(InsertAttrState {
             block_name: block_name.to_owned(),
             rows: attdefs
                 .iter()
@@ -62,7 +62,7 @@ impl OpenCADStudio {
             indices.push(index);
             multiline.push(a.is_multiline || a.embedded_mtext.is_some());
         }
-        self.insert_attr_dialog = Some(InsertAttrState {
+        self.attribute_dialogs.insert_attr_dialog = Some(InsertAttrState {
             block_name: ins.block_name.clone(),
             rows,
             first: 0,
@@ -113,7 +113,7 @@ impl OpenCADStudio {
     /// Feed the answers back through the command that is still parked on the
     /// attribute step, so the attributes are built in exactly one place.
     pub(super) fn apply_insert_attr_dialog(&mut self) -> Task<Message> {
-        let Some(dialog) = self.insert_attr_dialog.take() else {
+        let Some(dialog) = self.attribute_dialogs.insert_attr_dialog.take() else {
             self.close_active_modal();
             return Task::none();
         };
@@ -148,7 +148,7 @@ impl OpenCADStudio {
     /// Cancel on a form that only declines the values: every attribute keeps
     /// its default and the command goes on.
     pub(super) fn keep_insert_attr_defaults(&mut self) -> Task<Message> {
-        if let Some(dialog) = self.insert_attr_dialog.as_mut() {
+        if let Some(dialog) = self.attribute_dialogs.insert_attr_dialog.as_mut() {
             for row in &mut dialog.rows {
                 row.value.clear();
             }
@@ -158,7 +158,7 @@ impl OpenCADStudio {
 
     /// Drop the parked insert without committing it.
     pub(super) fn cancel_insert_attr_dialog(&mut self) {
-        self.insert_attr_dialog = None;
+        self.attribute_dialogs.insert_attr_dialog = None;
         self.cancel_insert_attr_command();
     }
 
@@ -175,7 +175,7 @@ impl OpenCADStudio {
     pub(super) fn on_insert_attr_dialog(&mut self, message: InsertAttrMsg) -> Task<Message> {
         match message {
             InsertAttrMsg::Value(index, value) => {
-                if let Some(dialog) = self.insert_attr_dialog.as_mut() {
+                if let Some(dialog) = self.attribute_dialogs.insert_attr_dialog.as_mut() {
                     if let Some(row) = dialog.rows.get_mut(index) {
                         row.value = value;
                     }
@@ -184,7 +184,7 @@ impl OpenCADStudio {
             }
             InsertAttrMsg::EditValue(index) => {
                 // The form waits while the text editor types the value.
-                let Some(dialog) = self.insert_attr_dialog.as_mut() else {
+                let Some(dialog) = self.attribute_dialogs.insert_attr_dialog.as_mut() else {
                     return Task::none();
                 };
                 let Some(edit) = dialog.edit.as_mut() else {
@@ -209,7 +209,7 @@ impl OpenCADStudio {
                 }))
             }
             InsertAttrMsg::Previous | InsertAttrMsg::Next => {
-                if let Some(dialog) = self.insert_attr_dialog.as_mut() {
+                if let Some(dialog) = self.attribute_dialogs.insert_attr_dialog.as_mut() {
                     if matches!(message, InsertAttrMsg::Next) {
                         dialog.next_page();
                     } else {
@@ -232,7 +232,7 @@ impl OpenCADStudio {
     /// `_ATTEDIT_FORM_VALUE`: the text editor closed; the form comes back.
     pub(in crate::app) fn attribute_form_value_back(&mut self) {
         let value = crate::app::attr_editor::take_editor_text();
-        if let Some(dialog) = self.insert_attr_dialog.as_mut() {
+        if let Some(dialog) = self.attribute_dialogs.insert_attr_dialog.as_mut() {
             if let Some(index) = dialog.edit.as_mut().and_then(|e| e.editing.take()) {
                 if let (Some(value), Some(row)) = (value, dialog.rows.get_mut(index)) {
                     row.value = value;

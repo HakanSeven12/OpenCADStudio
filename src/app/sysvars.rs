@@ -803,45 +803,45 @@ fn setvar_colortheme(
     match &value {
         Some(v) => match v.as_str() {
             "0" => {
-                if app.ui_theme.name == "Custom" {
-                    app.saved_custom_palette = Some(app.ui_theme.palette);
+                if app.theme.ui_theme.name == "Custom" {
+                    app.theme.saved_custom_palette = Some(app.theme.ui_theme.palette);
                 }
-                app.ui_theme.name = iced::Theme::Dark.to_string();
-                app.ui_theme.palette =
+                app.theme.ui_theme.name = iced::Theme::Dark.to_string();
+                app.theme.ui_theme.palette =
                     crate::app::config::UiThemePalette::from_iced(
                         iced::Theme::Dark.seed(),
                     );
-                app.theme_color_inputs =
-                    app.ui_theme.palette.hex_values();
-                app.active_theme = iced::Theme::Dark;
+                app.theme.theme_color_inputs =
+                    app.theme.ui_theme.palette.hex_values();
+                app.theme.active_theme = iced::Theme::Dark;
                 app.sync_model_space_theme(true);
                 Ok(("COLORTHEME = 0 (Dark)".to_string(), true))
             }
             "1" => {
-                if app.ui_theme.name == "Custom" {
-                    app.saved_custom_palette = Some(app.ui_theme.palette);
+                if app.theme.ui_theme.name == "Custom" {
+                    app.theme.saved_custom_palette = Some(app.theme.ui_theme.palette);
                 }
-                app.ui_theme.name = iced::Theme::Light.to_string();
-                app.ui_theme.palette =
+                app.theme.ui_theme.name = iced::Theme::Light.to_string();
+                app.theme.ui_theme.palette =
                     crate::app::config::UiThemePalette::from_iced(
                         iced::Theme::Light.seed(),
                     );
-                app.theme_color_inputs =
-                    app.ui_theme.palette.hex_values();
-                app.active_theme = iced::Theme::Light;
+                app.theme.theme_color_inputs =
+                    app.theme.ui_theme.palette.hex_values();
+                app.theme.active_theme = iced::Theme::Light;
                 app.sync_model_space_theme(true);
                 Ok(("COLORTHEME = 1 (Light)".to_string(), true))
             }
             _ => Err("SETVAR: 0 (Dark) or 1 (Light) required.".into()),
         },
         None => {
-            let bg = app.ui_theme.palette.background;
+            let bg = app.theme.ui_theme.palette.background;
             let lum = 0.299 * (bg[0] as f32)
                 + 0.587 * (bg[1] as f32)
                 + 0.114 * (bg[2] as f32);
             let code = if lum > 128.0 { 1 } else { 0 };
             Ok((
-                format!("COLORTHEME = {code} ({})", app.ui_theme.name),
+                format!("COLORTHEME = {code} ({})", app.theme.ui_theme.name),
                 false,
             ))
         }
@@ -858,12 +858,12 @@ fn setvar_selectionarea(
     match &value {
         Some(v) => match v.as_str() {
             "0" => {
-                app.model_space.selection_area = false;
+                app.theme.model_space.selection_area = false;
                 app.sync_model_space_theme(false);
                 Ok(("SELECTIONAREA = 0".to_string(), true))
             }
             "1" => {
-                app.model_space.selection_area = true;
+                app.theme.model_space.selection_area = true;
                 app.sync_model_space_theme(false);
                 Ok(("SELECTIONAREA = 1".to_string(), true))
             }
@@ -872,7 +872,7 @@ fn setvar_selectionarea(
         None => Ok((
             format!(
                 "SELECTIONAREA = {}",
-                if app.model_space.selection_area {
+                if app.theme.model_space.selection_area {
                     1
                 } else {
                     0
@@ -893,7 +893,7 @@ fn setvar_selectionareaopacity(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(op) if op <= 100 => {
-                app.model_space.selection_opacity = op;
+                app.theme.model_space.selection_opacity = op;
                 app.sync_model_space_theme(false);
                 Ok((format!("SELECTIONAREAOPACITY = {op}"), true))
             }
@@ -902,7 +902,7 @@ fn setvar_selectionareaopacity(
         None => Ok((
             format!(
                 "SELECTIONAREAOPACITY = {}",
-                app.model_space.selection_opacity
+                app.theme.model_space.selection_opacity
             ),
             false,
         )),
@@ -922,13 +922,13 @@ fn setvar_vphighlight(
                 "0" | "OFF" => Some(false),
                 "1" | "ON" => Some(true),
                 "T" | "TOGGLE" => {
-                    Some(!app.model_space.viewport_hover_highlight)
+                    Some(!app.theme.model_space.viewport_hover_highlight)
                 }
                 _ => None,
             };
             match on {
                 Some(on) => {
-                    app.model_space.viewport_hover_highlight = on;
+                    app.theme.model_space.viewport_hover_highlight = on;
                     Ok((format!("VPHIGHLIGHT = {}", on as u8), true))
                 }
                 None => Err("SETVAR: 0 or 1 required.".into()),
@@ -937,7 +937,7 @@ fn setvar_vphighlight(
         None => Ok((
             format!(
                 "VPHIGHLIGHT = {}",
-                app.model_space.viewport_hover_highlight as u8
+                app.theme.model_space.viewport_hover_highlight as u8
             ),
             false,
         )),
@@ -954,7 +954,7 @@ fn setvar_vphighlightopacity(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(op) if op <= 100 => {
-                app.model_space.viewport_hover_opacity = op;
+                app.theme.model_space.viewport_hover_opacity = op;
                 Ok((format!("VPHIGHLIGHTOPACITY = {op}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 100 required.".into()),
@@ -962,7 +962,7 @@ fn setvar_vphighlightopacity(
         None => Ok((
             format!(
                 "VPHIGHLIGHTOPACITY = {}",
-                app.model_space.viewport_hover_opacity
+                app.theme.model_space.viewport_hover_opacity
             ),
             false,
         )),
@@ -979,12 +979,12 @@ fn setvar_selectioneffect(
     match &value {
         Some(v) => match v.as_str() {
             "0" => {
-                app.model_space.selection_effect = false;
+                app.theme.model_space.selection_effect = false;
                 app.sync_model_space_theme(false);
                 Ok(("SELECTIONEFFECT = 0".to_string(), true))
             }
             "1" => {
-                app.model_space.selection_effect = true;
+                app.theme.model_space.selection_effect = true;
                 app.sync_model_space_theme(false);
                 Ok(("SELECTIONEFFECT = 1".to_string(), true))
             }
@@ -993,7 +993,7 @@ fn setvar_selectioneffect(
         None => Ok((
             format!(
                 "SELECTIONEFFECT = {}",
-                if app.model_space.selection_effect {
+                if app.theme.model_space.selection_effect {
                     1
                 } else {
                     0
@@ -1015,7 +1015,7 @@ fn setvar_selectioneffectcolor(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.selection_highlight_color = color;
+                    app.theme.model_space.selection_highlight_color = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("SELECTIONEFFECTCOLOR = {color}"), true))
                 }
@@ -1025,7 +1025,7 @@ fn setvar_selectioneffectcolor(
             None => Ok((
                 format!(
                     "SELECTIONEFFECTCOLOR = {}",
-                    app.model_space.selection_highlight_color
+                    app.theme.model_space.selection_highlight_color
                 ),
                 false,
             )),
@@ -1049,7 +1049,7 @@ fn setvar_vsedgecolor(
         match &value {
             Some(v) => match parse_edge_color(v) {
                 Some(rgb) => {
-                    app.model_space.edge_color = rgb;
+                    app.theme.model_space.edge_color = rgb;
                     app.sync_model_space_theme(false);
                     Ok((format!("VSEDGECOLOR = {}", shown(rgb)), true))
                 }
@@ -1061,7 +1061,7 @@ fn setvar_vsedgecolor(
             None => Ok((
                 format!(
                     "VSEDGECOLOR = {}",
-                    shown(app.model_space.edge_color)
+                    shown(app.theme.model_space.edge_color)
                 ),
                 false,
             )),
@@ -1080,14 +1080,14 @@ fn setvar_vsedgesmooth(
     match &value {
         Some(v) => match v.trim().parse::<f32>() {
             Ok(angle) if (0.0..=180.0).contains(&angle) => {
-                app.model_space.edge_smooth = angle;
+                app.theme.model_space.edge_smooth = angle;
                 app.sync_model_space_theme(false);
                 Ok((format!("VSEDGESMOOTH = {angle}"), true))
             }
             _ => Err("SETVAR: a value from 0 to 180 required.".into()),
         },
         None => Ok((
-            format!("VSEDGESMOOTH = {}", app.model_space.edge_smooth),
+            format!("VSEDGESMOOTH = {}", app.theme.model_space.edge_smooth),
             false,
         )),
     }
@@ -1103,7 +1103,7 @@ fn setvar_vsoccludededges(
 ) -> Outcome {
     match value.as_deref().map(str::trim) {
         Some(v @ ("0" | "1")) => {
-            app.model_space.occluded_edges = v == "1";
+            app.theme.model_space.occluded_edges = v == "1";
             app.sync_model_space_theme(false);
             Ok((format!("VSOCCLUDEDEDGES = {v}"), true))
         }
@@ -1111,7 +1111,7 @@ fn setvar_vsoccludededges(
         None => Ok((
             format!(
                 "VSOCCLUDEDEDGES = {}",
-                u8::from(app.model_space.occluded_edges)
+                u8::from(app.theme.model_space.occluded_edges)
             ),
             false,
         )),
@@ -1128,13 +1128,13 @@ fn setvar_hpdlgmode(
     match &value {
         Some(v) => match v.trim().parse::<u8>() {
             Ok(mode) if mode <= 2 => {
-                app.model_space.hatch_dialog_mode = mode;
+                app.theme.model_space.hatch_dialog_mode = mode;
                 Ok((format!("HPDLGMODE = {mode}"), true))
             }
             _ => Err("SETVAR: 0, 1 or 2 required.".into()),
         },
         None => Ok((
-            format!("HPDLGMODE = {}", app.model_space.hatch_dialog_mode),
+            format!("HPDLGMODE = {}", app.theme.model_space.hatch_dialog_mode),
             false,
         )),
     }
@@ -1150,7 +1150,7 @@ fn setvar_comparetolerance(
     match &value {
         Some(v) => match v.trim().parse::<f64>() {
             Ok(tolerance) if tolerance > 0.0 && tolerance.is_finite() => {
-                app.model_space.compare_tolerance = tolerance;
+                app.theme.model_space.compare_tolerance = tolerance;
                 Ok((format!("COMPARETOLERANCE = {tolerance}"), true))
             }
             _ => Err("SETVAR: a positive number required.".into()),
@@ -1158,7 +1158,7 @@ fn setvar_comparetolerance(
         None => Ok((
             format!(
                 "COMPARETOLERANCE = {}",
-                app.model_space.compare_tolerance
+                app.theme.model_space.compare_tolerance
             ),
             false,
         )),
@@ -1176,7 +1176,7 @@ fn setvar_windowsareacolor(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.selection_window_color = color;
+                    app.theme.model_space.selection_window_color = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("WINDOWSAREACOLOR = {color}"), true))
                 }
@@ -1186,7 +1186,7 @@ fn setvar_windowsareacolor(
             None => Ok((
                 format!(
                     "WINDOWSAREACOLOR = {}",
-                    app.model_space.selection_window_color
+                    app.theme.model_space.selection_window_color
                 ),
                 false,
             )),
@@ -1205,7 +1205,7 @@ fn setvar_crossingareacolor(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.selection_crossing_color = color;
+                    app.theme.model_space.selection_crossing_color = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("CROSSINGAREACOLOR = {color}"), true))
                 }
@@ -1215,7 +1215,7 @@ fn setvar_crossingareacolor(
             None => Ok((
                 format!(
                     "CROSSINGAREACOLOR = {}",
-                    app.model_space.selection_crossing_color
+                    app.theme.model_space.selection_crossing_color
                 ),
                 false,
             )),
@@ -1233,7 +1233,7 @@ fn setvar_selectionpreview(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(mode @ 0..=3) => {
-                app.model_space.selection_preview = mode;
+                app.theme.model_space.selection_preview = mode;
                 Ok((format!("SELECTIONPREVIEW = {mode}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 3 required.".into()),
@@ -1241,7 +1241,7 @@ fn setvar_selectionpreview(
         None => Ok((
             format!(
                 "SELECTIONPREVIEW = {}",
-                app.model_space.selection_preview
+                app.theme.model_space.selection_preview
             ),
             false,
         )),
@@ -1258,13 +1258,13 @@ fn setvar_selectionpreviewlimit(
     match &value {
         Some(v) => match v.parse::<u32>() {
             Ok(limit) => {
-                app.model_space.selection_preview_limit = limit;
+                app.theme.model_space.selection_preview_limit = limit;
                 Ok((format!("SELECTIONPREVIEWLIMIT = {limit}"), true))
             }
             _ => Err("SETVAR: non-negative integer required.".into()),
         },
         None => Ok((
-            format!("SELECTIONPREVIEWLIMIT = {}", app.model_space.selection_preview_limit),
+            format!("SELECTIONPREVIEWLIMIT = {}", app.theme.model_space.selection_preview_limit),
             false,
         )),
     }
@@ -1280,14 +1280,14 @@ fn setvar_gripsize(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(size @ 1..=25) => {
-                app.model_space.grip_size = size;
+                app.theme.model_space.grip_size = size;
                 app.sync_model_space_theme(false);
                 Ok((format!("GRIPSIZE = {size}"), true))
             }
             _ => Err("SETVAR: integer from 1 to 25 required.".into()),
         },
         None => Ok((
-            format!("GRIPSIZE = {}", app.model_space.grip_size),
+            format!("GRIPSIZE = {}", app.theme.model_space.grip_size),
             false,
         )),
     }
@@ -1329,7 +1329,7 @@ fn setvar_gripcolor(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.grip_color = color;
+                    app.theme.model_space.grip_color = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPCOLOR = {color}"), true))
                 }
@@ -1337,7 +1337,7 @@ fn setvar_gripcolor(
                     .into()),
             },
             None => Ok((
-                format!("GRIPCOLOR = {}", app.model_space.grip_color),
+                format!("GRIPCOLOR = {}", app.theme.model_space.grip_color),
                 false,
             )),
         }
@@ -1355,7 +1355,7 @@ fn setvar_griphot(
         Some(v) => {
             match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.grip_hot = color;
+                    app.theme.model_space.grip_hot = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPHOT = {color}"), true))
                 }
@@ -1364,7 +1364,7 @@ fn setvar_griphot(
             }
         }
         None => {
-            Ok((format!("GRIPHOT = {}", app.model_space.grip_hot), false))
+            Ok((format!("GRIPHOT = {}", app.theme.model_space.grip_hot), false))
         }
     }
 }
@@ -1380,7 +1380,7 @@ fn setvar_griphover(
         match &value {
             Some(v) => match v.parse::<u8>() {
                 Ok(color) => {
-                    app.model_space.grip_hover = color;
+                    app.theme.model_space.grip_hover = color;
                     app.sync_model_space_theme(false);
                     Ok((format!("GRIPHOVER = {color}"), true))
                 }
@@ -1388,7 +1388,7 @@ fn setvar_griphover(
                     .into()),
             },
             None => Ok((
-                format!("GRIPHOVER = {}", app.model_space.grip_hover),
+                format!("GRIPHOVER = {}", app.theme.model_space.grip_hover),
                 false,
             )),
         }
@@ -1472,7 +1472,7 @@ fn setvar_navvcubeopacity(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(n) if n <= 100 => {
-                app.navvcube_opacity = n;
+                app.render_menu.navvcube_opacity = n;
                 for tab in &app.tabs {
                     tab.scene.view_state.viewcube_opacity.set(f32::from(n) / 100.0);
                 }
@@ -1481,7 +1481,7 @@ fn setvar_navvcubeopacity(
             _ => Err("SETVAR: integer from 0 to 100 required.".into()),
         },
         None => Ok((
-            format!("NAVVCUBEOPACITY = {}", app.navvcube_opacity),
+            format!("NAVVCUBEOPACITY = {}", app.render_menu.navvcube_opacity),
             false,
         )),
     }
@@ -2733,15 +2733,15 @@ fn setvar_constraintsolvemode(
     let current = match name.as_str() {
         "CONSTRAINTSOLVEMODE" => i16::from(app.prefs.constraint_solve_mode),
         "CONSTRAINTINFER" => i16::from(app.prefs.constraint_infer),
-        "CONSTRAINTBARDISPLAY" => app.constraint_bar_display,
-        "CONSTRAINTBARMODE" => app.constraint_bar_mode,
+        "CONSTRAINTBARDISPLAY" => app.constraint_ui.constraint_bar_display,
+        "CONSTRAINTBARMODE" => app.constraint_ui.constraint_bar_mode,
         "CONSTRAINTNAMEFORMAT" => {
             i16::from(app.tabs[i].scene.parametrics.constraint_name_format)
         }
         "DYNCONSTRAINTDISPLAY" => {
             i16::from(app.tabs[i].scene.parametrics.dynamic_constraint_display)
         }
-        "CCONSTRAINTFORM" => i16::from(app.constraint_form_annotational),
+        "CCONSTRAINTFORM" => i16::from(app.constraint_ui.constraint_form_annotational),
         _ => unreachable!(),
     };
     let maximum = match name.as_str() {
@@ -2763,9 +2763,9 @@ fn setvar_constraintsolvemode(
                     }
                     "CONSTRAINTINFER" => app.prefs.constraint_infer = mode != 0,
                     "CONSTRAINTBARDISPLAY" => {
-                        app.constraint_bar_display = mode
+                        app.constraint_ui.constraint_bar_display = mode
                     }
-                    "CONSTRAINTBARMODE" => app.constraint_bar_mode = mode,
+                    "CONSTRAINTBARMODE" => app.constraint_ui.constraint_bar_mode = mode,
                     "CONSTRAINTNAMEFORMAT" => {
                         app.tabs[i].scene.parametrics.constraint_name_format = mode as u8;
                         app.tabs[i].scene.refresh_dynamic_dimension_texts();
@@ -2779,7 +2779,7 @@ fn setvar_constraintsolvemode(
                     // The form new dimensional constraints take
                     // (0 dynamic, 1 annotational), as DCFORM sets.
                     "CCONSTRAINTFORM" => {
-                        app.constraint_form_annotational = mode != 0
+                        app.constraint_ui.constraint_form_annotational = mode != 0
                     }
                     _ => unreachable!(),
                 }
@@ -2951,7 +2951,7 @@ fn setvar_comparecoloradded(
     value: &Option<String>,
 ) -> Outcome {
     {
-        let theme = &mut app.model_space;
+        let theme = &mut app.theme.model_space;
         let slot = match name.as_str() {
             "COMPARECOLORADDED" => &mut theme.compare_added,
             "COMPARECOLORREMOVED" => &mut theme.compare_removed,

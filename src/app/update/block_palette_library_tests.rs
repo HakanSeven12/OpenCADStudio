@@ -30,7 +30,7 @@ fn a_library_drawing_opens_from_the_context_menu() {
         BlockPaletteMsg::Menu(Item::File(drawing.clone()), MenuAction::OpenDrawing),
     );
     assert_eq!(
-        app.opening.as_ref().and_then(|o| o.source_path.clone()),
+        app.file_jobs.opening.as_ref().and_then(|o| o.source_path.clone()),
         Some(drawing.clone()),
         "the drawing is being opened"
     );

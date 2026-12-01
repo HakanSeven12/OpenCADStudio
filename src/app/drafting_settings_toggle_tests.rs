@@ -20,7 +20,7 @@ fn app_with_open_dialog() -> OpenCADStudio {
         DraftingSettingsTab::SnapAndGrid,
     ));
     assert!(app.tool_open(ModalKind::DraftingSettings));
-    assert_eq!(app.keyboard_tool, Some(ModalKind::DraftingSettings));
+    assert_eq!(app.windows.keyboard_tool, Some(ModalKind::DraftingSettings));
     app
 }
 
@@ -32,7 +32,7 @@ fn in_dialog(app: &mut OpenCADStudio, msg: Message) {
 }
 
 fn checkboxes(app: &OpenCADStudio) -> (bool, bool) {
-    let state = app.drafting_settings_state.as_ref().expect("the dialog");
+    let state = app.drafting_settings.drafting_settings_state.as_ref().expect("the dialog");
     (state.grid_on, state.snap_on)
 }
 

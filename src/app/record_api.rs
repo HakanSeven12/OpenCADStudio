@@ -1600,7 +1600,7 @@ impl OpenCADStudio {
             collection_records(
                 &self.tabs[self.active_tab].scene,
                 collection,
-                &self.disabled_plugins,
+                &self.plugin_ui.disabled_plugins,
             )
             .ok()?
             .into_iter()
@@ -1652,13 +1652,13 @@ impl OpenCADStudio {
         let mut records = Vec::new();
         if collection == "all" {
             for (name, _) in COLLECTIONS {
-                match collection_records(scene, name, &self.disabled_plugins) {
+                match collection_records(scene, name, &self.plugin_ui.disabled_plugins) {
                     Ok(mut values) => records.append(&mut values),
                     Err(error) => return failure("serialization_failed", error),
                 }
             }
         } else {
-            match collection_records(scene, collection, &self.disabled_plugins) {
+            match collection_records(scene, collection, &self.plugin_ui.disabled_plugins) {
                 Ok(values) => records = values,
                 Err(error) => return failure("unknown_collection", error),
             }

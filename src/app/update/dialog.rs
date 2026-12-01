@@ -106,7 +106,7 @@ impl OpenCADStudio {
         // `gain_focus` alone is ignored by most Linux WMs (focus-stealing
         // prevention), so pair it with an urgency hint so the window is at
         // least flagged for attention when the compositor blocks the raise.
-        let focus = match self.main_window {
+        let focus = match self.windows.main_window {
             Some(id) => Task::batch([
                 iced::window::gain_focus(id),
                 iced::window::request_user_attention(
@@ -294,7 +294,7 @@ impl OpenCADStudio {
             };
 
             let tab_id = self.tabs[idx].id;
-            if self.active_save_jobs.contains_key(&tab_id) && !self.autosave_is_running(tab_id) {
+            if self.file_jobs.active_save_jobs.contains_key(&tab_id) && !self.autosave_is_running(tab_id) {
                 self.command_line
                     .push_info(crate::t!("Save already running for this drawing.").as_ref());
                 return Task::none();
@@ -1714,7 +1714,7 @@ mod tests {
         app.tabs[i].current_path = Some(old_dir.join("host.dwg"));
         let tab_id = app.tabs[i].id;
         let job_id = 4242u64;
-        app.active_save_jobs.insert(tab_id, job_id);
+        app.file_jobs.active_save_jobs.insert(tab_id, job_id);
         let outcome = crate::app::SaveOutcome {
             job_id,
             tab_id,

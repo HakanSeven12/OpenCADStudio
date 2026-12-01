@@ -132,7 +132,7 @@ impl OpenCADStudio {
                 base_unit: base_unit(tab),
                 unit_label: unit_label(tab),
                 pick_step,
-                theme: self.active_theme.clone(),
+                theme: self.theme.active_theme.clone(),
             },
             width,
             chrome,

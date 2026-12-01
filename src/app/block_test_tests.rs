@@ -280,10 +280,10 @@ fn block_test_refuses_persistence_and_replacing_the_scratch_drawing() {
     assert!(app.active_modal.is_none());
     assert_eq!(app.active_tab, test);
     assert!(app.tabs[test].current_path.is_none());
-    assert!(app.active_save_jobs.is_empty());
+    assert!(app.file_jobs.active_save_jobs.is_empty());
     app.tabs[test].dirty = true;
     let _ = app.update(Message::AutoSave);
-    assert!(app.active_save_jobs.is_empty());
+    assert!(app.file_jobs.active_save_jobs.is_empty());
 }
 
 #[test]
@@ -1270,7 +1270,7 @@ fn drafting_settings_drops_a_quick_properties_list_with_the_panel() {
 
     let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = false;
-    app.drafting_settings_state = Some(state);
+    app.drafting_settings.drafting_settings_state = Some(state);
     assert!(app.apply_drafting_settings());
     assert_eq!(
         app.tabs[test].properties.open_block_picker, None,
@@ -1279,7 +1279,7 @@ fn drafting_settings_drops_a_quick_properties_list_with_the_panel() {
 
     let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = true;
-    app.drafting_settings_state = Some(state);
+    app.drafting_settings.drafting_settings_state = Some(state);
     assert!(app.apply_drafting_settings());
     assert_eq!(
         app.tabs[test].properties.open_block_picker, None,
@@ -1306,7 +1306,7 @@ fn drafting_settings_drops_a_quick_choice_list_with_the_panel() {
 
     let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = false;
-    app.drafting_settings_state = Some(state);
+    app.drafting_settings.drafting_settings_state = Some(state);
     assert!(app.apply_drafting_settings());
     assert_eq!(
         app.tabs[test].properties.open_choice, None,
@@ -1326,7 +1326,7 @@ fn drafting_settings_keeps_the_docked_list_when_quick_properties_goes_off() {
 
     let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = false;
-    app.drafting_settings_state = Some(state);
+    app.drafting_settings.drafting_settings_state = Some(state);
     assert!(app.apply_drafting_settings());
     assert_eq!(
         app.tabs[test].properties.open_block_picker,

@@ -14,7 +14,7 @@ impl OpenCADStudio {
         width: f32,
         chrome: crate::ui::dock::Chrome,
     ) -> Element<'a, Message> {
-        crate::ui::window::assistant::view(&self.assistant, &self.active_theme, width, chrome)
+        crate::ui::window::assistant::view(&self.assistant, &self.theme.active_theme, width, chrome)
     }
 
     pub(in crate::app) fn on_assistant(&mut self, msg: AssistantMsg) -> Task<Message> {

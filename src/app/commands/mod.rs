@@ -368,7 +368,7 @@ impl OpenCADStudio {
                 // applies (`panels_for_visible`): a pick that raced a plugin
                 // teardown delivers nothing but the honest error.
                 let visible =
-                    crate::plugin::grip_points::visibility(&self.disabled_plugins)(&plugin_id);
+                    crate::plugin::grip_points::visibility(&self.plugin_ui.disabled_plugins)(&plugin_id);
                 if !visible {
                     return unknown(self);
                 }
@@ -426,7 +426,7 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         if self.table_edit_ui.table_cell_editor.is_some()
-            && self.field_dialog.is_none()
+            && self.field_dialogs.field_dialog.is_none()
             && !self.commit_table_cell_editor()
         {
             return Some(Task::none());
@@ -733,7 +733,7 @@ impl OpenCADStudio {
         // A plugin command draws one frame first, naming it, then runs beside
         // the window where it can (#3650).
         let frame_drawn = self.plugins.plugin_frame_drawn;
-        if !self.suppress_plugin_dispatch {
+        if !self.plugin_ui.suppress_plugin_dispatch {
             if let Some(task) = self.defer_plugin_line(cmd, || {
                 super::plugin_frame::Resume::Command(cmd.to_string())
             }) {
@@ -745,7 +745,7 @@ impl OpenCADStudio {
                 return Some(task);
             }
         }
-        if !self.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
+        if !self.plugin_ui.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
             // try_dispatch returns true for both finished commands and interactive
             // commands that it just installed. If no command is now active, the
             // tool was a one-shot and we must turn the ribbon highlight off here —
@@ -2069,7 +2069,7 @@ mod marquee_cancel_tests {
 
         // The model feed: namespaced id, the title as tab label, and the
         // `quadplugin:` command on the item.
-        let feed = crate::app::plugin_host::plugin_quad_panels(&app.disabled_plugins);
+        let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
         let registered = feed
             .iter()
             .find(|panel| panel.id == "plugin:quadtest.plugin:align")
@@ -2169,7 +2169,7 @@ mod marquee_cancel_tests {
                 vec![true, false]
             );
         }
-        let feed = crate::app::plugin_host::plugin_quad_panels(&app.disabled_plugins);
+        let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
         assert!(feed
             .iter()
             .all(|panel| panel.id != "plugin:quadtest.plugin:align"));

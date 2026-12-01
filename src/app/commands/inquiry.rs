@@ -1923,6 +1923,6 @@ mod select_similar_clipboard_tests {
             "CTRL+C"
         };
         let _ = app.run_shortcut(shortcut);
-        assert_eq!(app.clipboard.len(), 2, "both similar entities must copy");
+        assert_eq!(app.copied.clipboard.len(), 2, "both similar entities must copy");
     }
 }

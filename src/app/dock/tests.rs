@@ -1313,7 +1313,7 @@ fn visibility_ribbon_real_controls_disable_enable_and_open_manager() {
             let bounds = target.visible_bounds().unwrap();
             authoring_snapshot(
                 &mut simulator,
-                &app.active_theme,
+                &app.theme.active_theme,
                 "visibility-state-dropdown",
             );
             // Native pick-list options are painted text, not Text widgets.
@@ -1640,7 +1640,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
         assert_eq!(
             app.tabs[i].active_cmd.as_ref().map(|c|c.name()),
             Some("BTESTBLOCK"),
-            "viewport click routes the parameter grip to the test command: modal={:?}, active grip={:?}, selected={:?}, navigation={:?}, ucs={}",app.active_modal,app.tabs[i].active_grip,app.tabs[i].selected_handle,(app.tabs[i].orbit_mode,app.tabs[i].pan_mode,app.tabs[i].zoom_dynamic_mode),app.ucs_icon_selected
+            "viewport click routes the parameter grip to the test command: modal={:?}, active grip={:?}, selected={:?}, navigation={:?}, ucs={}",app.active_modal,app.tabs[i].active_grip,app.tabs[i].selected_handle,(app.tabs[i].orbit_mode,app.tabs[i].pan_mode,app.tabs[i].zoom_dynamic_mode),app.ucs_icon_ui.ucs_icon_selected
         );
         let _ = app.update(Message::CommandInput("2,0".into()));
         let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
@@ -2330,7 +2330,7 @@ fn authoring_palettes_real_tabs_start_supported_rows_without_placing_until_picke
                 simulator
                     .click("Lookup Set")
                     .expect("last set is reachable by scrolling");
-                authoring_snapshot(&mut simulator, &app.active_theme, "parameter-sets-bottom");
+                authoring_snapshot(&mut simulator, &app.theme.active_theme, "parameter-sets-bottom");
                 let messages = simulator.into_messages().collect::<Vec<_>>();
                 for message in messages {
                     let _ = app.update(message);
@@ -2389,7 +2389,7 @@ fn authoring_palettes_constraints_start_the_existing_commands_from_real_rows() {
                     "authoring-tool-DCDIAMETER",
                 ))
                 .expect("last dimensional constraint is reachable by scrolling");
-            authoring_snapshot(&mut simulator, &app.active_theme, "constraints-bottom");
+            authoring_snapshot(&mut simulator, &app.theme.active_theme, "constraints-bottom");
             simulator.into_messages().collect::<Vec<_>>()
         };
         for message in messages {
@@ -2431,7 +2431,7 @@ fn authoring_capture(app: &OpenCADStudio, name: &str) {
     }
     let mut simulator =
         iced_test::Simulator::with_size(iced::Settings::default(), VIEW_SIZE, app.view_main());
-    authoring_snapshot(&mut simulator, &app.active_theme, name);
+    authoring_snapshot(&mut simulator, &app.theme.active_theme, name);
 }
 
 fn authoring_snapshot(
@@ -2985,7 +2985,7 @@ fn the_docks_run_up_to_the_ribbon_beside_the_drawing_tabs() {
         assert!(left > 0.0 && right > 0.0);
         // By default the tabs sit over the drawing, between the docks, and
         // the docks are a tab bar taller than the drawing.
-        assert!(!app.file_tabs_above_docks);
+        assert!(!app.doc_tabs_ui.file_tabs_above_docks);
         // The viewport's height is measured whenever the view lays out.
         let vp_h = |app: &OpenCADStudio| {
             app.tabs[app.active_tab]
@@ -3003,7 +3003,7 @@ fn the_docks_run_up_to_the_ribbon_beside_the_drawing_tabs() {
         assert!(title.y < tab.y + km::TAB_BAR_H, "{title:?} beside {tab:?}");
         // Above the palettes: the bar runs across the window, over the docks.
         let _ = app.update(Message::DocTabsAboveDocks(true));
-        assert!(app.file_tabs_above_docks);
+        assert!(app.doc_tabs_ui.file_tabs_above_docks);
         assert_eq!(app.dock_workspace_size().1, vp_h(&app));
         let tab_above = find_tab_in_view(&app, &name);
         let title = find_in_view(&app, "PROPERTIES");
@@ -3293,14 +3293,14 @@ use crate::ui::messages::WindowMsg;
 fn app_with_pallet_window() -> (OpenCADStudio, iced::window::Id) {
     use crate::ui::dock::PanelId;
     let mut app = dock_app();
-    app.main_window = Some(iced::window::Id::unique());
-    app.main_window_at = Some(iced::Point::ORIGIN);
+    app.windows.main_window = Some(iced::window::Id::unique());
+    app.windows.main_window_at = Some(iced::Point::ORIGIN);
     app.dock_ui.dock_workspace_origin = Some(iced::Point::new(0.0, WORKSPACE_TOP));
     let _ = app.dock_set_open(PanelId::QuickCalc, true);
     let _ = app.detach_panel(PanelId::QuickCalc);
     let _ = app.update_root(Message::Noop);
     let window = app
-        .os_windows
+        .windows.os_windows
         .iter_mut()
         .find(|w| w.content == crate::app::tool_windows::Detached::Panel(PanelId::QuickCalc))
         .expect("its own window");
@@ -3315,7 +3315,7 @@ fn app_with_pallet_window() -> (OpenCADStudio, iced::window::Id) {
 /// Window `window` as the app knows it.
 #[cfg(not(target_arch = "wasm32"))]
 fn os_window(app: &OpenCADStudio, window: iced::window::Id) -> crate::app::tool_windows::OsWindow {
-    *app.os_windows
+    *app.windows.os_windows
         .iter()
         .find(|w| w.id == window)
         .expect("open")
@@ -3323,7 +3323,7 @@ fn os_window(app: &OpenCADStudio, window: iced::window::Id) -> crate::app::tool_
 
 #[cfg(not(target_arch = "wasm32"))]
 fn has_window(app: &OpenCADStudio, window: iced::window::Id) -> bool {
-    app.os_windows.iter().any(|w| w.id == window)
+    app.windows.os_windows.iter().any(|w| w.id == window)
 }
 
 /// The point in Quick Calc's window (its own logical space) over the main
@@ -3525,7 +3525,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
                 }
             }
         }
-        assert_eq!(focus, vec![app.main_window.unwrap()], "{case}");
+        assert_eq!(focus, vec![app.windows.main_window.unwrap()], "{case}");
         assert!(!app.dock.is_separate(PanelId::QuickCalc), "{case}");
         assert!(!has_window(&app, window), "{case}: its window closed");
     }
@@ -3645,7 +3645,7 @@ fn a_pallet_windows_bar_floats_or_docks_it() {
         PanelId::QuickCalc,
         DockSide::Left,
     )));
-    assert_eq!(focus_targets(focus), vec![app.main_window.unwrap()]);
+    assert_eq!(focus_targets(focus), vec![app.windows.main_window.unwrap()]);
     assert_eq!(
         app.dock.location(PanelId::QuickCalc).map(|(s, _)| s),
         Some(DockSide::Left)
@@ -3731,7 +3731,7 @@ fn leaving_one_pallet_window_for_another_still_folds_it() {
     let _ = app.detach_panel(PanelId::Count);
     let _ = app.update_root(Message::Noop);
     let other = app
-        .os_windows
+        .windows.os_windows
         .iter()
         .find(|w| w.content == crate::app::tool_windows::Detached::Panel(PanelId::Count))
         .expect("its own window")
@@ -3781,8 +3781,8 @@ fn a_pallet_window_draws_its_title_bar_and_menu() {
 fn app_for_tear_out() -> (OpenCADStudio, iced::window::Id) {
     let mut app = dock_app();
     let main = iced::window::Id::unique();
-    app.main_window = Some(main);
-    app.main_window_at = Some(iced::Point::new(100.0, 50.0));
+    app.windows.main_window = Some(main);
+    app.windows.main_window_at = Some(iced::Point::new(100.0, 50.0));
     (app, main)
 }
 
@@ -3794,7 +3794,7 @@ fn drag_to_the_edge(app: &mut OpenCADStudio) -> iced::Vector {
     let _ = app.update_root(Message::Dock(DockMsg::DockGrab(PanelId::Properties)));
     assert_eq!(
         app.dock_pointer_feed(),
-        app.main_window,
+        app.windows.main_window,
         "the main window feeds the drag"
     );
     for x in [100.0, 300.0, 1590.0] {
@@ -3831,7 +3831,7 @@ fn pointer(window: iced::window::Id, x: f32, y: f32) -> Message {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn torn_window(app: &OpenCADStudio) -> Option<iced::window::Id> {
-    app.os_windows
+    app.windows.os_windows
         .iter()
         .find(|w| {
             w.content
@@ -3945,7 +3945,7 @@ fn a_group_or_an_unplaced_main_window_never_drags_out() {
     use crate::ui::dock::{DockMsg, PanelId};
     let mut app = dock_app();
     let main = iced::window::Id::unique();
-    app.main_window = Some(main);
+    app.windows.main_window = Some(main);
     let _ = app.update_root(Message::Dock(DockMsg::DockGrab(PanelId::Properties)));
     assert_eq!(
         app.dock_pointer_feed(),
@@ -3953,7 +3953,7 @@ fn a_group_or_an_unplaced_main_window_never_drags_out() {
         "where the main window is is unknown"
     );
     let _ = app.update_root(Message::Dock(DockMsg::DragRelease));
-    app.main_window_at = Some(iced::Point::ORIGIN);
+    app.windows.main_window_at = Some(iced::Point::ORIGIN);
     let _ = app.update_root(Message::Dock(DockMsg::GroupGrab(DockSide::Left, 0)));
     assert_eq!(app.dock_pointer_feed(), None);
     for y in [200.0, 260.0] {
@@ -4012,7 +4012,7 @@ fn a_tear_out_that_never_released_leaves_nothing_behind() {
 #[cfg(not(target_arch = "wasm32"))]
 fn system_moving(app: &mut OpenCADStudio, window: iced::window::Id) {
     use crate::ui::dock::{DockDrag, DragSource, PanelId};
-    app.main_window_at = Some(iced::Point::ORIGIN);
+    app.windows.main_window_at = Some(iced::Point::ORIGIN);
     app.dock_ui.dock_drag = Some(DockDrag::Move {
         panel: PanelId::QuickCalc,
         group: None,
@@ -4152,7 +4152,7 @@ fn esc_after_a_moved_hand_over_still_puts_the_pallet_back() {
 fn open_in_its_own_window_moves_a_floating_pallet_out() {
     use crate::ui::dock::{DockMsg, PanelId};
     let mut app = dock_app();
-    app.main_window = Some(iced::window::Id::unique());
+    app.windows.main_window = Some(iced::window::Id::unique());
     let id = PanelId::QuickCalc;
     let _ = app.dock_set_open(id, true);
     let _ = app.update_root(Message::Dock(DockMsg::FloatOut(id)));
@@ -4161,7 +4161,7 @@ fn open_in_its_own_window_moves_a_floating_pallet_out() {
     let _ = app.update_root(Message::Noop);
     assert!(app.dock.is_separate(id) && !app.dock.is_placed(id));
     assert!(app
-        .os_windows
+        .windows.os_windows
         .iter()
         .any(|w| w.content == crate::app::tool_windows::Detached::Panel(id)));
 }

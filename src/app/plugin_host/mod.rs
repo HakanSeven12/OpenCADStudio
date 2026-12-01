@@ -253,7 +253,7 @@ impl<'a> HostSession<'a> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let key = (self.tab_id(), self.app.tabs[self.tab].scene.epochs.geometry_epoch);
-            let key_changed = self.app.last_plugin_document != Some(key);
+            let key_changed = self.app.plugin_ui.last_plugin_document != Some(key);
             if key_changed {
                 v4_support::publish_drawing_changed(key.0, key.1);
                 // The plain `DocumentChanged` follows the same immediate
@@ -279,7 +279,7 @@ impl<'a> HostSession<'a> {
                         // made.
                         self.publish_plugin_dirty_regions(snapshot);
                     }
-                    self.app.last_plugin_document =
+                    self.app.plugin_ui.last_plugin_document =
                         Some((self.tab_id(), self.app.tabs[self.tab].scene.epochs.geometry_epoch));
                 }
                 Err(e) => {

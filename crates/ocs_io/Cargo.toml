@@ -43,7 +43,7 @@ kurbo = "0.13"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 encoding_rs = "0.8"
 lopdf = { version = "0.47.0", default-features = false }
-resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
+resvg = { version = "0.45", default-features = false, features = ["raster-images", "text"] }
 rustc-hash = "2"
 sha2 = "0.11"
 ifc-lite-core = "=30.0.0"
@@ -67,7 +67,6 @@ objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSThread"
 objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSFont", "NSResponder", "NSRunningApplication", "NSEvent", "block2"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-resvg = { version = "0.45", default-features = false, features = ["text"] }
 tempfile = "3.27"
 getrandom = "0.4"
 ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }

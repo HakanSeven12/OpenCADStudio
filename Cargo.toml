@@ -121,7 +121,7 @@ lopdf = { version = "0.47.0", default-features = false }
 allsorts = { package = "allsorts-azul", version = "0.17.4", default-features = false, features = ["flate2_rust"] }
 # Rasterises SVG assets and off-screen captures via tiny-skia, including embedded
 # raster images (`gif`, `image-webp`, `zune-jpeg`, and PNG via `tiny-skia`).
-resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
+resvg = { version = "0.45", default-features = false, features = ["raster-images", "text"] }
 i18n-embed = { version = "0.16", features = ["fluent-system"] }
 i18n-embed-fl = "0.10"
 rust-embed = "8"

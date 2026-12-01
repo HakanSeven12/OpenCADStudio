@@ -20,6 +20,23 @@ fn pe_url_strings(entity: &EntityType) -> impl Iterator<Item = &str> {
         })
 }
 
+pub(super) struct SelectionTypes {
+    epoch: u64,
+    block: Handle,
+    membership: Option<u64>,
+    handles: std::collections::BTreeMap<String, Vec<(usize, Handle)>>,
+}
+
+type SimilarKeys = rustc_hash::FxHashMap<String, rustc_hash::FxHashSet<Vec<Option<String>>>>;
+
+pub(super) struct SimilarMatches {
+    epoch: u64,
+    block: Handle,
+    mode: u16,
+    keys: SimilarKeys,
+    handles: std::sync::Arc<Vec<Handle>>,
+}
+
 impl Scene {
     /// Replace the complete selection and invalidate the GPU highlight overlay
     /// only when its contents actually changed. History/file/command paths must
@@ -322,31 +339,50 @@ impl Scene {
     /// entity handles (legacy DXF without group-code 330 — we err on the
     /// side of "no candidates" instead of scanning the whole document, so
     /// model-block entities don't leak into a paper-layout selection).
-    fn current_layout_entity_handles(&self) -> Vec<Handle> {
-        let block = self.current_layout_block_handle();
-        self.session.document
-            .block_records
-            .iter()
-            .find(|br| br.handle == block)
-            .map(|br| br.entity_handles.clone())
+    fn entity_handles_in_block(&self, block: Handle) -> &[Handle] {
+        self.session.document.block_records.iter()
+            .find(|record| record.handle == block)
+            .map(|record| record.entity_handles.as_slice())
             .unwrap_or_default()
     }
 
     fn qselect_candidate_handles(&self, scope: crate::filter::QSelectScope) -> Vec<Handle> {
         match scope {
-            // Through an active viewport the current space is model space,
-            // the same space picking works in (#2611).
             crate::filter::QSelectScope::CurrentSpace => {
-                let block = self.interaction_block_handle();
-                self.session.document
-                    .block_records
-                    .iter()
-                    .find(|br| br.handle == block)
-                    .map(|br| br.entity_handles.clone())
-                    .unwrap_or_default()
+                self.entity_handles_in_block(self.interaction_block_handle()).to_vec()
             }
             crate::filter::QSelectScope::CurrentSelection => self.selected_handles_in_order(),
         }
+    }
+
+    fn selection_types(&self, block: Handle, current_selection: bool) -> std::cell::Ref<'_, SelectionTypes> {
+        let epoch = self.epochs.geometry_epoch;
+        let membership = current_selection.then_some(self.session.selection_set.membership_generation);
+        let cache = &self.caches.selection_types;
+        if !cache.borrow().as_ref().is_some_and(|entry| {
+            entry.epoch == epoch && entry.block == block && entry.membership == membership
+        }) {
+            let selected;
+            let candidates = if current_selection {
+                selected = self.selected_handles_in_order();
+                selected.as_slice()
+            } else {
+                self.entity_handles_in_block(block)
+            };
+            let mut handles = std::collections::BTreeMap::<String, Vec<_>>::new();
+            for (index, &handle) in candidates.iter().enumerate() {
+                if let Some(entity) = self.session.document.get_entity(handle) {
+                    let name = crate::entities::traits::entity_type_name(entity);
+                    if let Some(existing) = handles.get_mut(name) {
+                        existing.push((index, handle));
+                    } else {
+                        handles.insert(name.to_owned(), vec![(index, handle)]);
+                    }
+                }
+            }
+            *cache.borrow_mut() = Some(SelectionTypes { epoch, block, membership, handles });
+        }
+        std::cell::Ref::map(cache.borrow(), |entry| entry.as_ref().expect("selection types cached"))
     }
 
     /// Select the current space's objects on `layers` (names, any case).
@@ -371,21 +407,19 @@ impl Scene {
     }
 
     pub fn qselect_candidate_count(&self, scope: crate::filter::QSelectScope) -> usize {
-        self.qselect_candidate_handles(scope).len()
+        match scope {
+            crate::filter::QSelectScope::CurrentSpace => self.entity_handles_in_block(self.interaction_block_handle()).len(),
+            crate::filter::QSelectScope::CurrentSelection => self.session.selection_set.selected.len(),
+        }
     }
 
     /// The object types in the scope, by name, with how many of each.
     pub fn qselect_type_counts(&self, scope: crate::filter::QSelectScope) -> Vec<(String, usize)> {
-        use crate::entities::traits::entity_type_name;
-        let mut counts = std::collections::BTreeMap::<String, usize>::new();
-        for h in self.qselect_candidate_handles(scope) {
-            if let Some(entity) = self.session.document.get_entity(h) {
-                *counts
-                    .entry(entity_type_name(entity).to_string())
-                    .or_default() += 1;
-            }
-        }
-        counts.into_iter().collect()
+        let types = self.selection_types(
+            self.interaction_block_handle(),
+            scope == crate::filter::QSelectScope::CurrentSelection,
+        );
+        types.handles.iter().map(|(name, handles)| (name.clone(), handles.len())).collect()
     }
 
     /// The values `field` takes on the scope's objects (of `type_name`, when
@@ -441,26 +475,78 @@ impl Scene {
                 })
                 .collect()
         };
-        let mut keys: rustc_hash::FxHashMap<&str, rustc_hash::FxHashSet<Vec<Option<String>>>> =
-            Default::default();
-        for e in self
-            .session.selection_set.selected
-            .iter()
-            .filter_map(|h| self.session.document.get_entity(*h))
+        let mut keys = SimilarKeys::default();
+        for entity in self.session.selection_set.selected.iter()
+            .filter_map(|handle| self.session.document.get_entity(*handle))
         {
-            keys.entry(entity_type_name(e)).or_default().insert(key(e));
+            let name = entity_type_name(entity);
+            let signature = key(entity);
+            if let Some(existing) = keys.get_mut(name) {
+                existing.insert(signature);
+            } else {
+                keys.entry(name.to_owned()).or_default().insert(signature);
+            }
         }
-        let matches: Vec<Handle> = self
-            .current_layout_entity_handles()
-            .into_iter()
-            .filter(|h| !self.session.selection_set.selected.contains(h) && self.entity_pickable(*h))
-            .filter(|h| {
-                self.session.document.get_entity(*h).is_some_and(|e| {
-                    keys.get(entity_type_name(e))
-                        .is_some_and(|wanted| wanted.contains(&key(e)))
+        let epoch = self.epochs.geometry_epoch;
+        let block = self.current_layout_block_handle();
+        let cached = self.caches.similar_matches.borrow().as_ref()
+            .filter(|entry| entry.epoch == epoch && entry.block == block
+                && entry.mode == mode && entry.keys == keys)
+            .map(|entry| std::sync::Arc::clone(&entry.handles));
+        let candidates = cached.unwrap_or_else(|| {
+            let types = self.selection_types(block, false);
+            let mut matches = Vec::new();
+            let layer_index = SIMILAR_FIELDS.iter()
+                .filter(|(bit, _)| mode & bit != 0)
+                .position(|(bit, _)| *bit == 2);
+            for (name, wanted) in &keys {
+                let Some(candidates) = types.handles.get(name) else {
+                    continue;
+                };
+                // Layer is an exact match. Reject other layers before
+                // formatting the rest of the candidate's property values.
+                let layers = layer_index.map(|index| {
+                    wanted.iter()
+                        .filter_map(|signature| signature[index].as_deref())
+                        .collect::<HashSet<_>>()
+                });
+                matches.extend(candidates.iter().copied().filter(|&(_, handle)| {
+                    self.session.document.get_entity(handle).is_some_and(|entity| {
+                        layers.as_ref().is_none_or(|layers| {
+                            layers.contains(entity.common().layer.as_str())
+                        }) && wanted.contains(&key(entity))
+                    })
+                }));
+            }
+            if keys.len() > 1 {
+                matches.sort_unstable_by_key(|&(index, _)| index);
+            }
+            let handles = std::sync::Arc::new(matches.into_iter().map(|(_, handle)| handle).collect());
+            // Keep the last query for repeated use, without retaining large
+            // sets of distinct property strings from unusual seed selections.
+            if keys.values().map(|values| values.len()).sum::<usize>() <= 256 {
+                *self.caches.similar_matches.borrow_mut() = Some(SimilarMatches {
+                    epoch, block, mode, keys, handles: std::sync::Arc::clone(&handles),
+                });
+            }
+            handles
+        });
+        // Visibility is checked against the live view on every invocation.
+        let frozen: HashSet<_> = self.interaction_viewport_frozen_layers()
+            .unwrap_or_default().iter().copied().collect();
+        let scale = self.pick_annotation_scale();
+        let all_visible = self.annotation_all_visible();
+        let matches: Vec<_> = candidates.iter().copied().filter(|handle| {
+            !self.session.selection_set.selected.contains(handle)
+                && self.session.document.get_entity(*handle).is_some_and(|entity| {
+                    self.entity_pickable_in_view(
+                        *handle,
+                        entity,
+                        |handle| frozen.contains(&handle),
+                        || (scale, all_visible),
+                    )
                 })
-            })
-            .collect();
+        }).collect();
         for &h in &matches {
             self.session.selection_set.selected.insert(h);
             self.session.selection_set.selected_order.push(h);
@@ -544,8 +630,15 @@ impl Scene {
         let filter = crate::filter::qselect::filter_from_conditions(conditions);
         let source = EntityProperties(self);
         let include = matches!(mode, crate::filter::QSelectMode::Include);
-        self.qselect_candidate_handles(scope)
-            .into_iter()
+        let candidates = match scope {
+            crate::filter::QSelectScope::CurrentSpace => {
+                std::borrow::Cow::Borrowed(self.entity_handles_in_block(self.interaction_block_handle()))
+            }
+            crate::filter::QSelectScope::CurrentSelection => {
+                std::borrow::Cow::Owned(self.selected_handles_in_order())
+            }
+        };
+        candidates.iter().copied()
             .filter(|h| {
                 self.session.document
                     .get_entity(*h)

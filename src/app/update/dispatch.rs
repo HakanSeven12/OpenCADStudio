@@ -6086,7 +6086,9 @@ impl OpenCADStudio {
                 let added = self.tabs[i].scene.select_similar(self.prefs.select_similar_mode);
                 self.command_line
                     .push_output(crate::tf!("Select Similar: {} added.", added).as_ref());
-                self.refresh_properties();
+                if added != 0 {
+                    self.queue_properties_refresh(i);
+                }
                 Task::none()
             }
 

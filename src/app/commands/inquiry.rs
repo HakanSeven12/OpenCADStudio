@@ -1864,7 +1864,9 @@ fn start_selectsimilar(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         let added = app.tabs[i].scene.select_similar(app.prefs.select_similar_mode);
         app.command_line
             .push_output(crate::tf!("Select Similar: {} added.", added).as_ref());
-        app.refresh_properties();
+        if added != 0 {
+            app.queue_properties_refresh(i);
+        }
         // The completed selection belongs to the canvas; an empty
         // focused command field would swallow the next Ctrl+C.
         return Some(app.unfocus_widgets());

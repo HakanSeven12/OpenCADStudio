@@ -2362,7 +2362,7 @@ mod offscreen_capture;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen_gpu;
 mod plugins;
-mod sheets;
+pub(in crate::app) mod sheets;
 mod xrefs;
 pub(crate) use sheets::new_guid_v4;
 pub(crate) use sheets::{layout_listing, page_setup_read};

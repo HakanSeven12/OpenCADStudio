@@ -494,6 +494,7 @@ impl OpenCADStudio {
 
         let layer_name = req["layer"].as_str().filter(|l| !l.is_empty());
         let lock_layer = req["lock_layer"].as_bool().unwrap_or(false);
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
 
         if req["linked"].as_bool().unwrap_or(false) {
             self.push_undo_snapshot(i, "IMAGEATTACH");
@@ -522,9 +523,14 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                let handle = self.tabs[i]
-                    .scene
-                    .add_entity(document::EntityType::RasterImage(entity));
+                let entity = document::EntityType::RasterImage(entity);
+                let handle = if let Some((ref layout_name, _)) = target_layout {
+                    self.tabs[i]
+                        .scene
+                        .with_transient_layout(layout_name, |scene| scene.add_entity(entity))
+                } else {
+                    self.tabs[i].scene.add_entity(entity)
+                };
                 if handle.is_null() {
                     return Err(failure("embed_failed", "Could not add image"));
                 }
@@ -572,9 +578,14 @@ impl OpenCADStudio {
                 }
             }
         }
-        let handle = self.tabs[i]
-            .scene
-            .add_entity(document::EntityType::Ole2Frame(Box::new(ole)));
+        let entity = document::EntityType::Ole2Frame(Box::new(ole));
+        let handle = if let Some((ref layout_name, _)) = target_layout {
+            self.tabs[i]
+                .scene
+                .with_transient_layout(layout_name, |scene| scene.add_entity(entity))
+        } else {
+            self.tabs[i].scene.add_entity(entity)
+        };
         if handle.is_null() {
             return Err(failure("embed_failed", "Could not add embedded image"));
         }

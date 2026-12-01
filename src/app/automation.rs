@@ -2106,6 +2106,18 @@ impl OpenCADStudio {
             }
         }
 
+        let layout_target = match crate::app::control::sheets::optional_layout_target(&tab.scene, req)
+        {
+            Ok(target) => target,
+            Err(error) => {
+                let msg = error["error"]
+                    .as_str()
+                    .unwrap_or("invalid layout")
+                    .to_string();
+                return err(msg);
+            }
+        };
+
         let space_names: rustc_hash::FxHashMap<document::Handle, String> = tab
             .scene
             .session.document
@@ -2115,6 +2127,11 @@ impl OpenCADStudio {
             .collect();
         let mut matched = Vec::new();
         for e in tab.scene.session.document.entities() {
+            if let Some((_, block_handle)) = &layout_target {
+                if e.common().owner_handle != *block_handle {
+                    continue;
+                }
+            }
             if handles
                 .as_ref()
                 .is_some_and(|handles| !handles.contains(&e.common().handle.value()))
@@ -2131,7 +2148,7 @@ impl OpenCADStudio {
                 continue;
             }
             let to_json = || {
-                entity_json(
+                let mut record = entity_json(
                     &tab.scene.session.document,
                     e,
                     detail,
@@ -2139,7 +2156,16 @@ impl OpenCADStudio {
                         &self.plugin_ui.disabled_plugins,
                         e,
                     ),
-                )
+                );
+                if let Some(obj) = record.as_object_mut() {
+                    obj.insert(
+                        "space".into(),
+                        space_names
+                            .get(&e.common().owner_handle)
+                            .map_or(Value::Null, |name| json!(name.clone())),
+                    );
+                }
+                record
             };
             let entity = req["where"].as_array().map(|_| to_json());
             if let Some(filters) = req["where"].as_array() {

@@ -431,6 +431,11 @@ pub static SET_PROPERTIES: OpDef = OpDef {
             )),
             "List of pointer replacements. A colour takes an index number, {\"rgb\":[r,g,b]} or its serialized form ({\"Index\":3}, \"ByLayer\").",
         ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Optional layout guard ('Model' or Paper Space layout name) for entity updates.",
+        ),
     ],
     rules: &[],
     rest_envelope: true,
@@ -608,6 +613,11 @@ pub static EMBED_IMAGE: OpDef = OpDef {
             "target_points",
             Ty::ArrayOf(&Ty::Point),
             "CAD world points [[x1,y1],[x2,y2]] for 2-point alignment.",
+        ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Target layout ('Model' or Paper Space layout name) without switching the active tab.",
         ),
     ],
     rules: &[],
@@ -792,11 +802,18 @@ pub static ENTITIES_CREATE: OpDef = OpDef {
     name: "entities_create",
     doc: "Create new CAD entities from typed definitions.",
     batchable: true,
-    params: &[req(
-        "entities",
-        Ty::Entities,
-        "Entity definitions. Read ocs_read op entity_schema with parameters.type for fields and examples before creating an unfamiliar type.",
-    )],
+    params: &[
+        req(
+            "entities",
+            Ty::Entities,
+            "Entity definitions. Read ocs_read op entity_schema with parameters.type for fields and examples before creating an unfamiliar type.",
+        ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Target layout ('Model' or Paper Space layout name) without switching the active tab.",
+        ),
+    ],
     rules: &[],
     rest_envelope: true,
     example: r#"{"op":"entities_create","entities":[{"type":"Line","start":[0,0],"end":[10,10]}]}"#,
@@ -834,6 +851,11 @@ pub static ENTITIES_SET: OpDef = OpDef {
             "Exact visibility state (false = visible).",
         ),
         opt("label", Ty::Str, "Optional non-empty undo-history label."),
+        opt(
+            "layout",
+            Ty::Str,
+            "Optional layout guard ('Model' or Paper Space layout name); rejects handles outside that layout.",
+        ),
     ],
     rules: &[
         Rule::AnyOf(&["layer", "color", "linetype", "linetype_scale", "invisible"]),
@@ -894,6 +916,11 @@ pub static ENTITIES_TRANSFORM: OpDef = OpDef {
         ),
         opt("row_spacing", Ty::Num, "array: row spacing."),
         opt("column_spacing", Ty::Num, "array: column spacing."),
+        opt(
+            "layout",
+            Ty::Str,
+            "Optional layout lock ('Model' or Paper Space layout name): validates handles belong to this layout and places copies there.",
+        ),
     ],
     rules: &[
         Rule::RequiredWhen {
@@ -1494,6 +1521,11 @@ pub static QUERY: OpDef = OpDef {
         opt("type", Ty::Str, "Entity type filter."),
         opt("layer", Ty::Str, "Layer name filter for query."),
         opt(
+            "layout",
+            Ty::Str,
+            "Layout filter ('Model' or Paper Space layout name); returns only entities owned by that layout.",
+        ),
+        opt(
             "detail",
             Ty::Raw(
                 r#"{"type":"string","enum":["summary","geometry","full"],"default":"geometry"}"#,
@@ -1573,6 +1605,11 @@ pub static TEXT_SEARCH: OpDef = OpDef {
             "scope",
             Ty::Raw(r#"{"type":"string","enum":["all","active_space","blocks"],"default":"all"}"#),
             "Text search scope.",
+        ),
+        opt(
+            "layout",
+            Ty::Str,
+            "Layout filter ('Model' or Paper Space layout name); searches only entities owned by that layout.",
         ),
     ],
     rules: &[],

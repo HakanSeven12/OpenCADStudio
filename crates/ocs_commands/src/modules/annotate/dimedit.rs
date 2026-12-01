@@ -90,31 +90,6 @@ impl CadCommand for DimEditCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Select(_) | Step::SelectOblique)
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if matches!(self.step, Step::SelectOblique) {
-            if handles.is_empty() {
-                return CmdResult::Cancel;
-            }
-            self.step = Step::Oblique(handles);
-            return CmdResult::NeedPoint;
-        }
-        let Step::Select(operation) = &self.step else {
-            return CmdResult::Cancel;
-        };
-        if handles.is_empty() {
-            CmdResult::Cancel
-        } else {
-            CmdResult::Edit(DocumentEdit::EditDimensions {
-                handles,
-                operation: operation.clone(),
-            })
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let value = text.trim();
         let keyword = value.to_ascii_uppercase();
@@ -173,6 +148,40 @@ impl CadCommand for DimEditCommand {
                 operation: DimensionEditOperation::Oblique(0.0),
             }),
             Step::Rotate | Step::Select(_) | Step::SelectOblique => CmdResult::Cancel,
+        }
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for DimEditCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Select(_) | Step::SelectOblique)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if matches!(self.step, Step::SelectOblique) {
+            if handles.is_empty() {
+                return CmdResult::Cancel;
+            }
+            self.step = Step::Oblique(handles);
+            return CmdResult::NeedPoint;
+        }
+        let Step::Select(operation) = &self.step else {
+            return CmdResult::Cancel;
+        };
+        if handles.is_empty() {
+            CmdResult::Cancel
+        } else {
+            CmdResult::Edit(DocumentEdit::EditDimensions {
+                handles,
+                operation: operation.clone(),
+            })
         }
     }
 }

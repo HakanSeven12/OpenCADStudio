@@ -748,7 +748,7 @@ impl OpenCADStudio {
             || !self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|c| c.is_selection_gathering())
+                .is_some_and(|c| c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
         {
             return false;
         }
@@ -776,7 +776,7 @@ impl OpenCADStudio {
         // A pick belongs to this step only; never to a later one.
         let last_pick = self.point_input.last_pick.take();
         let command = self.tabs[self.active_tab].active_cmd.as_ref()?;
-        if !command.is_selection_gathering() {
+        if !command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()) {
             return None;
         }
         let key = &**command as *const dyn crate::command::CadCommand as *const () as usize;
@@ -960,7 +960,7 @@ impl OpenCADStudio {
         report.deferred = false;
         let handles = self.command_selection_handles();
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            let _ = command.on_selection_complete(handles);
+            let _ = command.selection_gathering_mut().map_or(CmdResult::Cancel, |cap| cap.on_selection_complete(handles));
         }
     }
 
@@ -1298,7 +1298,7 @@ impl OpenCADStudio {
                 }
                 StepInput::EntityPick(h, p) => Some(cmd.on_entity_pick(h, p)),
                 StepInput::StructurePick(h, p) => Some(cmd.object_point_pick_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_structure_pick(h, p))),
-                StepInput::SelectionComplete(hs) => Some(cmd.on_selection_complete(hs)),
+                StepInput::SelectionComplete(hs) => Some(cmd.selection_gathering_mut().map_or(CmdResult::Cancel, |cap| cap.on_selection_complete(hs))),
                 StepInput::Tangent(o, p) => Some(crate::command::tangent_point(&mut **cmd, o, p)),
                 StepInput::EditorClosed(c) => Some(cmd.on_editor_closed(c)),
                 StepInput::Enter => Some(cmd.on_enter()),
@@ -1878,7 +1878,7 @@ impl OpenCADStudio {
         let gathering = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.is_selection_gathering());
+            .is_some_and(|c| c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         if !gathering {
             return None;
         }
@@ -2233,7 +2233,7 @@ impl OpenCADStudio {
         };
         open && match tab.active_cmd.as_ref() {
             None => true,
-            Some(command) => command.name() == "SELECT" && command.is_selection_gathering(),
+            Some(command) => command.name() == "SELECT" && command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()),
         }
     }
 
@@ -2292,7 +2292,7 @@ impl OpenCADStudio {
             Some(command) => command,
             None => Box::new(SelectObjectsCommand::routed("SELECT", IMPLIED_PATH_DONE)),
         };
-        let started = command.on_text_input(&word).is_some() && !command.is_selection_gathering();
+        let started = command.on_text_input(&word).is_some() && !command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering());
         if !started {
             if !implied {
                 self.tabs[i].active_cmd = Some(command);
@@ -2378,7 +2378,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn subobject_mode(&self) -> bool {
         let i = self.active_tab;
         self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
-            command.is_selection_gathering()
+            command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())
                 && self.selection_ui.selection_subobject
                     == Some(
                         &**command as *const dyn crate::command::CadCommand as *const () as usize,
@@ -2406,7 +2406,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let (gathering, picks_entity, key, keep) = self.tabs[i].active_cmd.as_ref().map(|command| {
             (
-                command.is_selection_gathering(),
+                command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()),
                 command.needs_entity_pick()
                     && command.entity_pick_options().is_none_or(|c| c.typed_point_picks_entity()),
                 &**command as *const dyn crate::command::CadCommand as *const () as usize,
@@ -2565,7 +2565,7 @@ impl OpenCADStudio {
         if self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.needs_entity_pick() || c.is_selection_gathering())
+            .is_some_and(|c| c.needs_entity_pick() || c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
         {
             // Explicit `0x<HEX>` handles (emitted by LISP `(command ...)` for
             // enames and selection-set members) unambiguously refer to an entity

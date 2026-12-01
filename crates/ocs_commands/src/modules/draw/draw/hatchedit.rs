@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 // HATCHEDIT — edit an existing hatch entity's pattern, scale, or angle.
 //
 // Workflow:
@@ -350,25 +351,6 @@ impl CadCommand for HatcheditCommand {
 
     fn needs_entity_pick(&self) -> bool {
         matches!(self.step, HatcheditStep::PickHatch)
-    }
-    fn is_selection_gathering(&self) -> bool {
-        self.input == Some("associate-select")
-    }
-    fn wants_raw_point(&self) -> bool {
-        self.input == Some("associate-point")
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if let Some((_, sources)) = &self.association_sources {
-            let sources = sources
-                .iter()
-                .filter(|(handle, _)| handles.contains(handle))
-                .map(|(handle, source)| (*handle, source.clone()))
-                .collect();
-            let rings = crate::scene::boundary_faces(&sources, 1e-6);
-            self.add_association_rings(rings, &sources);
-        }
-        self.input = Some("associate-point");
-        CmdResult::NeedPoint
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
@@ -941,6 +923,43 @@ impl CadCommand for HatcheditCommand {
 
     fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for HatcheditCommand {
+    fn wants_raw_point(&self) -> bool {
+        self.input == Some("associate-point")
+    }
+}
+
+impl crate::command::SelectionGathering for HatcheditCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.input == Some("associate-select")
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if let Some((_, sources)) = &self.association_sources {
+            let sources = sources
+                .iter()
+                .filter(|(handle, _)| handles.contains(handle))
+                .map(|(handle, source)| (*handle, source.clone()))
+                .collect();
+            let rings = crate::scene::boundary_faces(&sources, 1e-6);
+            self.add_association_rings(rings, &sources);
+        }
+        self.input = Some("associate-point");
+        CmdResult::NeedPoint
     }
 }
 

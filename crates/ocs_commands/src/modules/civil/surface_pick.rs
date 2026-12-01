@@ -91,16 +91,6 @@ impl CadCommand for CropAreaCommand {
         InputKind::Point
     }
 
-    // Object: a full object selection (picks, windows, Last, ...) until
-    // Enter; only closed outlines bound an area.
-    fn is_selection_gathering(&self) -> bool {
-        self.mode == Mode::Object && !self.in_point
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.mode == Mode::Polygon && !self.points.is_empty() && matches!(text.trim().to_ascii_uppercase().as_str(), "U" | "UNDO") {
             self.points.pop();
@@ -162,6 +152,25 @@ impl CadCommand for CropAreaCommand {
 
     fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for CropAreaCommand {
+    // Object: a full object selection (picks, windows, Last, ...) until
+    // Enter; only closed outlines bound an area.
+    fn is_selection_gathering(&self) -> bool {
+        self.mode == Mode::Object && !self.in_point
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 

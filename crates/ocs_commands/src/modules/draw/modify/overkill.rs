@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -115,21 +116,6 @@ impl CadCommand for OverkillCommand {
             _ => Vec::new(),
         }
     }
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Selection)
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if handles.is_empty() {
-            return CmdResult::Cancel;
-        }
-        if self.dialog {
-            // Re-entering OVERKILL with a selection opens the settings dialog.
-            return CmdResult::Relaunch("OVERKILL".into(), handles);
-        }
-        self.selected = handles;
-        self.step = Step::Options;
-        CmdResult::NeedPoint
-    }
     fn wants_text_input(&self) -> bool {
         !self.is_selection_gathering()
     }
@@ -206,6 +192,32 @@ impl CadCommand for OverkillCommand {
             _ => {}
         }
         Some(CmdResult::NeedPoint)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for OverkillCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Selection)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if handles.is_empty() {
+            return CmdResult::Cancel;
+        }
+        if self.dialog {
+            // Re-entering OVERKILL with a selection opens the settings dialog.
+            return CmdResult::Relaunch("OVERKILL".into(), handles);
+        }
+        self.selected = handles;
+        self.step = Step::Options;
+        CmdResult::NeedPoint
     }
 }
 

@@ -484,16 +484,6 @@ impl CadCommand for MLeaderAlignCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.step == AlignStep::Gathering
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        // Each pick adds to the set; Enter ends the selection.
-        self.handles = handles;
-        CmdResult::NeedPoint
-    }
-
     fn needs_entity_pick(&self) -> bool {
         self.step == AlignStep::AlignTo && self.mode != MLeaderAlignMode::Distribute
     }
@@ -635,6 +625,25 @@ impl CadCommand for MLeaderAlignCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for MLeaderAlignCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.step == AlignStep::Gathering
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        // Each pick adds to the set; Enter ends the selection.
+        self.handles = handles;
+        CmdResult::NeedPoint
     }
 }
 
@@ -799,16 +808,6 @@ impl CadCommand for MLeaderCollectCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.step == CollectStep::Gathering
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        // Each pick adds to the set; Enter ends the selection.
-        self.handles = handles;
-        CmdResult::NeedPoint
-    }
-
     fn input_kind(&self) -> InputKind {
         match self.step {
             CollectStep::WrapWidth | CollectStep::WrapNumber => InputKind::SingleToken,
@@ -918,6 +917,25 @@ impl CadCommand for MLeaderCollectCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for MLeaderCollectCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.step == CollectStep::Gathering
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        // Each pick adds to the set; Enter ends the selection.
+        self.handles = handles;
+        CmdResult::NeedPoint
     }
 }
 

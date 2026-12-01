@@ -786,23 +786,6 @@ impl CadCommand for ActionCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.selecting
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        // The host calls this after every pick/window/removal, not just Enter.
-        // Retain the current set while the user gathers additional objects.
-        if self.choosing_rotation {
-            self.rotate_only = handles;
-        } else if let Some((_, _, choices)) = self.point_choices() {
-            self.targets
-                .retain(|h| choices.iter().any(|(point, _, _)| point == h));
-            self.targets.extend(handles);
-        } else {
-            self.targets = handles;
-        }
-        CmdResult::NeedPoint
-    }
     fn on_enter(&mut self) -> CmdResult {
         if self.polygon_frame && !self.frame_done {
             return self.finish_frame();
@@ -841,6 +824,34 @@ impl CadCommand for ActionCommand {
 
     fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for ActionCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.selecting
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        // The host calls this after every pick/window/removal, not just Enter.
+        // Retain the current set while the user gathers additional objects.
+        if self.choosing_rotation {
+            self.rotate_only = handles;
+        } else if let Some((_, _, choices)) = self.point_choices() {
+            self.targets
+                .retain(|h| choices.iter().any(|(point, _, _)| point == h));
+            self.targets.extend(handles);
+        } else {
+            self.targets = handles;
+        }
+        CmdResult::NeedPoint
     }
 }
 

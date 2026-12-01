@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 // Profile-based kernel solid commands stored as exact ACIS data.
 
 use std::sync::{Mutex, OnceLock};
@@ -453,16 +454,10 @@ impl CadCommand for ExtrudeCommand {
             _ => CmdResult::Cancel,
         }
     }
-    fn is_selection_gathering(&self) -> bool {
-        self.step == ExtrudeStep::Pick
-    }
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.ucs_z = plane.z;
     }
 
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         self.preview_wires(cursor)
     }
@@ -505,6 +500,23 @@ impl CadCommand for ExtrudeCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for ExtrudeCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.step == ExtrudeStep::Pick
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 
@@ -716,14 +728,6 @@ impl CadCommand for ThickenCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.step == ThickenStep::Pick
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
     fn on_undo_step(&mut self) -> Option<CmdResult> {
         if self.step == ThickenStep::SecondPoint {
             self.first_point = None;
@@ -748,6 +752,23 @@ impl CadCommand for ThickenCommand {
 
     fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for ThickenCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.step == ThickenStep::Pick
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 
@@ -1069,10 +1090,6 @@ impl CadCommand for PresspullCommand {
         (!self.targets.is_empty()).then(|| self.undo_selection())
     }
 
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        self.targets.last().map(|target| target.anchor)
-    }
-
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         if self.needs_entity_pick() {
             return Vec::new();
@@ -1129,6 +1146,16 @@ impl CadCommand for PresspullCommand {
 
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for PresspullCommand {
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        self.targets.last().map(|target| target.anchor)
     }
 }
 
@@ -1762,13 +1789,7 @@ impl CadCommand for RevolveCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.working_plane = plane;
     }
-    fn is_selection_gathering(&self) -> bool {
-        self.step == RevolveStep::Pick
-    }
 
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         self.preview_wires(cursor)
     }
@@ -1803,6 +1824,23 @@ impl CadCommand for RevolveCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for RevolveCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.step == RevolveStep::Pick
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 
@@ -2365,14 +2403,6 @@ impl CadCommand for SweepCommand {
         CmdResult::NeedPoint
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.step == SweepStep::PickProfiles
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
     fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
         Some(self)
     }
@@ -2411,6 +2441,23 @@ impl CadCommand for SweepCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SweepCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.step == SweepStep::PickProfiles
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 

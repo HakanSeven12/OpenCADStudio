@@ -747,7 +747,7 @@ impl OpenCADStudio {
             && self.point_input.drag_move.is_none()
             && self.tabs[i].scene.selection.borrow().gesture.box_anchor.is_none()
             && self.tabs[i].active_cmd.as_ref().map_or(self.prefs.pick_first, |command| {
-                command.is_selection_gathering()
+                command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())
                     && !command.drag_selection().is_some_and(|drag| drag.accepts_drag_selection())
                     && command.selection_markers().is_none()
                     && command.selection_options().and_then(|options| options.selection_path()).is_none()
@@ -923,7 +923,7 @@ impl OpenCADStudio {
                 self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_none_or(|command| command.is_selection_gathering()),
+                    .is_none_or(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
             );
             (p, is_click, sel.input.left_down)
         };
@@ -1025,7 +1025,7 @@ impl OpenCADStudio {
         let is_gathering = self.tabs[i]
             .active_cmd
             .as_ref()
-            .map(|c| c.is_selection_gathering())
+            .map(|c| c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
             .unwrap_or(false);
         let selection_box_active = self.tabs[i]
             .scene
@@ -1050,7 +1050,7 @@ impl OpenCADStudio {
         let raw_pick = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.wants_raw_point());
+            .is_some_and(|c| c.point_step_details().map_or(false, |cap| cap.wants_raw_point()));
         let free_point = is_window_corner || raw_pick;
 
         if is_down
@@ -1111,7 +1111,7 @@ impl OpenCADStudio {
                 let is_gathering = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|c| c.is_selection_gathering());
+                    .is_some_and(|c| c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
                 // An entity pick or a selection gather never snaps, so it
                 // skips the snap candidate query too.
                 let skips_snap = (needs_entity_click && !entity_click_takes_points) || is_gathering;
@@ -1887,7 +1887,7 @@ impl OpenCADStudio {
                     if let Some(a) = self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .and_then(|c| c.resolved_anchor())
+                        .and_then(|c| c.point_step_details().map_or(None, |cap| cap.resolved_anchor()))
                     {
                         self.point_input.last_point = Some(a);
                     }

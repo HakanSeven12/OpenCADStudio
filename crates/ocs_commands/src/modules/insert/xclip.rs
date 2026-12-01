@@ -311,15 +311,6 @@ impl CadCommand for XclipCommand {
         self.step != Step::Select
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.step == Step::Select
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.inserts = handles;
-        CmdResult::NeedPoint
-    }
-
     fn point_step_accepts_keywords(&self) -> bool {
         matches!(
             self.step,
@@ -440,6 +431,24 @@ impl CadCommand for XclipCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for XclipCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.step == Step::Select
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.inserts = handles;
+        CmdResult::NeedPoint
     }
 }
 

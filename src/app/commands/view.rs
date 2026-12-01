@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 use super::*;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::options::OptionsMsg;
@@ -549,28 +550,6 @@ impl CadCommand for DrawOrderCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(
-            self.step,
-            DrawOrderStep::SelectObjects | DrawOrderStep::PickReference { .. }
-        )
-    }
-
-    fn on_selection_complete(
-        &mut self,
-        handles: Vec<document::Handle>,
-    ) -> crate::command::CmdResult {
-        if matches!(self.step, DrawOrderStep::PickReference { .. }) {
-            self.references = handles
-                .into_iter()
-                .filter(|handle| !self.selected.contains(handle))
-                .collect();
-        } else {
-            self.selected = handles;
-        }
-        crate::command::CmdResult::NeedPoint
-    }
-
     fn on_enter(&mut self) -> crate::command::CmdResult {
         match self.step {
             DrawOrderStep::SelectObjects => {
@@ -673,6 +652,37 @@ impl CadCommand for DrawOrderCommand {
         crate::command::CmdResult::NeedPoint
     }
     fn on_point(&mut self, _pt: glam::DVec3) -> crate::command::CmdResult {
+        crate::command::CmdResult::NeedPoint
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for DrawOrderCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(
+            self.step,
+            DrawOrderStep::SelectObjects | DrawOrderStep::PickReference { .. }
+        )
+    }
+    fn on_selection_complete(
+        &mut self,
+        handles: Vec<document::Handle>,
+    ) -> crate::command::CmdResult {
+        if matches!(self.step, DrawOrderStep::PickReference { .. }) {
+            self.references = handles
+                .into_iter()
+                .filter(|handle| !self.selected.contains(handle))
+                .collect();
+        } else {
+            self.selected = handles;
+        }
         crate::command::CmdResult::NeedPoint
     }
 }
@@ -4359,7 +4369,7 @@ mod tests {
             .active_cmd
             .as_ref()
             .is_some_and(
-                |command| command.name() == "DRAWORDER" && command.is_selection_gathering()
+                |command| command.name() == "DRAWORDER" && command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())
             ));
     }
 }

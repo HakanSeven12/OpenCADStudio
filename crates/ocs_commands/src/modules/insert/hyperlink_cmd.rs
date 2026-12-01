@@ -31,23 +31,32 @@ impl CadCommand for HyperlinkSelectCommand {
         crate::t!("Select objects:").into_owned()
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if handles.is_empty() {
-            return CmdResult::Cancel;
-        }
-        CmdResult::Dispatch(format!("_HYPERLINKDIALOG {}", hex(&handles)))
-    }
-
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
         CmdResult::NeedPoint
     }
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for HyperlinkSelectCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if handles.is_empty() {
+            return CmdResult::Cancel;
+        }
+        CmdResult::Dispatch(format!("_HYPERLINKDIALOG {}", hex(&handles)))
     }
 }
 
@@ -72,23 +81,32 @@ impl CadCommand for PasteAsHyperlinkSelect {
         crate::t!("Select objects:").into_owned()
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if handles.is_empty() {
-            return CmdResult::Cancel;
-        }
-        CmdResult::Dispatch(paste_as_hyperlink_apply(&handles, &self.url))
-    }
-
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
         CmdResult::NeedPoint
     }
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for PasteAsHyperlinkSelect {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if handles.is_empty() {
+            return CmdResult::Cancel;
+        }
+        CmdResult::Dispatch(paste_as_hyperlink_apply(&handles, &self.url))
     }
 }
 
@@ -194,22 +212,6 @@ impl CadCommand for DashHyperlinkCommand {
         !matches!(self.step, Step::Select | Step::RemoveSelect)
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Select | Step::RemoveSelect)
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if handles.is_empty() {
-            return CmdResult::CancelWithMessage(crate::tr!("hyperlink-cmd", "selection-error"));
-        }
-        if self.step == Step::RemoveSelect {
-            return CmdResult::Dispatch(format!("_HYPERLINKREMOVELIST {}", hex(&handles)));
-        }
-        self.handles = handles;
-        self.step = Step::Url;
-        CmdResult::NeedPoint
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.step {
             Step::FirstCorner => {
@@ -271,6 +273,31 @@ impl CadCommand for DashHyperlinkCommand {
             }
             _ => CmdResult::NeedPoint,
         }
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for DashHyperlinkCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Select | Step::RemoveSelect)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if handles.is_empty() {
+            return CmdResult::CancelWithMessage(crate::tr!("hyperlink-cmd", "selection-error"));
+        }
+        if self.step == Step::RemoveSelect {
+            return CmdResult::Dispatch(format!("_HYPERLINKREMOVELIST {}", hex(&handles)));
+        }
+        self.handles = handles;
+        self.step = Step::Url;
+        CmdResult::NeedPoint
     }
 }
 

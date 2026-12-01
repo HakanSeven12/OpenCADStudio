@@ -980,7 +980,7 @@ fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
                 app.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.is_selection_gathering()),
+                    .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
                 "SELECT gathers a selection",
             );
         }

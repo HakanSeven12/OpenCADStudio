@@ -425,7 +425,7 @@ fn start_move_with_frame(app: &mut OpenCADStudio, lines: &[Handle]) {
     assert!(app.tabs[app.active_tab]
         .active_cmd
         .as_ref()
-        .is_some_and(|command| command.is_selection_gathering()));
+        .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())));
 }
 
 #[test]

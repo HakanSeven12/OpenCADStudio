@@ -505,36 +505,6 @@ impl CadCommand for PeditCommand {
         matches!(self.mode, Mode::PickTarget)
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        // Join uses the normal selection system, so single picks AND
-        // window/crossing boxes both gather objects.
-        matches!(self.mode, Mode::JoinGather(_) | Mode::MultipleGather)
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if matches!(self.mode, Mode::MultipleGather) {
-            self.multiple = handles
-                .into_iter()
-                .filter(|handle| {
-                    self.info
-                        .get(&handle.value())
-                        .is_some_and(|info| info.mesh_size.is_none())
-                })
-                .collect();
-            return CmdResult::NeedPoint;
-        }
-        if let (Some(target), Mode::JoinGather(list)) = (self.target, &mut self.mode) {
-            list.clear();
-            list.push(target);
-            for h in handles {
-                if h != target && self.info.contains_key(&h.value()) && !list.contains(&h) {
-                    list.push(h);
-                }
-            }
-        }
-        CmdResult::NeedPoint
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -1107,6 +1077,45 @@ impl CadCommand for PeditCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for PeditCommand {
+    fn is_selection_gathering(&self) -> bool {
+        // Join uses the normal selection system, so single picks AND
+        // window/crossing boxes both gather objects.
+        matches!(self.mode, Mode::JoinGather(_) | Mode::MultipleGather)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if matches!(self.mode, Mode::MultipleGather) {
+            self.multiple = handles
+                .into_iter()
+                .filter(|handle| {
+                    self.info
+                        .get(&handle.value())
+                        .is_some_and(|info| info.mesh_size.is_none())
+                })
+                .collect();
+            return CmdResult::NeedPoint;
+        }
+        if let (Some(target), Mode::JoinGather(list)) = (self.target, &mut self.mode) {
+            list.clear();
+            list.push(target);
+            for h in handles {
+                if h != target && self.info.contains_key(&h.value()) && !list.contains(&h) {
+                    list.push(h);
+                }
+            }
+        }
+        CmdResult::NeedPoint
     }
 }
 

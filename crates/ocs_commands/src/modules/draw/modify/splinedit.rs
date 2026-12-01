@@ -512,15 +512,7 @@ impl CadCommand for SplineditCommand {
             _ => Vec::new(),
         }
     }
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Join)
-    }
 
-    fn on_selection_complete(&mut self, handles: Vec<document::Handle>) -> CmdResult {
-        self.join_candidates
-            .retain(|item| handles.contains(&item.handle) && item.handle != self.handle);
-        CmdResult::NeedPoint
-    }
     fn needs_entity_pick(&self) -> bool {
         matches!(self.step, Step::SelectSpline)
     }
@@ -1007,6 +999,25 @@ impl CadCommand for SplineditCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SplineditCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Join)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<document::Handle>) -> CmdResult {
+        self.join_candidates
+            .retain(|item| handles.contains(&item.handle) && item.handle != self.handle);
+        CmdResult::NeedPoint
     }
 }
 

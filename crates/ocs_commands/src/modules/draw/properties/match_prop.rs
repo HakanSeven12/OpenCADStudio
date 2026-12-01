@@ -86,20 +86,6 @@ impl CadCommand for MatchPropCommand {
 
     // ── Phase 2: destination selection gathering ──────────────────────────
 
-    fn is_selection_gathering(&self) -> bool {
-        self.phase1_done()
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if handles.is_empty() {
-            return CmdResult::NeedPoint;
-        }
-        CmdResult::Edit(DocumentEdit::MatchProperties {
-            dest: handles,
-            src: self.src,
-        })
-    }
-
     fn options(&self) -> Vec<CmdOption> {
         if self.phase1_done() {
             vec![CmdOption::new(crate::t!("Settings").as_ref(), "S")]
@@ -153,6 +139,29 @@ impl CadCommand for MatchPropCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for MatchPropCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.phase1_done()
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if handles.is_empty() {
+            return CmdResult::NeedPoint;
+        }
+        CmdResult::Edit(DocumentEdit::MatchProperties {
+            dest: handles,
+            src: self.src,
+        })
     }
 }
 

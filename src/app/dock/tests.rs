@@ -1572,7 +1572,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
                 .active_cmd
                 .as_ref()
                 .unwrap()
-                .is_selection_gathering(),
+                .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()),
             "picking the parameter endpoint starts object selection"
         );
         let _ = app.feed_command(crate::command::StepInput::SelectionComplete(targets));
@@ -1723,7 +1723,7 @@ fn block_actions_set_ribbon_flyout_starts_action_selection_and_uses_preselected_
             .active_cmd
             .as_ref()
             .unwrap()
-            .is_selection_gathering());
+            .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         let before = app.tabs[i].scene.session.document.clone();
         let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(app.tabs[i].scene.session.document, before);

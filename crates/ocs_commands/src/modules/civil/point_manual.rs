@@ -368,15 +368,6 @@ impl CadCommand for CreatePointManualCommand {
         true
     }
 
-    /// A direct distance at the ending point runs from the run's start (the
-    /// last point written in a chain); elsewhere from the last point given.
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        match self.step {
-            Step::End => self.from,
-            _ => None,
-        }
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         self.point_at(pt)
     }
@@ -562,6 +553,21 @@ impl CadCommand for CreatePointManualCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for CreatePointManualCommand {
+    /// A direct distance at the ending point runs from the run's start (the
+    /// last point written in a chain); elsewhere from the last point given.
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        match self.step {
+            Step::End => self.from,
+            _ => None,
+        }
     }
 }
 

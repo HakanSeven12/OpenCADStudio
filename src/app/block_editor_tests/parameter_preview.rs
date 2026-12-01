@@ -1477,7 +1477,7 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .is_selection_gathering());
+        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
     click(&mut app, child.end, false);
     let _ = app.feed_command(crate::command::StepInput::Enter);
     let _ = app.feed_command(crate::command::StepInput::Point(DVec3::new(3., 3., 0.)));
@@ -1674,7 +1674,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
                 .active_cmd
                 .as_ref()
                 .unwrap()
-                .is_selection_gathering(),
+                .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()),
             "removed region for lasso={lasso}"
         );
         select(&mut app, false);

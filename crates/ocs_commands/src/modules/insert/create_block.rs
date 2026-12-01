@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 use document::Handle;
 use glam::DVec3;
 
@@ -95,15 +96,6 @@ impl CadCommand for BlockOnScreenCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        !self.need_base && self.need_objects
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.options.handles = handles;
-        CmdResult::NeedPoint
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         if self.need_base {
             // No base point given: the one in the options, 0,0,0 unless the
@@ -120,6 +112,24 @@ impl CadCommand for BlockOnScreenCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for BlockOnScreenCommand {
+    fn is_selection_gathering(&self) -> bool {
+        !self.need_base && self.need_objects
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.options.handles = handles;
+        CmdResult::NeedPoint
     }
 }
 

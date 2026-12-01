@@ -238,13 +238,6 @@ impl CadCommand for CopyCommand {
         }
     }
 
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        match self.step {
-            Step::Placing(base) => Some(base),
-            _ => None,
-        }
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         if self.moving_layer_copies {
             return match self.step {
@@ -388,6 +381,19 @@ impl CadCommand for CopyCommand {
 
     fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for CopyCommand {
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        match self.step {
+            Step::Placing(base) => Some(base),
+            _ => None,
+        }
     }
 }
 

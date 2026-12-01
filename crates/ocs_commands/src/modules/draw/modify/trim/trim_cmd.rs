@@ -440,10 +440,6 @@ impl CadCommand for TrimCommand {
         )
     }
 
-    fn wants_raw_point(&self) -> bool {
-        self.mode.picks_selection_path()
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -691,6 +687,16 @@ impl CadCommand for TrimCommand {
 
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for TrimCommand {
+    fn wants_raw_point(&self) -> bool {
+        self.mode.picks_selection_path()
     }
 }
 

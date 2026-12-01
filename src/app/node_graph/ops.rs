@@ -988,7 +988,7 @@ impl AppHost<'_> {
                 && app.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.is_selection_gathering())
+                    .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
             {
                 self.tasks
                     .push(app.feed_command(crate::command::StepInput::Enter));

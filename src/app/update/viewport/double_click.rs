@@ -217,7 +217,7 @@ impl OpenCADStudio {
             !command.needs_entity_pick()
                 && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
                 && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
-                && !command.is_selection_gathering()
+                && !command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())
         });
         if point_pick_pending {
             self.snap_ui.snap_dwell = Some(crate::app::SnapDwell {

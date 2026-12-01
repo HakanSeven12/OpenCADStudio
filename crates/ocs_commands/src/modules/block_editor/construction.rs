@@ -57,13 +57,6 @@ impl CadCommand for ConstructionCommand {
             CmdOption::new("Hide All", "Hide"),
         ]
     }
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.handles = handles;
-        CmdResult::NeedPoint
-    }
     fn on_text_input(&mut self, value: &str) -> Option<CmdResult> {
         let Some(operation) = Operation::parse(value) else {
             return Some(CmdResult::ReportError(
@@ -88,5 +81,23 @@ impl CadCommand for ConstructionCommand {
         } else {
             self.result(self.operation.unwrap_or(Operation::Convert))
         }
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for ConstructionCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.handles = handles;
+        CmdResult::NeedPoint
     }
 }

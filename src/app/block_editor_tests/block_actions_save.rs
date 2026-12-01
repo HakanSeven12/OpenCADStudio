@@ -565,20 +565,20 @@ fn block_actions_stretch_frame_selection_history_test_and_saved_grip() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .is_selection_gathering());
+        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
     feed(&mut app, "0.5,-1");
     feed(&mut app, "0.5,1"); // zero-width error retains first corner
     assert!(!app.tabs[i]
         .active_cmd
         .as_ref()
         .unwrap()
-        .is_selection_gathering());
+        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
     feed(&mut app, "2,1");
     assert!(app.tabs[i]
         .active_cmd
         .as_ref()
         .unwrap()
-        .is_selection_gathering());
+        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
     let targets = members(&app);
     let _ = app.feed_command(crate::command::StepInput::SelectionComplete(
         targets.clone(),

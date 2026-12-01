@@ -115,12 +115,6 @@ impl CadCommand for ScaleCommand {
         "SCALE"
     }
 
-    fn point_rejection(&self) -> Option<String> {
-        matches!(self.step, Step::Factor { .. }).then(|| {
-            t!("Requires numeric distance, second point, or option keyword.").into_owned()
-        })
-    }
-
     fn prompt(&self) -> String {
         match &self.step {
             Step::Base => t!(
@@ -288,6 +282,18 @@ impl CadCommand for ScaleCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for ScaleCommand {
+    fn point_rejection(&self) -> Option<String> {
+        matches!(self.step, Step::Factor { .. }).then(|| {
+            t!("Requires numeric distance, second point, or option keyword.").into_owned()
+        })
     }
 }
 

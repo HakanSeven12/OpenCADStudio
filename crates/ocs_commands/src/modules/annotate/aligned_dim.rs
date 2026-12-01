@@ -94,11 +94,6 @@ impl CadCommand for AlignedDimensionCommand {
         "DIMALIGNED"
     }
 
-    /// A dimension's point prompts refuse unusable input this way (measured).
-    fn point_rejection(&self) -> Option<String> {
-        Some(t!("Invalid point input.").into_owned())
-    }
-
     fn prompt(&self) -> String {
         if self.awaiting_text {
             return if self.mtext_override {
@@ -307,6 +302,17 @@ impl CadCommand for AlignedDimensionCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for AlignedDimensionCommand {
+    /// A dimension's point prompts refuse unusable input this way (measured).
+    fn point_rejection(&self) -> Option<String> {
+        Some(t!("Invalid point input.").into_owned())
     }
 }
 

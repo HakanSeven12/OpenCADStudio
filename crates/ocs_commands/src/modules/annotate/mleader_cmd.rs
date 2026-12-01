@@ -483,13 +483,6 @@ impl CadCommand for MLeaderCommand {
         !self.verts.is_empty()
     }
 
-    /// The leader points refuse with "Invalid Input."; content first's text
-    /// corner is a plain keyword point prompt (measured).
-    fn point_rejection(&self) -> Option<String> {
-        let text_corner = self.order == CreationOrder::ContentFirst && self.verts.is_empty();
-        (!text_corner).then(|| crate::tr!("mleader-prompt", "invalid-input"))
-    }
-
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
     }
@@ -1097,6 +1090,19 @@ impl CadCommand for MLeaderCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for MLeaderCommand {
+    /// The leader points refuse with "Invalid Input."; content first's text
+    /// corner is a plain keyword point prompt (measured).
+    fn point_rejection(&self) -> Option<String> {
+        let text_corner = self.order == CreationOrder::ContentFirst && self.verts.is_empty();
+        (!text_corner).then(|| crate::tr!("mleader-prompt", "invalid-input"))
     }
 }
 

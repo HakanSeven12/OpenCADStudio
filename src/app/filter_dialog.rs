@@ -197,15 +197,6 @@ impl crate::command::CadCommand for ScopeWindowCommand {
     fn prompt(&self) -> String {
         format!("{}  {}", self.name(), crate::t!("Select objects:"))
     }
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-    // Windows and picks add up in the selection until Enter, as at any
-    // "Select objects:" prompt.
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
-        self.picked |= !handles.is_empty();
-        crate::command::CmdResult::NeedPoint
-    }
     fn on_point(&mut self, _point: glam::DVec3) -> crate::command::CmdResult {
         crate::command::CmdResult::NeedPoint
     }
@@ -215,6 +206,26 @@ impl crate::command::CadCommand for ScopeWindowCommand {
     fn on_escape(&mut self) -> crate::command::CmdResult {
         self.picked = false;
         self.finish()
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for ScopeWindowCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    // Windows and picks add up in the selection until Enter, as at any
+    // "Select objects:" prompt.
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
+        self.picked |= !handles.is_empty();
+        crate::command::CmdResult::NeedPoint
     }
 }
 
@@ -1435,7 +1446,7 @@ impl OpenCADStudio {
         let asking = self.tabs[i]
             .active_cmd
             .as_ref()
-            .filter(|running| running.is_selection_gathering())
+            .filter(|running| running.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
             .map(|running| {
                 // The name the user knows is the one its prompt starts with
                 // ("ERASE  Select objects:"); a shared picker's own name is
@@ -1829,7 +1840,7 @@ mod tests {
             }
             let command = app.tabs[i].active_cmd.as_mut().expect("picking");
             // Picks add up until Enter.
-            let more = command.on_selection_complete(picked.to_vec());
+            let more = command.selection_gathering_mut().map_or(crate::command::CmdResult::Cancel, |cap| cap.on_selection_complete(picked.to_vec()));
             assert!(matches!(more, crate::command::CmdResult::NeedPoint));
             let result = command.on_enter();
             let _ = app.apply_cmd_result(result);
@@ -2023,7 +2034,7 @@ mod tests {
         assert!(app.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|cmd| cmd.is_selection_gathering()));
+            .is_some_and(|cmd| cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())));
         let _ = app.run_command_line("'FILTER");
         let state = app.dialogs.filter_dialog.as_ref().expect("FILTER opens for ERASE");
         assert_eq!(state.for_command.as_deref(), Some("ERASE"));

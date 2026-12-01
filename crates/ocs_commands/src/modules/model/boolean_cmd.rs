@@ -141,20 +141,29 @@ impl CadCommand for SubtractCommand {
         })
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        !matches!(self.step, SubtractStep::ConvertMeshes)
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
     fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
         Some(self)
     }
 
     fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SubtractCommand {
+    fn is_selection_gathering(&self) -> bool {
+        !matches!(self.step, SubtractStep::ConvertMeshes)
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 

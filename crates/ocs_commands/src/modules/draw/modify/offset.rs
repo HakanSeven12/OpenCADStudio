@@ -683,14 +683,6 @@ impl CadCommand for OffsetCommand {
         "OFFSET"
     }
 
-    /// The offset distance and the second point of a picked distance refuse
-    /// as a distance prompt with keywords (measured).
-    fn point_rejection(&self) -> Option<String> {
-        matches!(self.step, Step::Distance | Step::ReferenceSecond { .. }).then(|| {
-            t!("Requires numeric distance, two points, or option keyword.").into_owned()
-        })
-    }
-
     fn prompt(&self) -> String {
         match self.awaiting {
             Some(Await::Erase) => {
@@ -1102,6 +1094,20 @@ impl CadCommand for OffsetCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for OffsetCommand {
+    /// The offset distance and the second point of a picked distance refuse
+    /// as a distance prompt with keywords (measured).
+    fn point_rejection(&self) -> Option<String> {
+        matches!(self.step, Step::Distance | Step::ReferenceSecond { .. }).then(|| {
+            t!("Requires numeric distance, two points, or option keyword.").into_owned()
+        })
     }
 }
 

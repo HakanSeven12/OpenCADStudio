@@ -124,7 +124,7 @@ fn cutbase_without_a_selection_asks_for_the_base_point_first() {
         app.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.is_selection_gathering()),
+            .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
         "then Select objects"
     );
     assert!(
@@ -156,7 +156,7 @@ fn enter_with_no_objects_cuts_nothing() {
         app.tabs[app.active_tab]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.is_selection_gathering()),
+            .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
         "Select objects is open"
     );
     type_line(&mut app, "");

@@ -6635,7 +6635,7 @@ DEAD
                 !cmd.needs_entity_pick(),
                 "preselection must supply the source"
             );
-            assert!(cmd.is_selection_gathering(), "must ask for destinations");
+            assert!(cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()), "must ask for destinations");
             assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
             assert!(
                 !app.tabs[i].scene.previews.preview_wires.is_empty(),
@@ -6741,7 +6741,7 @@ DEAD
                 cmd.needs_entity_pick(),
                 "must ask for an unambiguous source"
             );
-            assert!(!cmd.is_selection_gathering());
+            assert!(!cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
             assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
 
             let _ = app.feed_command(StepInput::EntityPick(handles[1], glam::DVec3::ZERO));
@@ -7396,7 +7396,7 @@ DEAD
         }
         assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         assert_eq!(
-            app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
+            app.tabs[0].active_cmd.as_ref().unwrap().point_step_details().map_or(None, |cap| cap.resolved_anchor()),
             Some(glam::DVec3::new(15.0, 10.0, 0.0))
         );
         assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(15.0, 10.0, 0.0)));
@@ -7414,7 +7414,7 @@ DEAD
             .active_cmd
             .as_ref()
             .unwrap()
-            .resolved_anchor()
+            .point_step_details().map_or(None, |cap| cap.resolved_anchor())
             .unwrap();
         assert!((anchor - glam::DVec3::new(0.0, 10.0, 0.0)).length() < 1e-9);
     }
@@ -7433,7 +7433,7 @@ DEAD
             from_submit(&mut app, "7");
             assert!(app.tabs[0].scene.session.document.entities().next().is_none());
             assert_eq!(
-                app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
+                app.tabs[0].active_cmd.as_ref().unwrap().point_step_details().map_or(None, |cap| cap.resolved_anchor()),
                 Some(glam::DVec3::new(7.0, 0.0, 0.0))
             );
         }
@@ -7459,7 +7459,7 @@ DEAD
                     .active_cmd
                     .as_ref()
                     .unwrap()
-                    .resolved_anchor()
+                    .point_step_details().map_or(None, |cap| cap.resolved_anchor())
                     .is_none()
             );
             assert_eq!(app.point_input.last_point, previous);
@@ -7481,7 +7481,7 @@ DEAD
         }
         assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         assert_eq!(
-            app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
+            app.tabs[0].active_cmd.as_ref().unwrap().point_step_details().map_or(None, |cap| cap.resolved_anchor()),
             Some(glam::DVec3::new(100.0, 205.0, 0.0))
         );
     }
@@ -7508,7 +7508,7 @@ DEAD
                 );
                 assert_eq!(app.tabs[0].active_cmd.as_ref().unwrap().prompt(), prompt);
                 assert_eq!(
-                    app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
+                    app.tabs[0].active_cmd.as_ref().unwrap().point_step_details().map_or(None, |cap| cap.resolved_anchor()),
                     Some(glam::DVec3::new(3.0, 4.0, 0.0))
                 );
                 assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
@@ -7535,7 +7535,7 @@ DEAD
             }
             let line = app.tabs[0].active_cmd.as_ref().unwrap();
             assert_eq!(line.name(), "LINE", "{filter}");
-            assert_eq!(line.resolved_anchor(), Some(expected), "{filter}");
+            assert_eq!(line.point_step_details().map_or(None, |cap| cap.resolved_anchor()), Some(expected), "{filter}");
             assert_eq!(app.point_input.last_point, Some(expected), "{filter}");
             assert!(app.tabs[0].suspended_cmd.is_none(), "{filter}");
         }
@@ -7556,7 +7556,7 @@ DEAD
         // UCS (3, 8): 3 along the UCS X axis (WCS +Y), 8 along its Y axis
         // (WCS -X).
         assert_eq!(
-            app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
+            app.tabs[0].active_cmd.as_ref().unwrap().point_step_details().map_or(None, |cap| cap.resolved_anchor()),
             Some(glam::DVec3::new(92.0, 203.0, 0.0))
         );
     }

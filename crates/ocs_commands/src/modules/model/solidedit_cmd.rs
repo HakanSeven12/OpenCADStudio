@@ -608,14 +608,6 @@ impl CadCommand for ExtractEdgesCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        self.on_enter()
-    }
-
     fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
         Some(self)
     }
@@ -630,6 +622,23 @@ impl CadCommand for ExtractEdgesCommand {
 
     fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for ExtractEdgesCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        self.on_enter()
     }
 }
 

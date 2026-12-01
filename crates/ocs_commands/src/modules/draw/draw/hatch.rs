@@ -1,3 +1,5 @@
+use crate::command::PointStepDetails;
+use crate::command::SelectionGathering;
 // Hatch, gradient, and boundary commands.
 
 use super::polyline::{ArcStep, Sub};
@@ -1730,31 +1732,10 @@ impl CadCommand for HatchCommand {
         }
     }
 
-    fn wants_raw_point(&self) -> bool {
-        self.shape.is_none() && self.mode == HatchMode::PickInside && self.step == HatchStep::Main
-    }
-
     fn point_step_accepts_keywords(&self) -> bool {
         match &self.shape {
             Some(shape) => shape.command().point_step_accepts_keywords(),
             None => self.step == HatchStep::Main && self.mode == HatchMode::Manual,
-        }
-    }
-
-    fn is_selection_gathering(&self) -> bool {
-        self.shape.is_none()
-            && self.mode == HatchMode::SelectObjects
-            && self.step == HatchStep::Main
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if !self.is_selection_gathering() {
-            return CmdResult::Cancel;
-        }
-        if self.set_object_selection(handles) {
-            CmdResult::Request(HostRequest::HatchBoundaryMissed(String::new()))
-        } else {
-            CmdResult::NeedPoint
         }
     }
 
@@ -2005,6 +1986,42 @@ impl CadCommand for HatchCommand {
 
     fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for HatchCommand {
+    fn wants_raw_point(&self) -> bool {
+        self.shape.is_none() && self.mode == HatchMode::PickInside && self.step == HatchStep::Main
+    }
+}
+
+impl crate::command::SelectionGathering for HatchCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.shape.is_none()
+            && self.mode == HatchMode::SelectObjects
+            && self.step == HatchStep::Main
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if !self.is_selection_gathering() {
+            return CmdResult::Cancel;
+        }
+        if self.set_object_selection(handles) {
+            CmdResult::Request(HostRequest::HatchBoundaryMissed(String::new()))
+        } else {
+            CmdResult::NeedPoint
+        }
     }
 }
 
@@ -2510,23 +2527,6 @@ impl CadCommand for BoundaryCommand {
         Some(CmdResult::NeedPoint)
     }
 
-    fn wants_raw_point(&self) -> bool {
-        self.mode == BoundaryMode::PickInside
-    }
-
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.mode, BoundaryMode::SelectObjects)
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if matches!(self.mode, BoundaryMode::SelectObjects) {
-            self.set_boundary_set(handles);
-            CmdResult::NeedPoint
-        } else {
-            CmdResult::Cancel
-        }
-    }
-
     fn on_undo_step(&mut self) -> Option<CmdResult> {
         if matches!(self.mode, BoundaryMode::PickInside) {
             self.point_regions.pop().map(|_| CmdResult::NeedPoint)
@@ -2595,6 +2595,38 @@ impl CadCommand for BoundaryCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for BoundaryCommand {
+    fn wants_raw_point(&self) -> bool {
+        self.mode == BoundaryMode::PickInside
+    }
+}
+
+impl crate::command::SelectionGathering for BoundaryCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.mode, BoundaryMode::SelectObjects)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if matches!(self.mode, BoundaryMode::SelectObjects) {
+            self.set_boundary_set(handles);
+            CmdResult::NeedPoint
+        } else {
+            CmdResult::Cancel
+        }
     }
 }
 

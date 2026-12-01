@@ -75,19 +75,6 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
         .unwrap_or_default();
         convert_preview_wires(raw_wires)
     }
-    fn is_selection_gathering(&self) -> bool {
-        crate::plugin::guard("InteractiveCommand::is_selection_gathering", || {
-            self.inner.is_selection_gathering()
-        })
-        .unwrap_or(false)
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
-        crate::plugin::guard("InteractiveCommand::on_selection_complete", || {
-            self.inner.on_selection_complete(handles)
-        })
-        .map(plugin_step_to_result)
-        .unwrap_or(crate::command::CmdResult::Cancel)
-    }
     fn input_kind(&self) -> crate::command::InputKind {
         crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
             .map(plugin_input_kind_to_host)
@@ -149,6 +136,30 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
     fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
         Some(self)
     }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for PluginInteractiveAdapter {
+    fn is_selection_gathering(&self) -> bool {
+        crate::plugin::guard("InteractiveCommand::is_selection_gathering", || {
+            self.inner.is_selection_gathering()
+        })
+        .unwrap_or(false)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
+        crate::plugin::guard("InteractiveCommand::on_selection_complete", || {
+            self.inner.on_selection_complete(handles)
+        })
+        .map(plugin_step_to_result)
+        .unwrap_or(crate::command::CmdResult::Cancel)
+    }
 }
 
 impl crate::command::CommitPreferences for PluginInteractiveAdapter {
@@ -191,7 +202,7 @@ impl crate::command::DialogCommand for PluginInteractiveAdapter {
 impl crate::command::EntityPickOptions for PluginInteractiveAdapter {
     fn entity_pick_highlights_hover(&self) -> bool {
         crate::command::CadCommand::needs_entity_pick(self)
-            || crate::command::CadCommand::is_selection_gathering(self)
+            || crate::command::SelectionGathering::is_selection_gathering(self)
     }
 }
 
@@ -422,33 +433,6 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             .unwrap_or_default();
         convert_preview_wires(raw_wires)
     }
-    fn is_selection_gathering(&self) -> bool {
-        self.is_selection_gathering.unwrap_or(false)
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
-        use ocs_plugin_api::ipc::protocol::InteractiveEvent;
-        let result = self
-            .process
-            .interactive_event(
-                self.command_id,
-                InteractiveEvent::SelectionComplete(handles),
-            )
-            .map(plugin_step_to_result)
-            .unwrap_or(crate::command::CmdResult::Cancel);
-        if matches!(
-            result,
-            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
-                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
-                | crate::command::CmdResult::Done
-                | crate::command::CmdResult::Script(_)
-                | crate::command::CmdResult::Cancel
-        ) {
-            self.is_done = true;
-        } else {
-            self.refresh();
-        }
-        result
-    }
     fn input_kind(&self) -> crate::command::InputKind {
         plugin_input_kind_to_host(self.input_kind)
     }
@@ -522,6 +506,44 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
 
     fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for PluginProcessInteractiveAdapter {
+    fn is_selection_gathering(&self) -> bool {
+        self.is_selection_gathering.unwrap_or(false)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
+        use ocs_plugin_api::ipc::protocol::InteractiveEvent;
+        let result = self
+            .process
+            .interactive_event(
+                self.command_id,
+                InteractiveEvent::SelectionComplete(handles),
+            )
+            .map(plugin_step_to_result)
+            .unwrap_or(crate::command::CmdResult::Cancel);
+        if matches!(
+            result,
+            crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                | crate::command::CmdResult::Done
+                | crate::command::CmdResult::Script(_)
+                | crate::command::CmdResult::Cancel
+        ) {
+            self.is_done = true;
+        } else {
+            self.refresh();
+        }
+        result
     }
 }
 

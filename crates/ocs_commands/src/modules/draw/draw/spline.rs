@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 // Spline tool — ribbon definition + interactive command.
 //
 // Command:  SPLINE (SPL)
@@ -338,17 +339,6 @@ impl CadCommand for SplineCommand {
             && !self.choosing_tangent
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.choosing_objects
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.selected_objects = handles
-            .into_iter()
-            .filter(|handle| self.convertible.contains_key(handle))
-            .collect();
-        CmdResult::NeedPoint
-    }
-
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
@@ -466,6 +456,27 @@ impl CadCommand for SplineCommand {
             WireModel::CYAN,
             false,
         ))
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SplineCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.choosing_objects
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.selected_objects = handles
+            .into_iter()
+            .filter(|handle| self.convertible.contains_key(handle))
+            .collect();
+        CmdResult::NeedPoint
     }
 }
 

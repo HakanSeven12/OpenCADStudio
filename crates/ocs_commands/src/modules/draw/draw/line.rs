@@ -249,10 +249,6 @@ impl CadCommand for LineCommand {
         Some(CmdResult::Edit(DocumentEdit::CommitEntity(Self::line_between(start, end))))
     }
 
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        self.points.last().copied()
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
@@ -363,6 +359,16 @@ impl CadCommand for LineCommand {
 
     fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for LineCommand {
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        self.points.last().copied()
     }
 }
 

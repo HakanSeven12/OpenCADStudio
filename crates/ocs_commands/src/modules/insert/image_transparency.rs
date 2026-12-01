@@ -62,17 +62,8 @@ impl CadCommand for TransparencyCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.default_on.is_none()
-    }
-
     fn wants_text_input(&self) -> bool {
         self.default_on.is_some()
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.handles = handles;
-        CmdResult::NeedPoint
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -99,5 +90,23 @@ impl CadCommand for TransparencyCommand {
             ),
             Some(on) => self.apply(on),
         }
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for TransparencyCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.default_on.is_none()
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.handles = handles;
+        CmdResult::NeedPoint
     }
 }

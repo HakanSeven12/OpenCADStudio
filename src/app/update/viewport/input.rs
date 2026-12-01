@@ -644,7 +644,7 @@ impl OpenCADStudio {
         let is_gathering = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.is_selection_gathering());
+            .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         let navigating = self.tabs[i].scene.selection.borrow().input.middle_down;
         if (self.tabs[i].active_cmd.is_some() && !deferred_command && !is_gathering) || navigating {
             self.clear_navigation_hover(i);

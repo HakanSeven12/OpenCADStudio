@@ -183,10 +183,6 @@ impl CadCommand for CircleCommand {
         "CIRCLE"
     }
 
-    fn point_rejection(&self) -> Option<String> {
-        matches!(self.step, StepCR::Radius(_))
-            .then(|| t!("Requires numeric radius, point on circumference, or \"D\".").into_owned())
-    }
     fn prompt(&self) -> String {
         match &self.step {
             StepCR::Center => t!("CIRCLE  Specify center point:").into_owned(),
@@ -319,6 +315,17 @@ impl CadCommand for CircleCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for CircleCommand {
+    fn point_rejection(&self) -> Option<String> {
+        matches!(self.step, StepCR::Radius(_))
+            .then(|| t!("Requires numeric radius, point on circumference, or \"D\".").into_owned())
     }
 }
 

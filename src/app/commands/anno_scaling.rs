@@ -131,16 +131,6 @@ impl CadCommand for AnswerCommand {
         self.select_prompt.is_none()
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.select_prompt.is_some()
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        // Keep gathering until Enter.
-        self.gathered = handles;
-        CmdResult::NeedPoint
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         Some(CmdResult::Dispatch(format!(
             "_ANNOSCALEANS {}\t{}",
@@ -172,6 +162,25 @@ impl CadCommand for AnswerCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for AnswerCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.select_prompt.is_some()
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        // Keep gathering until Enter.
+        self.gathered = handles;
+        CmdResult::NeedPoint
+    }
 }
 
 /// Selection front-end: gathers the objects, then hands them to `action`.
@@ -191,16 +200,6 @@ impl CadCommand for AnnoSelectCommand {
         self.prompt.clone()
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        // Keep gathering until Enter.
-        self.gathered = handles;
-        CmdResult::NeedPoint
-    }
-
     fn on_point(&mut self, _point: glam::DVec3) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -211,6 +210,25 @@ impl CadCommand for AnnoSelectCommand {
         } else {
             CmdResult::Relaunch(self.action.to_string(), std::mem::take(&mut self.gathered))
         }
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for AnnoSelectCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        // Keep gathering until Enter.
+        self.gathered = handles;
+        CmdResult::NeedPoint
     }
 }
 

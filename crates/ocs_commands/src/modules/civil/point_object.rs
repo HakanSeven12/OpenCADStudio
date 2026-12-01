@@ -438,15 +438,6 @@ impl CadCommand for ObjectPointCommand {
         matches!(self.step, Step::Object) && !matches!(self.kind, Kind::Automatic | Kind::Resection)
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Object) && self.kind == Kind::Automatic
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        // The set keeps growing until Enter, as the reference's does.
-        CmdResult::NeedPoint
-    }
-
     fn on_entity_pick(&mut self, _handle: Handle, pick: DVec3) -> CmdResult {
         if matches!(self.kind, Kind::PolylineManual | Kind::PolylineAuto) {
             if let Some(points) = self.picked.take().and_then(|e| self.polyline_vertices(&e)) {
@@ -669,6 +660,24 @@ impl CadCommand for ObjectPointCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for ObjectPointCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Object) && self.kind == Kind::Automatic
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        // The set keeps growing until Enter, as the reference's does.
+        CmdResult::NeedPoint
     }
 }
 

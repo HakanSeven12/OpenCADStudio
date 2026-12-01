@@ -1213,17 +1213,6 @@ impl CadCommand for TextAlignCommand {
         true
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.step == AlignStep::Select
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if self.step == AlignStep::Select {
-            self.handles = handles;
-        }
-        CmdResult::NeedPoint
-    }
-
     fn needs_entity_pick(&self) -> bool {
         self.step == AlignStep::Target
     }
@@ -1343,6 +1332,26 @@ impl CadCommand for TextAlignCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for TextAlignCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.step == AlignStep::Select
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if self.step == AlignStep::Select {
+            self.handles = handles;
+        }
+        CmdResult::NeedPoint
     }
 }
 

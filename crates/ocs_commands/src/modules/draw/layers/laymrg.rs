@@ -144,40 +144,6 @@ impl CadCommand for LayMrgCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        !self.name_input && self.step != Step::Confirm
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if !self.is_selection_gathering() {
-            return CmdResult::NeedPoint;
-        }
-        // The GUI sends the whole accumulated selection. At the target step,
-        // prefer a newly picked handle, not a source from the previous step.
-        let fresh = handles
-            .iter()
-            .rev()
-            .find(|h| !self.previous.contains(*h))
-            .copied();
-        self.previous = handles.iter().copied().collect();
-        if self.step == Step::Target {
-            return fresh
-                .or_else(|| handles.last().copied())
-                .and_then(|h| self.objects.get(&h).cloned())
-                .map_or(CmdResult::NeedPoint, |layer| self.accept_layer(layer));
-        }
-        let mut messages = vec![];
-        for handle in handles {
-            if let Some(layer) = self.objects.get(&handle).cloned() {
-                if let Some(message) = self.add_source(layer) {
-                    messages.push(message);
-                }
-            }
-        }
-        messages.push(self.selected_message());
-        CmdResult::ReportMeasurement(messages.join("\n"))
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let text = text.trim();
         if text.is_empty() {
@@ -232,5 +198,48 @@ impl CadCommand for LayMrgCommand {
 
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
         CmdResult::NeedPoint
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for LayMrgCommand {
+    fn is_selection_gathering(&self) -> bool {
+        !self.name_input && self.step != Step::Confirm
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if !self.is_selection_gathering() {
+            return CmdResult::NeedPoint;
+        }
+        // The GUI sends the whole accumulated selection. At the target step,
+        // prefer a newly picked handle, not a source from the previous step.
+        let fresh = handles
+            .iter()
+            .rev()
+            .find(|h| !self.previous.contains(*h))
+            .copied();
+        self.previous = handles.iter().copied().collect();
+        if self.step == Step::Target {
+            return fresh
+                .or_else(|| handles.last().copied())
+                .and_then(|h| self.objects.get(&h).cloned())
+                .map_or(CmdResult::NeedPoint, |layer| self.accept_layer(layer));
+        }
+        let mut messages = vec![];
+        for handle in handles {
+            if let Some(layer) = self.objects.get(&handle).cloned() {
+                if let Some(message) = self.add_source(layer) {
+                    messages.push(message);
+                }
+            }
+        }
+        messages.push(self.selected_message());
+        CmdResult::ReportMeasurement(messages.join("\n"))
     }
 }

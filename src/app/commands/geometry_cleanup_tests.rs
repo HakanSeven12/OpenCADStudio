@@ -288,12 +288,12 @@ fn select_objects_scans_what_the_user_selects() {
     let _ = app.update(Message::GeometryCleanup(GeometryCleanupMsg::SelectObjects));
     let cmd = app.tabs[i].active_cmd.as_ref().expect("a selection prompt");
     assert_eq!(cmd.name(), "GEOMETRYCLEANUPOPEN");
-    assert!(cmd.is_selection_gathering());
+    assert!(cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
     let result = app.tabs[i]
         .active_cmd
         .as_mut()
         .unwrap()
-        .on_selection_complete(objects.to_vec());
+        .selection_gathering_mut().map_or(crate::command::CmdResult::Cancel, |cap| cap.on_selection_complete(objects.to_vec()));
     let _ = app.apply_cmd_result(result);
     assert_eq!(findings(&app).len(), 3);
     assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());

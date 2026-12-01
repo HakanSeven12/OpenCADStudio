@@ -34,7 +34,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .filter(|c| c.name() == "FROM")
-            .and_then(|c| c.resolved_anchor())
+            .and_then(|c| c.point_step_details().map_or(None, |cap| cap.resolved_anchor()))
         {
             return self.keys.angle_override.map(|dir| (base, dir));
         }

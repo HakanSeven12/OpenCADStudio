@@ -1341,7 +1341,7 @@ impl OpenCADStudio {
         let gathering = self.tabs[self.active_tab]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.is_selection_gathering());
+            .is_some_and(|c| c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         let prompt = match prompt {
             Some(p) if gathering && self.selection_ui.select_remove_mode => Some(match p.split_once("  ") {
                 Some((cmd, _)) => crate::t!("%{cmd}  Remove objects:", cmd = cmd).into_owned(),

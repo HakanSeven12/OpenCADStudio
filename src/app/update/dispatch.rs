@@ -4563,7 +4563,7 @@ impl OpenCADStudio {
                     if self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|cmd| cmd.is_selection_gathering())
+                        .is_some_and(|cmd| cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
                     {
                         let handles = self.tabs[i]
                             .scene

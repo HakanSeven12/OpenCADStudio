@@ -338,6 +338,23 @@ impl CadCommand for SelectObjects {
     fn prompt(&self) -> String {
         "Select objects:".into()
     }
+    fn on_point(&mut self, _: DVec3) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+    fn on_enter(&mut self) -> CmdResult {
+        CmdResult::Cancel
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SelectObjects {
     fn is_selection_gathering(&self) -> bool {
         true
     }
@@ -347,11 +364,5 @@ impl CadCommand for SelectObjects {
         }
         let list: Vec<String> = handles.iter().map(|h| format!("{:X}", h.value())).collect();
         CmdResult::Dispatch(format!("_GEOMETRYCLEANUPSCAN {}", list.join(",")))
-    }
-    fn on_point(&mut self, _: DVec3) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-    fn on_enter(&mut self) -> CmdResult {
-        CmdResult::Cancel
     }
 }

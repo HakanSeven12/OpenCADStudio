@@ -2,6 +2,7 @@
 //! surfaces, points, values, and a closing prompt whose options set values — collected here
 //! into one [`SurfaceRequest`] the app carries out with Solidcore.
 
+use crate::command::SelectionGathering;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -452,14 +453,6 @@ impl CadCommand for SurfaceCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.asking.is_none() && matches!(self.step(), Some(Step::Objects { .. }))
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
     fn needs_entity_pick(&self) -> bool {
         self.asking.is_none() && matches!(self.step(), Some(Step::Picks { .. }))
     }
@@ -517,6 +510,23 @@ impl CadCommand for SurfaceCommand {
 
     fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SurfaceCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.asking.is_none() && matches!(self.step(), Some(Step::Objects { .. }))
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 

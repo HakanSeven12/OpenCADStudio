@@ -2018,7 +2018,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 || tab
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|cmd| !cmd.needs_entity_pick() && !cmd.is_selection_gathering());
+                    .is_some_and(|cmd| !cmd.needs_entity_pick() && !cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
             let constraint_cursor_badge = if is_paper {
                 None
             } else {
@@ -2364,7 +2364,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     hide_arms: tab
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|c| c.needs_entity_pick() || c.is_selection_gathering()),
+                        .is_some_and(|c| c.needs_entity_pick() || c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
                     // An infinite-line preview runs along the arms; keep them
                     // short so the preview stays visible past them (#1437)
                     // without hiding the cursor itself.

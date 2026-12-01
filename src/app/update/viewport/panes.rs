@@ -376,7 +376,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn command_picks_on_press(&self) -> bool {
         let tab = &self.tabs[self.active_tab];
         tab.active_cmd.as_ref().is_some_and(|command| {
-            !command.is_selection_gathering() && !command.drag_selection().is_some_and(|c| c.accepts_drag_selection())
+            !command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()) && !command.drag_selection().is_some_and(|c| c.accepts_drag_selection())
         }) && tab.scene.selection.borrow().gesture.box_anchor.is_none()
     }
 

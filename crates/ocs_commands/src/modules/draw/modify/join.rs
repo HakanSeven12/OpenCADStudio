@@ -127,32 +127,7 @@ impl CadCommand for JoinCommand {
         }
         CmdResult::NeedPoint
     }
-    // Both the first prompt (one source or many objects at once) and the
-    // source's own prompt gather a selection.
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
 
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if self.needs_supported {
-            // The asked-for supported object becomes the source.
-            if let Some((handle, entity)) = self.entities.iter().find(|(_, e)| joinable_source(e)) {
-                self.source = Some((*handle, entity.clone()));
-                self.needs_supported = false;
-                self.handles.clear();
-            }
-            return CmdResult::NeedPoint;
-        }
-        self.handles = handles
-            .into_iter()
-            .filter(|handle| {
-                self.source
-                    .as_ref()
-                    .is_none_or(|(source, _)| handle != source)
-            })
-            .collect();
-        CmdResult::NeedPoint
-    }
     fn on_point(&mut self, _: DVec3) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -205,6 +180,42 @@ impl CadCommand for JoinCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for JoinCommand {
+    // Both the first prompt (one source or many objects at once) and the
+    // source's own prompt gather a selection.
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if self.needs_supported {
+            // The asked-for supported object becomes the source.
+            if let Some((handle, entity)) = self.entities.iter().find(|(_, e)| joinable_source(e)) {
+                self.source = Some((*handle, entity.clone()));
+                self.needs_supported = false;
+                self.handles.clear();
+            }
+            return CmdResult::NeedPoint;
+        }
+        self.handles = handles
+            .into_iter()
+            .filter(|handle| {
+                self.source
+                    .as_ref()
+                    .is_none_or(|(source, _)| handle != source)
+            })
+            .collect();
+        CmdResult::NeedPoint
     }
 }
 

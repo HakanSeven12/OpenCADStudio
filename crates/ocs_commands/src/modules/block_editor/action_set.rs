@@ -1,4 +1,5 @@
 //! Edit native action selections without replacing their graph nodes.
+use crate::command::SelectionGathering;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, PointPickContext};
 use crate::scene::block_actions::{self as actions, Kind, Parameter};
 use document::objects::ObjectType;
@@ -485,23 +486,6 @@ impl CadCommand for ActionSetCommand {
         }
         CmdResult::NeedPoint
     }
-    fn is_selection_gathering(&self) -> bool {
-        matches!(
-            self.mode,
-            Some(Mode::New | Mode::Add | Mode::Remove | Mode::RotateOnly)
-        )
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        let source = self.candidates[self.chosen.unwrap()].target_source;
-        self.picked.retain(|handle| {
-            self.parameters.iter().any(|p| {
-                p.handle == *handle
-                    && source.is_some_and(|(kind, source)| p.is_action_target(kind, source))
-            })
-        });
-        self.picked.extend(handles);
-        CmdResult::NeedPoint
-    }
     fn on_enter(&mut self) -> CmdResult {
         if matches!(self.mode, Some(Mode::Frame)) && self.polygon_frame {
             return self.finish_polygon();
@@ -541,6 +525,34 @@ impl CadCommand for ActionSetCommand {
 
     fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for ActionSetCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(
+            self.mode,
+            Some(Mode::New | Mode::Add | Mode::Remove | Mode::RotateOnly)
+        )
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        let source = self.candidates[self.chosen.unwrap()].target_source;
+        self.picked.retain(|handle| {
+            self.parameters.iter().any(|p| {
+                p.handle == *handle
+                    && source.is_some_and(|(kind, source)| p.is_action_target(kind, source))
+            })
+        });
+        self.picked.extend(handles);
+        CmdResult::NeedPoint
     }
 }
 

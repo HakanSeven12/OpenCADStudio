@@ -750,13 +750,6 @@ impl CadCommand for RefSetCommand {
     fn wants_text_input(&self) -> bool {
         !self.gathering
     }
-    fn is_selection_gathering(&self) -> bool {
-        self.gathering
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.selected = handles;
-        CmdResult::NeedPoint
-    }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.gathering {
             return None;
@@ -791,6 +784,24 @@ impl CadCommand for RefSetCommand {
             format!("REFSET_APPLY:{}", if self.add { "ADD" } else { "REMOVE" }),
             std::mem::take(&mut self.selected),
         )
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for RefSetCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.gathering
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.selected = handles;
+        CmdResult::NeedPoint
     }
 }
 

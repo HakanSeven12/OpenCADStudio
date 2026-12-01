@@ -1,6 +1,7 @@
 //! Interactive Coincident input: ordered point/curve picks, repeated
 //! point-to-curve placement, and Coincident-only automatic inference.
 
+use crate::command::SelectionGathering;
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -243,17 +244,6 @@ impl CadCommand for CoincidentConstraintCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(&self.step, Step::AutoConstrain { .. })
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if let Step::AutoConstrain { handles: selected } = &mut self.step {
-            *selected = handles;
-        }
-        CmdResult::NeedPoint
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         if matches!(&self.step, Step::First) {
             self.step = Step::FirstObject;
@@ -295,6 +285,26 @@ impl CadCommand for CoincidentConstraintCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for CoincidentConstraintCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(&self.step, Step::AutoConstrain { .. })
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if let Step::AutoConstrain { handles: selected } = &mut self.step {
+            *selected = handles;
+        }
+        CmdResult::NeedPoint
     }
 }
 

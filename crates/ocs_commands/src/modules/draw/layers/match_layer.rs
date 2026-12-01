@@ -93,29 +93,6 @@ impl CadCommand for LayMatchCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if self.gathering {
-            // Each pick / box reports the whole selection, including removals.
-            self.dest_handles = handles;
-            return CmdResult::NeedPoint;
-        }
-        if handles.is_empty() {
-            CmdResult::NeedPoint
-        } else {
-            // Phase 2 complete — first handle is the source object.
-            let src = handles[0];
-            CmdResult::Edit(DocumentEdit::MatchEntityLayer {
-                dest: std::mem::take(&mut self.dest_handles),
-                src,
-                copy: self.copy,
-            })
-        }
-    }
-
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -137,6 +114,38 @@ impl CadCommand for LayMatchCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for LayMatchCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if self.gathering {
+            // Each pick / box reports the whole selection, including removals.
+            self.dest_handles = handles;
+            return CmdResult::NeedPoint;
+        }
+        if handles.is_empty() {
+            CmdResult::NeedPoint
+        } else {
+            // Phase 2 complete — first handle is the source object.
+            let src = handles[0];
+            CmdResult::Edit(DocumentEdit::MatchEntityLayer {
+                dest: std::mem::take(&mut self.dest_handles),
+                src,
+                copy: self.copy,
+            })
+        }
     }
 }
 

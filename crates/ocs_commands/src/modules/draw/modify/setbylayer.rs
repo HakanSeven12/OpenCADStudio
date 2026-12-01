@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use document::Handle;
 use glam::DVec3;
@@ -139,13 +140,6 @@ impl CadCommand for SetByLayerCommand {
             ),
         }
     }
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Selection)
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.selected = handles;
-        CmdResult::NeedPoint
-    }
     fn options(&self) -> Vec<CmdOption> {
         match self.step {
             Step::Selection => vec![CmdOption::new("Settings", "S")],
@@ -212,6 +206,24 @@ impl CadCommand for SetByLayerCommand {
             "N" | "NO" => self.answer(false),
             _ => CmdResult::NeedPoint,
         })
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SetByLayerCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Selection)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.selected = handles;
+        CmdResult::NeedPoint
     }
 }
 

@@ -138,14 +138,6 @@ impl CadCommand for DimBreakCommand {
         matches!(self.step, Step::PickDimension | Step::PickCrossing { .. })
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::PickDimensions(_))
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _point: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -267,6 +259,23 @@ impl CadCommand for DimBreakCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for DimBreakCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::PickDimensions(_))
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 

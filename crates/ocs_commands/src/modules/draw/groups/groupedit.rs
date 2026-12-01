@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 // GROUPEDIT: pick a group (or name it), then add objects to it, remove
 // members from it or rename it. The edit itself runs through the typed
 // `GROUP ADD | REMOVE | RENAME` options, so it is undone the same way.
@@ -201,20 +202,6 @@ impl CadCommand for GroupEditCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Add { .. })
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        let Step::Add { group } = &self.step else {
-            return CmdResult::NeedPoint;
-        };
-        if handles.is_empty() {
-            return CmdResult::Cancel;
-        }
-        CmdResult::Dispatch(format!("GROUP ADD {group} {}", handle_list(&handles)))
-    }
-
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -234,6 +221,29 @@ impl CadCommand for GroupEditCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for GroupEditCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Add { .. })
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        let Step::Add { group } = &self.step else {
+            return CmdResult::NeedPoint;
+        };
+        if handles.is_empty() {
+            return CmdResult::Cancel;
+        }
+        CmdResult::Dispatch(format!("GROUP ADD {group} {}", handle_list(&handles)))
     }
 }
 

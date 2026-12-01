@@ -417,13 +417,13 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
             .active_cmd
             .as_ref()
             .unwrap()
-            .is_selection_gathering());
+            .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         feed(&mut app, ""); // Empty selection does not cancel or advance.
         assert!(app.tabs[source]
             .active_cmd
             .as_ref()
             .unwrap()
-            .is_selection_gathering());
+            .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         for (point, modifiers, count) in [
             ([0.5, 0., 0.], "", 1),
             ([0.5, 0.7, 0.], "", 2),
@@ -436,7 +436,7 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
                     .active_cmd
                     .as_ref()
                     .unwrap()
-                    .is_selection_gathering(),
+                    .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()),
                 "every mouse pick/removal stays in object selection"
             );
             assert_eq!(app.tabs[source].scene.session.selection_set.selected.len(), count);
@@ -447,7 +447,7 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
             .active_cmd
             .as_ref()
             .unwrap()
-            .is_selection_gathering());
+            .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         click(&mut app, [1.5, 1., 0.], "");
         assert!(app.tabs[source].active_cmd.is_none());
         let authored = actions::actions(&app.tabs[source].scene.session.document, definition);
@@ -521,7 +521,7 @@ fn block_actions_command_selection_cancel_undo_and_test_block_isolation() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .is_selection_gathering());
+        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
     let _ = app.feed_command(crate::command::StepInput::SelectionComplete(
         targets.clone(),
     ));
@@ -538,7 +538,7 @@ fn block_actions_command_selection_cancel_undo_and_test_block_isolation() {
             .active_cmd
             .as_ref()
             .unwrap()
-            .is_selection_gathering());
+            .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         let _ = app.feed_command(crate::command::StepInput::Enter);
         feed(&mut app, "3,4");
         assert!(app.tabs[source].active_cmd.is_none());
@@ -677,7 +677,7 @@ fn stretch_pair_sets_guide_both_frames_with_undo_and_cancel() {
                 .active_cmd
                 .as_ref()
                 .unwrap()
-                .is_selection_gathering());
+                .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
             let _ = app.feed_command(StepInput::SelectionComplete(targets.clone()));
             let _ = app.feed_command(StepInput::Enter);
             let _ = app.feed_command(StepInput::Point(glam::DVec3::new(3., 4., 0.)));
@@ -1745,7 +1745,7 @@ fn visibility_ribbon_mode_and_make_visible_cancel_do_not_change_saved_flags() {
         .active_cmd
         .as_mut()
         .unwrap()
-        .on_selection_complete(vec![member]);
+        .selection_gathering_mut().map_or(crate::command::CmdResult::Cancel, |cap| cap.on_selection_complete(vec![member]));
     let _ = app.apply_cmd_result(result);
     feed(&mut app, "");
     assert!(

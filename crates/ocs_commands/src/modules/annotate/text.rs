@@ -401,14 +401,6 @@ impl CadCommand for TextCommand {
         "TEXT"
     }
 
-    fn point_rejection(&self) -> Option<String> {
-        match self.step {
-            Step::Height => Some(t!("Requires numeric distance or second point.").into_owned()),
-            Step::Rotation => Some(t!("Requires valid numeric angle or second point.").into_owned()),
-            _ => None,
-        }
-    }
-
     fn prompt(&self) -> String {
         let text = match self.step {
             Step::Start if self.justified => self.point_prompt(),
@@ -677,6 +669,20 @@ impl CadCommand for TextCommand {
 
     fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for TextCommand {
+    fn point_rejection(&self) -> Option<String> {
+        match self.step {
+            Step::Height => Some(t!("Requires numeric distance or second point.").into_owned()),
+            Step::Rotation => Some(t!("Requires valid numeric angle or second point.").into_owned()),
+            _ => None,
+        }
     }
 }
 

@@ -354,11 +354,6 @@ impl CadCommand for AngularDimensionCommand {
         "DIMANGULAR"
     }
 
-    /// A dimension's point prompts refuse unusable input this way (measured).
-    fn point_rejection(&self) -> Option<String> {
-        Some(t!("Invalid point input.").into_owned())
-    }
-
     fn prompt(&self) -> String {
         if self.awaiting_quadrant {
             return t!("DIMANGULAR  Specify quadrant:").into_owned();
@@ -821,6 +816,17 @@ impl CadCommand for AngularDimensionCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for AngularDimensionCommand {
+    /// A dimension's point prompts refuse unusable input this way (measured).
+    fn point_rejection(&self) -> Option<String> {
+        Some(t!("Invalid point input.").into_owned())
     }
 }
 

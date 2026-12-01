@@ -1483,7 +1483,7 @@ impl OpenCADStudio {
         let is_gathering_cmd = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.is_selection_gathering());
+            .is_some_and(|c| c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
         let deferred_command_hover = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
             command.needs_entity_pick() && command.presspull().is_some_and(|c| c.entity_pick_deferred_hover())
         });
@@ -1530,9 +1530,9 @@ impl OpenCADStudio {
                 !command.needs_entity_pick()
                     && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
                     && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
-                    && !command.is_selection_gathering()
+                    && !command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())
                     && !command.drag_selection().is_some_and(|c| c.window_corner_pick())
-                    && !command.wants_raw_point()
+                    && !command.point_step_details().map_or(false, |cap| cap.wants_raw_point())
                     && command.cursor_constraint().and_then(|c| c.cursor_axis()).is_none()
             })
             && !self.keys.shift_down
@@ -1926,7 +1926,7 @@ impl OpenCADStudio {
             let is_gathering = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|c| c.is_selection_gathering())
+                .map(|c| c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
                 .unwrap_or(false);
             // A selection-window corner (STRETCH crossing window) is a
             // free point — Ortho/Polar must not pin it to an axis through
@@ -1942,7 +1942,7 @@ impl OpenCADStudio {
             let raw_pick = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|c| c.wants_raw_point());
+                .is_some_and(|c| c.point_step_details().map_or(false, |cap| cap.wants_raw_point()));
             let free_point = is_window_corner || raw_pick;
             let needs_tan = self.tabs[i]
                 .active_cmd
@@ -1960,7 +1960,7 @@ impl OpenCADStudio {
             let wants_point = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                 !command.needs_entity_pick()
                     && !command.tangent_input().is_some_and(|c| c.needs_tangent_pick())
-                    && !command.is_selection_gathering()
+                    && !command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())
             });
             let uses_command_cursor_plane = self.tabs[i]
                 .active_cmd

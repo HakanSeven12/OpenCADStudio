@@ -470,15 +470,6 @@ impl CadCommand for DashBlockCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, BlockStep::Objects)
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.handles = handles;
-        CmdResult::NeedPoint
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         match self.step {
             BlockStep::Name => CmdResult::ReportError("Invalid block name.".to_string()),
@@ -498,6 +489,24 @@ impl CadCommand for DashBlockCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for DashBlockCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, BlockStep::Objects)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.handles = handles;
+        CmdResult::NeedPoint
     }
 }
 
@@ -733,15 +742,6 @@ impl CadCommand for DashWblockCommand {
         CmdResult::NeedPoint
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, WblockStep::Objects)
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.handles = handles;
-        CmdResult::NeedPoint
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         match self.step {
             WblockStep::File => CmdResult::Cancel,
@@ -767,6 +767,24 @@ impl CadCommand for DashWblockCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for DashWblockCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, WblockStep::Objects)
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.handles = handles;
+        CmdResult::NeedPoint
     }
 }
 

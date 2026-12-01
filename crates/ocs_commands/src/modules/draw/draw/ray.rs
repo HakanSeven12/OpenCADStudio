@@ -79,10 +79,6 @@ impl CadCommand for RayCommand {
         }
     }
 
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        self.base
-    }
-
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
@@ -139,6 +135,16 @@ impl CadCommand for RayCommand {
 
     fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for RayCommand {
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        self.base
     }
 }
 
@@ -329,13 +335,6 @@ impl CadCommand for XLineCommand {
         }
     }
 
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        match self.mode {
-            XLineMode::Points | XLineMode::Bisect if self.value_origin.is_none() => self.base,
-            _ => None,
-        }
-    }
-
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
     }
@@ -486,6 +485,19 @@ impl CadCommand for XLineCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for XLineCommand {
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        match self.mode {
+            XLineMode::Points | XLineMode::Bisect if self.value_origin.is_none() => self.base,
+            _ => None,
+        }
     }
 }
 

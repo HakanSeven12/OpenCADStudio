@@ -351,15 +351,6 @@ impl CadCommand for DataLinkUpdateCommand {
         true
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, UpdateStep::Select { .. })
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<document::Handle>) -> CmdResult {
-        self.selected = handles;
-        CmdResult::NeedPoint
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let raw = text.trim();
         let word = raw.trim_start_matches('_').to_uppercase();
@@ -435,6 +426,24 @@ impl CadCommand for DataLinkUpdateCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for DataLinkUpdateCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, UpdateStep::Select { .. })
+    }
+    fn on_selection_complete(&mut self, handles: Vec<document::Handle>) -> CmdResult {
+        self.selected = handles;
+        CmdResult::NeedPoint
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 // SelectObjectsCommand — generic "select objects then run command" gather phase.
 //
 // Used when a modify command is invoked with nothing pre-selected.
@@ -255,18 +256,6 @@ impl CadCommand for SelectObjectsCommand {
         t!("%{cmd}  Select objects:", cmd = self.prompt_cmd).into_owned()
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        // A path being picked needs the clicks as points; handing them to the
-        // selection system instead would pick objects under each vertex.
-        self.pick.is_none()
-    }
-
-    /// Fence and polygon points are the bare cursor: object snap would pull
-    /// them onto the objects being selected.
-    fn wants_raw_point(&self) -> bool {
-        self.pick.is_some()
-    }
-
     // Clickable selection keywords (#426, #596). Window and Crossing fix the
     // sense of the next box, which dragging would otherwise take from the
     // direction the corner travels; All takes the whole space; Add and Remove
@@ -302,29 +291,6 @@ impl CadCommand for SelectObjectsCommand {
         } else {
             Vec::new()
         }
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        // A path started from a box clicked with no command running is the
-        // whole selection: it ends with the path, leaving the objects
-        // selected, as a box picked there would.
-        if self.pending_cmd == IMPLIED_PATH_DONE {
-            if handles.is_empty() {
-                return CmdResult::Cancel;
-            }
-            return CmdResult::Relaunch(std::mem::take(&mut self.pending_cmd), handles);
-        }
-        if self.commit_on_enter {
-            // Keep gathering: remember the running set and update the prompt.
-            // The command is applied when the user presses Enter / right-clicks.
-            self.handles = handles;
-            return CmdResult::NeedPoint;
-        }
-        // Single-object variant: apply on the first non-empty selection.
-        if handles.is_empty() {
-            return CmdResult::NeedPoint;
-        }
-        CmdResult::Relaunch(std::mem::take(&mut self.pending_cmd), handles)
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
@@ -470,6 +436,56 @@ impl CadCommand for SelectObjectsCommand {
 
     fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for SelectObjectsCommand {
+    /// Fence and polygon points are the bare cursor: object snap would pull
+    /// them onto the objects being selected.
+    fn wants_raw_point(&self) -> bool {
+        self.pick.is_some()
+    }
+}
+
+impl crate::command::SelectionGathering for SelectObjectsCommand {
+    fn is_selection_gathering(&self) -> bool {
+        // A path being picked needs the clicks as points; handing them to the
+        // selection system instead would pick objects under each vertex.
+        self.pick.is_none()
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        // A path started from a box clicked with no command running is the
+        // whole selection: it ends with the path, leaving the objects
+        // selected, as a box picked there would.
+        if self.pending_cmd == IMPLIED_PATH_DONE {
+            if handles.is_empty() {
+                return CmdResult::Cancel;
+            }
+            return CmdResult::Relaunch(std::mem::take(&mut self.pending_cmd), handles);
+        }
+        if self.commit_on_enter {
+            // Keep gathering: remember the running set and update the prompt.
+            // The command is applied when the user presses Enter / right-clicks.
+            self.handles = handles;
+            return CmdResult::NeedPoint;
+        }
+        // Single-object variant: apply on the first non-empty selection.
+        if handles.is_empty() {
+            return CmdResult::NeedPoint;
+        }
+        CmdResult::Relaunch(std::mem::take(&mut self.pending_cmd), handles)
     }
 }
 

@@ -134,14 +134,6 @@ impl CadCommand for DimDistributeCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Gather) && !self.offset_pending
-    }
-
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let word = text.trim().trim_start_matches('_').to_ascii_uppercase();
         if self.offset_pending {
@@ -216,6 +208,23 @@ impl CadCommand for DimDistributeCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for DimDistributeCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Gather) && !self.offset_pending
+    }
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
     }
 }
 

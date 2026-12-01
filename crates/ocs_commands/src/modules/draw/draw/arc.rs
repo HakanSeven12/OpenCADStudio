@@ -1,3 +1,4 @@
+use crate::command::PointStepDetails;
 // Arc creation commands.
 
 use crate::command::TangentInput;
@@ -2346,16 +2347,22 @@ impl CadCommand for Arc3PCommand {
             .next()
     }
 
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        self.picks.last().map(|p| p.point())
-    }
-
     fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
         Some(self)
     }
 
     fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for Arc3PCommand {
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        self.picks.last().map(|p| p.point())
     }
 }
 
@@ -3808,9 +3815,6 @@ impl CadCommand for ArcContCommand {
             .into_iter()
             .next()
     }
-    fn resolved_anchor(&self) -> Option<DVec3> {
-        self.resolved_end
-    }
 
     fn tangent_input(&self) -> Option<&dyn crate::command::TangentInput> {
         Some(self)
@@ -3822,6 +3826,16 @@ impl CadCommand for ArcContCommand {
 
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for ArcContCommand {
+    fn resolved_anchor(&self) -> Option<DVec3> {
+        self.resolved_end
     }
 }
 

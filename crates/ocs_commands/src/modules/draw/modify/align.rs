@@ -96,15 +96,6 @@ impl CadCommand for AlignCommand {
         }
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        self.state == AlignState::Gathering
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.handles = handles;
-        CmdResult::NeedPoint
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         if !pt.is_finite() {
             return CmdResult::NeedPoint;
@@ -280,6 +271,24 @@ impl CadCommand for AlignCommand {
         }
 
         out
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for AlignCommand {
+    fn is_selection_gathering(&self) -> bool {
+        self.state == AlignState::Gathering
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        self.handles = handles;
+        CmdResult::NeedPoint
     }
 }
 

@@ -2588,7 +2588,7 @@ mod tests {
                 app.tabs[app.active_tab]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|active| active.is_selection_gathering()),
+                    .is_some_and(|active| active.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
                 "{command} should gather an explicit selection"
             );
         }

@@ -257,7 +257,7 @@ mod selection_history_tests {
             app.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|c| c.is_selection_gathering()),
+                .is_some_and(|c| c.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
             "SELECT must gather objects"
         );
         pick(&mut app, h[1]);
@@ -3121,7 +3121,7 @@ mod dash_objectscale_prompt_tests {
             .as_ref()
             .expect("the dash command gathers annotated objects first");
         assert_eq!(command.name(), "-OBJECTSCALE");
-        assert!(command.is_selection_gathering(), "{}", command.prompt());
+        assert!(command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()), "{}", command.prompt());
         let _ = app.feed_command(StepInput::SelectionComplete(vec![handle]));
         let _ = app.feed_command(StepInput::Enter);
         let command = app.tabs[i]
@@ -4174,7 +4174,7 @@ mod transparent_qselect_tests {
             app.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.is_selection_gathering()),
+                .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
             "MOVE is asking for objects"
         );
         let _ = app.run_command_line("'QSELECT");
@@ -4191,7 +4191,7 @@ mod transparent_qselect_tests {
             app.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.is_selection_gathering()
+                .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())
                     && command.prompt().starts_with("MOVE")),
             "the parent MOVE command is back at its object prompt: {:?}",
             app.tabs[i]

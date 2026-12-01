@@ -307,7 +307,7 @@ fn save_with_nothing_selected_asks_for_objects_first() {
     assert!(app.tabs[i]
         .active_cmd
         .as_ref()
-        .is_some_and(|command| command.is_selection_gathering()));
+        .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())));
     let _ = app.feed_command(StepInput::SelectionComplete(vec![lines[3]]));
     assert_eq!(members(&app, "Doors"), Some(vec![lines[3]]));
 }
@@ -357,7 +357,7 @@ fn add_with_nothing_selected_asks_for_objects_and_esc_changes_nothing() {
     assert!(app.tabs[i]
         .active_cmd
         .as_ref()
-        .is_some_and(|command| command.is_selection_gathering()));
+        .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())));
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[i].active_cmd.is_none(), "Esc ends the command");
     assert_eq!(members(&app, "A"), Some(lines[..2].to_vec()));
@@ -644,7 +644,7 @@ fn add_with_nothing_selected_cancels_the_running_command_first() {
     assert!(app.tabs[i]
         .active_cmd
         .as_ref()
-        .is_some_and(|command| command.name() == "NAMEDSEL" && command.is_selection_gathering()));
+        .is_some_and(|command| command.name() == "NAMEDSEL" && command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())));
     assert!(
         app.tabs[i].scene.previews.preview_wires.is_empty(),
         "LINE's rubber band is cleared"
@@ -738,7 +738,7 @@ fn remove_with_nothing_selected_asks_for_objects_first() {
     assert!(app.tabs[i]
         .active_cmd
         .as_ref()
-        .is_some_and(|command| command.is_selection_gathering()));
+        .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())));
     let _ = app.feed_command(StepInput::SelectionComplete(vec![lines[0]]));
     assert_eq!(members(&app, "A"), Some(vec![lines[1]]));
 }

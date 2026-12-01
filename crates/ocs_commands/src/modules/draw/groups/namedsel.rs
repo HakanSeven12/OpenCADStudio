@@ -1,3 +1,4 @@
+use crate::command::SelectionGathering;
 // NAMEDSEL: save the selection under a name, recall it, add objects to a
 // set or remove them, rename or delete a set, or list the sets. Each choice
 // runs the typed `NAMEDSEL SAVE | RECALL | ADD | REMOVE | RENAME | DELETE | ?`
@@ -188,30 +189,6 @@ impl CadCommand for NamedSelCommand {
         })
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Select(_))
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        let Step::Select(gather) = self.step else {
-            return CmdResult::NeedPoint;
-        };
-        if handles.is_empty() {
-            return CmdResult::Cancel;
-        }
-        self.selection = handles;
-        if let Some(name) = &self.preset {
-            let sub = match gather {
-                Gather::Save => "SAVE",
-                Gather::Add => "ADD",
-                Gather::Remove => "REMOVE",
-            };
-            return CmdResult::Dispatch(self.typed(sub, name));
-        }
-        self.step = self.gather(gather);
-        CmdResult::NeedPoint
-    }
-
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -234,6 +211,39 @@ impl CadCommand for NamedSelCommand {
 
     fn command_line_assist_mut(&mut self) -> Option<&mut dyn crate::command::CommandLineAssist> {
         Some(self)
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for NamedSelCommand {
+    fn is_selection_gathering(&self) -> bool {
+        matches!(self.step, Step::Select(_))
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        let Step::Select(gather) = self.step else {
+            return CmdResult::NeedPoint;
+        };
+        if handles.is_empty() {
+            return CmdResult::Cancel;
+        }
+        self.selection = handles;
+        if let Some(name) = &self.preset {
+            let sub = match gather {
+                Gather::Save => "SAVE",
+                Gather::Add => "ADD",
+                Gather::Remove => "REMOVE",
+            };
+            return CmdResult::Dispatch(self.typed(sub, name));
+        }
+        self.step = self.gather(gather);
+        CmdResult::NeedPoint
     }
 }
 

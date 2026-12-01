@@ -249,17 +249,6 @@ impl CadCommand for SpellSelectCommand {
         crate::t!("Select objects:").into_owned()
     }
 
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if handles.is_empty() {
-            return CmdResult::NeedPoint;
-        }
-        CmdResult::Dispatch(format!("_SPELLSELECTED {}", hex(&handles)))
-    }
-
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -270,6 +259,26 @@ impl CadCommand for SpellSelectCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Dispatch("_SPELLSELECTED".to_string())
+    }
+
+    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionGathering for SpellSelectCommand {
+    fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if handles.is_empty() {
+            return CmdResult::NeedPoint;
+        }
+        CmdResult::Dispatch(format!("_SPELLSELECTED {}", hex(&handles)))
     }
 }
 

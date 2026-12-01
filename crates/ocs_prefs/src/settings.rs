@@ -1,7 +1,7 @@
 //! Persisted user preferences — DYN, POLAR (+ increment), OTRACK, and assorted
 //! app-level flags (backup, autosave, plugin lists, viewport background). These
 //! are UI choices, not drawing data, so they live in the consolidated per-user
-//! config ([`crate::app::config`], the "settings" section) and survive across
+//! config ([`crate::config`], the "settings" section) and survive across
 //! sessions. Drawing-scoped state (Ortho `$ORTHOMODE`, running OSNAP `$OSMODE`,
 //! lineweight display `$LWDISPLAY`, …) belongs to the file, not here.
 //!
@@ -178,7 +178,7 @@ const OSMODE_SUPPRESS: i32 = 16384;
 /// Encode the running-snap set + master toggle into an `$OSMODE` bitmask for the
 /// drawing header. OCS-only snaps (Grid, ObjectPick) have no bit and are
 /// dropped. A cleared master toggle sets the suppress bit.
-pub(crate) fn osmode_from_snaps<'a>(
+pub fn osmode_from_snaps<'a>(
     enabled: impl IntoIterator<Item = &'a SnapType>,
     snap_enabled: bool,
 ) -> i32 {
@@ -197,7 +197,7 @@ pub(crate) fn osmode_from_snaps<'a>(
 /// Decode an `$OSMODE` bitmask into `(running-snap set, master enabled)`. Only
 /// the standard mappable modes are produced; the suppress bit maps (inverted) to
 /// the master toggle.
-pub(crate) fn snaps_from_osmode(osmode: i32) -> (Vec<SnapType>, bool) {
+pub fn snaps_from_osmode(osmode: i32) -> (Vec<SnapType>, bool) {
     let modes = SNAP_ORDER
         .iter()
         .copied()
@@ -253,7 +253,7 @@ pub const DEFAULT_GRIP_OBJECT_LIMIT: i32 = 100;
 /// grips are dropped first; vertex grips are kept.
 ///
 /// `pub` so the `cargo bench` harness (external crate) measures the real
-/// constant alongside [`crate::app::apply_grip_budget`] as `ui_grip_budget`.
+/// constant alongside the application's `apply_grip_budget` as `ui_grip_budget`.
 pub const MAX_SELECTED_GRIPS: usize = 4096;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -420,7 +420,7 @@ pub struct UserSettings {
     pub mtext_toolbar: i16,
     /// The in-place text editor's own settings (lists, AutoStack, spell
     /// checking, display).
-    pub mtext_editor: super::mtext_editor::prefs::MTextEditorPrefs,
+    pub mtext_editor: crate::mtext_editor::MTextEditorPrefs,
     /// GROUPDISPLAYMODE: a picked group shows member grips (0), a centre
     /// grip (1) or a centre grip and a box (2).
     pub group_display_mode: i16,
@@ -1244,7 +1244,7 @@ mod tests {
                 "savetime_min": 42
             }
         }"#;
-        let cfg: crate::app::config::AppConfig =
+        let cfg: crate::config::AppConfig =
             serde_json::from_str(json).expect("an unknown page name must not fail the parse");
         assert_eq!(
             cfg.settings.options_tab,
@@ -1256,17 +1256,17 @@ mod tests {
 
     #[test]
     fn script_commands_default_on_and_survive_a_round_trip() {
-        let missing: crate::app::config::AppConfig =
+        let missing: crate::config::AppConfig =
             serde_json::from_str(r#"{"settings": {"pick_add": false}}"#).unwrap();
         assert!(
             missing.settings.script_commands,
             "an old config keeps scripts allowed"
         );
-        let off: crate::app::config::AppConfig =
+        let off: crate::config::AppConfig =
             serde_json::from_str(r#"{"settings": {"script_commands": false}}"#).unwrap();
         assert!(!off.settings.script_commands);
         let text = serde_json::to_string(&off).unwrap();
-        let back: crate::app::config::AppConfig = serde_json::from_str(&text).unwrap();
+        let back: crate::config::AppConfig = serde_json::from_str(&text).unwrap();
         assert!(!back.settings.script_commands);
     }
 
@@ -1287,7 +1287,7 @@ mod tests {
         assert_eq!(defaults.quad_hover_delay_ms, 300);
 
         // A minimal old config: the quad keys are missing, not merely false.
-        let old: crate::app::config::AppConfig =
+        let old: crate::config::AppConfig =
             serde_json::from_str(r#"{"settings": {"pick_add": false}}"#).unwrap();
         let s = &old.settings;
         assert!(!s.quad, "an old config must not turn the quad on");

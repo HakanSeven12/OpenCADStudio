@@ -19,7 +19,7 @@ pub(crate) mod control;
 pub(crate) fn automation_action_names() -> &'static [&'static str] {
     control::action_names()
 }
-pub(crate) mod config;
+pub(crate) use ocs_prefs::config;
 #[cfg(not(target_arch = "wasm32"))]
 pub use automation::{export_headless, run_batch, serve};
 mod annotation_data;
@@ -167,7 +167,9 @@ mod record_api;
 mod rename_dialog;
 mod design_center;
 mod saved_filters;
-pub(crate) mod settings;
+pub(crate) use ocs_prefs::settings;
+#[cfg(test)]
+mod config_tests;
 mod shortcuts;
 mod startup;
 pub(crate) mod style_ops;

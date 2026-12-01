@@ -63,6 +63,7 @@ dependencies = [
  "ocs_io",
  "ocs_model",
  "ocs_plugin_api",
+ "ocs_prefs",
  "ocs_render",
  "ocs_save",
  "ocs_session",
@@ -5022,6 +5023,23 @@ dependencies = [
  "serial_test",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ocs_prefs"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "ocs_base",
+ "ocs_commands",
+ "ocs_io",
+ "ocs_model",
+ "ocs_render",
+ "ocs_ui",
+ "rstest",
+ "serde",
+ "serde_json",
+ "web-sys",
 ]
 
 [[package]]

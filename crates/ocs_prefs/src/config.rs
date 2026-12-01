@@ -8,7 +8,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::settings::UserSettings;
+use crate::settings::UserSettings;
+
+/// How many recent drawings a fresh profile lists.
+pub const RECENT_DEFAULT: usize = 20;
 use crate::ui::ribbon::RibbonLayout;
 use crate::ui::statusbar::statusbar_config::StatusBarConfig;
 use crate::ui::window::plot::PlotDialogState;
@@ -140,8 +143,8 @@ pub struct ShortcutConfig {
 impl Default for ShortcutConfig {
     fn default() -> Self {
         Self {
-            bindings: super::shortcuts::default_bindings(),
-            known_defaults: super::shortcuts::default_bindings().into_keys().collect(),
+            bindings: crate::shortcuts::default_bindings(),
+            known_defaults: crate::shortcuts::default_bindings().into_keys().collect(),
         }
     }
 }
@@ -191,7 +194,7 @@ pub struct RecentConfig {
     /// How many unpinned recent files to keep.
     pub limit: usize,
     /// List, icons or large previews.
-    pub view: super::RecentView,
+    pub view: crate::ui::messages::RecentView,
 }
 
 impl Default for RecentConfig {
@@ -199,8 +202,8 @@ impl Default for RecentConfig {
         Self {
             files: Vec::new(),
             pinned: 0,
-            limit: super::recent::RECENT_DEFAULT,
-            view: super::RecentView::default(),
+            limit: RECENT_DEFAULT,
+            view: crate::ui::messages::RecentView::default(),
         }
     }
 }
@@ -208,7 +211,7 @@ impl Default for RecentConfig {
 #[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct StartConfig {
-    pub section: super::StartSection,
+    pub section: crate::ui::messages::StartSection,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -223,9 +226,9 @@ pub struct RibbonConfig {
 // How many times this thread asked for the config to be written. A test
 // build writes nothing (see `save`), so a test reads this to see that a step
 // would write the settings file.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
-    pub(crate) static SAVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static SAVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl AppConfig {
@@ -253,7 +256,7 @@ impl AppConfig {
     /// pull-down menus in the title bar: they stay there.
     pub fn migrate(&mut self) {
         if self.ribbon.layout.migrate_legacy() && self.settings.show_menu_bar {
-            self.settings.menu_bar_position = crate::app::settings::MenuBarPosition::TitleBar;
+            self.settings.menu_bar_position = crate::settings::MenuBarPosition::TitleBar;
         }
         // The toolbars shown belong to the layout shown: the Toolbar layout
         // while the ribbon is closed.
@@ -271,9 +274,9 @@ impl AppConfig {
     /// preferences on them — without this, running `cargo test` rewrites the
     /// settings of whoever ran it.
     pub fn save(&self) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-hooks"))]
         SAVES.with(|count| count.set(count.get() + 1));
-        if cfg!(test) {
+        if cfg!(any(test, feature = "test-hooks")) {
             return;
         }
 
@@ -323,7 +326,7 @@ const WEB_CONFIG_KEY: &str = "opencadstudio.settings";
 
 #[cfg(not(target_arch = "wasm32"))]
 fn config_path() -> Option<std::path::PathBuf> {
-    Some(crate::config::config_dir()?.join("settings.json"))
+    Some(ocs_base::config::config_dir()?.join("settings.json"))
 }
 
 #[cfg(test)]
@@ -547,7 +550,7 @@ mod tests {
 
     #[test]
     fn an_old_toolbar_below_the_ribbon_keeps_its_look_after_the_update() {
-        use crate::app::settings::MenuBarPosition;
+        use crate::settings::MenuBarPosition;
         use crate::ui::ribbon::QatPosition;
 
         // Toolbar below the ribbon and the menu bar on: the menus showed in
@@ -612,19 +615,6 @@ mod tests {
         assert_eq!(value["ribbon"]["wheel_switches_tabs"], false);
         let restored: AppConfig = serde_json::from_str(&serialized).expect("deserialize config");
         assert!(restored.ribbon == original.ribbon);
-    }
-
-    #[test]
-    fn the_ribbon_options_reach_the_ribbon_and_the_saved_config() {
-        use crate::app::{Message, OpenCADStudio};
-        let mut app = OpenCADStudio::new_for_test();
-        let _ = app.update(Message::Ribbon(RibbonMsg::CenteredChanged(true)));
-        let _ = app.update(Message::Ribbon(RibbonMsg::WheelTabsChanged(false)));
-        assert!(app.ribbon.layout().centered);
-        assert!(!app.ribbon.layout().wheel_switches_tabs);
-        let saved = app.current_config();
-        assert!(saved.ribbon.layout.centered);
-        assert!(!saved.ribbon.layout.wheel_switches_tabs);
     }
 
     #[test]

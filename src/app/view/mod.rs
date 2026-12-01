@@ -1812,7 +1812,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // Shared OTRACK projection basis: the active pane's camera + rect
             // (canvas offset included), matching the grips / UCS icon above.
             let drafting_alignment_active = self.snapper.alignment_active()
-                || (tab.active_grip.is_some() && (self.prefs.polar || self.ortho_mode));
+                || (tab.active_grip.is_some() && (self.prefs.polar || self.effective_ortho_mode()));
 
             let otrack_proj: Option<(glam::Mat4, glam::DVec3, iced::Rectangle)> =
                 if drafting_alignment_active {
@@ -4044,7 +4044,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         crate::ui::statusbar::StatusBarModes {
                             grid: self.panels_shown.show_grid,
                             grid_snap: self.snapper.grid_snap(),
-                            ortho_mode: self.ortho_mode,
+                            ortho_mode: self.effective_ortho_mode(),
                             polar_mode: self.prefs.polar,
                             polar_increment_deg: self.prefs.polar_increment_deg,
                             dyn_input: self.dyn_input,

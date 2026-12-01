@@ -4104,6 +4104,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleOrtho) => {
+                if self.mtext_suspends_ortho() {
+                    return Task::none();
+                }
                 self.ortho_mode ^= true;
                 if self.ortho_mode {
                     self.prefs.polar = false;

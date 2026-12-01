@@ -1877,7 +1877,7 @@ fn start_insert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     let cmd = InsertBlockCommand::classic(
         ranked,
         snapshot,
-        app.cliprompt_lines.clamp(0, 50) as u8,
+        app.prefs.cliprompt_lines.clamp(0, 50) as u8,
         app.block_catalog(),
         default_name,
     );
@@ -1905,7 +1905,7 @@ fn start_minsert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         let cmd = MinsertCommand::new_with_usage(
             ranked,
             snapshot,
-            app.cliprompt_lines.clamp(0, 50) as u8,
+            app.prefs.cliprompt_lines.clamp(0, 50) as u8,
         );
         app.command_line.push_info(&cmd.prompt());
         let opts = cmd.options();

@@ -96,7 +96,7 @@ impl OpenCADStudio {
             geometry_epoch: scene.epochs.geometry_epoch,
             layers: layers.finish(),
             space: scene.interaction_block_handle(),
-            pick_locked: self.pick_locked,
+            pick_locked: self.prefs.pick_locked,
         }
     }
 

@@ -104,7 +104,7 @@ impl OpenCADStudio {
         match scroll_intent(delta, self.prefs.touchpad_pan, self.keys.ctrl_down, self.keys.shift_down) {
             ScrollIntent::Zoom { notches } => {
                 crate::perf::note_scroll_zoom();
-                let mut s = notches * crate::app::settings::zoom_notch_steps(self.zoom_factor);
+                let mut s = notches * crate::app::settings::zoom_notch_steps(self.prefs.zoom_factor);
                 if self.prefs.zoom_wheel_reversed {
                     s = -s;
                 }
@@ -610,7 +610,7 @@ impl OpenCADStudio {
                     && pick.geometry_epoch == self.tabs[i].scene.epochs.geometry_epoch
                     && pick.camera_generation == self.tabs[i].scene.epochs.camera_generation
                     && pick.selection_preview == self.theme.model_space.selection_preview
-                    && pick.pick_box == self.pick_box
+                    && pick.pick_box == self.prefs.pick_box
             });
             if unchanged {
                 let rest = dwell.last_move_at.elapsed().as_millis() as u64;
@@ -685,7 +685,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            crate::ui::overlay::pick_box_aperture_px(self.pick_box) * 2.0,
+            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
         );
         let candidate_ms = candidate_started.elapsed().as_secs_f64() * 1000.0;
         let candidate_count = hover_candidates.len();
@@ -715,7 +715,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             )
             .into_iter()
             .filter_map(Scene::handle_from_wire_name)
@@ -738,7 +738,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 self.tabs[i].scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
             .and_then(Scene::handle_from_wire_name)
@@ -763,7 +763,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
             );
@@ -777,7 +777,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
             );
@@ -796,7 +796,7 @@ impl OpenCADStudio {
                             eye,
                             bounds,
                             candidate_handles.as_ref(),
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         )
                     })
             } else {
@@ -807,7 +807,7 @@ impl OpenCADStudio {
                     eye,
                     bounds,
                     candidate_handles.as_ref(),
-                    crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                    crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 )
             };
             solid_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -891,7 +891,7 @@ impl OpenCADStudio {
             geometry_epoch: self.tabs[i].scene.epochs.geometry_epoch,
             camera_generation: self.tabs[i].scene.epochs.camera_generation,
             selection_preview: self.theme.model_space.selection_preview,
-            pick_box: self.pick_box,
+            pick_box: self.prefs.pick_box,
         });
         // The quad cursor menu's hover dwell (docs/quad-menu.md §3.4) feeds
         // off this authoritative settled pick: `rest_ms` is how long the

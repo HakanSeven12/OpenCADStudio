@@ -141,7 +141,7 @@ impl OpenCADStudio {
             }
             CommandLineMsg::FadeChanged(ms) => {
                 let ms = crate::app::settings::clamp_commandline_fade_ms(ms);
-                self.commandline_fade_ms = ms;
+                self.prefs.commandline_fade_ms = ms;
                 self.command_line.set_commandline_fade_ms(ms.max(0) as u32);
                 self.persist_settings_if_changed();
                 Task::none()

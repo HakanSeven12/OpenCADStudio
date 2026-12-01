@@ -73,7 +73,7 @@ impl OpenCADStudio {
         let mut command = DimBaselineCommand::new(
             recent,
             self.current_dimdli(i),
-            self.dimension_continue_mode == 1,
+            self.prefs.dimension_continue_mode == 1,
         );
         if in_dim {
             command.run_from_dim(self.current_dimdli(i));
@@ -94,7 +94,7 @@ impl OpenCADStudio {
             .iter()
             .map(|style| (style.name.clone(), style.dimtmove))
             .collect();
-        let mut command = DimContinueCommand::new(recent, self.dimension_continue_mode == 1)
+        let mut command = DimContinueCommand::new(recent, self.prefs.dimension_continue_mode == 1)
             .with_style_text_move(style_text_move);
         if in_dim {
             command.run_from_dim();

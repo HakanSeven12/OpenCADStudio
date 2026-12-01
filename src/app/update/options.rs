@@ -100,12 +100,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::CursorSizeChanged(value) => {
-                self.cursor_size = value.clamp(1, 100);
+                self.prefs.cursor_size = value.clamp(1, 100);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::PickBoxChanged(value) => {
-                self.pick_box = value.clamp(0, 50);
+                self.prefs.pick_box = value.clamp(0, 50);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -133,8 +133,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::LineweightDisplayScaleChanged(value) => {
-                self.lineweight_display_scale = value.clamp(25, 200);
-                let scale = self.lineweight_display_scale as f32 / 100.0;
+                self.prefs.lineweight_display_scale = value.clamp(25, 200);
+                let scale = self.prefs.lineweight_display_scale as f32 / 100.0;
                 for tab in &mut self.tabs {
                     tab.scene.display_settings.model_lineweight_scale = scale;
                 }
@@ -187,13 +187,13 @@ impl OpenCADStudio {
                 } else {
                     return Task::none();
                 };
-                self.command_line_ui.command_text_color = color;
+                self.prefs.command_text_color = color;
                 crate::ui::command_line::set_text_color(color);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::DefaultSaveFormatChanged(format) => {
-                self.default_save_format = crate::io::canonical_save_format(&format).to_string();
+                self.prefs.default_save_format = crate::io::canonical_save_format(&format).to_string();
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -269,8 +269,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::ShiftToAddToggled(shift_to_add) => {
-                self.pick_add = !shift_to_add;
-                self.pick_add_retains = !shift_to_add;
+                self.prefs.pick_add = !shift_to_add;
+                self.prefs.pick_add_retains = !shift_to_add;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -297,7 +297,7 @@ impl OpenCADStudio {
             }
             OptionsMsg::ClipromptLinesChanged(lines) => {
                 let lines = crate::app::settings::clamp_clipromptlines(lines);
-                self.cliprompt_lines = lines;
+                self.prefs.cliprompt_lines = lines;
                 self.command_line
                     .set_cliprompt_lines(lines.clamp(0, 50) as u8);
                 self.persist_settings_if_changed();
@@ -343,22 +343,22 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::UiScaleChanged(percent) => {
-                self.ui_scale_percent = crate::app::settings::clamp_ui_scale(percent);
+                self.prefs.ui_scale_percent = crate::app::settings::clamp_ui_scale(percent);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ZoomFactorChanged(factor) => {
-                self.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
+                self.prefs.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
                 // The field beside the slider reads the same value, so the
                 // two never disagree about what the wheel is set to.
-                self.zoom_factor_input = self.zoom_factor.to_string();
+                self.zoom_factor_input = self.prefs.zoom_factor.to_string();
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ZoomFactorInputChanged(value) => {
                 self.zoom_factor_input = value;
                 if let Ok(factor) = self.zoom_factor_input.trim().parse::<i32>() {
-                    self.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
+                    self.prefs.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
                     self.persist_settings_if_changed();
                 }
                 Task::none()
@@ -369,7 +369,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::RightClickHoldMsChanged(ms) => {
-                self.right_click_hold_ms = super::super::settings::clamp_right_click_hold_ms(ms);
+                self.prefs.right_click_hold_ms = super::super::settings::clamp_right_click_hold_ms(ms);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -379,12 +379,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::DimContinueModeChanged(inherit) => {
-                self.dimension_continue_mode = i16::from(inherit);
+                self.prefs.dimension_continue_mode = i16::from(inherit);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::QdimSnapPriorityChanged(priority) => {
-                self.quick_dimension_snap_priority = priority.min(1);
+                self.prefs.quick_dimension_snap_priority = priority.min(1);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -490,7 +490,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::PickAutoBitToggled(bit, checked) => {
-                self.pick_auto = (self.pick_auto & !bit) | if checked { bit } else { 0 };
+                self.prefs.pick_auto = (self.prefs.pick_auto & !bit) | if checked { bit } else { 0 };
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -515,7 +515,7 @@ impl OpenCADStudio {
                 // The button restores the *visual* defaults, which is why the
                 // grip limit is here and PICKADD / PICKDRAG are not — those are
                 // how selection behaves, not how it looks.
-                self.grip_edit.grip_object_limit = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT;
+                self.prefs.grip_object_limit = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()

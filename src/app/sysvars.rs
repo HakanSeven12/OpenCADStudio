@@ -382,7 +382,7 @@ fn setvar_zoomfactor(
                     ..=crate::app::settings::ZOOM_FACTOR_MAX)
                     .contains(&factor) =>
             {
-                app.zoom_factor = factor;
+                app.prefs.zoom_factor = factor;
                 Ok((format!("ZOOMFACTOR = {factor}"), true))
             }
             _ => Err(format!(
@@ -391,7 +391,7 @@ fn setvar_zoomfactor(
                 crate::app::settings::ZOOM_FACTOR_MAX
             )),
         },
-        None => Ok((format!("ZOOMFACTOR = {}", app.zoom_factor), false)),
+        None => Ok((format!("ZOOMFACTOR = {}", app.prefs.zoom_factor), false)),
     }
 }
 
@@ -451,13 +451,13 @@ fn setvar_shortcutmenuduration(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(ms) if (100..=1000).contains(&ms) => {
-                app.right_click_hold_ms = ms;
+                app.prefs.right_click_hold_ms = ms;
                 Ok((format!("SHORTCUTMENUDURATION = {ms}"), true))
             }
             _ => Err("SETVAR: integer from 100 to 1000 required.".into()),
         },
         None => Ok((
-            format!("SHORTCUTMENUDURATION = {}", app.right_click_hold_ms),
+            format!("SHORTCUTMENUDURATION = {}", app.prefs.right_click_hold_ms),
             false,
         )),
     }
@@ -550,12 +550,12 @@ fn setvar_cursorsize(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(size) if (1..=100).contains(&size) => {
-                app.cursor_size = size;
+                app.prefs.cursor_size = size;
                 Ok((format!("CURSORSIZE = {size}"), true))
             }
             _ => Err("SETVAR: integer from 1 to 100 required.".into()),
         },
-        None => Ok((format!("CURSORSIZE = {}", app.cursor_size), false)),
+        None => Ok((format!("CURSORSIZE = {}", app.prefs.cursor_size), false)),
     }
 }
 
@@ -569,14 +569,14 @@ fn setvar_pickadd(
     {
         let (current, max) = match name.as_str() {
             "PICKADD" => (
-                if app.pick_add {
-                    1 + u8::from(app.pick_add_retains)
+                if app.prefs.pick_add {
+                    1 + u8::from(app.prefs.pick_add_retains)
                 } else {
                     0
                 },
                 2,
             ),
-            "PICKAUTO" => (app.pick_auto, 7),
+            "PICKAUTO" => (app.prefs.pick_auto, 7),
             "PICKDRAG" => (app.pick_drag_mode, 2),
             _ => (u8::from(app.prefs.pick_first), 1),
         };
@@ -586,10 +586,10 @@ fn setvar_pickadd(
                 Ok(value) if value <= max => {
                     match name.as_str() {
                         "PICKADD" => {
-                            app.pick_add = value != 0;
-                            app.pick_add_retains = value == 2;
+                            app.prefs.pick_add = value != 0;
+                            app.prefs.pick_add_retains = value == 2;
                         }
-                        "PICKAUTO" => app.pick_auto = value,
+                        "PICKAUTO" => app.prefs.pick_auto = value,
                         "PICKDRAG" => app.pick_drag_mode = value,
                         _ => app.set_pick_first(value != 0),
                     }
@@ -636,12 +636,12 @@ fn setvar_pickbox(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(size) if (0..=50).contains(&size) => {
-                app.pick_box = size;
+                app.prefs.pick_box = size;
                 Ok((format!("PICKBOX = {size}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 50 required.".into()),
         },
-        None => Ok((format!("PICKBOX = {}", app.pick_box), false)),
+        None => Ok((format!("PICKBOX = {}", app.prefs.pick_box), false)),
     }
 }
 
@@ -1304,7 +1304,7 @@ fn setvar_gripobjlimit(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(limit @ 0..=32767) => {
-                app.grip_edit.grip_object_limit = limit;
+                app.prefs.grip_object_limit = limit;
                 Ok((format!("GRIPOBJLIMIT = {limit}"), true))
             }
             _ => Err(
@@ -1313,7 +1313,7 @@ fn setvar_gripobjlimit(
             ),
         },
         None => Ok((
-            format!("GRIPOBJLIMIT = {}", app.grip_edit.grip_object_limit),
+            format!("GRIPOBJLIMIT = {}", app.prefs.grip_object_limit),
             false,
         )),
     }
@@ -1406,12 +1406,12 @@ fn setvar_snapang(
     match &value {
         Some(v) => match v.parse::<f32>() {
             Ok(angle) if angle.is_finite() => {
-                app.snap_ui.snap_angle_deg = angle.rem_euclid(360.0);
-                Ok((format!("SNAPANG = {}", app.snap_ui.snap_angle_deg), true))
+                app.prefs.snap_angle_deg = angle.rem_euclid(360.0);
+                Ok((format!("SNAPANG = {}", app.prefs.snap_angle_deg), true))
             }
             _ => Err("SETVAR: finite numeric value required.".into()),
         },
-        None => Ok((format!("SNAPANG = {}", app.snap_ui.snap_angle_deg), false)),
+        None => Ok((format!("SNAPANG = {}", app.prefs.snap_angle_deg), false)),
     }
 }
 
@@ -1425,14 +1425,14 @@ fn setvar_clipromptlines(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(n) if (0..=50).contains(&n) => {
-                app.cliprompt_lines = n;
+                app.prefs.cliprompt_lines = n;
                 app.command_line.set_cliprompt_lines(n as u8);
                 Ok((format!("CLIPROMPTLINES = {n}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 50 required.".into()),
         },
         None => Ok((
-            format!("CLIPROMPTLINES = {}", app.cliprompt_lines),
+            format!("CLIPROMPTLINES = {}", app.prefs.cliprompt_lines),
             false,
         )),
     }
@@ -1473,7 +1473,7 @@ fn setvar_navvcubeopacity(
     match &value {
         Some(v) => match v.parse::<u8>() {
             Ok(n) if n <= 100 => {
-                app.render_menu.navvcube_opacity = n;
+                app.prefs.navvcube_opacity = n;
                 for tab in &app.tabs {
                     tab.scene.view_state.viewcube_opacity.set(f32::from(n) / 100.0);
                 }
@@ -1482,7 +1482,7 @@ fn setvar_navvcubeopacity(
             _ => Err("SETVAR: integer from 0 to 100 required.".into()),
         },
         None => Ok((
-            format!("NAVVCUBEOPACITY = {}", app.render_menu.navvcube_opacity),
+            format!("NAVVCUBEOPACITY = {}", app.prefs.navvcube_opacity),
             false,
         )),
     }
@@ -1498,14 +1498,14 @@ fn setvar_commandlinefadetime(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(n) if (0..=60000).contains(&n) => {
-                app.commandline_fade_ms = n;
+                app.prefs.commandline_fade_ms = n;
                 app.command_line.set_commandline_fade_ms(n as u32);
                 Ok((format!("COMMANDLINEFADETIME = {n}"), true))
             }
             _ => Err("SETVAR: integer from 0 to 60000 required.".into()),
         },
         None => Ok((
-            format!("COMMANDLINEFADETIME = {}", app.commandline_fade_ms),
+            format!("COMMANDLINEFADETIME = {}", app.prefs.commandline_fade_ms),
             false,
         )),
     }
@@ -2209,7 +2209,7 @@ fn setvar_surfaceassociativity(
     cmd: &str,
 ) -> Option<Task<Message>> {
     use crate::scene::model::sweep_model;
-    let current = i16::from(app.surface_associativity);
+    let current = i16::from(app.prefs.surface_associativity);
     match value
         .as_deref()
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
@@ -2387,7 +2387,7 @@ fn setvar_selectsimilarmode(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = app.select_similar_mode;
+    let current = app.prefs.select_similar_mode;
     let prompt =
         crate::ui::command_line::value_prompt("SELECTSIMILARMODE", &current);
     match value
@@ -2395,8 +2395,8 @@ fn setvar_selectsimilarmode(
         .map(|v| v.trim().parse::<u16>().ok().filter(|v| *v <= 255))
     {
         Some(Some(mode)) => {
-            if app.select_similar_mode != mode {
-                app.select_similar_mode = mode;
+            if app.prefs.select_similar_mode != mode {
+                app.prefs.select_similar_mode = mode;
                 app.persist_settings_if_changed();
             }
         }
@@ -2700,11 +2700,11 @@ fn setvar_dimcontinuemode(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = app.dimension_continue_mode;
+    let current = app.prefs.dimension_continue_mode;
     if let Some(value) = &value {
         match value.parse::<i16>() {
             Ok(mode @ 0..=1) => {
-                app.dimension_continue_mode = mode;
+                app.prefs.dimension_continue_mode = mode;
                 app.persist_settings_if_changed();
                 app.command_line
                     .push_output(&crate::tf!("DIMCONTINUEMODE = {mode}"));
@@ -2734,8 +2734,8 @@ fn setvar_constraintsolvemode(
     let current = match name.as_str() {
         "CONSTRAINTSOLVEMODE" => i16::from(app.prefs.constraint_solve_mode),
         "CONSTRAINTINFER" => i16::from(app.prefs.constraint_infer),
-        "CONSTRAINTBARDISPLAY" => app.constraint_ui.constraint_bar_display,
-        "CONSTRAINTBARMODE" => app.constraint_ui.constraint_bar_mode,
+        "CONSTRAINTBARDISPLAY" => app.prefs.constraint_bar_display,
+        "CONSTRAINTBARMODE" => app.prefs.constraint_bar_mode,
         "CONSTRAINTNAMEFORMAT" => {
             i16::from(app.tabs[i].scene.parametrics.constraint_name_format)
         }
@@ -2764,9 +2764,9 @@ fn setvar_constraintsolvemode(
                     }
                     "CONSTRAINTINFER" => app.prefs.constraint_infer = mode != 0,
                     "CONSTRAINTBARDISPLAY" => {
-                        app.constraint_ui.constraint_bar_display = mode
+                        app.prefs.constraint_bar_display = mode
                     }
-                    "CONSTRAINTBARMODE" => app.constraint_ui.constraint_bar_mode = mode,
+                    "CONSTRAINTBARMODE" => app.prefs.constraint_bar_mode = mode,
                     "CONSTRAINTNAMEFORMAT" => {
                         app.tabs[i].scene.parametrics.constraint_name_format = mode as u8;
                         app.tabs[i].scene.refresh_dynamic_dimension_texts();
@@ -3059,12 +3059,12 @@ fn setvar_delobj(
     match value {
         Some(v) => match v.parse::<i16>().ok().filter(|value| (0..=3).contains(value)) {
             Some(value) => {
-                app.delete_objects = value;
+                app.prefs.delete_objects = value;
                 Ok((format!("DELOBJ = {value}"), true))
             }
             None => Err("SETVAR: integer from 0 to 3 required.".into()),
         },
-        None => Ok((format!("DELOBJ = {}", app.delete_objects), false)),
+        None => Ok((format!("DELOBJ = {}", app.prefs.delete_objects), false)),
     }
 }
 
@@ -3547,9 +3547,9 @@ fn setvar_layout_switches(
     // A profile switch shown and taken as ON / OFF or 1 / 0.
     let pick_locked = name == "PICKLOCKED";
     let is_on = if pick_locked {
-        app.pick_locked
+        app.prefs.pick_locked
     } else {
-        app.layout_ui.layout_create_viewport
+        app.prefs.layout_create_viewport
     };
     let current = if is_on { "ON" } else { "OFF" };
     let parsed = value.as_deref().map(|v| {
@@ -3803,10 +3803,10 @@ fn setvar_view_grid(
         _ => format!(
             "{},{}",
             crate::ui::window::drafting_settings::format_snap_spacing(
-                app.grid_spacing_x
+                app.prefs.grid_spacing_x
             ),
             crate::ui::window::drafting_settings::format_snap_spacing(
-                app.grid_spacing_y
+                app.prefs.grid_spacing_y
             ),
         ),
     };
@@ -3854,8 +3854,8 @@ fn setvar_view_grid(
                 );
                 return Some(Task::none());
             };
-            app.grid_spacing_x = x;
-            app.grid_spacing_y = y;
+            app.prefs.grid_spacing_x = x;
+            app.prefs.grid_spacing_y = y;
             app.sync_vport_display(i);
             app.persist_settings_if_changed();
         }

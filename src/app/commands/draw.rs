@@ -822,7 +822,7 @@ impl OpenCADStudio {
                     self.tabs[i].scene.note_parametric_constraint_applied(
                         scope,
                         id,
-                        self.constraint_ui.constraint_bar_display,
+                        self.prefs.constraint_bar_display,
                     );
                 }
                 let changes: Vec<_> = touched
@@ -1274,7 +1274,7 @@ impl OpenCADStudio {
                         }
                         created.push(handle);
                     }
-                    if self.delete_objects != 0 {
+                    if self.prefs.delete_objects != 0 {
                         sources.sort_by_key(|handle| handle.value());
                         sources.dedup();
                         self.tabs[i].scene.erase_entities(&sources);
@@ -1567,7 +1567,7 @@ mod region_tests {
             assert_eq!(sources.len(), 2);
             let handles: Vec<_> = sources.iter().map(|(handle, _)| *handle).collect();
             app.tabs[i].scene.select_entities(&handles);
-            app.delete_objects = i16::from(delete_sources);
+            app.prefs.delete_objects = i16::from(delete_sources);
 
             let _ = app.dispatch_command("REGION");
 
@@ -3234,7 +3234,7 @@ fn start_autoconstrain(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                 app.tabs[i].scene.note_parametric_constraint_applied(
                     scope,
                     id,
-                    app.constraint_ui.constraint_bar_display,
+                    app.prefs.constraint_bar_display,
                 );
             }
             let changes: Vec<_> = handles

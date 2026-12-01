@@ -969,7 +969,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.note_parametric_constraint_applied(
                 scope,
                 id,
-                self.constraint_ui.constraint_bar_display,
+                self.prefs.constraint_bar_display,
             );
         }
         touched.sort_unstable_by_key(|handle| handle.value());

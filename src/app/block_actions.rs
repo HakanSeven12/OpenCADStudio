@@ -1057,7 +1057,7 @@ impl OpenCADStudio {
             return;
         }
         let handles = self.tabs[i].scene.selected_handles_in_order();
-        let limit = self.grip_edit.grip_object_limit;
+        let limit = self.prefs.grip_object_limit;
         if limit > 0 && handles.len() > limit as usize {
             return;
         }

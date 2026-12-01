@@ -1667,8 +1667,8 @@ fn start_qdim(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         })
         .collect();
     let cmd =
-        QdimCommand::new(selection, dim_spacing, app.quick_dimension_snap_priority);
-    let priority = if app.quick_dimension_snap_priority == 1 {
+        QdimCommand::new(selection, dim_spacing, app.prefs.quick_dimension_snap_priority);
+    let priority = if app.prefs.quick_dimension_snap_priority == 1 {
         crate::t!("Associative dimension priority = Intersection")
     } else {
         crate::t!("Associative dimension priority = Endpoint")

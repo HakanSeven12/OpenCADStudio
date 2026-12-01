@@ -17,18 +17,18 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         snap_y_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_y),
         snap_equal,
         grid_x_input: crate::ui::window::drafting_settings::format_snap_spacing(
-            app.grid_spacing_x,
+            app.prefs.grid_spacing_x,
         ),
         grid_y_input: crate::ui::window::drafting_settings::format_snap_spacing(
-            app.grid_spacing_y,
+            app.prefs.grid_spacing_y,
         ),
-        grid_major_input: format!("{}", app.grid_major_every),
+        grid_major_input: format!("{}", app.prefs.grid_major_every),
         grid_adaptive: app.prefs.grid_adaptive,
         grid_beyond_limits: app.prefs.grid_beyond_limits,
         grid_axes: app.prefs.grid_axes,
         isometric: app.prefs.isometric_drafting,
         iso_plane: app.prefs.iso_plane,
-        snap_angle_deg: app.snap_ui.snap_angle_deg,
+        snap_angle_deg: app.prefs.snap_angle_deg,
         polar_on: app.prefs.polar,
         ortho_on: app.ortho_mode,
         polar_increment_deg: app.prefs.polar_increment_deg,
@@ -121,8 +121,8 @@ impl OpenCADStudio {
                 live.snap_y_input = live.snap_x_input.clone();
             }
         }
-        let gx = applied_spacing(&state.grid_x_input, self.grid_spacing_x);
-        let gy = applied_spacing(&state.grid_y_input, self.grid_spacing_y);
+        let gx = applied_spacing(&state.grid_x_input, self.prefs.grid_spacing_x);
+        let gy = applied_spacing(&state.grid_y_input, self.prefs.grid_spacing_y);
         let gm = crate::ui::window::drafting_settings::parse_grid_major(&state.grid_major_input);
         let (Some(gx), Some(gy), Some(gm)) = (gx, gy, gm) else {
             self.command_line.push_error(
@@ -132,9 +132,9 @@ impl OpenCADStudio {
             return false;
         };
         self.panels_shown.show_grid = state.grid_on;
-        self.grid_spacing_x = gx;
-        self.grid_spacing_y = gy;
-        self.grid_major_every = gm;
+        self.prefs.grid_spacing_x = gx;
+        self.prefs.grid_spacing_y = gy;
+        self.prefs.grid_major_every = gm;
         self.prefs.grid_adaptive = state.grid_adaptive;
         self.prefs.grid_beyond_limits = state.grid_beyond_limits;
         self.prefs.grid_axes = state.grid_axes;
@@ -143,7 +143,7 @@ impl OpenCADStudio {
         self.snapper.snap_spacing_y = sy;
         self.prefs.isometric_drafting = state.isometric;
         self.prefs.iso_plane = state.iso_plane;
-        self.snap_ui.snap_angle_deg = state.snap_angle_deg;
+        self.prefs.snap_angle_deg = state.snap_angle_deg;
         self.prefs.polar = state.polar_on;
         self.ortho_mode = state.ortho_on;
         self.prefs.polar_increment_deg = state.polar_increment_deg;

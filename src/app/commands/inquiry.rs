@@ -100,7 +100,7 @@ impl OpenCADStudio {
             }
 
             "SELECTSIMILAR SETTINGS" | "SELECTSIMILAR SE" => {
-                self.dialogs.select_similar_settings = Some(self.select_similar_mode);
+                self.dialogs.select_similar_settings = Some(self.prefs.select_similar_mode);
                 self.active_modal = Some(crate::app::ModalKind::SelectSimilarSettings);
                 self.reset_modal_geometry();
             }
@@ -117,7 +117,7 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
             "SELECTSIMILAR" | "SELSIM" => {
-                let added = self.tabs[i].scene.select_similar(self.select_similar_mode);
+                let added = self.tabs[i].scene.select_similar(self.prefs.select_similar_mode);
                 self.command_line
                     .push_output(crate::tf!("Select Similar: {} added.", added).as_ref());
                 self.refresh_properties();
@@ -193,7 +193,7 @@ impl OpenCADStudio {
                 let tab = &mut self.tabs[i];
                 tab.scene.remember_selection_set();
                 tab.prev_selection = tab.scene.session.selection_set.selected.iter().copied().collect();
-                if !self.pick_add_retains {
+                if !self.prefs.pick_add_retains {
                     tab.scene.session.deselect_all();
                     self.queue_properties_refresh(i);
                 }
@@ -1747,7 +1747,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_splinedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::modify::splinedit::SplineditCommand;
     let mut cmd_obj =
-        SplineditCommand::new().with_delete_source(app.delete_objects != 0);
+        SplineditCommand::new().with_delete_source(app.prefs.delete_objects != 0);
     let selected: Vec<_> = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
     if let [handle] = selected.as_slice() {
         if let Some(entity @ document::EntityType::Spline(_)) =

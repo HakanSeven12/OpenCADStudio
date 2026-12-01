@@ -330,7 +330,7 @@ impl OpenCADStudio {
         };
 
         // Refuse unsupported redefinition before changing definitions or tables.
-        if self.block_dialogs.block_redefine_mode == 2 {
+        if self.prefs.block_redefine_mode == 2 {
             if let Some(record) = self.tabs[i].scene.session.document.block_records.get(&tool.name) {
                 if tool.dynamic
                     || crate::scene::block_authoring::export_graph(
@@ -379,7 +379,7 @@ impl OpenCADStudio {
             .block_records
             .get(&tool.name)
             .is_none()
-            || self.block_dialogs.block_redefine_mode == 2;
+            || self.prefs.block_redefine_mode == 2;
 
         let before_import = needs_import.then(|| self.tabs[i].scene.session.document.clone());
         let before_dirty = self.tabs[i].dirty;
@@ -390,7 +390,7 @@ impl OpenCADStudio {
             self.push_undo_snapshot(i, "INSERT");
         }
 
-        if !self.ensure_tool_block_in_drawing(i, &tool, self.block_dialogs.block_redefine_mode == 2) {
+        if !self.ensure_tool_block_in_drawing(i, &tool, self.prefs.block_redefine_mode == 2) {
             if let Some(before) = before_import {
                 self.tabs[i].scene.session.document = before;
                 self.tabs[i].scene.populate_meshes_from_document();

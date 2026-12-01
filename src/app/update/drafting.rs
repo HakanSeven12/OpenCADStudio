@@ -237,7 +237,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             DraftingMsg::ResetDraftingRotation => {
-                self.snap_ui.snap_angle_deg = 0.0;
+                self.prefs.snap_angle_deg = 0.0;
                 let i = self.active_tab;
                 if self.tabs[i].active_ucs.is_some() {
                     self.tabs[i].active_ucs = None;

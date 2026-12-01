@@ -63,7 +63,7 @@ impl OpenCADStudio {
             };
             crate::io::format_for_version(version, is_dxf)
         } else {
-            self.default_save_format.clone()
+            self.prefs.default_save_format.clone()
         };
 
         // Pre-fill the default file name from the current path or the tab name;

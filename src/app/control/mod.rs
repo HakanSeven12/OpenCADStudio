@@ -3173,7 +3173,7 @@ mod tests {
 
         // PICKADD 0 swaps the plain pick's rule to replace, and Shift becomes
         // the toggle that puts an unselected object into the set.
-        app.pick_add = false;
+        app.prefs.pick_add = false;
         assert_eq!(click(&mut app, 0.0, ""), 1, "PICKADD 0 replaces");
         assert_eq!(
             click(&mut app, 4.0, "shift"),

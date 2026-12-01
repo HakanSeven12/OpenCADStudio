@@ -3650,7 +3650,7 @@ impl OpenCADStudio {
                 let open_menu = match self.prefs.right_click_mode {
                     super::super::settings::RightClickMode::ShortcutMenu => true,
                     super::super::settings::RightClickMode::TimeSensitive => {
-                        held_ms >= self.right_click_hold_ms
+                        held_ms >= self.prefs.right_click_hold_ms
                     }
                     super::super::settings::RightClickMode::EnterFirst => {
                         !(has_cmd && !sel.input.right_click_entered)
@@ -6054,7 +6054,7 @@ impl OpenCADStudio {
             Message::SelectionEdit(SelectionEditMsg::SelectSimilar) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.selection.borrow_mut().menu.close();
-                let added = self.tabs[i].scene.select_similar(self.select_similar_mode);
+                let added = self.tabs[i].scene.select_similar(self.prefs.select_similar_mode);
                 self.command_line
                     .push_output(crate::tf!("Select Similar: {} added.", added).as_ref());
                 self.refresh_properties();
@@ -6582,7 +6582,7 @@ impl OpenCADStudio {
 
 
             Message::Grip(GripMsg::ObjectLimitChanged(limit)) => {
-                self.grip_edit.grip_object_limit = limit.clamp(0, 32767);
+                self.prefs.grip_object_limit = limit.clamp(0, 32767);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -6671,7 +6671,7 @@ impl OpenCADStudio {
                 self.snap_ui.snap_angle_input = value;
                 if let Ok(angle) = self.snap_ui.snap_angle_input.trim().parse::<f32>() {
                     if angle.is_finite() {
-                        self.snap_ui.snap_angle_deg = angle.rem_euclid(360.0);
+                        self.prefs.snap_angle_deg = angle.rem_euclid(360.0);
                         self.persist_settings_if_changed();
                     }
                 }
@@ -8191,7 +8191,7 @@ impl OpenCADStudio {
             }
             Message::SelectSimilarSettings(SelectSimilarSettingsMsg::Ok) => {
                 if let Some(mode) = self.dialogs.select_similar_settings {
-                    self.select_similar_mode = mode;
+                    self.prefs.select_similar_mode = mode;
                     self.persist_settings_if_changed();
                 }
                 self.close_active_modal();

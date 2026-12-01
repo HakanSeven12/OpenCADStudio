@@ -647,7 +647,7 @@ impl OpenCADStudio {
         };
         let label = self.history_label_from_active_cmd(i, "SOLID");
         let erase_source = erase_source.filter(|handle| {
-            self.delete_objects != 0 && !self.tabs[i].scene.is_layer_locked(*handle)
+            self.prefs.delete_objects != 0 && !self.tabs[i].scene.is_layer_locked(*handle)
         });
         let pending = self.begin_undo(i, label, 1 + usize::from(erase_source.is_some()), true);
         let handle = self.add_solid_model(entity, *solid, history);

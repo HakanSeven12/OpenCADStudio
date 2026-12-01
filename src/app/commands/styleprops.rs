@@ -1509,7 +1509,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// SETVAR still set it through the variable arm below.
 fn start_snapang(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::view::snapang_cmd::SnapAngCommand;
-    let c = SnapAngCommand::new(app.snap_ui.snap_angle_deg);
+    let c = SnapAngCommand::new(app.prefs.snap_angle_deg);
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -2242,7 +2242,7 @@ mod tests {
         typed(&mut app, "SNAPANG");
         assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "SNAPANG");
         typed(&mut app, "30");
-        assert_eq!(app.snap_ui.snap_angle_deg, 30.0);
+        assert_eq!(app.prefs.snap_angle_deg, 30.0);
         assert!(app.tabs[i].active_cmd.is_none());
 
         // Two points: the second one relative to the first.
@@ -2254,9 +2254,9 @@ mod tests {
         );
         typed(&mut app, "@10<135");
         assert!(
-            (app.snap_ui.snap_angle_deg - 135.0).abs() < 1e-3,
+            (app.prefs.snap_angle_deg - 135.0).abs() < 1e-3,
             "{}",
-            app.snap_ui.snap_angle_deg
+            app.prefs.snap_angle_deg
         );
         assert!(app.tabs[i].active_cmd.is_none());
 
@@ -2266,17 +2266,17 @@ mod tests {
         assert!(app.tabs[i].active_cmd.is_some(), "asks again");
         typed(&mut app, "");
         assert!(app.tabs[i].active_cmd.is_none());
-        assert!((app.snap_ui.snap_angle_deg - 135.0).abs() < 1e-3);
+        assert!((app.prefs.snap_angle_deg - 135.0).abs() < 1e-3);
 
         // One line, as a script or the automation feeder sends it.
         let _ = app.run_command_line("SNAPANG 0,0 0,10");
         assert!(
-            (app.snap_ui.snap_angle_deg - 90.0).abs() < 1e-3,
+            (app.prefs.snap_angle_deg - 90.0).abs() < 1e-3,
             "{}",
-            app.snap_ui.snap_angle_deg
+            app.prefs.snap_angle_deg
         );
         let _ = app.run_command_line("SNAPANG 15");
-        assert_eq!(app.snap_ui.snap_angle_deg, 15.0);
+        assert_eq!(app.prefs.snap_angle_deg, 15.0);
     }
 
     /// `SETVAR ZOOMFACTOR` is the system variable, so it keeps the range
@@ -2288,22 +2288,22 @@ mod tests {
         let mut app = fresh_app();
 
         let _ = app.run_command_line("SETVAR ZOOMFACTOR 200");
-        assert_eq!(app.zoom_factor, 200);
+        assert_eq!(app.prefs.zoom_factor, 200);
 
         let _ = app.run_command_line("SETVAR ZOOMFACTOR 201");
         assert_eq!(
-            app.zoom_factor, 200,
+            app.prefs.zoom_factor, 200,
             "201 is not a value the variable takes"
         );
 
         let _ = app.run_command_line("SETVAR ZOOMFACTOR 2");
-        assert_eq!(app.zoom_factor, 200, "and neither is 2");
+        assert_eq!(app.prefs.zoom_factor, 200, "and neither is 2");
 
         // What the Options field reached is still reported here.
         let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::ZoomFactorInputChanged("150".into())));
-        assert_eq!(app.zoom_factor, 150);
+        assert_eq!(app.prefs.zoom_factor, 150);
         let _ = app.run_command_line("SETVAR ZOOMFACTOR 60");
-        assert_eq!(app.zoom_factor, 60);
+        assert_eq!(app.prefs.zoom_factor, 60);
     }
 
     /// `SETVAR ISOLINES` stored any parseable `i16` verbatim. The header
@@ -2412,11 +2412,11 @@ mod tests {
         assert_eq!(app.theme.model_space.selection_preview, 2);
 
         let _ = app.run_command_line("SETVAR GRIPOBJLIMIT 0");
-        assert_eq!(app.grip_edit.grip_object_limit, 0);
+        assert_eq!(app.prefs.grip_object_limit, 0);
         let _ = app.run_command_line("GRIPOBJLIMIT 32767");
-        assert_eq!(app.grip_edit.grip_object_limit, 32767);
+        assert_eq!(app.prefs.grip_object_limit, 32767);
         let _ = app.run_command_line("GRIPOBJLIMIT 32768");
-        assert_eq!(app.grip_edit.grip_object_limit, 32767);
+        assert_eq!(app.prefs.grip_object_limit, 32767);
     }
 
     #[test]
@@ -2543,7 +2543,7 @@ mod tests {
         );
         // A value sets the variable and ends the command.
         let _ = app.run_command_line("COMMANDLINEFADETIME 5000");
-        assert_eq!(app.commandline_fade_ms, 5000);
+        assert_eq!(app.prefs.commandline_fade_ms, 5000);
         assert_eq!(app.command_line.commandline_fade_ms(), 5000);
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
         // Bare again, then Esc cancels without changing the value.
@@ -2551,7 +2551,7 @@ mod tests {
         assert!(app.tabs[app.active_tab].active_cmd.is_some());
         let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
-        assert_eq!(app.commandline_fade_ms, 5000);
+        assert_eq!(app.prefs.commandline_fade_ms, 5000);
     }
 
     #[test]
@@ -2560,11 +2560,11 @@ mod tests {
 
         for value in 0..=3 {
             let _ = app.run_command_line(&format!("SETVAR DELOBJ {value}"));
-            assert_eq!(app.delete_objects, value);
+            assert_eq!(app.prefs.delete_objects, value);
         }
 
         let _ = app.run_command_line("SETVAR DELOBJ 4");
-        assert_eq!(app.delete_objects, 3);
+        assert_eq!(app.prefs.delete_objects, 3);
     }
 
     #[test]

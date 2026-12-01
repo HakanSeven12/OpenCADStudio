@@ -701,12 +701,6 @@ pub(super) struct OpenCADStudio {
     /// Canvas-space cursor position where Quick Properties was last opened.
     quick_properties_anchor: Point,
     quick_properties_pos: Point,
-    /// SELECTSIMILARMODE (see `Settings::select_similar_mode`).
-    select_similar_mode: u16,
-    /// PICKADD (#226): true (default) = clicks accumulate; false = OS-style
-    /// replace-on-click with Shift toggling.
-    pick_add: bool,
-    pick_add_retains: bool,
     /// The Remove selection keyword: picks take objects out of the set instead
     /// of putting them in, until Add turns it off or the command ends. This is
     /// what Shift already does per-click, not PICKADD — PICKADD decides whether
@@ -726,13 +720,6 @@ pub(super) struct OpenCADStudio {
     surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
     /// PICKDRAG: 0 = two clicks, 1 = drag, 2 = either.
     pick_drag_mode: u8,
-    pick_auto: u8,
-    /// PICKLOCKED and LAYOUTCREATEVIEWPORT, profile settings each drawing's
-    /// scene gets a copy of (`set_pick_locked`, `set_layout_create_viewport`).
-    pick_locked: bool,
-    /// SURFACEASSOCIATIVITY: whether new surfaces stay associative to the
-    /// objects they were made from. A profile setting (`set_surface_associativity`).
-    surface_associativity: bool,
     /// LAYLOCKFADECTL, XDWGFADECTL and XFADECTL, profile settings each
     /// drawing's scene gets a copy of (`sync_display_options`).
     display_options: crate::scene::cache::block_cache::DisplayOptions,
@@ -761,21 +748,10 @@ pub(super) struct OpenCADStudio {
     touch: crate::input::touch::TouchGestures,
     /// Where the drawing area sits in the window, learned from a lone finger.
     touch_offset: Option<iced::Vector>,
-    /// Interface scale in percent, applied through the window scale factor.
-    ui_scale_percent: u16,
-    /// Mouse-wheel zoom sensitivity (ZOOMFACTOR), held inside
-    /// `settings::ZOOM_FACTOR_MIN..=settings::ZOOM_FACTOR_MAX`. `SETVAR`
-    /// only sets the range the system variable itself has; the Options
-    /// window reaches the rest.
-    zoom_factor: i32,
     /// The Options field behind `zoom_factor`. A text field is edited as
     /// text — cleared, half-typed — so the buffer is what the user sees and
     /// the value follows only once it parses.
     zoom_factor_input: String,
-    /// Crosshair size setting (CURSORSIZE, 1..=100).
-    cursor_size: i32,
-    /// Selection-box size setting (PICKBOX, 0..=50).
-    pick_box: i32,
     /// MODEMACRO, the DIESEL string the status bar shows (session only).
     modemacro: String,
     /// The pointer is on the viewport chip's outline switch: the active
@@ -783,19 +759,10 @@ pub(super) struct OpenCADStudio {
     outline_switch_hover: bool,
     /// The Interface Settings popover's own state (its open list).
     interface_settings: crate::ui::interface_settings::State,
-    /// Time-sensitive right-click hold threshold, ms (SHORTCUTMENUDURATION).
-    right_click_hold_ms: i32,
     /// Editable Options buffer for the crosshair colour.
     crosshair_color_input: String,
     /// Defer the ISOLINES mesh rebuild until the slider is released.
     isolines_awaiting_regen: bool,
-    /// Model-space lineweight preview scale, in percent (25..=200).
-    lineweight_display_scale: i32,
-    /// GRIDUNIT X/Y display spacing backing the DSettings grid-resize inputs.
-    pub grid_spacing_x: f32,
-    pub grid_spacing_y: f32,
-    /// GRIDMAJOR: every Nth line draws as a brighter major line.
-    pub grid_major_every: u32,
     /// Dynamic input overlay (F12): show coordinate tooltip near cursor.
     dyn_input: bool,
     /// Saved graphics options (backend, compat renderer); read at launch, so
@@ -803,10 +770,6 @@ pub(super) struct OpenCADStudio {
     #[cfg(not(target_arch = "wasm32"))]
     graphics_prefs: crate::gpu_backend::GraphicsPrefs,
     spacemouse: crate::input::spacemouse::Service,
-    /// QDIM extension-origin priority: 0 = endpoints, 1 = intersections.
-    pub quick_dimension_snap_priority: u8,
-    /// Creation-style policy used by continuing and baseline dimensions.
-    pub dimension_continue_mode: i16,
     spell: Option<crate::ui::window::spell_dialog::SpellState>,
     /// How many `apply_cmd_result` frames are on the stack. A handler that
     /// applies a follow-up result must not clear or drain the report its
@@ -814,11 +777,6 @@ pub(super) struct OpenCADStudio {
     result_depth: u32,
     /// Rejection message recorded when a script-restricted command chain fails mid-line.
     pub(in crate::app) script_command_rejected: Option<String>,
-    /// CLIPROMPTLINES: how many temporary prompt lines for a single command
-    /// are displayed above the command window (0–50, Registry, default 3).
-    cliprompt_lines: i32,
-    /// COMMANDLINEFADETIME: overlay history visible time in ms (0–60000, default 3000).
-    commandline_fade_ms: i32,
     /// `true` after a bare `VPORTS` in model space — the next command-line
     /// entry is treated as the tiled-config option (SIngle/2H/2V/4).
     awaiting_vports: bool,
@@ -826,8 +784,6 @@ pub(super) struct OpenCADStudio {
     vpmax_state: Option<VpMaxState>,
     /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
     step_schema: crate::io::step::Schema,
-    /// DELOBJ system variable (0–3), shared by every open drawing.
-    delete_objects: i16,
     /// Pane-move drag in progress: the source pane's tile index, armed by the
     /// controls-bar drag handle. On release over another pane the two swap.
     pane_move_from: Option<usize>,
@@ -897,8 +853,6 @@ pub(super) struct OpenCADStudio {
     pub(super) sdi: bool,
     /// OS window for the unsaved-changes confirmation dialog.
 
-    /// User preference for the first save of a new/unsaved drawing.
-    default_save_format: String,
     /// Persisted interface language selection.
     language: crate::i18n::Language,
 
@@ -1229,9 +1183,6 @@ pub(crate) struct FieldDialogs {
 
 /// The visual style bar and menu, and the navigation cube's opacity.
 pub(crate) struct RenderModeMenu {
-    /// NAVVCUBEOPACITY: the cube's opacity in percent while the cursor is
-    /// away from it.
-    navvcube_opacity: u8,
     /// Measured natural width (px, as `f32` bits) of the active viewport's
     /// render-mode control bar, written each frame by its `DensitySwap` and read
     /// next frame to decide whether the ViewCube still has room beside it — so
@@ -1259,14 +1210,12 @@ pub(crate) struct UcsIconUi {
 
 /// Constraint bars, forms and the last constraint commands.
 pub(crate) struct ConstraintUi {
-    pub constraint_bar_display: i16,
     /// DCFORM: new dimensional constraints use the annotational form.
     pub constraint_form_annotational: bool,
     /// The dimensional constraint DIMCONSTRAINT offers by default: the last one used.
     pub dim_constraint_last: &'static str,
     /// The geometric constraint GEOMCONSTRAINT offers by default: the last one used.
     pub geom_constraint_last: &'static str,
-    pub constraint_bar_mode: i16,
     /// Constraint kind shown after the ordinary rollover dwell while the
     /// cursor remains over one of its viewport indicators.
     constraint_glyph_tooltip: Option<crate::scene::parametric_constraints::ConstraintKind>,
@@ -1394,8 +1343,6 @@ pub(crate) struct ScriptRunner {
 
 /// Fonts a drawing needs that are not installed, and fetching them.
 pub(crate) struct MissingFontsUi {
-    /// Custom font source base URL; empty selects the community repository.
-    font_source_url: String,
     /// Editable copy of `font_source_url` shown in the missing-fonts prompt.
     font_source_input: String,
     /// Missing SHX fonts of the last opened drawing, offered for download
@@ -1697,8 +1644,6 @@ pub(crate) struct CommandLineUi {
     command_history_resizing: bool,
     command_history_drag_last: Option<Point>,
     command_line_moving: bool,
-    /// Explicit command-line text colour; `None` keeps the theme's.
-    command_text_color: Option<[u8; 3]>,
     /// Editable Options buffer for the command-line text colour.
     command_text_color_input: String,
     /// Return rich text to a suspended drawing command.
@@ -1747,14 +1692,6 @@ pub(crate) struct BlockDialogs {
     block_editor_settings: Option<crate::ui::window::block_editor_settings::State>,
     block_cycle_order: Option<crate::ui::window::block_cycle_order::State>,
     block_dependency_cache: std::cell::RefCell<Option<block_feedback::DependencyCache>>,
-    /// MRU list of block names inserted via INSERT, most recent first, capped to 20.
-    block_mru: Vec<String>,
-    /// Insertion frequency per block name (uppercase key → count), capped.
-    block_freq: std::collections::HashMap<String, u32>,
-    /// BLOCKMRULIST: how many recent blocks the palette keeps (0–100).
-    pub(crate) block_mru_list: u8,
-    /// BLOCKREDEFINEMODE (0–2).
-    pub(crate) block_redefine_mode: u8,
     /// Last time block-usage was flushed to disk (debounce per 2.4).
     #[cfg(not(target_arch = "wasm32"))]
     block_usage_last_persist: Option<std::time::Instant>,
@@ -2001,7 +1938,6 @@ pub(crate) struct CleanScreenSaved {
 pub(crate) struct LayoutUi {
     /// True while the leftmost hamburger's Model/layout list dropdown is open.
     layout_list_open: bool,
-    layout_create_viewport: bool,
     /// Inline rename state: (original_name, current_edit_value).
     layout_rename_state: Option<(String, String)>,
     // ── Layout Manager Panel ──────────────────────────────────────────────
@@ -2021,7 +1957,6 @@ pub(crate) struct AnnotationScaleUi {
     /// A running MLEADER asks for the annotation scale once it has its
     /// first point.
     anno_scale_after_first_point: bool,
-    anno_monitor: i16,
     /// The entity the Annotation Object Scale dialog is editing (its per-object
     /// annotation-scale membership).
     anno_object_scale_target: Option<document::types::Handle>,
@@ -2040,8 +1975,6 @@ pub(crate) struct SnapUi {
     /// Edit buffer for the SNAPANG field on the Options Drafting page. Kept
     /// separate from `snap_angle_deg` so a half-typed angle is not parsed.
     snap_angle_input: String,
-    /// Drafting-grid/crosshair rotation in degrees (SNAPANG).
-    snap_angle_deg: f32,
     /// Pending object-snap pass while a command is active. Each cursor
     /// move stashes `(last_move_at, point, tab)` here; `SnapDwellTick`
     /// runs the full snap once the cursor has been still for `SNAP_DWELL_MS`.
@@ -2088,9 +2021,6 @@ pub(crate) struct SelectionUi {
     selection_cycling: i16,
     /// A selection count was just reported: the step's prompt is shown again.
     selection_reprompt: bool,
-    /// SELECTIONANNODISPLAY and ANNOMONITOR, profile settings each
-    /// drawing's scene gets a copy of (`set_selection_anno_display`).
-    selection_anno_display: i16,
     /// The selection the gathering command had after the last pick (keyed by
     /// the command), for the `N found, M total` line.
     pub(crate) selection_report: Option<(usize, Vec<document::Handle>)>,
@@ -2273,9 +2203,6 @@ pub(crate) struct NavigationInput {
 
 /// Grip editing: the hovered and dragged grips, their originals and previews.
 pub(crate) struct GripEditing {
-    /// Selected-object count past which grips stop being generated
-    /// (GRIPOBJLIMIT, 0..=32767; 0 = no limit).
-    grip_object_limit: i32,
     /// Grip the cursor is currently dwelling on. Set when the cursor
     /// stops within `GRIP_THRESHOLD_PX` of a grip; cleared when it
     /// drifts away. The instant lets `ViewportMove` detect when the
@@ -3029,7 +2956,6 @@ impl OpenCADStudio {
                 field_number_format: Default::default(),
             },
             render_menu: RenderModeMenu {
-                navvcube_opacity: 50,
                 render_bar_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
                 render_mode_menu_open: false,
                 render_mode_preview: None,
@@ -3040,11 +2966,9 @@ impl OpenCADStudio {
                 ucs_grip_drag: None,
             },
             constraint_ui: ConstraintUi {
-                constraint_bar_display: 3,
                 constraint_form_annotational: false,
                 dim_constraint_last: "Aligned",
                 geom_constraint_last: "Coincident",
-                constraint_bar_mode: 4095,
                 constraint_glyph_tooltip: None,
             },
             windows: AppWindows {
@@ -3106,7 +3030,6 @@ impl OpenCADStudio {
                 script_paused: false,
             },
             missing_fonts_ui: MissingFontsUi {
-                font_source_url: String::new(),
                 font_source_input: String::new(),
                 missing_fonts: None,
                 missing_fonts_path: None,
@@ -3227,7 +3150,6 @@ impl OpenCADStudio {
                 command_history_resizing: false,
                 command_history_drag_last: None,
                 command_line_moving: false,
-                command_text_color: None,
                 command_text_color_input: String::new(),
                 command_mtext_input: false,
             },
@@ -3252,10 +3174,6 @@ impl OpenCADStudio {
                 block_editor_settings: None,
                 block_cycle_order: None,
                 block_dependency_cache: std::cell::RefCell::new(None),
-                block_mru: Vec::new(),
-                block_freq: std::collections::HashMap::new(),
-                block_mru_list: 50,
-                block_redefine_mode: 1,
                 #[cfg(not(target_arch = "wasm32"))]
                 block_usage_last_persist: None,
                 block_palette: Default::default(),
@@ -3374,7 +3292,6 @@ impl OpenCADStudio {
             },
             layout_ui: LayoutUi {
                 layout_list_open: false,
-                layout_create_viewport: true,
                 layout_rename_state: None,
                 layout_settling: false,
                 // Layout Manager
@@ -3385,7 +3302,6 @@ impl OpenCADStudio {
                 anno_scale_prompt: None,
                 anno_scale_asked: false,
                 anno_scale_after_first_point: false,
-                anno_monitor: -2,
                 anno_object_scale_target: None,
                 anno_object_scale_extra: Vec::new(),
                 anno_object_scale: Default::default(),
@@ -3394,7 +3310,6 @@ impl OpenCADStudio {
                 snap_popup_open: false,
                 snap_marker_color_input: String::new(),
                 snap_angle_input: "0".to_string(),
-                snap_angle_deg: 0.0,
                 snap_dwell: None,
                 snap_override_popup: None,
             },
@@ -3413,7 +3328,6 @@ impl OpenCADStudio {
                 selection_filter_popup_open: false,
                 selection_cycling: 0,
                 selection_reprompt: false,
-                selection_anno_display: 1,
                 selection_report: None,
                 selection_undo: (0, Vec::new()),
                 selection_undoing: false,
@@ -3495,7 +3409,6 @@ impl OpenCADStudio {
                 nav_replay: false,
             },
             grip_edit: GripEditing {
-                grip_object_limit: settings::DEFAULT_GRIP_OBJECT_LIMIT,
                 grip_hover: None,
                 grip_popup: None,
                 grip_pending: None,
@@ -3729,18 +3642,12 @@ impl OpenCADStudio {
             clean_screen: false,
             quick_properties_anchor: Point::new(12.0, 12.0),
             quick_properties_pos: Point::new(40.0, 40.0),
-            select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
-            pick_add: true,
-            pick_add_retains: true,
             select_remove_mode: false,
             last_layer_translation: None,
             graph_file_reader: crate::app::node_graph::files::read_file,
             import_window_read: 0,
             surface_list: None,
             pick_drag_mode: 2,
-            pick_auto: 5,
-            pick_locked: true,
-            surface_associativity: true,
             display_options: Default::default(),
             perf_hud: false,
             cycle_candidates: None,
@@ -3750,21 +3657,12 @@ impl OpenCADStudio {
             dynamic_ucs_restore: None,
             touch: Default::default(),
             touch_offset: None,
-            ui_scale_percent: 100,
-            zoom_factor: 60,
             zoom_factor_input: 60.to_string(),
-            cursor_size: 5,
-            pick_box: 5,
             modemacro: String::new(),
             outline_switch_hover: false,
             interface_settings: Default::default(),
-            right_click_hold_ms: 250,
             crosshair_color_input: String::new(),
             isolines_awaiting_regen: false,
-            lineweight_display_scale: 100,
-            grid_spacing_x: 10.0,
-            grid_spacing_y: 10.0,
-            grid_major_every: 5,
             dyn_input: true,
             #[cfg(not(target_arch = "wasm32"))]
             graphics_prefs: crate::gpu_backend::load_prefs(),
@@ -3773,17 +3671,12 @@ impl OpenCADStudio {
                 service.set_actions(navigation::actions());
                 service
             },
-            quick_dimension_snap_priority: 0,
-            dimension_continue_mode: 1,
             spell: None,
             result_depth: 0,
             script_command_rejected: None,
-            cliprompt_lines: 3,
-            commandline_fade_ms: 3000,
             awaiting_vports: false,
             vpmax_state: None,
             step_schema: crate::io::step::Schema::Ap214,
-            delete_objects: 1,
             pane_move_from: None,
             visibility_popup: None,
             restoring_layer_previous: false,
@@ -3803,7 +3696,6 @@ impl OpenCADStudio {
             mtext_editor: None,
             text_inline: None,
             sdi: false,
-            default_save_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
             language: crate::i18n::Language::default(),
             // Command aliases (populated from ocad.pgp just after construction)
             command_aliases: rustc_hash::FxHashMap::default(),

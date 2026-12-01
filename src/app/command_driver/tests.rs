@@ -136,7 +136,7 @@ mod delobj_tests {
                     Vector3::new(0.0, 0.0, 0.0),
                     Vector3::new(0.0, 0.0, 5.0),
                 )));
-        app.delete_objects = value;
+        app.prefs.delete_objects = value;
 
         let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::SweepEntities {
             handles: vec![profile],
@@ -178,7 +178,7 @@ mod delobj_tests {
         // A swept surface is associative by default (SURFACEASSOCIATIVITY 1)
         // and keeps the profile and path it follows, whatever DELOBJ says;
         // DELOBJ reaches surfaces only with associativity off.
-        assert!(OpenCADStudio::new_for_test().surface_associativity);
+        assert!(OpenCADStudio::new_for_test().prefs.surface_associativity);
         for value in [2, 3] {
             assert_eq!(
                 sweep_source_presence(value, crate::command::ExtrudeMode::Surface),

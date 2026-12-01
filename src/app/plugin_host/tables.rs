@@ -236,6 +236,13 @@ impl<'a> HostSession<'a> {
             TableOperation::CustomPropertiesSet { properties } => {
                 self.custom_properties_set(properties)
             }
+            TableOperation::LayerViewportColor {
+                layers,
+                layout,
+                viewports,
+                except,
+                color,
+            } => self.layer_viewport_color(&layers, layout.as_deref(), &viewports, &except, color),
             other => self.style_operation(other),
         }
     }
@@ -626,6 +633,109 @@ impl<'a> HostSession<'a> {
         tab.dirty = true;
         // Fields showing a custom property read it again, as after DWGPROPS OK.
         tab.scene.update_summary_field_hosts();
+        self.publish_document_view();
+        Ok(Handle::NULL)
+    }
+
+    /// `TableOperation::LayerViewportColor`: what VPLAYER COLOR writes, for
+    /// every matching layer in every target viewport, under one undo step.
+    /// Everything is checked before anything is written.
+    fn layer_viewport_color(
+        &mut self,
+        layers: &str,
+        layout: Option<&str>,
+        viewports: &[Handle],
+        except: &[Handle],
+        color: document::types::Color,
+    ) -> Result<Handle, String> {
+        use document::objects::{KnownXRecordKind as Kind, ObjectType, XRecordValue as Value};
+        let packed = crate::scene::view::render::pack_layer_override_color(&color)
+            .ok_or_else(|| "the colour must be an index 1-255 or a true colour".to_owned())?;
+        let patterns: Vec<&str> = layers
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .collect();
+        if patterns.is_empty() {
+            return Err("no layer name or pattern given".to_owned());
+        }
+        let doc = self.document();
+        let layer_handles: Vec<Handle> = doc
+            .layers
+            .iter()
+            .filter(|l| {
+                patterns
+                    .iter()
+                    .any(|p| ocs_base::wildcard::wildcard_match_with_digits(&l.name, p))
+            })
+            .map(|l| l.handle)
+            .collect();
+        if layer_handles.is_empty() {
+            return Err(format!("no layer matches {layers:?}"));
+        }
+        let layout = layout.map(str::trim).filter(|n| !n.is_empty());
+        let blocks: Vec<Handle> = doc
+            .objects
+            .values()
+            .filter_map(|object| match object {
+                ObjectType::Layout(l)
+                    if !l.block_record.is_null()
+                        && !l.name.eq_ignore_ascii_case("Model")
+                        && layout.is_none_or(|n| l.name.eq_ignore_ascii_case(n)) =>
+                {
+                    Some(l.block_record)
+                }
+                _ => None,
+            })
+            .collect();
+        if let Some(name) = layout {
+            if blocks.is_empty() {
+                return Err(format!("paper-space layout {name:?} does not exist"));
+            }
+        }
+        let floating: Vec<Handle> = doc
+            .entities()
+            .filter_map(|e| match e {
+                document::EntityType::Viewport(vp)
+                    if blocks.contains(&vp.common.owner_handle)
+                        && !crate::scene::Scene::is_sheet_viewport(doc, vp) =>
+                {
+                    Some(vp.common.handle)
+                }
+                _ => None,
+            })
+            .collect();
+        if let Some(missing) = viewports.iter().find(|h| !floating.contains(h)) {
+            return Err(format!(
+                "{missing:?} is not a floating viewport of the layout(s) named"
+            ));
+        }
+        let targets: Vec<Handle> = floating
+            .into_iter()
+            .filter(|h| viewports.is_empty() || viewports.contains(h))
+            .filter(|h| !except.contains(h))
+            .collect();
+        if targets.is_empty() {
+            return Err("no viewport to apply the colour to".to_owned());
+        }
+        self.push_undo("VPLAYER");
+        let doc = self.document_mut();
+        for layer in &layer_handles {
+            for vp in &targets {
+                doc.set_layer_viewport_override(
+                    *layer,
+                    Kind::LayerViewportColorOverride,
+                    *vp,
+                    Value::Int32(packed),
+                );
+            }
+        }
+        let tab = &mut self.app.tabs[self.tab];
+        tab.dirty = true;
+        tab.scene.bump_geometry();
+        let doc_layers = tab.scene.session.document.layers.clone();
+        let vp_info = tab.scene.viewport_list();
+        tab.layers.sync_with_viewports(&doc_layers, vp_info);
         self.publish_document_view();
         Ok(Handle::NULL)
     }

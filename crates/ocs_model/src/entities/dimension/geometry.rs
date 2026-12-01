@@ -1049,6 +1049,12 @@ pub fn append_radial_leader(
             return;
         }
         let (hook_start, text_edge) = match params.leader_anchor {
+            // Text lifted off its hook (DIMTAD): the landing runs on under
+            // the whole text (#3937).
+            Some(anchor) if params.text_lifted && (text.y - anchor.y).abs() > 1e-6 => (
+                anchor,
+                anchor + Vec3::X * (side * (params.arrow_len + params.text_width)),
+            ),
             Some(anchor) => (anchor, anchor + Vec3::X * (side * params.arrow_len)),
             None => {
                 let edge = Vec3::new(text.x - side * params.text_width * 0.5, text.y, text.z);

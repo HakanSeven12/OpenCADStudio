@@ -1400,7 +1400,14 @@ pub fn dimension_text_pos_f64(
             {
                 let tip = radial_leader_tip(dim, point);
                 let side = if point.x >= tip.x { 1.0 } else { -1.0 };
-                Vector3::new(point.x + side * (arrow + text_w * 0.5), point.y, point.z)
+                // A clicked radius with DIMTAD set stands its text on the
+                // landing, which runs on under it (#3937).
+                let lift = if dimtad != 0 && style.is_some_and(|s| s.dimtmove != 1) {
+                    if dimtad == 4 { -perp_off } else { perp_off }
+                } else {
+                    0.0
+                };
+                Vector3::new(point.x + side * (arrow + text_w * 0.5), point.y + lift, point.z)
             }
             // A radius places its text where it was clicked, on the line
             // through the centre and the arc point; DIMTAD lifts aligned text

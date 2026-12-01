@@ -2334,6 +2334,28 @@ fn apply_elist_to_attrib(
     }
 }
 
+/// The ATTRIB an entmod edits, as the host stores it: the INSERT's `idx`-th attribute with
+/// the edit applied (when `elist` is not empty), its own handle and the INSERT as owner.
+fn attrib_for_host(
+    insert: Option<&EntityType>,
+    attrib_idx: Option<usize>,
+    insert_handle: Handle,
+    attrib_handle: u64,
+    elist: &[(i16, DxfValue)],
+) -> Option<EntityType> {
+    let idx = attrib_idx?;
+    let EntityType::Insert(ins) = insert? else {
+        return None;
+    };
+    let mut a = ins.attributes.get(idx)?.clone();
+    if !elist.is_empty() {
+        apply_elist_to_attrib(&mut a, elist);
+    }
+    a.common.handle = Handle::new(attrib_handle);
+    a.common.owner_handle = insert_handle;
+    Some(EntityType::AttributeEntity(a))
+}
+
 fn apply_elist_to_entity(
     ent: &mut EntityType,
     elist: &[(i16, DxfValue)],
@@ -3118,10 +3140,15 @@ impl CadBridge for OpenCadRustBridge {
                     }
                 }
                 if !is_pending {
-                    if let Some(existing) = self.deferred_entmods.iter_mut().find(|(h, _, _)| *h == handle) {
-                        *existing = (handle, ent, xdata_apps);
+                    // An ATTRIB edit goes to the host as the attribute itself (see the direct path below).
+                    let (qh, qent) = match attrib_for_host(Some(&ent), attrib_idx, handle, handle_val, &[]) {
+                        Some(attr) => (Handle::new(handle_val), attr),
+                        None => (handle, ent),
+                    };
+                    if let Some(existing) = self.deferred_entmods.iter_mut().find(|(h, _, _)| *h == qh) {
+                        *existing = (qh, qent, xdata_apps);
                     } else {
-                        self.deferred_entmods.push((handle, ent, xdata_apps));
+                        self.deferred_entmods.push((qh, qent, xdata_apps));
                     }
                 }
             }
@@ -3146,6 +3173,14 @@ impl CadBridge for OpenCadRustBridge {
                 h.update_entity(ent);
                 h.set_dirty();
                 h.bump_geometry();
+            }
+            // The host stores an attribute edit through the attribute itself (its own handle, owned by
+            // the INSERT): an INSERT whose nested copy changed is not enough, so send the attribute too.
+            if let Some(attr) = attrib_for_host(h.document().get_entity(handle), attrib_idx, handle, handle_val, elist) {
+                if h.update_entity(attr) {
+                    h.set_dirty();
+                    h.bump_geometry();
+                }
             }
         })
         .map_err(|e| e.to_string())
@@ -8440,6 +8475,11 @@ NEGF=empty"))
         match doc_ins {
             Some(EntityType::Insert(i)) => assert_eq!(i.attributes[0].value, "NEW", "nested attribute not updated"),
             _ => panic!("INSERT missing"),
+        }
+        // The flat ATTRIB the host also lists is its stored copy and has to carry the edit too.
+        match host.document().get_entity(Handle::new(flat_h)).cloned() {
+            Some(EntityType::AttributeEntity(a)) => assert_eq!(a.value, "NEW", "flat ATTRIB not updated"),
+            _ => panic!("flat ATTRIB missing"),
         }
     }
 }

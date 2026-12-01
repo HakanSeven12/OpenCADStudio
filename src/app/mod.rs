@@ -1763,24 +1763,7 @@ pub(crate) struct DataLinks {
 }
 
 
-/// The command alias editor.
-pub(crate) struct AliasEditor {
-    /// Working buffer for the ALIASEDIT modal: `(alias, command)` rows being
-    /// edited. Seeded from `command_aliases` on open, committed back on close.
-    alias_editor_rows: Vec<(String, String)>,
-    /// True while a freshly added (top) row is an unfinished draft: it exists
-    /// only until its alias and command are filled (accept) or it is cancelled
-    /// (Esc / ✕ / dialog close), so the list never keeps an empty row.
-    /// Mirrors `shortcut_pending_add`.
-    alias_pending_add: bool,
-    /// True while the "Reset to default" confirmation is showing.
-    alias_reset_confirm: bool,
-    /// True while the "unsaved changes will be discarded" confirmation
-    /// overlays the editor: the user tried to close with un-applied rows.
-    alias_close_confirm: bool,
-    /// Summary of the most recent PGP import; never activates the working rows.
-    alias_import_report: String,
-}
+pub(crate) use crate::ui::window::alias_editor::AliasEditor;
 
 
 /// The Table Style manager.
@@ -3256,13 +3239,7 @@ impl OpenCADStudio {
                 data_link_parent_table: false,
                 data_extraction: Default::default(),
             }),
-            alias_editor: AliasEditor {
-                alias_editor_rows: Vec::new(),
-                alias_pending_add: false,
-                alias_reset_confirm: false,
-                alias_close_confirm: false,
-                alias_import_report: String::new(),
-            },
+            alias_editor: AliasEditor::default(),
             table_style_manager: TableStyleManager {
                 tablestyle_parent_table: false,
                 tablestyle_in_use_only: false,

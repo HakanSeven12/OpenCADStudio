@@ -188,13 +188,13 @@ impl OpenCADStudio {
             sheet_set: self.sheet_sets.sheet_set.settings,
             quick_calc: self.palettes.quick_calc.settings(),
             tool_palettes: self.tool_ui.tool_palettes.to_persisted(),
-            ..self.prefs.clone()
+            ..(*self.prefs).clone()
         }
     }
 
     /// Apply restored preferences to live state.
     pub(in crate::app) fn apply_settings(&mut self, s: &crate::app::settings::UserSettings) {
-        self.prefs = s.clone();
+        *self.prefs = s.clone();
         self.set_dyn_input(s.dyn_input);
         crate::app::view::set_keypad_decimal_point(s.keypad_decimal_point);
         self.prefs.ui_scale_percent = crate::app::settings::clamp_ui_scale(s.ui_scale_percent);

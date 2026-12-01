@@ -525,11 +525,11 @@ pub(super) struct OpenCADStudio {
     /// The colour picker and its colour books (`ColorPickerState`).
     pub(crate) colors: ColorPickerState,
     /// The multiline, multileader and dimension style lists' selection (`StyleDialogs`).
-    pub(crate) style_dialogs: StyleDialogs,
+    pub(crate) style_dialogs: Box<StyleDialogs>,
     /// Sheet sets and publishing (`SheetSets`).
-    pub(crate) sheet_sets: SheetSets,
+    pub(crate) sheet_sets: Box<SheetSets>,
     /// The palettes (`Palettes`).
-    pub(crate) palettes: Palettes,
+    pub(crate) palettes: Box<Palettes>,
     /// The dynamic input boxes' reshaping and coordinate mode (`DynInputUi`).
     pub(crate) dyn_ui: DynInputUi,
     /// The points a command was given (`PointInput`).
@@ -539,11 +539,11 @@ pub(super) struct OpenCADStudio {
     /// What a save has warned about (`SaveWarnings`).
     pub(crate) save_warnings: SaveWarnings,
     /// The working copies of the smaller modal dialogs (`DialogStates`).
-    pub(crate) dialogs: DialogStates,
+    pub(crate) dialogs: Box<DialogStates>,
     /// The attribute definition, insert attributes and Block Attribute Manager dialogs (`AttributeDialogs`).
-    pub(crate) attribute_dialogs: AttributeDialogs,
+    pub(crate) attribute_dialogs: Box<AttributeDialogs>,
     /// The Field dialog and its formula and number format editors (`FieldDialogs`).
-    pub(crate) field_dialogs: FieldDialogs,
+    pub(crate) field_dialogs: Box<FieldDialogs>,
     /// The visual style bar and menu, and the navigation cube's opacity (`RenderModeMenu`).
     pub(crate) render_menu: RenderModeMenu,
     /// Hovering, selecting and dragging the UCS icon's grips (`UcsIconUi`).
@@ -557,7 +557,7 @@ pub(super) struct OpenCADStudio {
     /// The drawing tabs' hover and menus (`DocTabsUi`).
     pub(crate) doc_tabs_ui: DocTabsUi,
     /// Drawings being opened, saved and autosaved (`FileJobs`).
-    pub(crate) file_jobs: FileJobs,
+    pub(crate) file_jobs: Box<FileJobs>,
     /// The interface theme and the canvas colours, with their inputs (`ThemeState`).
     pub(crate) theme: ThemeState,
     /// Command scripts being run (`ScriptRunner`).
@@ -589,13 +589,13 @@ pub(super) struct OpenCADStudio {
     /// Around the MTEXT editor (`MtextUi`).
     pub(crate) mtext_ui: MtextUi,
     /// The block dialogs (`BlockDialogs`).
-    pub(crate) block_dialogs: BlockDialogs,
+    pub(crate) block_dialogs: Box<BlockDialogs>,
     /// Which panels and palettes are shown (`PanelsShown`).
     pub(crate) panels_shown: PanelsShown,
     /// Work the application owes once something else finishes (`PendingWork`).
-    pub(crate) pending: PendingWork,
+    pub(crate) pending: Box<PendingWork>,
     /// Data links and data extraction (`DataLinks`).
-    pub(crate) data_links: DataLinks,
+    pub(crate) data_links: Box<DataLinks>,
     /// The command alias editor (`AliasEditor`).
     pub(crate) alias_editor: AliasEditor,
     /// The Table Style manager (`TableStyleManager`).
@@ -611,7 +611,7 @@ pub(super) struct OpenCADStudio {
     /// The Hatch panel (`HatchUi`).
     pub(crate) hatch_ui: HatchUi,
     /// The External References palette and attach (`XrefUi`).
-    pub(crate) xref_ui: XrefUi,
+    pub(crate) xref_ui: Box<XrefUi>,
     /// What Clean Screen hid, to show it again (`CleanScreenSaved`).
     pub(crate) clean_screen_saved: CleanScreenSaved,
     /// The layout list, its manager and renames (`LayoutUi`).
@@ -621,22 +621,22 @@ pub(super) struct OpenCADStudio {
     /// The object-snap popups and the snap marker settings they edit (`SnapUi`).
     pub(crate) snap_ui: SnapUi,
     /// The Plot dialog and its preview (`PlotUi`).
-    pub(crate) plot_ui: PlotUi,
+    pub(crate) plot_ui: Box<PlotUi>,
     /// Selection state around the pick (`SelectionUi`).
     pub(crate) selection_ui: SelectionUi,
     /// Editing a table in place (`TableEditUi`).
-    pub(crate) table_edit_ui: TableEditUi,
+    pub(crate) table_edit_ui: Box<TableEditUi>,
     /// The Layer Manager (`LayerManagerUi`).
-    pub(crate) layer_manager: LayerManagerUi,
+    pub(crate) layer_manager: Box<LayerManagerUi>,
     /// The user settings the application uses as the settings file keeps
     /// them (`UserSettings`): read and written here, saved as they are.
-    pub(crate) prefs: crate::app::settings::UserSettings,
+    pub(crate) prefs: Box<crate::app::settings::UserSettings>,
     /// The PDF attach, password, SHX and import dialogs (`PdfDialogs`).
-    pub(crate) pdf_dialogs: PdfDialogs,
+    pub(crate) pdf_dialogs: Box<PdfDialogs>,
     /// The style managers' renames, stages and imports (`StyleManager`).
-    pub(crate) style_manager: StyleManager,
+    pub(crate) style_manager: Box<StyleManager>,
     /// The Options dialog (`OptionsDialog`).
-    pub(crate) options_dialog: OptionsDialog,
+    pub(crate) options_dialog: Box<OptionsDialog>,
     /// The in-canvas modal's frame (`ModalFrame`).
     pub(crate) modal_frame: ModalFrame,
     /// Mouse navigation in progress (`NavigationInput`).
@@ -656,9 +656,9 @@ pub(super) struct OpenCADStudio {
     /// The keyboard shortcut editor (`ShortcutEditor`).
     pub(crate) shortcut_editor: ShortcutEditor,
     /// The Text Style manager (`TextStyleManager`).
-    pub(crate) text_style_manager: TextStyleManager,
+    pub(crate) text_style_manager: Box<TextStyleManager>,
     /// The Table Style dialog's working copy (`TableStyleDialog`).
-    pub(crate) table_style_dialog: TableStyleDialog,
+    pub(crate) table_style_dialog: Box<TableStyleDialog>,
     /// The Multileader Style dialog's text fields (`MleaderStyleDialog`).
     pub(crate) mleader_style_dialog: MleaderStyleDialog,
     /// The Hyperlink dialog (`HyperlinkDialog`).
@@ -670,13 +670,13 @@ pub(super) struct OpenCADStudio {
     /// Pointer state of the palette docks (`DockInteraction`).
     pub(crate) dock_ui: DockInteraction,
     /// The plugin host (`PluginHost`).
-    pub(crate) plugins: PluginHost,
+    pub(crate) plugins: Box<PluginHost>,
     start: Instant,
     control: control::State,
     tabs: Vec<DocumentTab>,
     active_tab: usize,
     tab_counter: usize,
-    pub(crate) ribbon: Ribbon,
+    pub(crate) ribbon: Box<Ribbon>,
     /// Decoded DWG preview thumbnails for the Start page, keyed by path.
     /// `None` = the file has no readable preview (DXF, missing, WMF). Filled
     /// lazily by `refresh_recent_thumbs`; never read from a `view` call.
@@ -2861,7 +2861,7 @@ impl OpenCADStudio {
                 color_books: Default::default(),
                 color_books_read: false,
             },
-            style_dialogs: StyleDialogs {
+            style_dialogs: Box::new(StyleDialogs {
                 mlstyle_selected: "Standard".to_string(),
                 mlstyle_tab: 0,
                 mlstyle_compare: String::new(),
@@ -2871,15 +2871,15 @@ impl OpenCADStudio {
                 // DimStyle dialog
                 dimstyle_selected: "Standard".to_string(),
                 dsd: Default::default(),
-            },
-            sheet_sets: SheetSets {
+            }),
+            sheet_sets: Box::new(SheetSets {
                 sheet_set: Default::default(),
                 sheet_set_pending_layout: None,
                 sheet_set_import_parent: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 sheet_publish: None,
-            },
-            palettes: Palettes {
+            }),
+            palettes: Box::new(Palettes {
                 points_menu: Default::default(),
                 graphic_attributes: Default::default(),
                 authoring_palette_tab: Default::default(),
@@ -2891,7 +2891,7 @@ impl OpenCADStudio {
                 files_palette: Default::default(),
                 quick_calc: Default::default(),
                 assistant: Default::default(),
-            },
+            }),
             dyn_ui: DynInputUi {
                 dyn_user_reshaped: false,
                 dyn_coord_absolute: false,
@@ -2925,7 +2925,7 @@ impl OpenCADStudio {
                 conversion_losses: Vec::new(),
                 conversion_loss_allowed: false,
             },
-            dialogs: DialogStates {
+            dialogs: Box::new(DialogStates {
                 drawing_units: None,
                 rename_dialog: None,
                 design_center: None,
@@ -2952,18 +2952,18 @@ impl OpenCADStudio {
                 qselect_settings: None,
                 find_replace: FindReplaceState::default(),
                 overkill_dialog: None,
-            },
-            attribute_dialogs: AttributeDialogs {
+            }),
+            attribute_dialogs: Box::new(AttributeDialogs {
                 attdef_dialog: None,
                 insert_attr_dialog: None,
                 attman: None,
                 attdef_edit: None,
-            },
-            field_dialogs: FieldDialogs {
+            }),
+            field_dialogs: Box::new(FieldDialogs {
                 field_dialog: None,
                 field_formula_parent: None,
                 field_number_format: Default::default(),
-            },
+            }),
             render_menu: RenderModeMenu {
                 render_bar_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
                 render_mode_menu_open: false,
@@ -3009,7 +3009,7 @@ impl OpenCADStudio {
                 doc_tab_hover_gen: 0,
                 file_tabs_above_docks: false,
             },
-            file_jobs: FileJobs {
+            file_jobs: Box::new(FileJobs {
                 opening: None,
                 open_job_serial: 0,
                 recovery_report: None,
@@ -3019,7 +3019,7 @@ impl OpenCADStudio {
                 autosave_jobs: std::collections::HashSet::new(),
                 #[cfg(not(target_arch = "wasm32"))]
                 saves_after_autosave: std::collections::HashMap::new(),
-            },
+            }),
             theme: ThemeState {
                 default_bg_color: None,
                 default_paper_bg_color: None,
@@ -3170,7 +3170,7 @@ impl OpenCADStudio {
                 mtext_click_count: 0,
                 mtext_clipboard: None,
             },
-            block_dialogs: BlockDialogs {
+            block_dialogs: Box::new(BlockDialogs {
                 block_picker_dismissed: false,
                 block_definition: None,
                 block_definition_open_editor: None,
@@ -3186,7 +3186,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 block_usage_last_persist: None,
                 block_palette: Default::default(),
-            },
+            }),
             panels_shown: PanelsShown {
                 show_grid: false,
                 show_properties: true,
@@ -3203,7 +3203,7 @@ impl OpenCADStudio {
                 show_file_tabs: true,
                 show_layout_tabs: true,
             },
-            pending: PendingWork {
+            pending: Box::new(PendingWork {
                 pending_setvar: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 pending_plugin_grips_rearm: Default::default(),
@@ -3228,13 +3228,13 @@ impl OpenCADStudio {
                 pending_save_failure: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 pending_external_change: None,
-            },
-            data_links: DataLinks {
+            }),
+            data_links: Box::new(DataLinks {
                 data_link_cell_target: false,
                 data_link_manager: Default::default(),
                 data_link_parent_table: false,
                 data_extraction: Default::default(),
-            },
+            }),
             alias_editor: AliasEditor {
                 alias_editor_rows: Vec::new(),
                 alias_pending_add: false,
@@ -3286,13 +3286,13 @@ impl OpenCADStudio {
                 hatch_panel_shown: false,
                 hatch_boundary_warning: None,
             },
-            xref_ui: XrefUi {
+            xref_ui: Box::new(XrefUi {
                 xref_attach: None,
                 xref_manager: Default::default(),
                 xref_col_drag: None,
                 xref_col_last: None,
                 xref_split_drag: false,
-            },
+            }),
             clean_screen_saved: CleanScreenSaved {
                 clean_screen_properties: false,
                 clean_screen_parameters_manager: false,
@@ -3322,7 +3322,7 @@ impl OpenCADStudio {
                 snap_dwell: None,
                 snap_override_popup: None,
             },
-            plot_ui: PlotUi {
+            plot_ui: Box::new(PlotUi {
                 plot_preview: None,
                 plot_window: None,
                 plot_paper: crate::io::paper_catalog::default_paper().clone(),
@@ -3332,7 +3332,7 @@ impl OpenCADStudio {
                 plot_prev_context: None,
                 plot_reconcile_printer_media: None,
                 plot_setup_template: None,
-            },
+            }),
             selection_ui: SelectionUi {
                 selection_filter_popup_open: false,
                 selection_cycling: 0,
@@ -3347,7 +3347,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 selection_revision_by_tab: rustc_hash::FxHashMap::default(),
             },
-            table_edit_ui: TableEditUi {
+            table_edit_ui: Box::new(TableEditUi {
                 table_cell_borders: None,
                 table_cell_contents: None,
                 table_cell_block: None,
@@ -3359,8 +3359,8 @@ impl OpenCADStudio {
                 table_cell_editor: None,
                 table_edit_command_line: false,
                 table_insert: Default::default(),
-            },
-            layer_manager: LayerManagerUi {
+            }),
+            layer_manager: Box::new(LayerManagerUi {
                 layer_filters: Vec::new(),
                 layer_translator: None,
                 layer_import: None,
@@ -3375,16 +3375,16 @@ impl OpenCADStudio {
                 layer_state_edit_draft: None,
                 layer_state_edit_filter: String::new(),
                 layer_state_edit_color_open: None,
-            },
-            prefs: config.settings.clone(),
-            pdf_dialogs: PdfDialogs {
+            }),
+            prefs: Box::new(config.settings.clone()),
+            pdf_dialogs: Box::new(PdfDialogs {
                 pdf_attach: None,
                 pdf_password: None,
                 pdf_shx_dialog: None,
                 pdf_import_settings: None,
                 pdf_import_file: None,
-            },
-            style_manager: StyleManager {
+            }),
+            style_manager: Box::new(StyleManager {
                 // TextStyle font browser
                 style_rename: None,
                 style_rename_buf: String::new(),
@@ -3392,13 +3392,13 @@ impl OpenCADStudio {
                 style_stage: None,
                 style_parent_stage: None,
                 style_import: None,
-            },
-            options_dialog: OptionsDialog {
+            }),
+            options_dialog: Box::new(OptionsDialog {
                 options_parent: None,
                 options_child: None,
                 options_saved: None,
                 options_close_confirm: false,
-            },
+            }),
             modal_frame: ModalFrame {
                 modal_offset: iced::Vector::ZERO,
                 modal_drag_last: None,
@@ -3498,7 +3498,7 @@ impl OpenCADStudio {
                 shortcut_reset_confirm: false,
                 shortcut_close_confirm: false,
             },
-            text_style_manager: TextStyleManager {
+            text_style_manager: Box::new(TextStyleManager {
                 textstyle_selected: "Standard".to_string(),
                 textstyle_counts: Default::default(),
                 textstyle_in_use_only: false,
@@ -3510,8 +3510,8 @@ impl OpenCADStudio {
                 textstyle_font_picker: Default::default(),
                 textstyle_bigfont_picker: Default::default(),
                 textstyle_users: Default::default(),
-            },
-            table_style_dialog: TableStyleDialog {
+            }),
+            table_style_dialog: Box::new(TableStyleDialog {
                 ts_description: String::new(),
                 ts_cell: document::objects::DATA_CELL_STYLE.to_string(),
                 ts_cell_height: String::new(),
@@ -3523,7 +3523,7 @@ impl OpenCADStudio {
                 ts_format_return: false,
                 ts_text_return: false,
                 ts_color_open: None,
-            },
+            }),
             mleader_style_dialog: MleaderStyleDialog {
                 mls_color_open: None,
                 mls_landing_distance: String::new(),
@@ -3592,7 +3592,7 @@ impl OpenCADStudio {
                 dock_grip_gen: 0,
                 dock_icon_hover: None,
             },
-            plugins: PluginHost {
+            plugins: Box::new(PluginHost {
                 plugin_request_active: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 plugin_grip_hover: None,
@@ -3630,13 +3630,13 @@ impl OpenCADStudio {
                 plugin_frame_pass: false,
                 plugin_run: None,
                 plugin_serving: false,
-            },
+            }),
             control: control::State::new(),
             start: Instant::now(),
             tabs: vec![start_tab],
             active_tab: 0,
             tab_counter: 0,
-            ribbon: Ribbon::with_modules(crate::plugin::all_ribbon_modules()),
+            ribbon: Box::new(Ribbon::with_modules(crate::plugin::all_ribbon_modules())),
             recent_thumbs: std::collections::HashMap::new(),
             command_line: CommandLine::new(),
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
@@ -4464,3 +4464,85 @@ use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::messages::StartPageMsg;
 use crate::ui::messages::ScriptMsg;
+
+#[cfg(test)]
+mod stack_footprint_tests {
+    use super::*;
+    use std::mem::size_of;
+
+    #[test]
+    fn stack_footprint_diagnostics() {
+        let mut sizes: Vec<(&str, usize)> = vec![
+            ("OpenCADStudio", size_of::<OpenCADStudio>()),
+            ("DocumentTab", size_of::<DocumentTab>()),
+            ("Scene", size_of::<crate::scene::Scene>()),
+            ("Palettes", size_of::<Palettes>()),
+            ("DialogStates", size_of::<DialogStates>()),
+            ("PlotUi", size_of::<PlotUi>()),
+            ("OptionsDialog", size_of::<OptionsDialog>()),
+            ("UserSettings", size_of::<crate::app::settings::UserSettings>()),
+            ("AppConfig", size_of::<config::AppConfig>()),
+            ("Ribbon", size_of::<Ribbon>()),
+            ("CommandLine", size_of::<CommandLine>()),
+            ("StatusBar", size_of::<StatusBar>()),
+            ("PluginHost", size_of::<PluginHost>()),
+            ("StyleDialogs", size_of::<StyleDialogs>()),
+            ("DraftingSettingsUi", size_of::<DraftingSettingsUi>()),
+            ("PlotStylePanel", size_of::<PlotStylePanel>()),
+            ("PropertiesPanel", size_of::<crate::ui::PropertiesPanel>()),
+            ("LayerPanel", size_of::<crate::ui::LayerPanel>()),
+            ("control::State", size_of::<control::State>()),
+            ("SheetSets", size_of::<SheetSets>()),
+            ("PdfDialogs", size_of::<PdfDialogs>()),
+            ("StyleManager", size_of::<StyleManager>()),
+            ("HatchUi", size_of::<HatchUi>()),
+            ("XrefUi", size_of::<XrefUi>()),
+            ("TableEditUi", size_of::<TableEditUi>()),
+            ("LayerManagerUi", size_of::<LayerManagerUi>()),
+            ("ColorPickerState", size_of::<ColorPickerState>()),
+            ("ThemeState", size_of::<ThemeState>()),
+            ("FieldDialogs", size_of::<FieldDialogs>()),
+            ("AttributeDialogs", size_of::<AttributeDialogs>()),
+            ("BlockDialogs", size_of::<BlockDialogs>()),
+            ("TextStyleManager", size_of::<TextStyleManager>()),
+            ("TableStyleDialog", size_of::<TableStyleDialog>()),
+            ("MleaderStyleDialog", size_of::<MleaderStyleDialog>()),
+            ("MlineStyleDialog", size_of::<MlineStyleDialog>()),
+            ("TableStyleManager", size_of::<TableStyleManager>()),
+            ("DataLinks", size_of::<DataLinks>()),
+            ("FileJobs", size_of::<FileJobs>()),
+            ("PendingWork", size_of::<PendingWork>()),
+            ("SnapUi", size_of::<SnapUi>()),
+            ("MenuEditing", size_of::<MenuEditing>()),
+            ("AppWindows", size_of::<AppWindows>()),
+        ];
+        sizes.sort_by(|a, b| b.1.cmp(&a.1));
+        for (name, sz) in &sizes {
+            println!("{name:24}: {sz:6} bytes");
+        }
+        assert!(
+            size_of::<OpenCADStudio>() < 45_000,
+            "OpenCADStudio grew back above 45 KB: {} bytes",
+            size_of::<OpenCADStudio>()
+        );
+        assert!(
+            size_of::<DocumentTab>() < 30_000,
+            "DocumentTab grew back above 30 KB: {} bytes",
+            size_of::<DocumentTab>()
+        );
+    }
+
+    #[test]
+    fn new_for_test_runs_within_default_2mb_stack() {
+        let handle = std::thread::Builder::new()
+            .name("ocs-2mb-stack-check".to_string())
+            .stack_size(2 * 1024 * 1024)
+            .spawn(|| {
+                let mut app = OpenCADStudio::new_for_test();
+                let (resp, _task) = app.control_request(serde_json::json!({"op": "state"}));
+                assert_eq!(resp["ok"], true);
+            })
+            .expect("spawn 2MB thread");
+        handle.join().expect("2MB stack thread must not overflow");
+    }
+}

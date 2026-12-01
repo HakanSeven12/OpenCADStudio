@@ -33,7 +33,7 @@ fn fixture() -> (OpenCADStudio, Handle, ViewportFrame) {
     let frame = scene.viewport_frame(viewport).unwrap();
     scene.session.document.header.dimension_associativity = 2;
     let i = app.active_tab;
-    app.tabs[i].scene = scene;
+    *app.tabs[i].scene = scene;
     (app, line, frame)
 }
 

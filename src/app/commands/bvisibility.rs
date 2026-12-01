@@ -799,7 +799,7 @@ fn start_bparameterset_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
         set.follow_up,
         "XY_MOVE_BOX_SET" | "XY_STRETCH_BOX_SET" | "MOVE_PAIR" | "STRETCH_PAIR"
     )
-    .then(|| (app.tabs[i].scene.session.document.clone(), app.tabs[i].dirty));
+    .then(|| Box::new((app.tabs[i].scene.session.document.clone(), app.tabs[i].dirty)));
     Some(app.dispatch_command(&format!("BPARAMETER {}", set.parameter)))
 }
 

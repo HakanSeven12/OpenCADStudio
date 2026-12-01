@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Varaqalar va panellarni markazlaştiriş
     .wheel-tabs = Siçqonça ğildiragi bilan varaqalarni almaştiriş
     .toolbars = Asboblar panellari
+    .toolbar-tab = Lenta yorlig‘i
     .toolbar-title = Asboblar paneli sarlavhasi
     .title-bottom = Pastda
     .title-side = Yonda

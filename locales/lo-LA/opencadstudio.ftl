@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = ຈັດແຖບ ແລະ ແຜງໄວ້ກາງ
     .wheel-tabs = ສະຫຼັບແຖບດ້ວຍລໍ້ເມົາສ໌
     .toolbars = ລາຍການແຖບເຄື່ອງມື
+    .toolbar-tab = ແຖບຣິບບອນ
     .toolbar-title = ຫົວຂໍ້ແຖບເຄື່ອງມື
     .title-bottom = ລຸ່ມ
     .title-side = ຂ້າງ

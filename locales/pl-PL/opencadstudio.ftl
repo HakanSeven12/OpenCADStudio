@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Wyśrodkuj karty i panele
     .wheel-tabs = Przełączaj karty kółkiem myszy
     .toolbars = Paski narzędzi
+    .toolbar-tab = Karta wstążki
     .toolbar-title = Tytuł paska narzędzi
     .title-bottom = Na dole
     .title-side = Z boku

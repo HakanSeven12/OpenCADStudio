@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Centra schede e gruppi
     .wheel-tabs = Cambia scheda con la rotellina del mouse
     .toolbars = Barre degli strumenti
+    .toolbar-tab = Scheda della barra multifunzione
     .toolbar-title = Titolo della barra degli strumenti
     .title-bottom = In basso
     .title-side = Di lato

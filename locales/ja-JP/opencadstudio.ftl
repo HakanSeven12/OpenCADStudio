@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = タブとパネルを中央に配置
     .wheel-tabs = マウス ホイールでタブを切り替え
     .toolbars = ツールバー一覧
+    .toolbar-tab = リボン タブ
     .toolbar-title = ツールバーのタイトル
     .title-bottom = 下
     .title-side = 横

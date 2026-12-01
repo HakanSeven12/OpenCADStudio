@@ -288,6 +288,7 @@ interface-settings =
     .center-tabs = Lapfülek és panelek középre
     .wheel-tabs = Lapváltás az egér görgőjével
     .toolbars = Eszköztárak
+    .toolbar-tab = Szalag lap
     .toolbar-title = Eszköztár címe
     .title-bottom = Alul
     .title-side = Oldalt

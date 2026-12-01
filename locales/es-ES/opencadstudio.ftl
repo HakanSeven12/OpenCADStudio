@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Centrar fichas y grupos
     .wheel-tabs = Cambiar de ficha con la rueda del ratón
     .toolbars = Barras de herramientas
+    .toolbar-tab = Ficha de la cinta
     .toolbar-title = Título de la barra de herramientas
     .title-bottom = Abajo
     .title-side = Al lado

@@ -296,6 +296,7 @@ interface-settings =
     .center-tabs = Vycentrovat karty a panely
     .wheel-tabs = Přepínat karty kolečkem myši
     .toolbars = Panely nástrojů
+    .toolbar-tab = Karta pásu karet
     .toolbar-title = Název panelu nástrojů
     .title-bottom = Dole
     .title-side = Na straně

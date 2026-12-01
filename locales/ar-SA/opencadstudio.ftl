@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = توسيط علامات التبويب واللوحات
     .wheel-tabs = التنقل بين علامات التبويب بعجلة الماوس
     .toolbars = أشرطة الأدوات
+    .toolbar-tab = علامة تبويب الشريط
     .toolbar-title = عنوان شريط الأدوات
     .title-bottom = في الأسفل
     .title-side = على الجانب

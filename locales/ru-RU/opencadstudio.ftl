@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Центрировать вкладки и панели
     .wheel-tabs = Переключать вкладки колесом мыши
     .toolbars = Панели инструментов
+    .toolbar-tab = Вкладка ленты
     .toolbar-title = Заголовок панели инструментов
     .title-bottom = Снизу
     .title-side = Сбоку

@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Центриране на разделите и панелите
     .wheel-tabs = Превключване на разделите с колелцето на мишката
     .toolbars = Ленти с инструменти
+    .toolbar-tab = Раздел на лентата
     .toolbar-title = Заглавие на лентата с инструменти
     .title-bottom = Долу
     .title-side = Отстрани

@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Centralizar guias e painéis
     .wheel-tabs = Alternar guias com a roda do mouse
     .toolbars = Barras de ferramentas
+    .toolbar-tab = Guia da faixa de opções
     .toolbar-title = Título da barra de ferramentas
     .title-bottom = Embaixo
     .title-side = Ao lado

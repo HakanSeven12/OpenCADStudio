@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = 頁籤與面板置中
     .wheel-tabs = 使用滑鼠滾輪切換頁籤
     .toolbars = 工具列清單
+    .toolbar-tab = 功能區頁籤
     .toolbar-title = 工具列標題
     .title-bottom = 底部
     .title-side = 側邊

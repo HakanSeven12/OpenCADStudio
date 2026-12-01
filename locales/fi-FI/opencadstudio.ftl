@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Keskitä välilehdet ja paneelit
     .wheel-tabs = Vaihda välilehteä hiiren rullalla
     .toolbars = Työkalurivit
+    .toolbar-tab = Valintanauhan välilehti
     .toolbar-title = Työkalurivin otsikko
     .title-bottom = Alhaalla
     .title-side = Sivulla

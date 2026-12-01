@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Sekmeleri ve panelleri ortala
     .wheel-tabs = Sekmeleri fare tekerleğiyle değiştir
     .toolbars = Araç çubukları
+    .toolbar-tab = Şerit sekmesi
     .toolbar-title = Araç çubuğu başlığı
     .title-bottom = Altta
     .title-side = Yanda

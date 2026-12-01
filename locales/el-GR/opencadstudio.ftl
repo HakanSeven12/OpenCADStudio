@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Κεντράρισμα καρτελών και πλαισίων
     .wheel-tabs = Εναλλαγή καρτελών με τον τροχό του ποντικιού
     .toolbars = Γραμμές εργαλείων
+    .toolbar-tab = Καρτέλα κορδέλας
     .toolbar-title = Τίτλος γραμμής εργαλείων
     .title-bottom = Κάτω
     .title-side = Στο πλάι

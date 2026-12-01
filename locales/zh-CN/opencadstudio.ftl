@@ -288,6 +288,7 @@ interface-settings =
     .center-tabs = 选项卡和面板居中
     .wheel-tabs = 使用鼠标滚轮切换选项卡
     .toolbars = 工具栏列表
+    .toolbar-tab = 功能区选项卡
     .toolbar-title = 工具栏标题
     .title-bottom = 底部
     .title-side = 侧面

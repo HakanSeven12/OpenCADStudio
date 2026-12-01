@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Registerkarten und Gruppen zentrieren
     .wheel-tabs = Registerkarten mit dem Mausrad wechseln
     .toolbars = Werkzeugkästen
+    .toolbar-tab = Multifunktionsleisten-Register
     .toolbar-title = Werkzeugkastentitel
     .title-bottom = Unten
     .title-side = Seitlich

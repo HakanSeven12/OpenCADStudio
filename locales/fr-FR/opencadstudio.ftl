@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Centrer les onglets et les groupes
     .wheel-tabs = Changer d'onglet avec la molette de la souris
     .toolbars = Barres d'outils
+    .toolbar-tab = Onglet du ruban
     .toolbar-title = Titre de la barre d'outils
     .title-bottom = En bas
     .title-side = Sur le côté

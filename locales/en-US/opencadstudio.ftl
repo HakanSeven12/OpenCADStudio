@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Center tabs and panels
     .wheel-tabs = Mouse wheel switches tabs
     .toolbars = Toolbars
+    .toolbar-tab = Ribbon tab
     .toolbar-title = Toolbar title
     .title-bottom = Bottom
     .title-side = Side

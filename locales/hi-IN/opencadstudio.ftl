@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = टैब और पैनल बीच में रखें
     .wheel-tabs = माउस व्हील से टैब बदलें
     .toolbars = टूलबार सूची
+    .toolbar-tab = रिबन टैब
     .toolbar-title = टूलबार शीर्षक
     .title-bottom = नीचे
     .title-side = बगल में

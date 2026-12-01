@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Tabbladen en panelen centreren
     .wheel-tabs = Tabbladen wisselen met het muiswiel
     .toolbars = Werkbalken
+    .toolbar-tab = Linttabblad
     .toolbar-title = Werkbalktitel
     .title-bottom = Onderaan
     .title-side = Opzij

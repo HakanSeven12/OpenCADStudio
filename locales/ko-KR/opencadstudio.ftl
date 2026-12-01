@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = 탭과 패널 가운데 맞춤
     .wheel-tabs = 마우스 휠로 탭 전환
     .toolbars = 도구막대 목록
+    .toolbar-tab = 리본 탭
     .toolbar-title = 도구막대 제목
     .title-bottom = 아래
     .title-side = 옆

@@ -294,6 +294,7 @@ interface-settings =
     .center-tabs = Căn giữa thẻ và bảng
     .wheel-tabs = Chuyển thẻ bằng con lăn chuột
     .toolbars = Thanh công cụ
+    .toolbar-tab = Thẻ ribbon
     .toolbar-title = Tiêu đề thanh công cụ
     .title-bottom = Bên dưới
     .title-side = Bên cạnh

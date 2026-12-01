@@ -640,11 +640,6 @@ impl OpenCADStudio {
             // ── SETBYLAYER — clear color/linetype/lineweight overrides ────
             // Resets the selected entities' direct property overrides back to
             // ByLayer so they follow their layer again.
-            "SETBYLAYERMODE" => {
-                let command = crate::modules::draw::modify::setbylayer::ModeCommand;
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
             value if value.starts_with("SETBYLAYERMODE ") => {
                 if let Ok(mode) = value
                     .trim_start_matches("SETBYLAYERMODE ")
@@ -1169,17 +1164,6 @@ impl OpenCADStudio {
             }
             // AUDIT runs the codec's audit; `AUDIT Yes` also applies its
             // repair, undoable as one step.
-            "AUDIT" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "AUDIT",
-                    "AUDIT  Fix any errors detected? [Yes / No] <No>:",
-                    vec![("Yes", "YES", None), ("No", "NO", None)],
-                )
-                .with_default("NO");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("AUDIT ") => {
                 // Report as other CAD auditors do: "N objects audited" and
                 // "Total errors found X fixed Y".
@@ -1547,14 +1531,6 @@ impl OpenCADStudio {
                         );
                     }
                 }
-            }
-            "LWEIGHT" => {
-                let c = crate::command::FreeTextValuePromptCommand::new(
-                    "LWEIGHT",
-                    "LWEIGHT  default lineweight for new objects  [ByLayer / ByBlock / Default / 0.00-2.11 mm]:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
             }
             cmd if cmd.starts_with("LWEIGHT ") => {
                 use crate::ui::window::attman_dialog::{lineweight_label, parse_lineweight};
@@ -2036,6 +2012,34 @@ fn rename_symbol(doc: &mut document::Document, ty: &str, old: &str, new: &str) -
         _ => false,
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["SETBYLAYERMODE"],
+    start: || Box::new(crate::modules::draw::modify::setbylayer::ModeCommand),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["AUDIT"],
+    start: || {
+        use crate::command::KeywordCommand;
+        Box::new(KeywordCommand::new(
+            "AUDIT",
+            "AUDIT  Fix any errors detected? [Yes / No] <No>:",
+            vec![("Yes", "YES", None), ("No", "NO", None)],
+        )
+        .with_default("NO"))
+    },
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["LWEIGHT"],
+    start: || {
+        Box::new(crate::command::FreeTextValuePromptCommand::new(
+            "LWEIGHT",
+            "LWEIGHT  default lineweight for new objects  [ByLayer / ByBlock / Default / 0.00-2.11 mm]:",
+        ))
+    },
+});
 
 #[cfg(test)]
 mod tests {

@@ -414,21 +414,6 @@ impl OpenCADStudio {
             // UCSICON OFF      — hide UCS icon in all viewports
             // UCSICON NOORIGIN — show icon but not at origin (show at corner)
             // UCSICON ORIGIN   — show icon at UCS origin
-            "UCSICON" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "UCSICON",
-                    "UCSICON  [On / Off / NoOrigin / Origin]:",
-                    vec![
-                        ("On", "ON", None),
-                        ("Off", "OFF", None),
-                        ("NoOrigin", "NOORIGIN", None),
-                        ("Origin", "ORIGIN", None),
-                    ],
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("UCSICON ") => {
                 let sub = cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase();
                 match sub.as_str() {
@@ -2163,15 +2148,6 @@ impl OpenCADStudio {
             // ANNOSCALE / CANNOSCALE <ratio> — set the current annotation scale
             // (e.g. 1:50, 2:1, or a plain factor). Drives annotative-object size
             // in model space and is written to the drawing header.
-            "ANNOSCALE" | "CANNOSCALE" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "ANNOSCALE",
-                    "ANNOSCALE  new annotation scale  (e.g. 1:50, 2:1, or a factor):",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             "ANNOALLVISIBLE" => {
                 use crate::command::ValuePromptCommand;
                 let c =
@@ -3401,6 +3377,34 @@ impl OpenCADStudio {
         Task::none()
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["UCSICON"],
+    start: || {
+        use crate::command::KeywordCommand;
+        Box::new(KeywordCommand::new(
+            "UCSICON",
+            "UCSICON  [On / Off / NoOrigin / Origin]:",
+            vec![
+                ("On", "ON", None),
+                ("Off", "OFF", None),
+                ("NoOrigin", "NOORIGIN", None),
+                ("Origin", "ORIGIN", None),
+            ],
+        ))
+    },
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ANNOSCALE", "CANNOSCALE"],
+    start: || {
+        use crate::command::ValuePromptCommand;
+        Box::new(ValuePromptCommand::new(
+            "ANNOSCALE",
+            "ANNOSCALE  new annotation scale  (e.g. 1:50, 2:1, or a factor):",
+        ))
+    },
+});
 
 #[cfg(test)]
 mod tests {

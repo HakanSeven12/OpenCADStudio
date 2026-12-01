@@ -282,18 +282,6 @@ impl OpenCADStudio {
                 self.modal_frame.modal_resize = iced::Vector::ZERO;
                 return Some(Task::none());
             }
-            "VS" | "VSCURRENT" | "SHADEMODE" => {
-                use crate::command::KeywordCommand;
-                use crate::modules::view::visual_style;
-                let c = KeywordCommand::new(
-                    "VSCURRENT",
-                    visual_style::keyword_prompt(),
-                    visual_style::keyword_choices(),
-                )
-                .with_aliases(visual_style::SHORT_KEYS);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             // A style by name: `VSCURRENT FLAT`, and what the picker dispatches.
             cmd if cmd.starts_with("VSCURRENT ")
                 || cmd.starts_with("SHADEMODE ")
@@ -1310,6 +1298,20 @@ impl OpenCADStudio {
         Task::none()
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["VS", "VSCURRENT", "SHADEMODE"],
+    start: || {
+        use crate::command::KeywordCommand;
+        use crate::modules::view::visual_style;
+        Box::new(KeywordCommand::new(
+            "VSCURRENT",
+            visual_style::keyword_prompt(),
+            visual_style::keyword_choices(),
+        )
+        .with_aliases(visual_style::SHORT_KEYS))
+    },
+});
 
 #[cfg(test)]
 mod tests {

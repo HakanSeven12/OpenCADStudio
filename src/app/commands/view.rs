@@ -497,13 +497,6 @@ impl OpenCADStudio {
 
             // CUIEXPORT <path> — write the keyboard-shortcut customizations
             // (the drawing-independent CUI data) to a plain "KEY COMMAND" file.
-            "CUIEXPORT" => {
-                use crate::command::ValuePromptCommand;
-                let c =
-                    ValuePromptCommand::new("CUIEXPORT", "CUIEXPORT  file to save shortcuts to:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("CUIEXPORT ") => {
                 let path = cmd.trim_start_matches("CUIEXPORT").trim();
                 if path.is_empty() {
@@ -2627,6 +2620,14 @@ fn assign_back_group_keys(
     out.extend(lifts);
     out
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CUIEXPORT"],
+    start: || {
+        use crate::command::ValuePromptCommand;
+        Box::new(ValuePromptCommand::new("CUIEXPORT", "CUIEXPORT  file to save shortcuts to:"))
+    },
+});
 
 #[cfg(test)]
 mod tests {

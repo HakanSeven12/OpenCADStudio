@@ -84,7 +84,7 @@ impl OpenCADStudio {
         // Perpendicular and tangent measure from `from`, else the running
         // command's last point; the live cursor's base point is restored.
         let live_from = self.snapper.from_point;
-        self.snapper.from_point = from.or(self.last_point);
+        self.snapper.from_point = from.or(self.point_input.last_point);
         let (go, gr) = self.drafting_grid_basis(i);
         let hit = match wires {
             Some(wires) => self

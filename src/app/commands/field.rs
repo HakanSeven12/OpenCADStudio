@@ -249,7 +249,7 @@ impl OpenCADStudio {
             .iter()
             .map(|f| self.field_value(&format!("\\AcVar Date \\f \"{f}\""), &[]))
             .collect();
-        if let Some(db) = self.sheet_set.db() {
+        if let Some(db) = self.sheet_sets.sheet_set.db() {
             let custom = document::sheet_set::custom_properties(db.sheet_set());
             let names = |flag: i32| {
                 custom
@@ -270,8 +270,8 @@ impl OpenCADStudio {
             .iter()
             .map(|(name, _)| name.clone())
             .collect();
-        state.ss_sets = self.sheet_set.sets.clone();
-        state.ss_set = self.sheet_set.current.unwrap_or(0);
+        state.ss_sets = self.sheet_sets.sheet_set.sets.clone();
+        state.ss_set = self.sheet_sets.sheet_set.current.unwrap_or(0);
         self.field_dialogs.field_dialog = Some(state);
         self.fill_named_objects();
         self.refresh_field_preview();

@@ -100,7 +100,7 @@ impl OpenCADStudio {
             }
 
             "SELECTSIMILAR SETTINGS" | "SELECTSIMILAR SE" => {
-                self.select_similar_settings = Some(self.select_similar_mode);
+                self.dialogs.select_similar_settings = Some(self.select_similar_mode);
                 self.active_modal = Some(crate::app::ModalKind::SelectSimilarSettings);
                 self.reset_modal_geometry();
             }
@@ -1335,7 +1335,7 @@ mod find_replace_command_tests {
         let mut app = OpenCADStudio::new_for_test();
         let i = app.active_tab;
         // Simulate changing linear precision to 0 via UNITS dialog apply
-        app.drawing_units = Some(crate::ui::window::drawing_units::State {
+        app.dialogs.drawing_units = Some(crate::ui::window::drawing_units::State {
             linear_format: 2,
             linear_precision: 0,
             angular_format: 0,

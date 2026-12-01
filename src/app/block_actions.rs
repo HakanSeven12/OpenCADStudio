@@ -1611,7 +1611,7 @@ impl BlockBenchHarness {
         let mut ins = Insert::new("FindBenchBlock", Vector3::new(15.0, 25.0, 0.0));
         ins.common.handle = Handle::NULL;
         app.tabs[i].scene.add_entity(EntityType::Insert(ins));
-        app.find_replace.options.blocks = true;
+        app.dialogs.find_replace.options.blocks = true;
         let _ = app.tabs[i].scene.entity_wires();
         Self(app)
     }
@@ -1624,11 +1624,11 @@ impl BlockBenchHarness {
         } else {
             ("FIND_TOK_1", "FIND_TOK_0")
         };
-        self.0.find_replace.changed.clear();
-        self.0.find_replace.search = search.to_string();
-        self.0.find_replace.replacement = replace.to_string();
+        self.0.dialogs.find_replace.changed.clear();
+        self.0.dialogs.find_replace.search = search.to_string();
+        self.0.dialogs.find_replace.replacement = replace.to_string();
         let _ = self.0.find_replace_all();
-        if self.0.find_replace.run.is_some() {
+        if self.0.dialogs.find_replace.run.is_some() {
             let _ = self
                 .0
                 .on_find_message(FindMsg::Answer(FindAnswer::AllBlocks));

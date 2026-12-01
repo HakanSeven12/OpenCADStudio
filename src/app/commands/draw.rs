@@ -496,7 +496,7 @@ impl OpenCADStudio {
                 // Prefer the anchor recorded when the last line/arc was drawn (it
                 // knows the true drawing-end tangent); otherwise fall back to the
                 // last line/arc found in the document (e.g. after a file load).
-                let seed = self.cont_anchor.or_else(|| {
+                let seed = self.point_input.cont_anchor.or_else(|| {
                     self.tabs[i]
                         .scene
                         .session.document
@@ -506,7 +506,7 @@ impl OpenCADStudio {
                 });
                 match seed {
                     Some((s, tangent)) => {
-                        self.last_point = Some(s);
+                        self.point_input.last_point = Some(s);
                         let new_cmd = ArcContCommand::new(s, tangent);
                         self.command_line.push_info(&new_cmd.prompt());
                         self.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -626,7 +626,7 @@ impl OpenCADStudio {
                     // A first arc or length segment leaves where the
                     // drawing's last line or arc ended.
                     _ => MeasureGeomCommand::new()
-                        .with_last_direction(self.cont_anchor.map(|(_, direction)| direction)),
+                        .with_last_direction(self.point_input.cont_anchor.map(|(_, direction)| direction)),
                 };
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -2090,7 +2090,7 @@ impl OpenCADStudio {
         msg: crate::ui::window::ribbon_customize::Msg,
     ) -> Task<Message> {
         use crate::ui::window::ribbon_customize::Msg as M;
-        let Some(state) = self.ribbon_customize.as_mut() else {
+        let Some(state) = self.menus.ribbon_customize.as_mut() else {
             return Task::none();
         };
         let mut panels = self.ribbon.custom_panels().to_vec();
@@ -2331,7 +2331,7 @@ mod ribbon_customize_suggestion_tests {
                 title: "Mine".into(),
                 commands: Vec::new(),
             }]);
-        app.ribbon_customize = Some(State {
+        app.menus.ribbon_customize = Some(State {
             selected: Some(0),
             ..State::default()
         });
@@ -2369,7 +2369,7 @@ mod ribbon_customize_suggestion_tests {
         let mut app = app_with_panel();
         let _ = app.on_ribbon_customize(Msg::PickSuggestion("LINE".to_owned()));
         assert_eq!(app.ribbon.custom_panels()[0].commands, vec!["LINE"]);
-        assert!(app.ribbon_customize.as_ref().unwrap().draft.is_empty());
+        assert!(app.menus.ribbon_customize.as_ref().unwrap().draft.is_empty());
         // The add path resolves an alias to its command, as typing it would.
         app.command_aliases
             .insert("QQ".to_owned(), "CIRCLE".to_owned());
@@ -2533,7 +2533,7 @@ fn start_circle_ttr(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     use crate::modules::draw::draw::circle::CircleTTRCommand;
     let new_cmd = CircleTTRCommand::new();
     app.command_line.push_info(&new_cmd.prompt());
-    app.pre_cmd_tangent = Some(app.snapper.is_on(crate::snap::SnapType::Tangent));
+    app.point_input.pre_cmd_tangent = Some(app.snapper.is_on(crate::snap::SnapType::Tangent));
     app.snapper.enabled.insert(crate::snap::SnapType::Tangent);
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))
@@ -2548,7 +2548,7 @@ fn start_circle_ttt(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     use crate::modules::draw::draw::circle::CircleTTTCommand;
     let new_cmd = CircleTTTCommand::new();
     app.command_line.push_info(&new_cmd.prompt());
-    app.pre_cmd_tangent = Some(app.snapper.is_on(crate::snap::SnapType::Tangent));
+    app.point_input.pre_cmd_tangent = Some(app.snapper.is_on(crate::snap::SnapType::Tangent));
     app.snapper.enabled.insert(crate::snap::SnapType::Tangent);
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))

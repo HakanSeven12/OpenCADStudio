@@ -396,7 +396,7 @@ impl OpenCADStudio {
         set_current_path: bool,
         require_new_destination: bool,
     ) -> Result<(), crate::io::SaveFailure> {
-        if self.read_only {
+        if self.lifecycle.read_only {
             return Err(crate::io::SaveFailure::other(
                 "Read-only session (--read-only): saving is disabled.",
             ));
@@ -1039,7 +1039,7 @@ impl OpenCADStudio {
                 if !missing.is_empty() && (self.scripts.script_running || !self.prefs.check_missing_fonts) {
                     let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
                     self.command_line.push_warning(&list);
-                } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.read_only {
+                } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.lifecycle.read_only {
                     self.missing_fonts_ui.font_source_input = self.missing_fonts_ui.font_source_url.clone();
                     self.missing_fonts_ui.missing_fonts = Some(missing);
                     self.missing_fonts_ui.missing_fonts_path = self.tabs[i].current_path.clone();

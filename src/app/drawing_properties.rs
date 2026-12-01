@@ -127,7 +127,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn open_drawing_properties(&mut self) {
-        self.drawing_properties = Some(State {
+        self.dialogs.drawing_properties = Some(State {
             tab: Tab::General,
             summary: summary_as_shown(&self.tabs[self.active_tab].scene.session.document),
             general: self.general_rows(),
@@ -138,7 +138,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_drawing_properties(&mut self, msg: DwgPropsMsg) -> Task<Message> {
-        let Some(state) = self.drawing_properties.as_mut() else {
+        let Some(state) = self.dialogs.drawing_properties.as_mut() else {
             return Task::none();
         };
         match msg {
@@ -180,7 +180,7 @@ impl OpenCADStudio {
 
     /// OK: store the edited summary as one undo step, or say why not.
     fn apply_drawing_properties(&mut self) -> Task<Message> {
-        let Some(state) = self.drawing_properties.as_mut() else {
+        let Some(state) = self.dialogs.drawing_properties.as_mut() else {
             return Task::none();
         };
         if let Err(message) = check_custom_names(&state.summary.custom_properties) {
@@ -188,7 +188,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         let edited: SummaryInfo = state.summary.clone();
-        self.drawing_properties = None;
+        self.dialogs.drawing_properties = None;
         self.active_modal = None;
         let i = self.active_tab;
         if summary_as_shown(&self.tabs[i].scene.session.document) == edited {
@@ -231,7 +231,7 @@ mod tests {
     }
 
     fn state(app: &OpenCADStudio) -> &crate::ui::window::drawing_properties::State {
-        app.drawing_properties.as_ref().expect("dialog state")
+        app.dialogs.drawing_properties.as_ref().expect("dialog state")
     }
 
     #[test]

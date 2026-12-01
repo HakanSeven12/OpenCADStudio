@@ -101,7 +101,7 @@ impl OpenCADStudio {
 
     /// Apply the user's scroll navigation preference to either delta unit.
     pub(in crate::app) fn on_viewport_scroll(&mut self, delta: mouse::ScrollDelta) -> Task<Message> {
-        match scroll_intent(delta, self.prefs.touchpad_pan, self.ctrl_down, self.shift_down) {
+        match scroll_intent(delta, self.prefs.touchpad_pan, self.keys.ctrl_down, self.keys.shift_down) {
             ScrollIntent::Zoom { notches } => {
                 crate::perf::note_scroll_zoom();
                 let mut s = notches * crate::app::settings::zoom_notch_steps(self.zoom_factor);
@@ -157,7 +157,7 @@ impl OpenCADStudio {
                         .selection
                         .borrow_mut()
                         .clear_left_selection_gesture();
-                    self.drag_move = None;
+                    self.point_input.drag_move = None;
                     self.tabs[i].scene.remember_current_view();
                     self.clear_navigation_hover(i);
                 }
@@ -352,7 +352,7 @@ impl OpenCADStudio {
                 (1.0 - ndc.y) * 0.5 * bounds.height + tile_b.y,
             )
         };
-        let anchor = self.tabs[i].dyn_anchor.or(self.last_point);
+        let anchor = self.tabs[i].dyn_anchor.or(self.point_input.last_point);
         let dyn_ref = self.tabs[i].dyn_ref;
         self.tabs[i].last_point_screen = anchor.map(&proj);
         self.tabs[i].dyn_ref_screen = dyn_ref.map(&proj);
@@ -482,7 +482,7 @@ impl OpenCADStudio {
         let r_ucs = self.tabs[i].scene.viewcube_ucs_mat();
         let task = self.snap_view_region(region, r_ucs);
         // Alt+click on a face also sets the UCS to that view (#2272).
-        if self.alt_down
+        if self.keys.alt_down
             && matches!(region, CubeRegion::Face(_))
             && self.tabs[i].active_cmd.is_none()
         {
@@ -635,8 +635,8 @@ impl OpenCADStudio {
         }
         self.push_ucs_to_cmd(i);
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.ctrl_down);
-            command.set_shift(self.shift_down);
+            command.set_ctrl(self.keys.ctrl_down);
+            command.set_shift(self.keys.shift_down);
         }
         let deferred_command = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
             command.needs_entity_pick() && command.presspull().is_some_and(|c| c.entity_pick_deferred_hover())
@@ -988,16 +988,16 @@ impl OpenCADStudio {
             .interaction_index_build_key(&wires, screen_height_px)?;
         let tab_id = self.tabs[i].id;
         let key = (tab_id, epoch, source);
-        if let Some(active) = self.active_interaction_index {
+        if let Some(active) = self.interaction_index.active_interaction_index {
             if active != key {
                 if let Some(position) = self
-                    .queued_interaction_indices
+                    .interaction_index.queued_interaction_indices
                     .iter()
                     .position(|(queued_tab, ..)| *queued_tab == tab_id)
                 {
-                    self.queued_interaction_indices.remove(position);
+                    self.interaction_index.queued_interaction_indices.remove(position);
                 }
-                self.queued_interaction_indices.push_back((
+                self.interaction_index.queued_interaction_indices.push_back((
                     tab_id,
                     epoch,
                     source,
@@ -1010,7 +1010,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .mark_interaction_index_pending(epoch, source);
-        self.active_interaction_index = Some(key);
+        self.interaction_index.active_interaction_index = Some(key);
         let weak = Arc::downgrade(&wires);
         #[cfg(not(target_arch = "wasm32"))]
         let projected = self.tabs[i].scene.view_needs_projected_interaction();

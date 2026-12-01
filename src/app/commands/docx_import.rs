@@ -18,7 +18,7 @@ const MISSING_LIBREOFFICE: &str = "DOCX import requires LibreOffice Writer (soff
 impl OpenCADStudio {
     pub(in crate::app) fn offer_docx_drop(&mut self, path: PathBuf) -> Task<Message> {
         let tab = &self.tabs[self.active_tab];
-        self.import_dialogs.docx_drop_queue.push_back(
+        self.dialogs.import_dialogs.docx_drop_queue.push_back(
             crate::ui::window::import_dialogs::DocxDropState {
                 tab_id: tab.id,
                 generation: tab.document_generation,
@@ -30,7 +30,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn present_next_docx_drop(&mut self) -> bool {
         use crate::app::ModalKind;
-        let queue = &mut self.import_dialogs.docx_drop_queue;
+        let queue = &mut self.dialogs.import_dialogs.docx_drop_queue;
         if queue.is_empty() {
             return false;
         }
@@ -47,15 +47,15 @@ impl OpenCADStudio {
             || self.dialog_open(ModalKind::DocxDrop)
             || self.dialog_open(ModalKind::PdfImportFile)
             || self.dialog_open(ModalKind::PdfPassword)
-            || self.import_dialogs.docx_drop_read == Some(self.import_window_read)
+            || self.dialogs.import_dialogs.docx_drop_read == Some(self.import_window_read)
         {
             return false;
         }
-        let queue = &mut self.import_dialogs.docx_drop_queue;
+        let queue = &mut self.dialogs.import_dialogs.docx_drop_queue;
         let Some(drop) = queue.iter().position(|drop| drop.tab_id == tab.id) else {
             return false;
         };
-        self.import_dialogs.docx_drop = queue.remove(drop);
+        self.dialogs.import_dialogs.docx_drop = queue.remove(drop);
         self.reset_modal_geometry();
         self.active_modal = Some(ModalKind::DocxDrop);
         true
@@ -66,7 +66,7 @@ impl OpenCADStudio {
         if !self.enter_tool(ModalKind::DocxDrop) {
             return Task::none();
         }
-        let pending = self.import_dialogs.docx_drop.take();
+        let pending = self.dialogs.import_dialogs.docx_drop.take();
         self.close_active_modal();
         let Some(crate::ui::window::import_dialogs::DocxDropState {
             tab_id: id,
@@ -84,13 +84,13 @@ impl OpenCADStudio {
                 return Task::none();
             }
             let task = self.start_docx_import(path);
-            self.import_dialogs.docx_drop_read = Some(self.import_window_read);
+            self.dialogs.import_dialogs.docx_drop_read = Some(self.import_window_read);
             return task;
         }
         let mut ticket = self.start_window_read(ModalKind::DocxDrop);
         // An accepted choice closes the tool while the file is being read.
         ticket.from_window = false;
-        self.import_dialogs.docx_drop_read = Some(ticket.id);
+        self.dialogs.import_dialogs.docx_drop_read = Some(ticket.id);
         crate::app::update::background_task(
             "INSERTOBJ",
             move || crate::io::ole_embed::EmbeddedImage::from_document(&path),
@@ -175,12 +175,12 @@ mod tests {
         let escape = Message::CommandLine(CommandLineMsg::Escape);
         let _ = app.update_root(escape.clone());
         assert_eq!(
-            app.import_dialogs.docx_drop.as_ref().unwrap().path,
+            app.dialogs.import_dialogs.docx_drop.as_ref().unwrap().path,
             PathBuf::from("first.docx")
         );
         let _ = app.update_root(escape.clone());
         assert_eq!(
-            app.import_dialogs.docx_drop.as_ref().unwrap().path,
+            app.dialogs.import_dialogs.docx_drop.as_ref().unwrap().path,
             PathBuf::from("second.docx")
         );
         let _ = app.update_root(escape);

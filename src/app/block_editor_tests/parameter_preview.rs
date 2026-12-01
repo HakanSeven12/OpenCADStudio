@@ -1445,13 +1445,13 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
                 },
             )
             .unwrap();
-        app.shift_down = shift;
+        app.keys.shift_down = shift;
         let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
             screen.x + tile.x,
             screen.y + tile.y,
         ))));
         let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-        app.shift_down = false;
+        app.keys.shift_down = false;
     };
     let _ = app.dispatch_command("BACTION MOVE");
     feed(&mut app, &root.name);
@@ -1605,7 +1605,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
             corners[0].y.max(corners[1].y),
         );
         let select = |app: &mut OpenCADStudio, shift: bool| {
-            app.shift_down = shift;
+            app.keys.shift_down = shift;
             if lasso {
                 let mut selection = app.tabs[i].scene.selection.borrow_mut();
                 selection.input.left_down = true;
@@ -1635,7 +1635,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
                     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
                 }
             }
-            app.shift_down = false;
+            app.keys.shift_down = false;
         };
         let _ = app.dispatch_command("BACTION MOVE");
         feed(&mut app, &root.name);

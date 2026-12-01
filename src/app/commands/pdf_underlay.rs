@@ -243,19 +243,19 @@ impl OpenCADStudio {
                 self.tabs[i].dirty = true;
             }
             PcManagerMsg::Expand(key) => {
-                if !self.pc_manager.collapsed.remove(&key) {
-                    self.pc_manager.collapsed.insert(key);
+                if !self.palettes.pc_manager.collapsed.remove(&key) {
+                    self.palettes.pc_manager.collapsed.insert(key);
                 }
             }
-            PcManagerMsg::Select(key) => self.pc_manager.selected = Some(key),
-            PcManagerMsg::Search(text) => self.pc_manager.search = text,
+            PcManagerMsg::Select(key) => self.palettes.pc_manager.selected = Some(key),
+            PcManagerMsg::Search(text) => self.palettes.pc_manager.search = text,
             PcManagerMsg::CollapseAll => {
                 let clouds = pc_manager::clouds(&self.tabs[i].scene.session.document, &[]);
-                self.pc_manager
+                self.palettes.pc_manager
                     .collapsed
                     .extend(pc_manager::folding_keys(&clouds));
             }
-            PcManagerMsg::ExpandAll => self.pc_manager.collapsed.clear(),
+            PcManagerMsg::ExpandAll => self.palettes.pc_manager.collapsed.clear(),
         }
         Task::none()
     }
@@ -505,7 +505,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_pointcloudmanager(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let id = crate::ui::dock::PanelId::PointCloudManager;
     app.float_on_first_open(id);
-    app.pc_manager.show = true;
+    app.palettes.pc_manager.show = true;
     app.dock_open_at_default(id);
     Some(app.finish_dispatch(command_text))
 }
@@ -516,7 +516,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_pointcloudmanagerclose(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    app.pc_manager.show = false;
+    app.palettes.pc_manager.show = false;
     app.dock_unpeek(crate::ui::dock::PanelId::PointCloudManager);
     Some(app.finish_dispatch(command_text))
 }

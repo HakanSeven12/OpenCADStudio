@@ -23,7 +23,7 @@ impl OpenCADStudio {
                     })
             })
             .unwrap_or_default();
-        self.geographic_location = Some(State {
+        self.dialogs.geographic_location = Some(State {
             definition,
             error: None,
         });
@@ -37,7 +37,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         match msg {
             GeographicLocationMsg::Definition(value) => {
-                if let Some(state) = self.geographic_location.as_mut() {
+                if let Some(state) = self.dialogs.geographic_location.as_mut() {
                     state.definition = value;
                     state.error = None;
                 }
@@ -48,7 +48,7 @@ impl OpenCADStudio {
     }
 
     fn geographic_location_error(&mut self, error: String) {
-        if let Some(state) = self.geographic_location.as_mut() {
+        if let Some(state) = self.dialogs.geographic_location.as_mut() {
             state.error = Some(crate::tr!(
                 "geographic-location-dialog",
                 "invalid",
@@ -58,7 +58,7 @@ impl OpenCADStudio {
     }
 
     fn apply_geographic_location(&mut self) -> Task<Message> {
-        let Some(state) = self.geographic_location.as_ref() else {
+        let Some(state) = self.dialogs.geographic_location.as_ref() else {
             return Task::none();
         };
         let definition = state.definition.clone();
@@ -274,7 +274,7 @@ mod tests {
                 Some(ModalKind::GeographicLocation)
             ));
             assert!(app
-                .geographic_location
+                .dialogs.geographic_location
                 .as_ref()
                 .and_then(|state| state.error.as_ref())
                 .is_some());
@@ -283,7 +283,7 @@ mod tests {
             assert_eq!(undo_len(&mut app), undo);
             assert!(!app.tabs[i].dirty);
             let _ = app.update(Message::CloseModal);
-            assert!(app.geographic_location.is_none());
+            assert!(app.dialogs.geographic_location.is_none());
             assert_eq!(app.tabs[i].scene.session.document.objects.len(), objects);
             assert_eq!(undo_len(&mut app), undo);
         }
@@ -298,7 +298,7 @@ mod tests {
         let undo = undo_len(&mut app);
         let _ = app.dispatch_command("GEOGRAPHICLOCATION");
         assert_eq!(
-            app.geographic_location.as_ref().unwrap().definition,
+            app.dialogs.geographic_location.as_ref().unwrap().definition,
             "EPSG:5514"
         );
         let _ = app.update(Message::GeographicLocation(GeographicLocationMsg::Apply));

@@ -295,7 +295,7 @@ impl OpenCADStudio {
                         .any(|p| crate::io::xref_model::wildcard_match(name, p.trim()))
                 };
                 // The Purge dialog's choice, when it runs the command.
-                let only = self.purge_only.take();
+                let only = self.dialogs.purge_only.take();
                 let chosen =
                     |kind: usize, name: &str| only.as_ref().is_none_or(|o| o.allows(kind, name));
                 let mut kinds = [false; KINDS];
@@ -2032,7 +2032,7 @@ fn start_overkill(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         let settings = *overkill::remembered()
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        app.overkill_dialog = Some(crate::ui::window::overkill::State::new(settings));
+        app.dialogs.overkill_dialog = Some(crate::ui::window::overkill::State::new(settings));
         app.active_modal = Some(crate::app::ModalKind::Overkill);
     } else {
         let command = overkill::OverkillCommand::new(handles, dialog);

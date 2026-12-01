@@ -231,7 +231,7 @@ impl OpenCADStudio {
                 if self.tabs[i].layers.editing.is_some() {
                     return Task::done(Message::Layer(LayerMsg::RenameCommit));
                 }
-                let (shift, ctrl) = (self.shift_down, self.ctrl_down);
+                let (shift, ctrl) = (self.keys.shift_down, self.keys.ctrl_down);
                 let panel = &mut self.tabs[i].layers;
                 panel.tree_rename = None;
                 // The press may become a drag onto a group in the tree.
@@ -267,7 +267,7 @@ impl OpenCADStudio {
             LayerMsg::RenameStart(name) => {
                 // Ctrl/Shift on a name extends the selection, as on the rest
                 // of the row; it does not start a rename (#2610).
-                if self.ctrl_down || self.shift_down {
+                if self.keys.ctrl_down || self.keys.shift_down {
                     return self.update(Message::Layer(LayerMsg::Select(name)));
                 }
                 let i = self.active_tab;

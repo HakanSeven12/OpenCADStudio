@@ -113,7 +113,7 @@ impl OpenCADStudio {
             .position(|(_, s)| matches!(s, Source::Tab(id) if *id == active))
             .unwrap_or(0);
         // Drawings browsed earlier stay listed.
-        if let Some(previous) = self.design_center.take() {
+        if let Some(previous) = self.dialogs.design_center.take() {
             sources.extend(
                 previous
                     .sources
@@ -129,7 +129,7 @@ impl OpenCADStudio {
             picked: Default::default(),
         };
         state.items = self.design_center_items(&state);
-        self.design_center = Some(state);
+        self.dialogs.design_center = Some(state);
         self.active_modal = Some(ModalKind::DesignCenter);
         self.reset_modal_geometry();
     }
@@ -152,7 +152,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_design_center(&mut self, msg: DesignCenterMsg) -> Task<Message> {
-        let Some(mut state) = self.design_center.take() else {
+        let Some(mut state) = self.dialogs.design_center.take() else {
             return Task::none();
         };
         let mut task = Task::none();
@@ -211,7 +211,7 @@ impl OpenCADStudio {
             },
             DesignCenterMsg::Add => self.design_center_add(&state),
         }
-        self.design_center = Some(state);
+        self.dialogs.design_center = Some(state);
         task
     }
 

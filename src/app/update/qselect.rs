@@ -95,16 +95,16 @@ impl OpenCADStudio {
     pub(super) fn on_qselect_pick_object(&mut self) -> Task<crate::app::Message> {
         // Finish or cancel a condition edit first. Sampling only appends rows.
         if self
-            .qselect
+            .dialogs.qselect
             .as_ref()
             .is_none_or(|state| state.editing_condition.is_some())
         {
             return Task::none();
         }
-        let state = self.qselect.take().expect("checked open filter");
+        let state = self.dialogs.qselect.take().expect("checked open filter");
         // Keep a recoverable copy if another command or a document switch
         // interrupts picking instead of ending it through Enter/Escape.
-        self.qselect_settings = Some((&state).into());
+        self.dialogs.qselect_settings = Some((&state).into());
         let i = self.active_tab;
         let command = QSelectSampleCommand {
             state: Some(Box::new(state)),
@@ -164,13 +164,13 @@ impl OpenCADStudio {
             state.sample = Some(self.sample_from_entity(i, handle));
             state.error = None;
         }
-        self.qselect = Some(state);
+        self.dialogs.qselect = Some(state);
         self.qselect_refresh_live();
     }
 
     /// Add the picked object's ticked properties as conditions.
     pub(super) fn on_qselect_sample_add(&mut self) {
-        if let Some(state) = self.qselect.as_mut() {
+        if let Some(state) = self.dialogs.qselect.as_mut() {
             if let Some(sample) = state.sample.take() {
                 let ticked = sample
                     .rows
@@ -186,7 +186,7 @@ impl OpenCADStudio {
     /// Count (and, with Show on, highlight) what the conditions find now.
     pub(in crate::app) fn qselect_refresh_live(&mut self) {
         let i = self.active_tab;
-        let Some(state) = self.qselect.as_ref() else {
+        let Some(state) = self.dialogs.qselect.as_ref() else {
             self.tabs[i].scene.set_filter_preview_highlights(&[]);
             return;
         };
@@ -211,7 +211,7 @@ impl OpenCADStudio {
         }
         let mut by_type: Vec<(String, usize)> = by_type.into_iter().collect();
         by_type.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        if let Some(state) = self.qselect.as_mut() {
+        if let Some(state) = self.dialogs.qselect.as_mut() {
             state.live_count = matches.len();
             state.live_by_type = by_type;
         }
@@ -221,7 +221,7 @@ impl OpenCADStudio {
     /// and its shortcuts. Typing a value doesn't change them.
     pub(in crate::app) fn qselect_refresh_values(&mut self) {
         let i = self.active_tab;
-        let Some(state) = self.qselect.as_ref() else {
+        let Some(state) = self.dialogs.qselect.as_ref() else {
             return;
         };
         let values = match &state.property {
@@ -233,7 +233,7 @@ impl OpenCADStudio {
             ),
             None => Vec::new(),
         };
-        if let Some(state) = self.qselect.as_mut() {
+        if let Some(state) = self.dialogs.qselect.as_mut() {
             state.value_counts = values;
         }
     }
@@ -351,19 +351,19 @@ mod tests {
         app.tabs[i].scene.select_entity(first, false);
         let selection = app.tabs[i].scene.session.selection_set.selected.clone();
         let dirty = app.tabs[i].dirty;
-        app.qselect = Some(state());
+        app.dialogs.qselect = Some(state());
         app.modal_frame.modal_offset = iced::Vector::new(10.0, 20.0);
         app.modal_frame.modal_resize = iced::Vector::new(30.0, 40.0);
 
         let _ = app.on_qselect_pick_object();
-        assert!(app.qselect.is_none());
+        assert!(app.dialogs.qselect.is_none());
         let result = app.tabs[i]
             .active_cmd
             .as_mut()
             .unwrap()
             .on_entity_pick(sample, DVec3::ZERO);
         let _ = app.apply_cmd_result(result);
-        let restored = app.qselect.as_ref().unwrap();
+        let restored = app.dialogs.qselect.as_ref().unwrap();
         // The picked object's properties wait to be ticked; only the type,
         // layer, colour and linetype rows start ticked.
         let sample = restored
@@ -390,9 +390,9 @@ mod tests {
         assert_eq!(app.modal_frame.modal_resize, iced::Vector::new(30.0, 40.0));
         assert!(app.tabs[i].active_cmd.is_none());
 
-        app.qselect.as_mut().unwrap().mode = QSelectMode::Include;
+        app.dialogs.qselect.as_mut().unwrap().mode = QSelectMode::Include;
         app.on_qselect_sample_add();
-        let restored = app.qselect.as_ref().unwrap();
+        let restored = app.dialogs.qselect.as_ref().unwrap();
         assert_eq!(
             restored.conditions.len(),
             1 + super::SAMPLE_TICKED_FIELDS.len(),
@@ -405,7 +405,7 @@ mod tests {
         let _ = app.on_qselect_pick_object();
         let result = app.tabs[i].active_cmd.as_mut().unwrap().on_escape();
         let _ = app.apply_cmd_result(result);
-        assert_eq!(app.qselect.as_ref().unwrap().conditions.len(), count);
+        assert_eq!(app.dialogs.qselect.as_ref().unwrap().conditions.len(), count);
         assert_eq!(app.tabs[i].scene.session.selection_set.selected, selection);
     }
 
@@ -437,7 +437,7 @@ mod tests {
         let _ = app.update(Message::QSelect(QSelectMsg::Open));
         let _ = app.update(Message::QSelect(QSelectMsg::SetScope(QSelectScope::CurrentSpace)));
         let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Line".into()))));
-        let state = app.qselect.as_ref().unwrap();
+        let state = app.dialogs.qselect.as_ref().unwrap();
         assert_eq!(
             state.live_count, 2,
             "the two lines, before anything is applied"
@@ -457,7 +457,7 @@ mod tests {
 
         let _ = app.update(Message::QSelect(QSelectMsg::SetResult(QSelectResult::Add)));
         let _ = app.update(Message::QSelect(QSelectMsg::Apply));
-        assert!(app.qselect.is_none());
+        assert!(app.dialogs.qselect.is_none());
         assert_eq!(
             app.tabs[i].scene.session.selection_set.selected.len(),
             3,
@@ -469,7 +469,7 @@ mod tests {
         );
 
         let _ = app.update(Message::QSelect(QSelectMsg::Open));
-        let state = app.qselect.as_ref().unwrap();
+        let state = app.dialogs.qselect.as_ref().unwrap();
         assert!(state.show, "Show is remembered");
         assert_eq!(state.result, QSelectResult::Add, "so is the result");
         let _ = app.update(Message::QSelect(QSelectMsg::SetResult(QSelectResult::Remove)));

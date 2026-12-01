@@ -448,7 +448,7 @@ impl OpenCADStudio {
         }
         // The icon that follows the pointer over a strip.
         self.dock_ui.dock_drag_last = Some(p);
-        Some(if self.dock.docking(panel) && !self.ctrl_down {
+        Some(if self.dock.docking(panel) && !self.keys.ctrl_down {
             self.dock_drop_target(panel, p, grab, bar)
         } else {
             self.dock_float_target(panel, p, grab, bar)

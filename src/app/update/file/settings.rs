@@ -232,7 +232,7 @@ impl OpenCADStudio {
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_default(),
             files_palette_folder: self
-                .files_palette
+                .palettes.files_palette
                 .folder
                 .as_ref()
                 .map(|dir| dir.display().to_string())
@@ -241,13 +241,13 @@ impl OpenCADStudio {
             block_mru_list: self.block_dialogs.block_mru_list,
             block_redefine_mode: self.block_dialogs.block_redefine_mode,
             xfadectl: self.display_options.refedit as u8,
-            count_color: self.count_palette.color,
-            count_error_color: self.count_palette.error_color,
-            count_service: self.count_palette.service,
-            geometry_cleanup_zoom_pan: !self.geometry_cleanup.auto_zoom_off,
-            count_invalid_area: self.count_palette.invalid_choice,
-            sheet_set: self.sheet_set.settings,
-            quick_calc: self.quick_calc.settings(),
+            count_color: self.palettes.count_palette.color,
+            count_error_color: self.palettes.count_palette.error_color,
+            count_service: self.palettes.count_palette.service,
+            geometry_cleanup_zoom_pan: !self.palettes.geometry_cleanup.auto_zoom_off,
+            count_invalid_area: self.palettes.count_palette.invalid_choice,
+            sheet_set: self.sheet_sets.sheet_set.settings,
+            quick_calc: self.palettes.quick_calc.settings(),
             tool_palettes: self.tool_ui.tool_palettes.to_persisted(),
             ..self.prefs.clone()
         }
@@ -463,13 +463,13 @@ impl OpenCADStudio {
         self.block_dialogs.block_redefine_mode = s.block_redefine_mode.min(2);
         self.display_options.refedit = i32::from(s.xfadectl.min(90));
         self.sync_display_options();
-        self.count_palette.color = s.count_color;
-        self.count_palette.error_color = s.count_error_color;
-        self.count_palette.service = s.count_service;
-        self.geometry_cleanup.auto_zoom_off = !s.geometry_cleanup_zoom_pan;
-        self.count_palette.invalid_choice = s.count_invalid_area.min(2);
-        self.sheet_set.settings = s.sheet_set;
-        self.quick_calc.apply_settings(&s.quick_calc);
+        self.palettes.count_palette.color = s.count_color;
+        self.palettes.count_palette.error_color = s.count_error_color;
+        self.palettes.count_palette.service = s.count_service;
+        self.palettes.geometry_cleanup.auto_zoom_off = !s.geometry_cleanup_zoom_pan;
+        self.palettes.count_palette.invalid_choice = s.count_invalid_area.min(2);
+        self.sheet_sets.sheet_set.settings = s.sheet_set;
+        self.palettes.quick_calc.apply_settings(&s.quick_calc);
         self.tool_ui.tool_palettes.apply_persisted(s.tool_palettes.clone());
         self.refresh_tool_palettes();
         self.block_dialogs.block_palette.recent = s.block_recent.clone();
@@ -481,7 +481,7 @@ impl OpenCADStudio {
             crate::ui::window::block_palette::Tab::from_u8(s.block_palette_tab);
         self.block_dialogs.block_palette.library_resume = Some(std::path::PathBuf::from(&s.block_library_folder))
             .filter(|dir| !s.block_library_folder.is_empty() && dir.is_dir());
-        self.files_palette.folder = Some(std::path::PathBuf::from(&s.files_palette_folder))
+        self.palettes.files_palette.folder = Some(std::path::PathBuf::from(&s.files_palette_folder))
             .filter(|dir| !s.files_palette_folder.is_empty() && dir.is_dir());
         self.files_palette_restore();
         self.block_dialogs.block_palette.set_options(s.block_insert.clone());
@@ -879,23 +879,23 @@ impl OpenCADStudio {
             show_graphic_attributes: self.panels_shown.show_graphic_attributes,
             show_tool_palettes: self.panels_shown.show_tool_palettes,
             show_command_history: self.panels_shown.show_command_history,
-            geometry_cleanup: self.geometry_cleanup.settings.clone(),
-            geometry_cleanup_file: self.geometry_cleanup.settings_file.clone(),
-            geometry_cleanup_kept: self.geometry_cleanup.kept.clone(),
+            geometry_cleanup: self.palettes.geometry_cleanup.settings.clone(),
+            geometry_cleanup_file: self.palettes.geometry_cleanup.settings_file.clone(),
+            geometry_cleanup_kept: self.palettes.geometry_cleanup.kept.clone(),
             show_layers: self.panels_shown.show_layers,
             show_block_palette: self.panels_shown.show_block_palette,
-            show_files_palette: self.files_palette.show,
+            show_files_palette: self.palettes.files_palette.show,
             show_external_references: self.panels_shown.show_external_references,
             show_file_tabs: self.panels_shown.show_file_tabs,
             file_tabs_above_docks: self.doc_tabs_ui.file_tabs_above_docks,
             show_layout_tabs: self.panels_shown.show_layout_tabs,
-            graphic_fills_on_current_layer: self.graphic_attributes.fill_on_current_layer,
+            graphic_fills_on_current_layer: self.palettes.graphic_attributes.fill_on_current_layer,
             annotation_auto_scale: self.annotation_auto_scale,
             ribbon: crate::app::config::RibbonConfig {
                 layout: self.ribbon.layout().clone(),
             },
             plot: self.plot_ui.plot_dialog.clone(),
-            context_menu: self.context_menu_custom.clone(),
+            context_menu: self.menus.context_menu_custom.clone(),
             mcp_enabled: self.control.start_enabled,
             shortcuts: crate::app::config::ShortcutConfig {
                 bindings: self
@@ -968,9 +968,9 @@ impl OpenCADStudio {
         self.panels_shown.show_tool_palettes = cfg.show_tool_palettes;
         self.ribbon.show_tool_palettes = self.panels_shown.show_tool_palettes;
         self.panels_shown.show_command_history = cfg.show_command_history;
-        self.geometry_cleanup.settings = cfg.geometry_cleanup.clone();
-        self.geometry_cleanup.settings_file = cfg.geometry_cleanup_file.clone();
-        self.geometry_cleanup.kept = cfg.geometry_cleanup_kept.clone();
+        self.palettes.geometry_cleanup.settings = cfg.geometry_cleanup.clone();
+        self.palettes.geometry_cleanup.settings_file = cfg.geometry_cleanup_file.clone();
+        self.palettes.geometry_cleanup.kept = cfg.geometry_cleanup_kept.clone();
         if self.panels_shown.show_command_history {
             self.sync_command_history_panel();
         }
@@ -978,7 +978,7 @@ impl OpenCADStudio {
         self.panels_shown.show_layers = cfg.show_layers && self.dock.is_placed(crate::ui::dock::PanelId::Layers);
         self.panels_shown.show_block_palette =
             cfg.show_block_palette && self.dock.is_placed(crate::ui::dock::PanelId::BlockPalette);
-        self.files_palette.show =
+        self.palettes.files_palette.show =
             cfg.show_files_palette && self.dock.is_placed(crate::ui::dock::PanelId::Files);
         self.files_palette_restore();
         self.panels_shown.show_external_references = cfg.show_external_references
@@ -989,7 +989,7 @@ impl OpenCADStudio {
         self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);
         self.panels_shown.show_layout_tabs = cfg.show_layout_tabs;
         self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);
-        self.graphic_attributes.fill_on_current_layer = cfg.graphic_fills_on_current_layer;
+        self.palettes.graphic_attributes.fill_on_current_layer = cfg.graphic_fills_on_current_layer;
         if self.panels_shown.show_graphic_attributes {
             self.dock
                 .dock_below_properties(crate::ui::dock::PanelId::GraphicAttributes);
@@ -999,7 +999,7 @@ impl OpenCADStudio {
         self.annotation_auto_scale = cfg.annotation_auto_scale.clamp(-4, 4);
         self.ribbon.set_layout(cfg.ribbon.layout);
         self.plot_ui.plot_dialog = cfg.plot;
-        self.context_menu_custom = cfg.context_menu;
+        self.menus.context_menu_custom = cfg.context_menu;
         let known = cfg.shortcuts.known_defaults;
         self.shortcut_editor.shortcut_bindings = cfg.shortcuts.bindings.into_iter().collect();
         // A default shipped after the table was saved (Ctrl+9, Shift+F12 …)

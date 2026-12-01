@@ -14,8 +14,8 @@ impl OpenCADStudio {
         if self.focus_dialog(IfcPlan) {
             return Task::none();
         }
-        if let Some(previous) = &self.import_dialogs.previous_ifc_plan {
-            self.import_dialogs.ifc_plan = Some(IfcPlanDialog::from_previous(previous));
+        if let Some(previous) = &self.dialogs.import_dialogs.previous_ifc_plan {
+            self.dialogs.import_dialogs.ifc_plan = Some(IfcPlanDialog::from_previous(previous));
             self.active_modal = Some(IfcPlan);
             return Task::none();
         }
@@ -97,7 +97,7 @@ impl OpenCADStudio {
         self.close_active_modal();
         let mut state = IfcPlanDialog::new(filename.to_owned());
         state.xref = xref;
-        self.import_dialogs.ifc_plan = Some(state);
+        self.dialogs.import_dialogs.ifc_plan = Some(state);
         self.active_modal = Some(crate::app::ModalKind::IfcPlan);
         let ticket = self.start_window_read(crate::app::ModalKind::IfcPlan);
         let path = path.to_owned();
@@ -123,7 +123,7 @@ impl OpenCADStudio {
             IfcPlanMsg::Picked(ticket, Some(path)) if self.window_read_current(ticket, IfcPlan) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some((tab_id, generation)) = self
-                    .import_dialogs
+                    .dialogs.import_dialogs
                     .ifc_plan
                     .as_ref()
                     .and_then(|state| state.xref.as_ref())
@@ -150,7 +150,7 @@ impl OpenCADStudio {
             _ => {}
         }
         let Some(state) = self
-            .import_dialogs
+            .dialogs.import_dialogs
             .ifc_plan
             .as_mut()
             .filter(|_| self.active_modal == Some(IfcPlan))
@@ -223,7 +223,7 @@ impl OpenCADStudio {
                 state.pending = false;
                 match result {
                     Ok(entities) => {
-                        self.import_dialogs.previous_ifc_plan = state.previous();
+                        self.dialogs.import_dialogs.previous_ifc_plan = state.previous();
                         self.close_active_modal();
                         let task = self.update(Message::Tab(TabMsg::New));
                         let i = self.active_tab;

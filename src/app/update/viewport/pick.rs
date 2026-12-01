@@ -44,7 +44,7 @@ impl OpenCADStudio {
             bounds,
             aperture_px: crate::ui::overlay::pick_box_aperture_px(self.pick_box),
         };
-        let remove = self.shift_down || self.select_remove_mode;
+        let remove = self.keys.shift_down || self.select_remove_mode;
         let tab = &mut self.tabs[i];
         let names = tab
             .active_cmd
@@ -102,7 +102,7 @@ impl OpenCADStudio {
     ) -> Option<(glam::DVec3, bool)> {
         // Holding Shift turns ortho off for as long as it is held; with
         // ortho off it is the axis lock instead (`active_axis_lock`).
-        let ortho = self.ortho_mode && !self.shift_down;
+        let ortho = self.ortho_mode && !self.keys.shift_down;
         if !ortho && !self.prefs.polar {
             return None;
         }
@@ -190,12 +190,12 @@ impl OpenCADStudio {
         base: glam::DVec3,
         allowed: bool,
     ) -> Option<glam::DVec3> {
-        if let Some(direction) = self.angle_override.filter(|_| allowed) {
-            self.axis_lock_dir = Some(direction);
-            return self.axis_lock_dir;
+        if let Some(direction) = self.keys.angle_override.filter(|_| allowed) {
+            self.keys.axis_lock_dir = Some(direction);
+            return self.keys.axis_lock_dir;
         }
-        if self.shift_down && allowed && !self.ortho_mode {
-            if self.axis_lock_dir.is_none() {
+        if self.keys.shift_down && allowed && !self.ortho_mode {
+            if self.keys.axis_lock_dir.is_none() {
                 // Right after a point is placed the cursor still sits on it
                 // and its direction is noise: wait until it has moved away,
                 // so each segment takes the axis it is drawn along (#1422).
@@ -213,7 +213,7 @@ impl OpenCADStudio {
                     return None;
                 }
                 let ucs = self.tabs[tab].ucs_xform();
-                self.axis_lock_dir = axis_lock_capture(
+                self.keys.axis_lock_dir = axis_lock_capture(
                     cursor,
                     base,
                     self.prefs.polar,
@@ -225,9 +225,9 @@ impl OpenCADStudio {
                 );
             }
         } else {
-            self.axis_lock_dir = None;
+            self.keys.axis_lock_dir = None;
         }
-        self.axis_lock_dir
+        self.keys.axis_lock_dir
     }
 
     pub(in crate::app) fn active_otrack_hit(
@@ -276,7 +276,7 @@ impl OpenCADStudio {
             step,
             base,
             required_crossing_ray,
-            self.ortho_mode && !self.shift_down && drafting,
+            self.ortho_mode && !self.keys.shift_down && drafting,
             ucs_x.as_dvec3(),
             ucs_y.as_dvec3(),
             self.otrack.otrack_active,
@@ -1110,7 +1110,7 @@ impl OpenCADStudio {
             // Do not capture the STRETCH base point at zero displacement:
             // it would hold the moving cursor at its starting position.
             .filter(|hit| {
-                self.last_point
+                self.point_input.last_point
                     .is_none_or(|base| (hit.world - base).length_squared() > 1e-16)
             })
     }

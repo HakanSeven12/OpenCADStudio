@@ -560,7 +560,7 @@ impl OpenCADStudio {
                 _ => {}
             }
         }
-        self.view_background = Some(state);
+        self.dialogs.view_background = Some(state);
         self.active_modal = Some(crate::app::ModalKind::ViewBackground);
     }
 
@@ -573,7 +573,7 @@ impl OpenCADStudio {
             ClassObjectData as D, GradientBackground, ImageBackground, SolidBackground,
         };
         let i = self.active_tab;
-        let Some(state) = self.view_background.as_mut() else {
+        let Some(state) = self.dialogs.view_background.as_mut() else {
             return Task::none();
         };
         match message {
@@ -746,7 +746,7 @@ impl OpenCADStudio {
                     }
                 };
                 let name = state.view.clone();
-                self.view_background = None;
+                self.dialogs.view_background = None;
                 self.close_active_modal();
                 if self.tabs[i].scene.session.document.views.get(&name).is_some() {
                     self.push_undo_snapshot(i, "-VIEW");

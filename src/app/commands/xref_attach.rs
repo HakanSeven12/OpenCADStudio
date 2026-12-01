@@ -1129,14 +1129,14 @@ mod xref_attach_read_tests {
         let before = references(app, app.active_tab);
         let task = app.dispatch_xref_attach(&format!("XATTACH \"{}\"", path.display()), app.active_tab).unwrap();
         app.drive_headless_task(task).unwrap();
-        let state = app.import_dialogs.ifc_plan.as_ref().expect("IFC slice settings");
+        let state = app.dialogs.import_dialogs.ifc_plan.as_ref().expect("IFC slice settings");
         assert!(state.error.is_none(), "{:?}", state.error);
         let choice = state.choices[storey].clone();
         let level = choice.label.clone();
         let _ = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Storey(choice))));
         let task = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Import)));
         app.drive_headless_task(task).unwrap();
-        if let Some(state) = app.import_dialogs.ifc_plan.as_ref() {
+        if let Some(state) = app.dialogs.import_dialogs.ifc_plan.as_ref() {
             assert!(state.error.is_none(), "{:?}", state.error);
         }
         let doc = &app.tabs[app.active_tab].scene.session.document;
@@ -1194,7 +1194,7 @@ mod xref_attach_read_tests {
         let task = app.update(Message::ImportDialog(ImportDialogMsg::IfcPlan(
             IfcPlanMsg::Import,
         )));
-        assert!(app.import_dialogs.ifc_plan.as_ref().unwrap().pending);
+        assert!(app.dialogs.import_dialogs.ifc_plan.as_ref().unwrap().pending);
         let _ = app.update(Message::Tab(TabMsg::Switch(other)));
         assert_eq!(app.active_tab, other);
         app.drive_headless_task(task).unwrap();

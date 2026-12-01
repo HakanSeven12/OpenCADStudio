@@ -552,7 +552,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         // A typed `<angle` holds for this placement only.
-        self.angle_override = None;
+        self.keys.angle_override = None;
         if self.tabs[i].grip_copy {
             return self.commit_active_grip_edit_as_copy(grip);
         }

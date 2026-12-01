@@ -58,7 +58,7 @@ fn hidden(app: &OpenCADStudio, handle: Handle) -> bool {
 }
 
 fn state(app: &OpenCADStudio) -> Visibility {
-    app.named_selections.picked_visibility
+    app.palettes.named_selections.picked_visibility
 }
 
 /// Four lines; set A holds 0 and 1, set B holds 2 and 3; the palette is open.
@@ -213,7 +213,7 @@ fn chrome() -> crate::ui::dock::Chrome {
 /// The palette messages a click on `label` sends.
 fn clicked(app: &OpenCADStudio, label: &str) -> Vec<Msg> {
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     ui.click(label)
         .unwrap_or_else(|_| panic!("{label:?} is shown"));
@@ -227,7 +227,7 @@ fn clicked(app: &OpenCADStudio, label: &str) -> Vec<Msg> {
 
 fn shows(app: &OpenCADStudio, label: &str) -> bool {
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     ui.find(label).is_ok()
 }
@@ -352,6 +352,6 @@ fn save_under_an_existing_name_shows_that_sets_state() {
     send(&mut app, Msg::SaveStart);
     send(&mut app, Msg::SaveName("B".into()));
     send(&mut app, Msg::SaveSubmit);
-    assert_eq!(app.named_selections.picked.as_deref(), Some("B"));
+    assert_eq!(app.palettes.named_selections.picked.as_deref(), Some("B"));
     assert_eq!(state(&app), Visibility::Shown, "B's state, not A's");
 }

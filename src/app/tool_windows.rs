@@ -249,7 +249,7 @@ impl OpenCADStudio {
     /// the dialog it was opened from and answers into it, so while it is up
     /// that dialog stays modal.
     fn tool_parkable(&self) -> bool {
-        self.color_picker.is_none()
+        self.colors.color_picker.is_none()
     }
 
     /// Whether a tool dialog of `kind` is open, active or parked.
@@ -1195,7 +1195,7 @@ impl OpenCADStudio {
                         .center_x(Fill)
                         .into();
                 // The colour picker a dialog opened is drawn over that dialog.
-                match self.color_picker.as_ref() {
+                match self.colors.color_picker.as_ref() {
                     Some(picker)
                         if self.active_modal == Some(kind)
                             && picker.eyedropper_view().is_none() =>

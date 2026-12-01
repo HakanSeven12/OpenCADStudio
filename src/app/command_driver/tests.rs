@@ -725,7 +725,7 @@ mod menu_keyboard_tests {
         assert!(rows.iter().any(|row| row.action == MenuAction::MenuLine("NEW".into())
             || matches!(&row.action, MenuAction::MenuLine(line) if line.starts_with("NEW") || line.starts_with("QNEW"))));
         let _ = app.close_context_menu();
-        assert!(app.menu_bar_popup.is_none());
+        assert!(app.menus.menu_bar_popup.is_none());
     }
 
     #[test]
@@ -1769,7 +1769,7 @@ mod dim_inspect_window_tests {
         let _ = app.run_command_line("DIMINSPECT");
 
         assert!(
-            app.dim_inspect_dialog.is_some(),
+            app.dialogs.dim_inspect_dialog.is_some(),
             "the window opened on the selected dimension"
         );
 
@@ -1788,13 +1788,13 @@ mod dim_inspect_window_tests {
             .expect("the inspection was written");
         assert_eq!(inspection.label.as_deref(), Some("QCS"));
         assert_eq!(inspection.rate.as_deref(), Some("100%"));
-        assert!(app.dim_inspect_dialog.is_none(), "the window closed on Ok");
+        assert!(app.dialogs.dim_inspect_dialog.is_none(), "the window closed on Ok");
 
         // The window reads its current values back from the dimension.
         app.tabs[i].scene.select_entities(&[dim]);
         let _ = app.run_command_line("DIMINSPECT");
         let state = app
-            .dim_inspect_dialog
+            .dialogs.dim_inspect_dialog
             .as_ref()
             .expect("the window reopened");
         assert_eq!(state.label, "QCS", "the stored label is shown");
@@ -4177,14 +4177,14 @@ mod transparent_qselect_tests {
             "MOVE is asking for objects"
         );
         let _ = app.run_command_line("'QSELECT");
-        assert!(app.qselect.is_some(), "Quick Select opened transparently");
+        assert!(app.dialogs.qselect.is_some(), "Quick Select opened transparently");
         assert!(app.transparent_select.is_some(), "MOVE was parked");
 
         let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Circle".into()))));
         let task = app.update(Message::QSelect(QSelectMsg::Apply));
         app.drive_headless_task(task).unwrap();
 
-        assert!(app.qselect.is_none(), "Quick Select closed");
+        assert!(app.dialogs.qselect.is_none(), "Quick Select closed");
         assert!(app.transparent_select.is_none(), "the parked command resumed");
         assert!(
             app.tabs[i]

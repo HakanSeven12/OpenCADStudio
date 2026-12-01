@@ -126,7 +126,7 @@ impl OpenCADStudio {
             let t = format!("{v:.4}");
             t.trim_end_matches('0').trim_end_matches('.').to_string()
         };
-        self.pc_section = Some(PcSectionState {
+        self.dialogs.pc_section = Some(PcSectionState {
             perimeter: s.perimeter,
             max_points: s.max_points.to_string(),
             layers,
@@ -148,7 +148,7 @@ impl OpenCADStudio {
             set_settings, settings, SectionCommand, SectionDistanceCommand,
         };
         let i = self.active_tab;
-        let Some(state) = self.pc_section.as_mut() else {
+        let Some(state) = self.dialogs.pc_section.as_mut() else {
             return Task::none();
         };
         match message {
@@ -164,7 +164,7 @@ impl OpenCADStudio {
             PdfDialogMsg::SecPreview(on) => state.preview = on,
             // Measure on screen, then back to the dialog (the extraction waits).
             PdfDialogMsg::SecPick(connect) => {
-                self.pc_section = None;
+                self.dialogs.pc_section = None;
                 self.active_modal = None;
                 let command = SectionDistanceCommand::new(connect);
                 self.command_line.push_info(&command.prompt());
@@ -220,7 +220,7 @@ impl OpenCADStudio {
                 s.angle = angle as f64;
                 s.preview = state.preview;
                 set_settings(s);
-                self.pc_section = None;
+                self.dialogs.pc_section = None;
                 self.active_modal = None;
                 let Some(mut command) = SectionCommand::resume() else {
                     return Task::none();

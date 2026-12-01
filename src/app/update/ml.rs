@@ -13,23 +13,23 @@ impl OpenCADStudio {
             }
             MlMsg::StyleDialogSelect(name) => {
                 self.stage_mlstyle_bufs();
-                self.mlstyle_selected = name;
+                self.style_dialogs.mlstyle_selected = name;
                 let i = self.active_tab;
                 self.load_mlstyle_bufs(i);
                 Task::none()
             }
             MlMsg::StyleDialogTab(tab) => {
-                self.mlstyle_tab = tab;
+                self.style_dialogs.mlstyle_tab = tab;
                 Task::none()
             }
             MlMsg::StyleDialogCompare(name) => {
-                self.mlstyle_compare = name;
+                self.style_dialogs.mlstyle_compare = name;
                 Task::none()
             }
             MlMsg::StyleDialogSetCurrent => {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
-                let name = self.mlstyle_selected.clone();
+                let name = self.style_dialogs.mlstyle_selected.clone();
                 let exists = self.tabs[i]
                     .scene
                     .session.document

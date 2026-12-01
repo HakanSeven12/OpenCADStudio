@@ -27,7 +27,7 @@ fn a_typed_point_places_a_hot_grip_there() {
 fn a_relative_point_is_measured_from_the_grip() {
     let (mut app, handle) = hot_end_typed_at_the_command_line();
     // A point of an earlier command is not the base.
-    app.last_point = Some(DVec3::new(500.0, 500.0, 0.0));
+    app.point_input.last_point = Some(DVec3::new(500.0, 500.0, 0.0));
     submit(&mut app, "@20,30");
     let end = line_end(&app, handle);
     assert!(end.distance(DVec3::new(120.0, 30.0, 0.0)) < 1e-9, "{end:?}");
@@ -37,14 +37,14 @@ fn a_relative_point_is_measured_from_the_grip() {
 fn a_typed_angle_sets_the_direction_of_the_next_distance() {
     let (mut app, handle) = hot_end_typed_at_the_command_line();
     let i = app.active_tab;
-    app.last_point = Some(DVec3::new(500.0, 500.0, 0.0));
+    app.point_input.last_point = Some(DVec3::new(500.0, 500.0, 0.0));
     submit(&mut app, "<90");
     assert!(app.tabs[i].active_grip.is_some(), "the grip stays hot");
-    assert!(app.angle_override.is_some(), "the angle is held");
+    assert!(app.keys.angle_override.is_some(), "the angle is held");
     submit(&mut app, "25");
     let end = line_end(&app, handle);
     assert!(end.distance(DVec3::new(100.0, 25.0, 0.0)) < 1e-9, "{end:?}");
-    assert!(app.angle_override.is_none(), "the angle is spent");
+    assert!(app.keys.angle_override.is_none(), "the angle is spent");
 }
 
 #[test]
@@ -58,19 +58,19 @@ fn a_click_after_a_typed_angle_places_the_grip_on_that_direction() {
     let end = line_end(&app, handle);
     assert!((end.x - 100.0).abs() < 1e-6, "on the 90° line: {end:?}");
     assert!((end.y - 40.0).abs() < 0.5, "{end:?}");
-    assert!(app.angle_override.is_none(), "the angle is spent");
+    assert!(app.keys.angle_override.is_none(), "the angle is spent");
 }
 
 #[test]
 fn cancelling_the_grip_drops_a_typed_angle() {
     let (mut app, _) = hot_end_typed_at_the_command_line();
     // No earlier point: the grip is the base of the angle.
-    app.last_point = None;
+    app.point_input.last_point = None;
     submit(&mut app, "<90");
-    assert!(app.angle_override.is_some());
+    assert!(app.keys.angle_override.is_some());
     assert!(app.cancel_active_grip_edit());
     assert!(
-        app.angle_override.is_none(),
+        app.keys.angle_override.is_none(),
         "the next command does not inherit the angle"
     );
 }

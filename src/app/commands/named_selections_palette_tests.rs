@@ -40,7 +40,7 @@ fn hex(handles: &[Handle]) -> String {
 
 /// The rows as (name, members, out of reach).
 fn rows(app: &OpenCADStudio) -> Vec<(String, usize, usize)> {
-    app.named_selections
+    app.palettes.named_selections
         .rows()
         .iter()
         .map(|row| (row.name.clone(), row.members, row.out_of_reach))
@@ -52,7 +52,7 @@ fn builds() -> usize {
 }
 
 fn open(app: &mut OpenCADStudio) {
-    app.named_selections.show = true;
+    app.palettes.named_selections.show = true;
     let _ = app.update(Message::Noop);
 }
 
@@ -199,10 +199,10 @@ fn the_pick_is_dropped_when_its_set_is_gone() {
     let lines = add_lines(&mut app, 1);
     let _ = app.dispatch_command(&format!("NAMEDSEL SAVE A {}", hex(&lines)));
     open(&mut app);
-    app.named_selections.picked = Some("A".to_string());
+    app.palettes.named_selections.picked = Some("A".to_string());
     let _ = app.dispatch_command("NAMEDSEL DELETE A");
     let _ = app.update(Message::Noop);
-    assert_eq!(app.named_selections.picked, None);
+    assert_eq!(app.palettes.named_selections.picked, None);
 }
 
 fn send(app: &mut OpenCADStudio, msg: Msg) {
@@ -259,7 +259,7 @@ fn a_click_selects_the_set_and_replaces_the_selection() {
         .select_entity(lines[3], false);
     pick(&mut app, "A", false);
     assert_eq!(selected(&app), lines[..2].to_vec());
-    assert_eq!(app.named_selections.picked.as_deref(), Some("A"));
+    assert_eq!(app.palettes.named_selections.picked.as_deref(), Some("A"));
 }
 
 #[test]
@@ -293,8 +293,8 @@ fn save_saves_the_selection_under_the_typed_name() {
     send(&mut app, Msg::SaveName("Doors".into()));
     send(&mut app, Msg::SaveSubmit);
     assert_eq!(members(&app, "Doors"), Some(vec![lines[3]]));
-    assert_eq!(app.named_selections.save_name, None, "the name box closes");
-    assert_eq!(app.named_selections.picked.as_deref(), Some("Doors"));
+    assert_eq!(app.palettes.named_selections.save_name, None, "the name box closes");
+    assert_eq!(app.palettes.named_selections.picked.as_deref(), Some("Doors"));
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn a_save_under_a_bad_name_is_refused_and_keeps_the_box() {
         "{}",
         out(&app)
     );
-    assert_eq!(app.named_selections.save_name.as_deref(), Some("two words"));
+    assert_eq!(app.palettes.named_selections.save_name.as_deref(), Some("two words"));
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn rename_to_a_used_or_spaced_name_is_refused() {
     send(&mut app, Msg::RenameSubmit);
     assert!(members(&app, "A").is_some(), "A keeps its name");
     assert!(out(&app).contains("already exists"), "{}", out(&app));
-    assert!(app.named_selections.rename.is_some(), "the box stays open");
+    assert!(app.palettes.named_selections.rename.is_some(), "the box stays open");
 
     send(&mut app, Msg::RenameName("C D".into()));
     send(&mut app, Msg::RenameSubmit);
@@ -385,8 +385,8 @@ fn rename_to_a_used_or_spaced_name_is_refused() {
     send(&mut app, Msg::RenameName("Frame".into()));
     send(&mut app, Msg::RenameSubmit);
     assert!(members(&app, "A").is_none() && members(&app, "Frame").is_some());
-    assert_eq!(app.named_selections.picked.as_deref(), Some("Frame"));
-    assert_eq!(app.named_selections.rename, None);
+    assert_eq!(app.palettes.named_selections.picked.as_deref(), Some("Frame"));
+    assert_eq!(app.palettes.named_selections.rename, None);
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn delete_removes_the_set_and_keeps_its_objects() {
         .document
         .get_entity(lines[0])
         .is_some());
-    assert_eq!(app.named_selections.picked, None);
+    assert_eq!(app.palettes.named_selections.picked, None);
 }
 
 #[test]
@@ -429,9 +429,9 @@ fn the_pick_goes_when_an_undo_removes_its_set() {
     send(&mut app, Msg::SaveStart);
     send(&mut app, Msg::SaveName("C".into()));
     send(&mut app, Msg::SaveSubmit);
-    assert_eq!(app.named_selections.picked.as_deref(), Some("C"));
+    assert_eq!(app.palettes.named_selections.picked.as_deref(), Some("C"));
     let _ = app.update(Message::History(HistoryMsg::Undo));
-    assert_eq!(app.named_selections.picked, None);
+    assert_eq!(app.palettes.named_selections.picked, None);
 }
 
 fn chrome() -> crate::ui::dock::Chrome {
@@ -444,7 +444,7 @@ fn chrome() -> crate::ui::dock::Chrome {
 
 fn messages_of_a_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     ui.click(label).expect(label);
     ui.into_messages().collect()
@@ -456,7 +456,7 @@ fn the_palette_shows_each_set_with_its_counts() {
     freeze_layer_of(&mut app, lines[0], "FROZEN");
     let _ = app.update(Message::Noop);
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     for label in ["A", "2 (1)", "B", "1"] {
         assert!(ui.find(label).is_ok(), "{label}");
@@ -468,7 +468,7 @@ fn an_empty_drawing_says_how_to_make_a_set() {
     let mut app = new_app();
     open(&mut app);
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     assert!(ui
         .find("No selection sets. Select objects and click Save…")
@@ -514,9 +514,9 @@ fn a_click_on_a_row_picks_its_set() {
 fn shift_click_on_a_row_adds_its_set() {
     let (mut app, lines) = with_sets();
     pick(&mut app, "A", false);
-    app.shift_down = true;
+    app.keys.shift_down = true;
     pick(&mut app, "B", false);
-    app.shift_down = false;
+    app.keys.shift_down = false;
     assert_eq!(selected(&app), lines[..3].to_vec());
 }
 
@@ -543,14 +543,14 @@ fn a_long_list_builds_only_the_rows_in_view() {
 #[test]
 fn namedselopen_and_namedselclose_show_and_hide_the_palette() {
     let (mut app, _) = with_sets();
-    app.named_selections.show = false;
+    app.palettes.named_selections.show = false;
     let _ = app.dispatch_command("NAMEDSELOPEN");
-    assert!(app.named_selections.show);
+    assert!(app.palettes.named_selections.show);
     assert!(app.dock_panel_visible(crate::ui::dock::PanelId::NamedSelections));
     let _ = app.update(Message::Noop);
     assert_eq!(rows(&app).len(), 2, "the rows are built when it opens");
     let _ = app.dispatch_command("NAMEDSELCLOSE");
-    assert!(!app.named_selections.show);
+    assert!(!app.palettes.named_selections.show);
 }
 
 #[test]
@@ -579,7 +579,7 @@ fn a_click_on_another_set_closes_the_rename_box() {
     let (mut app, _) = with_sets();
     open_rename(&mut app, "A", "Frame");
     pick(&mut app, "B", false);
-    assert_eq!(app.named_selections.rename, None);
+    assert_eq!(app.palettes.named_selections.rename, None);
     send(&mut app, Msg::RenameSubmit);
     assert!(
         members(&app, "B").is_some() && members(&app, "Frame").is_none(),
@@ -593,18 +593,18 @@ fn the_rename_box_closes_when_its_set_goes_or_the_palette_closes() {
     open_rename(&mut app, "A", "Frame");
     let _ = app.dispatch_command("NAMEDSEL DELETE A");
     let _ = app.update(Message::Noop);
-    assert_eq!(app.named_selections.rename, None, "its set is gone");
+    assert_eq!(app.palettes.named_selections.rename, None, "its set is gone");
 
     open_rename(&mut app, "B", "Frame");
     send(&mut app, Msg::RenameCancel);
-    assert_eq!(app.named_selections.rename, None, "Cancel");
+    assert_eq!(app.palettes.named_selections.rename, None, "Cancel");
 
     open_rename(&mut app, "B", "Frame");
     let _ = app.update(Message::Dock(crate::ui::dock::DockMsg::Close(
         crate::ui::dock::PanelId::NamedSelections,
     )));
-    assert!(!app.named_selections.show);
-    assert_eq!(app.named_selections.rename, None, "the dock's close button");
+    assert!(!app.palettes.named_selections.show);
+    assert_eq!(app.palettes.named_selections.rename, None, "the dock's close button");
 }
 
 #[test]
@@ -616,12 +616,12 @@ fn a_tab_switch_drops_the_pick_and_the_boxes() {
     app.push_test_document();
     let second = app.tabs.len() - 1;
     let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(second)));
-    assert_eq!(app.named_selections.picked, None);
-    assert_eq!(app.named_selections.rename, None);
-    assert_eq!(app.named_selections.save_name, None);
+    assert_eq!(app.palettes.named_selections.picked, None);
+    assert_eq!(app.palettes.named_selections.rename, None);
+    assert_eq!(app.palettes.named_selections.save_name, None);
     let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(first)));
     assert_eq!(
-        app.named_selections.picked, None,
+        app.palettes.named_selections.picked, None,
         "a pick is not carried back"
     );
 }
@@ -663,7 +663,7 @@ fn the_status_line_counts_members_that_cannot_be_picked() {
     let _ = app.update(Message::Noop);
     pick(&mut app, "A", false);
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     assert!(ui.find("1 of 2 members cannot be picked now").is_ok());
 }
@@ -709,7 +709,7 @@ fn the_list_is_as_tall_as_all_its_rows_and_builds_only_those_in_view() {
         let shown = shown_rows(500, offset, 200.0);
         let spacers = usize::from(shown.start > 0) + usize::from(shown.end < 500);
         let _one = crate::headless_ui_lock();
-        let (height, children) = laid_out(list_view(&app.named_selections), 280.0);
+        let (height, children) = laid_out(list_view(&app.palettes.named_selections), 280.0);
         assert!(
             (height - total).abs() < 0.5,
             "offset {offset}: {height} for {total}"
@@ -723,7 +723,7 @@ fn the_status_line_is_not_shown_when_every_member_can_be_picked() {
     let (mut app, _) = with_sets();
     pick(&mut app, "A", false);
     let _one = crate::headless_ui_lock();
-    let view = crate::ui::window::named_selections::view(&app.named_selections, 280.0, chrome());
+    let view = crate::ui::window::named_selections::view(&app.palettes.named_selections, 280.0, chrome());
     let mut ui = iced_test::simulator(view);
     assert!(ui.find("0 of 2 members cannot be picked now").is_err());
 }
@@ -757,7 +757,7 @@ fn the_palette_hides_on_clean_screen_and_on_the_start_tab() {
 
     let mut start = OpenCADStudio::new_for_test();
     assert!(start.tabs[start.active_tab].is_start);
-    start.named_selections.show = true;
+    start.palettes.named_selections.show = true;
     assert!(
         !start.dock_panel_visible(PanelId::NamedSelections),
         "the Start tab"

@@ -990,7 +990,7 @@ impl OpenCADStudio {
                 Ok(element) => return element,
                 Err(payload) => {
                     crate::scene::view::draw_guard::note_panic(payload.as_ref());
-                    self.failed_views
+                    self.lifecycle.failed_views
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .push(window_id);
@@ -1002,7 +1002,7 @@ impl OpenCADStudio {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn window_view_failed(&self, window_id: window::Id) -> bool {
-        self.failed_views
+        self.lifecycle.failed_views
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .contains(&window_id)
@@ -2322,8 +2322,8 @@ bg={bg_ms:.1}ms n={view_count}"
                     .into_iter()
                     .map(|(index, pos)| crate::ui::overlay::CleanupMarker {
                         pos,
-                        active: self.geometry_cleanup.menu == Some(index)
-                            || self.geometry_cleanup.picked == Some(index),
+                        active: self.palettes.geometry_cleanup.menu == Some(index)
+                            || self.palettes.geometry_cleanup.picked == Some(index),
                     })
                     .collect(),
                 // ViewCube hover region matches the drawn cube — gone when hidden.
@@ -2479,7 +2479,7 @@ bg={bg_ms:.1}ms n={view_count}"
             && !self.dyn_pointer_tooltip_hidden(i)
         {
             let w = tab.last_cursor_world;
-            let base = tab.dyn_anchor.or(self.last_point);
+            let base = tab.dyn_anchor.or(self.point_input.last_point);
             // A single distance field on an acquired tracking ray is measured
             // from the acquired OSNAP/OTRACK point, not from the command's
             // previous point (or from WCS zero before the first pick).
@@ -2656,8 +2656,8 @@ bg={bg_ms:.1}ms n={view_count}"
                             w,
                             base,
                             &tab.ucs_xform(),
-                            self.dyn_user_reshaped,
-                            self.dyn_coord_absolute,
+                            self.dyn_ui.dyn_user_reshaped,
+                            self.dyn_ui.dyn_coord_absolute,
                         ),
                     };
                     crate::ui::overlay::DynBox {
@@ -3295,8 +3295,8 @@ bg={bg_ms:.1}ms n={view_count}"
             }
 
             // The civil Create Points menu, over the right-edge toolbars.
-            if self.points_menu.open && !tab.is_start {
-                let groups: Vec<(String, usize)> = if self.points_menu.groups_open {
+            if self.palettes.points_menu.open && !tab.is_start {
+                let groups: Vec<(String, usize)> = if self.palettes.points_menu.groups_open {
                     crate::app::commands::point_tools::point_groups(&tab.scene.session.document)
                         .into_iter()
                         .map(|g| (g.0, g.2.len()))
@@ -3305,7 +3305,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     Vec::new()
                 };
                 viewport_stack =
-                    viewport_stack.push(crate::ui::points_menu::view(&self.points_menu, command_line_inset(self), &groups));
+                    viewport_stack.push(crate::ui::points_menu::view(&self.palettes.points_menu, command_line_inset(self), &groups));
             }
 
             // In-place block edit (REFEDIT): right-edge toolbar with Save / Discard
@@ -3337,9 +3337,9 @@ bg={bg_ms:.1}ms n={view_count}"
             }
 
             // Geometry Cleanup review mode: its toolbar over the drawing.
-            if self.geometry_cleanup.review_shown && !tab.is_start {
+            if self.palettes.geometry_cleanup.review_shown && !tab.is_start {
                 viewport_stack = viewport_stack.push(
-                    crate::ui::window::geometry_cleanup::review_toolbar(&self.geometry_cleanup),
+                    crate::ui::window::geometry_cleanup::review_toolbar(&self.palettes.geometry_cleanup),
                 );
             }
 
@@ -3568,13 +3568,13 @@ bg={bg_ms:.1}ms n={view_count}"
                     )
                 };
                 if let Some(p) = ctx_pos {
-                    if let Some(draft) = &self.context_menu_editing {
+                    if let Some(draft) = &self.menus.context_menu_editing {
                         let raw = self.uncustomized_context_menu();
                         viewport_stack = viewport_stack.push(overlay::context_menu_editor_overlay(
                             p,
                             command_line_inset,
                             &raw.rows,
-                            &self.context_menu_custom,
+                            &self.menus.context_menu_custom,
                             draft,
                         ));
                     } else {
@@ -3980,7 +3980,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     let cursor_coord = to_readout(tab.last_cursor_world);
                     // The last picked point (same UCS as the cursor) drives the
                     // static ($COORDS 0) and polar ($COORDS 2) readouts.
-                    let last_coord = self.last_point.map(to_readout);
+                    let last_coord = self.point_input.last_point.map(to_readout);
                     let coords_mode = tab.scene.session.document.header.coords_mode;
                     let picking = tab.active_cmd.is_some();
                     // Cached Arcs are moved (refcount bump only), never deep-cloned:
@@ -4090,7 +4090,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             .parametric_constraint_set(tab.current_parametric_scope())
                             .map(|s| s.conflicts.len())
                             .unwrap_or(0),
-                        &self.gpu_status,
+                        &self.gpu.gpu_status,
                         (self.spacemouse.visible()
                             || self.space_mouse.spacemouse_preferences.mode
                                 != crate::input::spacemouse::NavigationMode::Auto)
@@ -4180,7 +4180,7 @@ bg={bg_ms:.1}ms n={view_count}"
             iced::widget::Space::new().width(0).height(0).into()
         };
 
-        let filter_layer: Element<'_, Message> = match &self.filter_dialog {
+        let filter_layer: Element<'_, Message> = match &self.dialogs.filter_dialog {
             Some(state) => self.filter_overlay(state),
             None => iced::widget::Space::new().width(0).height(0).into(),
         };
@@ -4364,7 +4364,7 @@ bg={bg_ms:.1}ms n={view_count}"
             }
         }
 
-        let top: Element<'_, Message> = if let Some(picker) = self.color_picker.as_ref() {
+        let top: Element<'_, Message> = if let Some(picker) = self.colors.color_picker.as_ref() {
             // While the eyedropper is picking, the panel steps aside so the
             // whole window can be sampled.
             if let Some(eyedropper) = picker.eyedropper_view() {
@@ -4581,7 +4581,7 @@ impl OpenCADStudio {
         // as a message. Tick until the verdict is in — one frame on a
         // working GPU, three on none — then stop. The Start page draws no
         // viewport, so there is nothing to learn there.
-        let gpu_probe = if matches!(self.gpu_status, crate::scene::pipeline::GpuStatus::Unknown)
+        let gpu_probe = if matches!(self.gpu.gpu_status, crate::scene::pipeline::GpuStatus::Unknown)
             && !self.tabs[self.active_tab].is_start
         {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
@@ -4635,7 +4635,7 @@ impl OpenCADStudio {
         } else {
             every(std::time::Duration::from_secs(1)).map(|_| Message::Background(BackgroundMsg::OleEditPoll))
         };
-        let quick_calc_flash = if self.quick_calc.flash.is_some() {
+        let quick_calc_flash = if self.palettes.quick_calc.flash.is_some() {
             every(crate::ui::window::quick_calc::QuickCalcPalette::flash_interval())
                 .map(|_| {
                     Message::QuickCalc(crate::ui::window::quick_calc::QuickCalcMsg::FlashExpired)
@@ -4644,7 +4644,7 @@ impl OpenCADStudio {
             Subscription::none()
         };
         // Drain the Assistant's connection while it is open or working.
-        let assistant_poll = match self.assistant.poll_interval() {
+        let assistant_poll = match self.palettes.assistant.poll_interval() {
             Some(period) => every(period).map(|_| {
                 Message::Assistant(crate::ui::window::assistant::AssistantMsg::Poll)
             }),
@@ -4704,7 +4704,7 @@ impl OpenCADStudio {
         // While a sheet set is open: it reloads when its .dst changes on disk,
         // and its sheets' .dwl lock files follow the open tabs.
         #[cfg(not(target_arch = "wasm32"))]
-        let sheet_set_poll = if self.sheet_set.sets.is_empty() {
+        let sheet_set_poll = if self.sheet_sets.sheet_set.sets.is_empty() {
             Subscription::none()
         } else {
             every(std::time::Duration::from_secs(1))
@@ -4715,7 +4715,7 @@ impl OpenCADStudio {
         let hatch_pattern_keys = if self.tabs[self.active_tab]
             .properties
             .hatch_pattern_picker_open
-            || self.graphic_attributes.hatch_editor.is_some()
+            || self.palettes.graphic_attributes.hatch_editor.is_some()
         {
             event::listen_with(hatch_pattern_key_event)
         } else {
@@ -6960,7 +6960,7 @@ pub fn set_keypad_decimal_point(on: bool) {
 impl OpenCADStudio {
     /// The Quick Select dialog, when it is open.
     pub(in crate::app) fn qselect_dialog(&self) -> Option<Element<'_, Message>> {
-        let state = self.qselect.as_ref()?;
+        let state = self.dialogs.qselect.as_ref()?;
         Some(qselect_overlay(
             state,
             self.transparent_select.as_deref(),

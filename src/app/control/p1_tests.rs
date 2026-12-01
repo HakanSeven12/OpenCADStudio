@@ -5071,7 +5071,7 @@ fn read_only_blocks_wblock_node_graph_save_and_allows_plot() {
     let err_before = app.command_line.error_revision;
     let _ = app.dispatch_command("WBLOCK");
     assert_ne!(app.command_line.error_revision, err_before);
-    assert!(app.wblock.is_none());
+    assert!(app.dialogs.wblock.is_none());
 
     let err_before = app.command_line.error_revision;
     let _ = app.on_graph(crate::ui::node_graph::GraphMsg::Save);

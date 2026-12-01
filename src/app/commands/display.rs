@@ -954,7 +954,7 @@ impl OpenCADStudio {
                     .split_once(char::is_whitespace)
                     .map(|(_, rest)| rest.trim())
                     .unwrap_or("");
-                // PUBLISH <list.dsd>: the sheets of a sheet list, from every
+                // PUBLISH <list.style_dialogs.dsd>: the sheets of a sheet list, from every
                 // drawing it names.
                 #[cfg(not(target_arch = "wasm32"))]
                 if crate::io::dsd::is_sheet_list_path(rest) {
@@ -2295,7 +2295,7 @@ impl OpenCADStudio {
             }
 
             "ULAYERS" => self.open_underlay_layers_dialog(i),
-            crate::ui::points_menu::OPEN_COMMAND => self.points_menu.open = !self.points_menu.open,
+            crate::ui::points_menu::OPEN_COMMAND => self.palettes.points_menu.open = !self.palettes.points_menu.open,
             "CREATEPOINTGROUP" => self.open_point_group_window(),
             "CREATEPOINTSFROMCORRIDOR" => self.start_corridor_points(),
             "CREATESURFACE" => self.open_create_surface(crate::ui::window::surface_dialogs::Purpose::Create),
@@ -2906,7 +2906,7 @@ impl OpenCADStudio {
             [first.brightness, first.contrast, first.fade],
             [0, 1, 2].map(|k| (canvas[k].clamp(0.0, 1.0) * 255.0).round() as u8),
         );
-        self.image_adjust = Some(state);
+        self.dialogs.image_adjust = Some(state);
         self.active_modal = Some(crate::app::ModalKind::ImageAdjust);
     }
 
@@ -2916,7 +2916,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         use crate::ui::window::pdf_dialogs::{PdfDialogMsg as M, IMAGE_ADJUST_DEFAULTS};
         let i = self.active_tab;
-        let Some(state) = self.image_adjust.as_mut() else {
+        let Some(state) = self.dialogs.image_adjust.as_mut() else {
             return Task::none();
         };
         match message {
@@ -2942,7 +2942,7 @@ impl OpenCADStudio {
             }
             M::IaReset => state.set_all(IMAGE_ADJUST_DEFAULTS),
             M::IaApply => {
-                let Some(state) = self.image_adjust.take() else {
+                let Some(state) = self.dialogs.image_adjust.take() else {
                     return Task::none();
                 };
                 self.close_active_modal();

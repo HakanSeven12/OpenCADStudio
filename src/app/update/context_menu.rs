@@ -125,13 +125,13 @@ impl OpenCADStudio {
             .menu
             .ui
             .open_submenu;
-        if let Some(menu) = self.menu_bar_popup.and_then(|index| {
+        if let Some(menu) = self.menus.menu_bar_popup.and_then(|index| {
             crate::ui::menu_bar::keyboard_menu(index, &self.command_aliases, open)
         }) {
             return menu;
         }
         if self.tabs[self.active_tab].scene.selection.borrow().menu.user {
-            let mut rows = crate::ui::popup::context_menu::user_rows(&self.context_menu_custom);
+            let mut rows = crate::ui::popup::context_menu::user_rows(&self.menus.context_menu_custom);
             crate::ui::popup::context_menu::give_mnemonics(&mut rows);
             return ContextMenu::from_rows(rows);
         }
@@ -143,7 +143,7 @@ impl OpenCADStudio {
         ) {
             let mut rows = crate::ui::popup::context_menu::customize_rows(
                 menu.rows,
-                &self.context_menu_custom,
+                &self.menus.context_menu_custom,
             );
             crate::ui::popup::context_menu::give_mnemonics(&mut rows);
             menu = ContextMenu::from_rows(rows);
@@ -164,7 +164,7 @@ impl OpenCADStudio {
         use crate::app::ContextMenuEditMsg as M;
         // A typed command is named as the ribbon names it.
         let typed = self
-            .context_menu_editing
+            .menus.context_menu_editing
             .clone()
             .unwrap_or_default()
             .trim()
@@ -174,7 +174,7 @@ impl OpenCADStudio {
             .get(&resolved)
             .map(|(label, _)| crate::t!(*label).into_owned())
             .unwrap_or_else(|| typed.clone());
-        let custom = &mut self.context_menu_custom;
+        let custom = &mut self.menus.context_menu_custom;
         match msg {
             M::Toggle(key) => {
                 if let Some(at) = custom.hidden.iter().position(|hidden| *hidden == key) {
@@ -184,7 +184,7 @@ impl OpenCADStudio {
                 }
             }
             M::Draft(text) => {
-                self.context_menu_editing = Some(text);
+                self.menus.context_menu_editing = Some(text);
                 return Task::none();
             }
             M::Add => {
@@ -194,7 +194,7 @@ impl OpenCADStudio {
                 } else if !typed.is_empty() {
                     custom.custom.push((label, typed));
                 }
-                self.context_menu_editing = Some(String::new());
+                self.menus.context_menu_editing = Some(String::new());
             }
             M::Remove(index) => {
                 if index < custom.custom.len() {
@@ -212,7 +212,7 @@ impl OpenCADStudio {
                 }
             }
             M::Done => {
-                self.context_menu_editing = None;
+                self.menus.context_menu_editing = None;
                 self.save_config();
                 return self.close_context_menu();
             }
@@ -229,8 +229,8 @@ impl OpenCADStudio {
             return None;
         }
         let (index, x) = crate::ui::menu_bar::menu_for_letter(letter, self.tabs[i].is_start)?;
-        self.menu_bar_popup = Some(index);
-        self.context_menu_editing = None;
+        self.menus.menu_bar_popup = Some(index);
+        self.menus.context_menu_editing = None;
         // The menu opens at the top of the drawing, under its title: the
         // menus may start after the logo, in the title bar or a row of their
         // own, and the drawing after a pallet docked on the left.
@@ -256,8 +256,8 @@ impl OpenCADStudio {
         }
         sel.menu.close();
         drop(sel);
-        self.menu_bar_popup = None;
-        self.context_menu_editing = None;
+        self.menus.menu_bar_popup = None;
+        self.menus.context_menu_editing = None;
         self.focus_cmd_input()
     }
 
@@ -294,7 +294,7 @@ impl OpenCADStudio {
         }
         // The menu stays open, turned into its editor.
         if action == MenuAction::Customize {
-            self.context_menu_editing = Some(String::new());
+            self.menus.context_menu_editing = Some(String::new());
             return Task::none();
         }
         let i = self.active_tab;
@@ -331,7 +331,7 @@ impl OpenCADStudio {
             }
             MenuAction::Command(cmd) => self.update(Message::Command(cmd)),
             MenuAction::MenuLine(line) => {
-                self.menu_bar_popup = None;
+                self.menus.menu_bar_popup = None;
                 self.update(Message::MenuCommand(line))
             }
             MenuAction::Mtp => self.update(Message::Snap(SnapMsg::OverrideMtp)),
@@ -458,8 +458,8 @@ impl OpenCADStudio {
         if !self.dyn_input || !has_options || !self.command_line.input.trim().is_empty() {
             return None;
         }
-        self.menu_bar_popup = None;
-        self.context_menu_editing = None;
+        self.menus.menu_bar_popup = None;
+        self.menus.context_menu_editing = None;
         let first = {
             let mut sel = self.tabs[i].scene.selection.borrow_mut();
             // Beside the cursor; before the pointer has moved, the corner.
@@ -668,7 +668,7 @@ impl OpenCADStudio {
                 }
                 // The grip is the base point, so the command opens directly
                 // at its second prompt.
-                self.last_point = Some(base);
+                self.point_input.last_point = Some(base);
                 let fed = self.feed_command(StepInput::Point(base));
                 Task::batch(vec![start, fed])
             }
@@ -1521,12 +1521,12 @@ mod tests {
             right_click(&mut app);
             assert!(menu_open(&app));
             let _ = app.on_context_menu_pick(MenuAction::Customize);
-            assert!(app.context_menu_editing.is_some());
+            assert!(app.menus.context_menu_editing.is_some());
             // A click elsewhere closes the menu without leaving the editor.
             app.tabs[0].scene.selection.borrow_mut().menu.close();
             right_click(&mut app);
             assert!(menu_open(&app));
-            assert!(app.context_menu_editing.is_none(), "#2619");
+            assert!(app.menus.context_menu_editing.is_none(), "#2619");
         });
     }
 
@@ -1868,7 +1868,7 @@ mod tests {
                 .unwrap_or_default();
             let base_prompt = crate::tr!("command-move", "base", count = 1i64);
             assert_ne!(prompt, base_prompt, "base already consumed");
-            assert_eq!(app.last_point, Some(DVec3::ZERO));
+            assert_eq!(app.point_input.last_point, Some(DVec3::ZERO));
         });
     }
 

@@ -170,7 +170,7 @@ fn otrack_rapid_moves_defer_and_stationary_ticks_acquire_once() {
         "must not toggle twice"
     );
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
-    assert!((app.last_point.unwrap() - glam::DVec3::new(40.0, 30.0, 0.0)).length() < 0.001);
+    assert!((app.point_input.last_point.unwrap() - glam::DVec3::new(40.0, 30.0, 0.0)).length() < 0.001);
 }
 
 fn crossing_line_app() -> OpenCADStudio {
@@ -279,7 +279,7 @@ fn dynamic_ucs_point_command_uses_the_exact_button_position() {
 
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
 
-    assert!((app.last_point.unwrap() - target).length() < 0.001);
+    assert!((app.point_input.last_point.unwrap() - target).length() < 0.001);
     assert!(app.prefs.dynamic_ucs);
     assert!(app.tabs[app.active_tab].active_cmd.is_some());
 }
@@ -333,7 +333,7 @@ fn ortho_in_a_3d_view_runs_up_the_z_axis_and_keeps_that_level() {
         move_to(app, at);
         let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
         let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-        app.last_point.unwrap()
+        app.point_input.last_point.unwrap()
     };
     let start = click(&mut app, glam::DVec3::ZERO);
     // Straight up: exactly on the axis, as high as the cursor shows.
@@ -366,9 +366,9 @@ fn rapid_drawing_zigzag_uses_button_positions_without_hover_or_duplicate_release
                     Message::Viewport(ViewportMsg::LeftPressAt(at))
                 });
                 assert!(
-                    (app.last_point.unwrap() - target).length() < 0.001,
+                    (app.point_input.last_point.unwrap() - target).length() < 0.001,
                     "{command} pane={pane}: {:?} != {target:?}",
-                    app.last_point
+                    app.point_input.last_point
                 );
                 assert!(
                     app.snap_ui.snap_dwell
@@ -376,10 +376,10 @@ fn rapid_drawing_zigzag_uses_button_positions_without_hover_or_duplicate_release
                         .is_some_and(|dwell| dwell.snap_resolved),
                     "{command} pane={pane}: accepted click should leave the snap gate resolved"
                 );
-                let after_press = app.last_point;
+                let after_press = app.point_input.last_point;
                 move_to(&mut app, old);
                 let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-                assert_eq!(app.last_point, after_press);
+                assert_eq!(app.point_input.last_point, after_press);
             }
             let _ = app.feed_command(crate::command::StepInput::Enter);
             let entities: Vec<_> = app.tabs[app.active_tab].scene.session.document.entities().collect();
@@ -512,11 +512,11 @@ fn a_move_during_a_command_asks_for_the_interaction_index() {
             )));
     }
     app.tabs[i].active_cmd = Some(Box::new(LayerOffCommand::default()));
-    assert!(app.active_interaction_index.is_none());
+    assert!(app.interaction_index.active_interaction_index.is_none());
 
     let _ = app.on_viewport_move(iced::Point::new(400.0, 300.0));
     assert!(
-        app.active_interaction_index.is_some(),
+        app.interaction_index.active_interaction_index.is_some(),
         "a move during a command should start the interaction index build"
     );
 }
@@ -587,11 +587,11 @@ fn shift_axis_lock_follows_each_new_segment() {
     let start = screen(&app, glam::DVec3::ZERO);
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-    app.shift_down = true;
+    app.keys.shift_down = true;
     app.snap_ui.snap_dwell = None;
     let at = screen(&app, glam::DVec3::new(40.0, 3.0, 0.0));
     move_to(&mut app, at);
-    let first = app.axis_lock_dir.expect("locked to the first axis");
+    let first = app.keys.axis_lock_dir.expect("locked to the first axis");
     assert!(first.x.abs() > 0.99, "{first:?}");
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
@@ -605,7 +605,7 @@ fn shift_axis_lock_follows_each_new_segment() {
         let at = screen(&app, to);
         move_to(&mut app, at);
     }
-    let second = app.axis_lock_dir.expect("locked to the second axis");
+    let second = app.keys.axis_lock_dir.expect("locked to the second axis");
     assert!(second.y.abs() > 0.99, "{second:?}");
 }
 
@@ -630,7 +630,7 @@ fn rapid_drafting_polar_matches_authoritative_point() {
             }
             let at = screen(&app, target);
             move_to(&mut app, at);
-            assert_eq!(app.last_point, Some(glam::DVec3::ZERO));
+            assert_eq!(app.point_input.last_point, Some(glam::DVec3::ZERO));
             assert!(app.tabs[i].active_cmd.is_some());
             if !force_full {
                 assert!(!app.snap_ui.snap_dwell.as_ref().unwrap().snap_resolved);
@@ -660,7 +660,7 @@ fn rapid_drafting_3d_matches_authoritative_z_axis() {
             let _ = app.apply_view_preset("SWISO");
             let start = screen(&app, glam::DVec3::ZERO);
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
-            let anchor = app.last_point.expect("initial LINE point");
+            let anchor = app.point_input.last_point.expect("initial LINE point");
             app.ortho_mode = !polar;
             app.prefs.polar = polar;
             app.prefs.polar_increment_deg = 90.0;
@@ -672,7 +672,7 @@ fn rapid_drafting_3d_matches_authoritative_z_axis() {
             }
             let at = screen(&app, glam::DVec3::new(0.0, 0.0, 20.0));
             move_to(&mut app, at);
-            assert_eq!(app.last_point, Some(anchor));
+            assert_eq!(app.point_input.last_point, Some(anchor));
             (app.tabs[i].last_cursor_world, app.otrack.otrack_kind)
         };
         let full = exercise(true);
@@ -697,20 +697,20 @@ fn throttle_axis_lock_matches_authoritative_move() {
             let i = app.active_tab;
             let start = screen(&app, glam::DVec3::ZERO);
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
-            app.shift_down = !explicit_angle;
+            app.keys.shift_down = !explicit_angle;
             if explicit_angle {
-                app.angle_override = Some(glam::DVec3::X);
+                app.keys.angle_override = Some(glam::DVec3::X);
             }
             app.snap_ui.snap_dwell = None;
             let at = screen(&app, glam::DVec3::new(40.0, 10.0, 0.0));
             move_to(&mut app, at);
-            assert!(app.axis_lock_dir.is_some());
+            assert!(app.keys.axis_lock_dir.is_some());
             if force_full {
                 app.snap_ui.snap_dwell = None;
             }
             let at = screen(&app, glam::DVec3::new(10.0, 40.0, 0.0));
             move_to(&mut app, at);
-            (app.tabs[i].last_cursor_world, app.axis_lock_dir)
+            (app.tabs[i].last_cursor_world, app.keys.axis_lock_dir)
         };
         let full = exercise(true);
         let moving = exercise(false);
@@ -937,7 +937,7 @@ fn dynamic_input_guide_anchor_follows_a_wheel_zoom() {
     let before = app.tabs[i].last_point_screen.expect("guide anchor");
 
     app.prefs.touchpad_pan = false;
-    app.ctrl_down = false;
+    app.keys.ctrl_down = false;
     app.prefs.zoom_wheel_reversed = false;
     let _ = app.update(Message::Viewport(ViewportMsg::Scroll(iced::mouse::ScrollDelta::Lines {
         x: 0.0,

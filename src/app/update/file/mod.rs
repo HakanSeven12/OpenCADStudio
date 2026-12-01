@@ -231,12 +231,12 @@ impl OpenCADStudio {
                 }
                 self.active_tab = 0;
                 host_bridge::clear_pending_saves();
-                self.read_only = read_only;
+                self.lifecycle.read_only = read_only;
                 self.active_modal = None;
                 self.update(Message::Web(WebMsg::FileDropped(name, bytes, None, !read_only)))
             }
             HostCommand::RequestSave { format } => {
-                if self.read_only {
+                if self.lifecycle.read_only {
                     host_bridge::emit_error("read_only", "Read-only session: saving is disabled.");
                     return Task::none();
                 }
@@ -269,7 +269,7 @@ impl OpenCADStudio {
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| tab.tab_display_name());
                 self.save_dialog.save_dialog_filename = format!("{stem}.{ext}");
-                self.aec_drop_acknowledged = false;
+                self.save_warnings.aec_drop_acknowledged = false;
                 self.on_save_dialog_confirm()
             }
             HostCommand::SaveAck {

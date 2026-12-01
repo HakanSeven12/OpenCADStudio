@@ -19,7 +19,7 @@ impl OpenCADStudio {
         use crate::command::CadCommand;
         match cmd {
             cmd if cmd.starts_with("_-WBLOCKFILE ") => {
-                if self.read_only {
+                if self.lifecycle.read_only {
                     self.command_line.push_error(
                         crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
                     );
@@ -583,7 +583,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_wblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    if app.read_only {
+    if app.lifecycle.read_only {
         app.command_line.push_error(
             crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
         );

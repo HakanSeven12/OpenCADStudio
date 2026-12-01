@@ -190,8 +190,8 @@ impl OpenCADStudio {
         self.tabs[i].zoom_dynamic_mode = false;
         // Reset the last committed point so the first click of the new command
         // is not constrained by ortho/polar relative to a previous command's endpoint.
-        if let Some(point) = self.last_point.take() {
-            self.last_entered_point = Some(point);
+        if let Some(point) = self.point_input.last_point.take() {
+            self.point_input.last_entered_point = Some(point);
         }
         // A new command collects its own points, so the previous command's
         // accepted snaps must not leak into it.
@@ -212,9 +212,9 @@ impl OpenCADStudio {
         // can commit that stale coordinate instead of accepting the command's
         // default (LIMITS then compares an unintended lower-left point with
         // the displayed default upper-right).
-        self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-        self.dyn_coord_wcs = false;
+        self.dyn_ui.dyn_user_reshaped = false;
+        self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+        self.dyn_ui.dyn_coord_wcs = false;
         self.tabs[i].dyn_fields.clear();
         self.tabs[i].dyn_active = 0;
     }
@@ -1134,7 +1134,7 @@ pub fn start_allowed(cmd: &str) -> bool {
                 .trim_end()
                 .trim_end_matches('"')
                 .to_ascii_lowercase()
-                .ends_with(".dsd");
+                .ends_with(".style_dialogs.dsd");
     is_spacemouse_command(cmd)
         || sheet_list
         || matches!(verb, "OPEN" | "SCRIPT" | "SCR" | "FILEDIA" | "SDI" | "EXIT")

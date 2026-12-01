@@ -62,8 +62,8 @@ impl OpenCADStudio {
         // A dialog owns the keyboard: typing while one is open (an open list
         // in it included) must not land in the command line behind it.
         if self.active_modal.is_some()
-            || self.qselect.is_some()
-            || self.filter_dialog.is_some()
+            || self.dialogs.qselect.is_some()
+            || self.dialogs.filter_dialog.is_some()
             || self.layer_manager.layer_import.is_some()
         {
             return Task::none();
@@ -97,7 +97,7 @@ impl OpenCADStudio {
                 && self.dyn_has_coordinate_fields(i)
             {
                 self.dyn_set_coordinate_mode(s != "@");
-                self.dyn_coord_wcs = s == "*";
+                self.dyn_ui.dyn_coord_wcs = s == "*";
                 self.command_line.autocomplete_cursor = None;
                 self.refresh_active_cmd_preview(i);
                 return self.focus_cmd_input();
@@ -291,14 +291,14 @@ impl OpenCADStudio {
             return false;
         };
         // The direction runs from the last point, or from a hot grip.
-        if self.last_point.is_none() && !self.grip_point_prompt(self.active_tab) {
+        if self.point_input.last_point.is_none() && !self.grip_point_prompt(self.active_tab) {
             return false;
         }
         let Some(angle) = crate::entities::common::parse_typed_direction(angle) else {
             return false;
         };
         let local = glam::DVec3::new(angle.cos(), angle.sin(), 0.0);
-        self.angle_override = Some(match &self.tabs[self.active_tab].active_ucs {
+        self.keys.angle_override = Some(match &self.tabs[self.active_tab].active_ucs {
             Some(ucs) => ucs_rotate_vec(local, ucs),
             None => local,
         });
@@ -357,7 +357,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|c| c.resolved_anchor())
                 .or(self.tabs[i].dyn_anchor)
-                .or(self.last_point)?;
+                .or(self.point_input.last_point)?;
             let w = self.tabs[i].last_cursor_world;
             let xf = self.tabs[i].ucs_xform();
             let d_ucs = xf.vec_to_ucs(w - anchor);
@@ -391,10 +391,10 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
 
-        self.last_point = Some(pt);
-        self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-        self.dyn_coord_wcs = false;
+        self.point_input.last_point = Some(pt);
+        self.dyn_ui.dyn_user_reshaped = false;
+        self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+        self.dyn_ui.dyn_coord_wcs = false;
         self.sync_dyn_fields();
         self.reset_tracking_after_point();
         self.snapper.clear_override();
@@ -620,7 +620,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if self.awaiting_fill_close_answer() {
-            self.graphic_attributes.pending_fill_close = None;
+            self.palettes.graphic_attributes.pending_fill_close = None;
             self.command_line.push_info(crate::t!("*Cancel*").as_ref());
             return Task::none();
         }
@@ -741,10 +741,10 @@ impl OpenCADStudio {
         let i_e = self.active_tab;
         // Quick Select and FILTER close as their Cancel does: the preview
         // goes and a parked 'QSELECT / 'FILTER command comes back.
-        if self.qselect.is_some() {
+        if self.dialogs.qselect.is_some() {
             return self.update(Message::QSelect(QSelectMsg::Close));
         }
-        if self.filter_dialog.is_some() {
+        if self.dialogs.filter_dialog.is_some() {
             return self.on_filter_message(crate::app::filter_dialog::FilterMsg::Close);
         }
         {
@@ -792,9 +792,9 @@ impl OpenCADStudio {
                 }
                 return task;
             }
-        } else if self.geometry_cleanup.show
+        } else if self.palettes.geometry_cleanup.show
             && self
-                .geometry_cleanup
+                .palettes.geometry_cleanup
                 .job
                 .as_ref()
                 .is_some_and(|job| job.tab == self.tabs[i].id)

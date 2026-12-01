@@ -107,12 +107,12 @@ impl OpenCADStudio {
     /// or 1 (asked for when none is given).
     fn geometry_cleanup_sysvar(&mut self, name: &str, value: Option<&str>) {
         if name == "GEOMETRYCLEANUPSTATE" {
-            let v = usize::from(self.geometry_cleanup.show);
+            let v = usize::from(self.palettes.geometry_cleanup.show);
             self.command_line
                 .push_output(&crate::tf!("{name} = {v} (read only)"));
             return;
         }
-        let current = i32::from(!self.geometry_cleanup.auto_zoom_off);
+        let current = i32::from(!self.palettes.geometry_cleanup.auto_zoom_off);
         let ask = |app: &mut Self| {
             app.command_line
                 .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
@@ -121,7 +121,7 @@ impl OpenCADStudio {
         match value.map(str::parse::<i32>) {
             None => ask(self),
             Some(Ok(n @ (0 | 1))) => {
-                self.geometry_cleanup.auto_zoom_off = n == 0;
+                self.palettes.geometry_cleanup.auto_zoom_off = n == 0;
                 self.persist_settings_if_changed();
             }
             Some(_) => {
@@ -134,7 +134,7 @@ impl OpenCADStudio {
 
     /// End review mode: the drawing is drawn as it is again.
     pub(in crate::app) fn geometry_cleanup_end_review(&mut self, i: usize) {
-        self.geometry_cleanup.review = false;
+        self.palettes.geometry_cleanup.review = false;
         self.geometry_cleanup_review_display(i);
     }
 
@@ -144,11 +144,11 @@ impl OpenCADStudio {
     pub(in crate::app) fn geometry_cleanup_review_display(&mut self, i: usize) {
         let picked = self
             .geometry_cleanup_scan_here(i)
-            .zip(self.geometry_cleanup.picked)
+            .zip(self.palettes.geometry_cleanup.picked)
             .and_then(|(scan, index)| scan.findings.get(index).copied())
-            .filter(|_| self.geometry_cleanup.review && self.geometry_cleanup.show);
+            .filter(|_| self.palettes.geometry_cleanup.review && self.palettes.geometry_cleanup.show);
         if self.tabs[i].count.is_some() {
-            self.geometry_cleanup.review_shown = false;
+            self.palettes.geometry_cleanup.review_shown = false;
             return;
         }
         let display = picked.map(|finding| crate::scene::CountDisplay {
@@ -159,15 +159,15 @@ impl OpenCADStudio {
             color: crate::ui::window::count_palette::aci_rgba(REVIEW_COLOR),
             error_color: crate::ui::window::count_palette::aci_rgba(REVIEW_COLOR),
         });
-        if display.is_none() && !self.geometry_cleanup.review_shown {
+        if display.is_none() && !self.palettes.geometry_cleanup.review_shown {
             return;
         }
-        self.geometry_cleanup.review_shown = display.is_some();
+        self.palettes.geometry_cleanup.review_shown = display.is_some();
         // The colours change, not the geometry: the scan is still true.
         let fresh = self.geometry_cleanup_scan_current(i);
         self.tabs[i].scene.set_count_display(display);
         let epoch = self.tabs[i].scene.epochs.geometry_epoch;
-        if let Some(scan) = self.geometry_cleanup.scan.as_mut().filter(|_| fresh) {
+        if let Some(scan) = self.palettes.geometry_cleanup.scan.as_mut().filter(|_| fresh) {
             scan.epoch = epoch;
         }
     }
@@ -177,10 +177,10 @@ impl OpenCADStudio {
         let id = PanelId::GeometryCleanup;
         if !open {
             self.geometry_cleanup_close_menu(self.active_tab);
-            self.geometry_cleanup.review = false;
+            self.palettes.geometry_cleanup.review = false;
             self.geometry_cleanup_stop_scan();
         }
-        self.geometry_cleanup.show = open;
+        self.palettes.geometry_cleanup.show = open;
         if open {
             self.dock_open_at_default(id);
         } else {
@@ -305,7 +305,7 @@ impl OpenCADStudio {
         self.geometry_cleanup_close_menu(i);
         // A newer scan replaces one that runs.
         self.geometry_cleanup_cancel_job();
-        let tolerances = match (tolerances, &self.geometry_cleanup.settings) {
+        let tolerances = match (tolerances, &self.palettes.geometry_cleanup.settings) {
             (Some((tolerances, angles)), _) => ScanTolerances::Given(tolerances, angles),
             (None, Some(settings)) => {
                 ScanTolerances::Given(settings.tolerances(), settings.angle_tolerances())
@@ -314,12 +314,12 @@ impl OpenCADStudio {
         };
         if !rescan {
             // A new selection ends review mode.
-            self.geometry_cleanup.review = false;
+            self.palettes.geometry_cleanup.review = false;
         }
         let input = self.geometry_cleanup_scan_input(i, &objects, tolerances);
-        self.geometry_cleanup.jobs += 1;
+        self.palettes.geometry_cleanup.jobs += 1;
         let job = ScanJob {
-            id: self.geometry_cleanup.jobs,
+            id: self.palettes.geometry_cleanup.jobs,
             tab: self.tabs[i].id,
             epoch: self.tabs[i].scene.epochs.geometry_epoch,
             objects,
@@ -332,7 +332,7 @@ impl OpenCADStudio {
         };
         if self.geometry_cleanup_in_background(job.input.curves.len()) {
             // It starts when this message has been handled.
-            self.geometry_cleanup.job = Some(job);
+            self.palettes.geometry_cleanup.job = Some(job);
             self.geometry_cleanup_review_display(i);
             return;
         }
@@ -345,7 +345,7 @@ impl OpenCADStudio {
     /// Whether a scan of `curves` curves runs off the UI thread.
     fn geometry_cleanup_in_background(&self, curves: usize) -> bool {
         #[cfg(test)]
-        if self.geometry_cleanup.background_always {
+        if self.palettes.geometry_cleanup.background_always {
             return true;
         }
         curves >= BACKGROUND_FROM
@@ -355,7 +355,7 @@ impl OpenCADStudio {
     /// has been handled.
     pub(in crate::app) fn geometry_cleanup_start_job(&mut self) -> Task<Message> {
         let Some(job) = self
-            .geometry_cleanup
+            .palettes.geometry_cleanup
             .job
             .as_mut()
             .filter(|job| !job.started)
@@ -374,7 +374,7 @@ impl OpenCADStudio {
     /// Stop the running scan job and forget it: its result is not used.
     /// Whether there was one.
     fn geometry_cleanup_cancel_job(&mut self) -> bool {
-        let Some(job) = self.geometry_cleanup.job.take() else {
+        let Some(job) = self.palettes.geometry_cleanup.job.take() else {
             return false;
         };
         job.stop.store(true, Ordering::Relaxed);
@@ -387,16 +387,16 @@ impl OpenCADStudio {
         if !self.geometry_cleanup_cancel_job() {
             return;
         }
-        self.geometry_cleanup.scan = None;
-        self.geometry_cleanup.picked = None;
-        self.geometry_cleanup.review = false;
+        self.palettes.geometry_cleanup.scan = None;
+        self.palettes.geometry_cleanup.picked = None;
+        self.palettes.geometry_cleanup.review = false;
         self.geometry_cleanup_review_display(self.active_tab);
     }
 
     /// The scan job `id` ended with `found`. The result of a job that was
     /// stopped or replaced, or of a drawing that is closed, is dropped.
     fn geometry_cleanup_scanned(&mut self, id: u64, found: &Option<ScanOutput>) {
-        let Some(job) = self.geometry_cleanup.job.take_if(|job| job.id == id) else {
+        let Some(job) = self.palettes.geometry_cleanup.job.take_if(|job| job.id == id) else {
             return;
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == job.tab) else {
@@ -436,8 +436,8 @@ impl OpenCADStudio {
             .geometry_cleanup_picked()
             .filter(|_| rescan)
             .and_then(|old| scan.findings.iter().position(|f| f.same_error(&old)));
-        self.geometry_cleanup.scan = Some(scan);
-        self.geometry_cleanup.picked = picked;
+        self.palettes.geometry_cleanup.scan = Some(scan);
+        self.palettes.geometry_cleanup.picked = picked;
         self.geometry_cleanup_review_display(i);
         if let Some(after) = job.after {
             self.geometry_cleanup_pick_next(i, &after);
@@ -447,7 +447,7 @@ impl OpenCADStudio {
     /// After a repair or a Keep: pick the next of `after` now, or when the
     /// scan that runs ends.
     fn geometry_cleanup_then_pick(&mut self, i: usize, after: Vec<Finding>) {
-        match self.geometry_cleanup.job.as_mut() {
+        match self.palettes.geometry_cleanup.job.as_mut() {
             Some(job) => job.after = Some(after),
             None => self.geometry_cleanup_pick_next(i, &after),
         }
@@ -455,8 +455,8 @@ impl OpenCADStudio {
 
     /// The picked error of the palette's scan.
     fn geometry_cleanup_picked(&self) -> Option<Finding> {
-        let scan = self.geometry_cleanup.scan.as_ref()?;
-        scan.findings.get(self.geometry_cleanup.picked?).copied()
+        let scan = self.palettes.geometry_cleanup.scan.as_ref()?;
+        scan.findings.get(self.palettes.geometry_cleanup.picked?).copied()
     }
 
     /// Whether the palette's scan of tab `i` is still true: no object that
@@ -483,12 +483,12 @@ impl OpenCADStudio {
         if id.is_empty() {
             return HashSet::new();
         }
-        let Some(marks) = self.geometry_cleanup.kept.get_mut(id) else {
+        let Some(marks) = self.palettes.geometry_cleanup.kept.get_mut(id) else {
             return HashSet::new();
         };
         marks.retain(|mark| document.get_entity(Handle::new(mark.handle)).is_some());
         if marks.is_empty() {
-            self.geometry_cleanup.kept.remove(id);
+            self.palettes.geometry_cleanup.kept.remove(id);
             return HashSet::new();
         }
         marks.iter().copied().collect()
@@ -514,8 +514,8 @@ impl OpenCADStudio {
     /// command runs.
     pub(in crate::app) fn geometry_cleanup_markers(&self, i: usize) -> Vec<(usize, iced::Point)> {
         let tab = &self.tabs[i];
-        if !self.geometry_cleanup.show
-            || self.geometry_cleanup.job.is_some()
+        if !self.palettes.geometry_cleanup.show
+            || self.palettes.geometry_cleanup.job.is_some()
             || tab.is_start
             || tab.active_cmd.is_some()
             || tab.scene.session.current_layout != "Model"
@@ -549,7 +549,7 @@ impl OpenCADStudio {
         &self,
         i: usize,
     ) -> Option<(iced::Point, iced::Element<'_, Message>)> {
-        let index = self.geometry_cleanup.menu?;
+        let index = self.palettes.geometry_cleanup.menu?;
         let (_, at) = self
             .geometry_cleanup_markers(i)
             .into_iter()
@@ -574,12 +574,12 @@ impl OpenCADStudio {
             })
             .map(|(index, _)| *index);
         match on {
-            Some(index) if self.geometry_cleanup.menu != Some(index) => {
+            Some(index) if self.palettes.geometry_cleanup.menu != Some(index) => {
                 self.geometry_cleanup_close_menu(i);
-                self.geometry_cleanup.menu = Some(index);
+                self.palettes.geometry_cleanup.menu = Some(index);
             }
             Some(_) => {}
-            None if self.geometry_cleanup.menu.is_some() && !self.geometry_cleanup.menu_hovered => {
+            None if self.palettes.geometry_cleanup.menu.is_some() && !self.palettes.geometry_cleanup.menu_hovered => {
                 self.geometry_cleanup_close_menu(i);
             }
             None => {}
@@ -588,8 +588,8 @@ impl OpenCADStudio {
 
     /// Close the marker menu and end the preview of a repair.
     fn geometry_cleanup_close_menu(&mut self, i: usize) {
-        self.geometry_cleanup.menu = None;
-        self.geometry_cleanup.menu_hovered = false;
+        self.palettes.geometry_cleanup.menu = None;
+        self.palettes.geometry_cleanup.menu_hovered = false;
         self.geometry_cleanup_preview(i, None);
     }
 
@@ -597,11 +597,11 @@ impl OpenCADStudio {
     /// it changes are hidden, and drawn as the repair leaves them. `None`
     /// ends the preview.
     fn geometry_cleanup_preview(&mut self, i: usize, target: Option<(usize, Fix)>) {
-        if self.geometry_cleanup.preview == target {
+        if self.palettes.geometry_cleanup.preview == target {
             return;
         }
-        let had = self.geometry_cleanup.preview.is_some();
-        self.geometry_cleanup.preview = target;
+        let had = self.palettes.geometry_cleanup.preview.is_some();
+        self.palettes.geometry_cleanup.preview = target;
         // A command owns the preview while it runs.
         if self.tabs[i].active_cmd.is_some() {
             return;
@@ -629,7 +629,7 @@ impl OpenCADStudio {
         // geometry: the scan is still true, and a rescan would end the
         // preview.
         let epoch = self.tabs[i].scene.epochs.geometry_epoch;
-        if let Some(scan) = self.geometry_cleanup.scan.as_mut().filter(|_| fresh) {
+        if let Some(scan) = self.palettes.geometry_cleanup.scan.as_mut().filter(|_| fresh) {
             scan.epoch = epoch;
         }
     }
@@ -650,12 +650,12 @@ impl OpenCADStudio {
         let marks = self.geometry_cleanup_kept_marks(i);
         let old = self.geometry_cleanup_picked();
         let epoch = self.tabs[i].scene.epochs.geometry_epoch;
-        let Some(scan) = self.geometry_cleanup.scan.as_mut() else {
+        let Some(scan) = self.palettes.geometry_cleanup.scan.as_mut() else {
             return;
         };
         scan.epoch = epoch;
         scan.split(&marks);
-        self.geometry_cleanup.picked =
+        self.palettes.geometry_cleanup.picked =
             old.and_then(|old| scan.findings.iter().position(|f| f.same_error(&old)));
         self.geometry_cleanup_review_display(i);
     }
@@ -667,10 +667,10 @@ impl OpenCADStudio {
     pub(in crate::app) fn refresh_geometry_cleanup_if_stale(&mut self) {
         let i = self.active_tab;
         let tab = &self.tabs[i];
-        if !self.geometry_cleanup.show
+        if !self.palettes.geometry_cleanup.show
             || tab.active_cmd.is_some()
             || tab.active_grip.is_some()
-            || self.geometry_cleanup.job.is_some()
+            || self.palettes.geometry_cleanup.job.is_some()
         {
             return;
         }
@@ -683,7 +683,7 @@ impl OpenCADStudio {
         }
         if self.geometry_cleanup_scan_current(i) {
             // Only objects that the scan did not read changed.
-            if let Some(scan) = self.geometry_cleanup.scan.as_mut() {
+            if let Some(scan) = self.palettes.geometry_cleanup.scan.as_mut() {
                 scan.epoch = epoch;
             }
             return;
@@ -694,7 +694,7 @@ impl OpenCADStudio {
 
     /// The scan of the active tab, if the palette shows one.
     pub(in crate::app) fn geometry_cleanup_scan_here(&self, i: usize) -> Option<&Scan> {
-        self.geometry_cleanup
+        self.palettes.geometry_cleanup
             .scan
             .as_ref()
             .filter(|scan| scan.tab == self.tabs[i].id)
@@ -703,7 +703,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn on_geometry_cleanup(&mut self, m: GeometryCleanupMsg) -> Task<Message> {
         let i = self.active_tab;
         // While a scan runs, the list of the last one may be wrong.
-        if self.geometry_cleanup.job.is_some()
+        if self.palettes.geometry_cleanup.job.is_some()
             && matches!(
                 m,
                 GeometryCleanupMsg::Pick(_)
@@ -748,9 +748,9 @@ impl OpenCADStudio {
                 let Some(picked) = scan.findings.get(index).copied() else {
                     return Task::none();
                 };
-                let after = rows_after(&self.geometry_cleanup, scan, index);
+                let after = rows_after(&self.palettes.geometry_cleanup, scan, index);
                 let id = self.geometry_cleanup_drawing_id(i);
-                let marks = self.geometry_cleanup.kept.entry(id).or_default();
+                let marks = self.palettes.geometry_cleanup.kept.entry(id).or_default();
                 if !marks.contains(&picked.identity()) {
                     marks.push(picked.identity());
                 }
@@ -766,32 +766,32 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let id = &self.tabs[i].scene.session.document.header.fingerprint_guid;
-                if let Some(marks) = self.geometry_cleanup.kept.get_mut(id) {
+                if let Some(marks) = self.palettes.geometry_cleanup.kept.get_mut(id) {
                     marks.retain(|mark| *mark != restored);
                     if marks.is_empty() {
-                        self.geometry_cleanup.kept.remove(id);
+                        self.palettes.geometry_cleanup.kept.remove(id);
                     }
                 }
                 self.geometry_cleanup_relist(i);
             }
             GeometryCleanupMsg::RestoreAll => {
                 let id = &self.tabs[i].scene.session.document.header.fingerprint_guid;
-                self.geometry_cleanup.kept.remove(id);
+                self.palettes.geometry_cleanup.kept.remove(id);
                 self.geometry_cleanup_relist(i);
             }
             GeometryCleanupMsg::Scanned(id, found) => self.geometry_cleanup_scanned(id, &found),
             GeometryCleanupMsg::CancelScan => self.geometry_cleanup_stop_scan(),
             GeometryCleanupMsg::Scrolled { offset, height } => {
-                self.geometry_cleanup.scroll = (offset, height);
+                self.palettes.geometry_cleanup.scroll = (offset, height);
             }
             GeometryCleanupMsg::FoldKept => {
-                self.geometry_cleanup.kept_open = !self.geometry_cleanup.kept_open;
+                self.palettes.geometry_cleanup.kept_open = !self.palettes.geometry_cleanup.kept_open;
             }
             GeometryCleanupMsg::Preview(target) => self.geometry_cleanup_preview(i, target),
-            GeometryCleanupMsg::MenuHover(on) => self.geometry_cleanup.menu_hovered = on,
+            GeometryCleanupMsg::MenuHover(on) => self.palettes.geometry_cleanup.menu_hovered = on,
             GeometryCleanupMsg::CloseReview => self.geometry_cleanup_end_review(i),
             GeometryCleanupMsg::ToggleAutoZoom => {
-                self.geometry_cleanup.auto_zoom_off = !self.geometry_cleanup.auto_zoom_off;
+                self.palettes.geometry_cleanup.auto_zoom_off = !self.palettes.geometry_cleanup.auto_zoom_off;
                 self.persist_settings_if_changed();
             }
             GeometryCleanupMsg::Pick(index) => {
@@ -803,8 +803,8 @@ impl OpenCADStudio {
                 }) else {
                     return Task::none();
                 };
-                self.geometry_cleanup.picked = Some(index);
-                self.geometry_cleanup.review = true;
+                self.palettes.geometry_cleanup.picked = Some(index);
+                self.palettes.geometry_cleanup.review = true;
                 self.geometry_cleanup_show(i, finding.0, finding.1);
                 self.geometry_cleanup_review_display(i);
             }
@@ -815,7 +815,7 @@ impl OpenCADStudio {
                 let Some(picked) = scan.findings.get(index).copied() else {
                     return Task::none();
                 };
-                let after = rows_after(&self.geometry_cleanup, scan, index);
+                let after = rows_after(&self.palettes.geometry_cleanup, scan, index);
                 let (objects, tolerances) = (scan.objects.clone(), scan_tolerances(scan));
                 if !self.geometry_cleanup_fix(i, picked, fix, &objects, &tolerances) {
                     return Task::none();
@@ -824,7 +824,7 @@ impl OpenCADStudio {
                 self.geometry_cleanup_then_pick(i, after);
             }
             GeometryCleanupMsg::Fold(kind) => {
-                let folded = &mut self.geometry_cleanup.folded;
+                let folded = &mut self.palettes.geometry_cleanup.folded;
                 if let Some(at) = folded.iter().position(|k| *k == kind) {
                     folded.remove(at);
                 } else {
@@ -843,54 +843,54 @@ impl OpenCADStudio {
             GeometryCleanupMsg::OpenSettings => {
                 let proposed = self.geometry_cleanup_proposed(i);
                 let settings = self
-                    .geometry_cleanup
+                    .palettes.geometry_cleanup
                     .settings
                     .clone()
                     .unwrap_or_else(|| CleanupSettings::proposed(proposed));
-                self.geometry_cleanup.dialog = Some(SettingsDialog::new(
+                self.palettes.geometry_cleanup.dialog = Some(SettingsDialog::new(
                     &settings,
                     proposed,
-                    self.geometry_cleanup.settings_file.clone(),
+                    self.palettes.geometry_cleanup.settings_file.clone(),
                 ));
                 self.active_modal = Some(crate::app::ModalKind::GeometryCleanupSettings);
             }
             GeometryCleanupMsg::SettingsTolerance(kind, value) => {
-                if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                     dialog.set_text(kind, value);
                 }
             }
             GeometryCleanupMsg::SettingsUseProposed(kind) => {
-                if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                     dialog.use_proposed(kind);
                 }
             }
             GeometryCleanupMsg::SettingsRemove(kind) => {
-                if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                     dialog.remove(kind);
                 }
             }
             GeometryCleanupMsg::SettingsAdd(kind) => {
-                if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                     dialog.add(kind);
                 }
             }
             GeometryCleanupMsg::SettingsAngle(index, value) => {
-                if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                     dialog.set_angle(index, value);
                 }
             }
             GeometryCleanupMsg::SettingsAngleTolerance(index, value) => {
-                if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                     dialog.set_angle_tolerance(index, value);
                 }
             }
             GeometryCleanupMsg::SettingsRemoveAngle(index) => {
-                if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                     dialog.remove_angle(index);
                 }
             }
             GeometryCleanupMsg::SettingsAddAngle(kind) => {
-                if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                     dialog.add_angle(kind);
                 }
             }
@@ -921,7 +921,7 @@ impl OpenCADStudio {
                     .and_then(|text| CleanupSettings::parse_gcs(&text));
                 match read {
                     Ok(settings) => {
-                        if let Some(dialog) = self.geometry_cleanup.dialog.as_mut() {
+                        if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
                             *dialog = SettingsDialog::new(
                                 &settings,
                                 dialog.proposed,
@@ -958,7 +958,7 @@ impl OpenCADStudio {
             }
             GeometryCleanupMsg::SettingsExportTo(path) => {
                 let Some(settings) = self
-                    .geometry_cleanup
+                    .palettes.geometry_cleanup
                     .dialog
                     .as_ref()
                     .and_then(|d| d.parsed())
@@ -973,11 +973,11 @@ impl OpenCADStudio {
                 }
             }
             GeometryCleanupMsg::SettingsCancel => {
-                self.geometry_cleanup.dialog = None;
+                self.palettes.geometry_cleanup.dialog = None;
                 self.close_active_modal();
             }
             GeometryCleanupMsg::SettingsScan => {
-                let Some(dialog) = self.geometry_cleanup.dialog.as_ref() else {
+                let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_ref() else {
                     return Task::none();
                 };
                 let Some(settings) = dialog.parsed() else {
@@ -985,9 +985,9 @@ impl OpenCADStudio {
                 };
                 let file = dialog.file.clone();
                 let tolerances = (settings.tolerances(), settings.angle_tolerances());
-                self.geometry_cleanup.settings = Some(settings);
-                self.geometry_cleanup.settings_file = file;
-                self.geometry_cleanup.dialog = None;
+                self.palettes.geometry_cleanup.settings = Some(settings);
+                self.palettes.geometry_cleanup.settings_file = file;
+                self.palettes.geometry_cleanup.dialog = None;
                 self.close_active_modal();
                 // Scan the objects of the palette's scan again, or all of
                 // model space when the palette has no scan of this drawing.
@@ -1014,7 +1014,7 @@ impl OpenCADStudio {
             let index = scan.findings.iter().position(|f| f.same_error(old))?;
             Some((index, scan.findings[index]))
         });
-        self.geometry_cleanup.picked = next.map(|(index, _)| index);
+        self.palettes.geometry_cleanup.picked = next.map(|(index, _)| index);
         if let Some((_, finding)) = next {
             self.geometry_cleanup_show(i, finding, tolerances);
         }
@@ -1060,7 +1060,7 @@ impl OpenCADStudio {
             glam::DVec3::new(high[0], high[1], 0.0),
         );
         // GEOMETRYCLEANUPZOOMPAN 0: only an error that is not in view.
-        if !self.geometry_cleanup.auto_zoom_off || !self.geometry_cleanup_in_view(i, low, high) {
+        if !self.palettes.geometry_cleanup.auto_zoom_off || !self.geometry_cleanup_in_view(i, low, high) {
             self.handle_zoom_to_window(low, high);
         }
         let scene = &mut self.tabs[i].scene;

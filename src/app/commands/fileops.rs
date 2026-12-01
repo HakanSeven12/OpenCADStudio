@@ -94,7 +94,7 @@ impl OpenCADStudio {
             // SAVEALL — write every open drawing that already has a file path.
             // Tabs without a path (never saved) are skipped with a note.
             "SAVEALL" => {
-                if self.read_only {
+                if self.lifecycle.read_only {
                     self.command_line.push_error(
                         crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
                     );
@@ -155,7 +155,7 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
             "SAVEAS" if self.file_prompts_on_command_line() => {
-                if self.read_only {
+                if self.lifecycle.read_only {
                     self.command_line.push_error(
                         crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
                     );
@@ -228,7 +228,7 @@ impl OpenCADStudio {
             // VISUALSTYLES opens the manager; VS, VSCURRENT and SHADEMODE ask
             // for a style at the command line.
             "VISUALSTYLES" => {
-                self.visual_styles_crease = Some(self.theme.model_space.edge_smooth.to_string());
+                self.dialogs.visual_styles_crease = Some(self.theme.model_space.edge_smooth.to_string());
                 self.active_modal = Some(crate::app::ModalKind::VisualStyles);
                 self.modal_frame.modal_resize = iced::Vector::ZERO;
                 return Some(Task::none());
@@ -535,7 +535,7 @@ impl OpenCADStudio {
             self.run_batch_rows(lines.clone());
         }
         for file in files {
-            if self.exit_requested {
+            if self.lifecycle.exit_requested {
                 break;
             }
             let before = self.command_line.error_revision;
@@ -566,14 +566,14 @@ impl OpenCADStudio {
     fn run_batch_rows(&mut self, rows: Vec<String>) {
         self.scripts.script_queue.extend(rows);
         while let Some(row) = self.scripts.script_queue.pop_front() {
-            if self.exit_requested {
+            if self.lifecycle.exit_requested {
                 break;
             }
             self.scripts.script_running = true;
             self.command_line.history.clear();
             let task = self.update(Message::ScriptLine(row));
             if let Err(error) = self.drive_headless_task(task) {
-                if !self.exit_requested {
+                if !self.lifecycle.exit_requested {
                     self.command_line.push_error(&error);
                 }
             }
@@ -731,7 +731,7 @@ impl OpenCADStudio {
                 _ => (String::new(), rest.to_string()),
             },
         };
-        if self.read_only {
+        if self.lifecycle.read_only {
             self.command_line.push_error(
                 crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
             );
@@ -1238,7 +1238,7 @@ inventory::submit!(crate::command::CommandStart {
 
 /// DXFOUT: Save As with the DXF format already chosen.
 fn start_dxfout(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    if app.read_only {
+    if app.lifecycle.read_only {
         app.command_line.push_error(
             crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
         );
@@ -1403,7 +1403,7 @@ mod tests {
             a.display()
         );
         assert_eq!(app.run_batch(&text, &[]), 0);
-        assert!(app.exit_requested);
+        assert!(app.lifecycle.exit_requested);
         assert_eq!(crate::io::load_file(&a).unwrap().entities().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }

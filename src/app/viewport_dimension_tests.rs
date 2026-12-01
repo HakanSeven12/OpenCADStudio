@@ -99,7 +99,7 @@ fn moving_intersection_uses_the_entered_viewport_camera_and_model_point() {
     assert!(sources.contains(&line) && sources.contains(&vertical));
 
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
-    assert!((app.last_point.unwrap() - model).length() < 1e-9);
+    assert!((app.point_input.last_point.unwrap() - model).length() < 1e-9);
 }
 
 
@@ -188,7 +188,7 @@ fn entered_viewport_ranks_the_visible_intersection_at_a_curved_clip_edge() {
     assert!((preview.world - visible).length() < 1e-9);
 
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
-    assert!((app.last_point.unwrap() - visible).length() < 1e-9);
+    assert!((app.point_input.last_point.unwrap() - visible).length() < 1e-9);
 }
 
 fn hit(frame: ViewportFrame, source: Handle, model: DVec3) -> SnapResult {
@@ -541,7 +541,7 @@ fn viewport_dimension_preview_uses_candidate_scale_only_before_second_pick() {
         let target = hit(frame, model, DVec3::X * 100.0);
         let sheet = app.dimension_preview_entities(i, target.world).unwrap();
         assert_eq!(preview_text(&app, &sheet[0]), "127");
-        app.vp_snap_frame = Some(frame);
+        app.point_input.vp_snap_frame = Some(frame);
         app.tabs[i].snap_result = Some(target);
         let model_preview = app.dimension_preview_entities(i, target.world).unwrap();
         assert_eq!(preview_text(&app, &model_preview[0]), "1270");
@@ -551,7 +551,7 @@ fn viewport_dimension_preview_uses_candidate_scale_only_before_second_pick() {
             scale: frame.scale * 2.0,
             ..frame
         };
-        app.vp_snap_frame = Some(other);
+        app.point_input.vp_snap_frame = Some(other);
         app.tabs[i].snap_result = Some(hit(other, model, DVec3::X * 100.0));
         let placement = app
             .dimension_preview_entities(i, DVec3::new(60.0, 80.0, 0.0))

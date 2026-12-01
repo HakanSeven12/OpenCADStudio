@@ -54,7 +54,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn open_rename_dialog(&mut self) {
         let doc = &self.tabs[self.active_tab].scene.session.document;
         let kind = KINDS.iter().position(|kind| *kind == "LAYER").unwrap_or(0);
-        self.rename_dialog = Some(State {
+        self.dialogs.rename_dialog = Some(State {
             kind,
             items: items(doc, KINDS[kind]),
             item: None,
@@ -66,7 +66,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_rename_dialog(&mut self, msg: RenameMsg) -> Task<Message> {
         let i = self.active_tab;
-        let Some(state) = self.rename_dialog.as_mut() else {
+        let Some(state) = self.dialogs.rename_dialog.as_mut() else {
             return Task::none();
         };
         match msg {
@@ -83,7 +83,7 @@ impl OpenCADStudio {
                 let new_name = state.new_name.trim().to_string();
                 if let Some(old_name) = state.item.clone().filter(|_| !new_name.is_empty()) {
                     if self.rename_named_object(i, kind, &old_name, &new_name) {
-                        if let Some(state) = self.rename_dialog.as_mut() {
+                        if let Some(state) = self.dialogs.rename_dialog.as_mut() {
                             state.items = items(&self.tabs[i].scene.session.document, kind);
                             state.item = Some(new_name);
                             state.new_name.clear();

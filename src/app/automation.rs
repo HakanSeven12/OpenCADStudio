@@ -999,7 +999,7 @@ impl OpenCADStudio {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn new_headless(read_only: bool) -> Self {
         let mut app = Self::new();
-        app.read_only = read_only;
+        app.lifecycle.read_only = read_only;
         app.control.enabled = true;
         app
     }
@@ -1007,7 +1007,7 @@ impl OpenCADStudio {
     /// The refusal every automation write of the drawing gives in a
     /// `--read-only` session, matching the GUI's SAVE / SAVEAS / SAVEALL.
     pub(super) fn read_only_save_refusal(&self) -> Option<Value> {
-        self.read_only.then(|| {
+        self.lifecycle.read_only.then(|| {
             json!({
                 "ok": false,
                 "status": "failed",
@@ -7265,7 +7265,7 @@ DEAD
             Some("LINE")
         );
         assert!(app.tabs[0].suspended_cmd.is_none());
-        assert_eq!(app.last_point, Some(glam::DVec3::new(5.0, 10.0, 0.0)));
+        assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(5.0, 10.0, 0.0)));
 
         // Cancel LINE
         let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
@@ -7373,7 +7373,7 @@ DEAD
             app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
             Some(glam::DVec3::new(15.0, 10.0, 0.0))
         );
-        assert_eq!(app.last_point, Some(glam::DVec3::new(15.0, 10.0, 0.0)));
+        assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(15.0, 10.0, 0.0)));
         assert!(app.tabs[0].suspended_cmd.is_none());
     }
 
@@ -7417,7 +7417,7 @@ DEAD
     fn from_escape_offset_restores_parent() {
         let mut app = from_line_test_app();
         for previous in [None, Some(glam::DVec3::new(3.0, 4.0, 0.0))] {
-            app.last_point = previous;
+            app.point_input.last_point = previous;
             let prompt = app.tabs[0].active_cmd.as_ref().unwrap().prompt();
             for token in ["FROM", "10,10"] {
                 from_submit(&mut app, token);
@@ -7436,7 +7436,7 @@ DEAD
                     .resolved_anchor()
                     .is_none()
             );
-            assert_eq!(app.last_point, previous);
+            assert_eq!(app.point_input.last_point, previous);
             assert!(app.tabs[0].suspended_cmd.is_none());
             assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         }
@@ -7485,7 +7485,7 @@ DEAD
                     app.tabs[0].active_cmd.as_ref().unwrap().resolved_anchor(),
                     Some(glam::DVec3::new(3.0, 4.0, 0.0))
                 );
-                assert_eq!(app.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
+                assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
                 assert!(app.tabs[0].scene.session.document.entities().next().is_none());
             }
         }
@@ -7510,7 +7510,7 @@ DEAD
             let line = app.tabs[0].active_cmd.as_ref().unwrap();
             assert_eq!(line.name(), "LINE", "{filter}");
             assert_eq!(line.resolved_anchor(), Some(expected), "{filter}");
-            assert_eq!(app.last_point, Some(expected), "{filter}");
+            assert_eq!(app.point_input.last_point, Some(expected), "{filter}");
             assert!(app.tabs[0].suspended_cmd.is_none(), "{filter}");
         }
     }
@@ -7552,7 +7552,7 @@ DEAD
             let line = app.tabs[0].active_cmd.as_ref().unwrap();
             assert_eq!(line.name(), "LINE");
             assert_eq!(line.prompt(), prompt);
-            assert_eq!(app.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
+            assert_eq!(app.point_input.last_point, Some(glam::DVec3::new(3.0, 4.0, 0.0)));
             assert!(app.tabs[0].suspended_cmd.is_none());
             assert!(app.tabs[0].scene.session.document.entities().next().is_none());
         }

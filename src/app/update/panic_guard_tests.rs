@@ -117,7 +117,7 @@ fn a_handler_with_no_panic_is_not_changed_by_the_guard() {
     assert_eq!(handles(&app).len(), 2);
     assert_eq!(undo_depth(&app), 2);
     assert!(last_error(&app).is_empty());
-    assert_eq!(app.caught_panics, 0);
+    assert_eq!(app.lifecycle.caught_panics, 0);
 }
 
 /// The handler made a different drawing active before the panic: its undo
@@ -153,7 +153,7 @@ fn after_the_limit_a_panic_is_not_caught() {
     for count in 1..=CAUGHT_PANIC_LIMIT {
         TEST_PANIC.with(|point| point.set(Some(TestPanicAt::BeforeHandler)));
         let _ = app.update_root(Message::Noop);
-        assert_eq!(app.caught_panics, count);
+        assert_eq!(app.lifecycle.caught_panics, count);
     }
     TEST_PANIC.with(|point| point.set(Some(TestPanicAt::BeforeHandler)));
     let escaped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

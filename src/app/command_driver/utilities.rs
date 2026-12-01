@@ -132,7 +132,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
-        self.last_point = None;
+        self.point_input.last_point = None;
         // Points collected in the space being left are meaningless in the new
         // one.
         self.clear_accepted_snaps();
@@ -142,11 +142,11 @@ impl OpenCADStudio {
         self.otrack.otrack_active = None;
         self.otrack.otrack_cross = None;
         self.otrack.otrack_kind = None;
-        self.axis_lock_dir = None;
-        self.angle_override = None;
-        self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-        self.dyn_coord_wcs = false;
+        self.keys.axis_lock_dir = None;
+        self.keys.angle_override = None;
+        self.dyn_ui.dyn_user_reshaped = false;
+        self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+        self.dyn_ui.dyn_coord_wcs = false;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.grip_edit.grip_pending = None;
@@ -305,7 +305,7 @@ impl OpenCADStudio {
             return false;
         }
         // A typed `<angle` does not outlive the grip it was typed at.
-        self.angle_override = None;
+        self.keys.angle_override = None;
 
         // An Add-Leader arrow being placed is still provisional.
         if let Some((handle, grip_id)) = self.grip_edit.grip_add_provisional.take() {
@@ -738,11 +738,11 @@ impl OpenCADStudio {
     /// member of each selectable group it touches, when removing too, and
     /// the report counts those groups. Group by name is reported without.
     fn apply_group_pick(&mut self, input: StepInput) -> StepInput {
-        self.last_pick_groups = 0;
+        self.point_input.last_pick_groups = 0;
         let named = std::mem::take(&mut self.selection_ui.selection_group_named);
         let i = self.active_tab;
         let (StepInput::SelectionComplete(_), Some((picked, remove))) =
-            (&input, self.last_pick.as_ref())
+            (&input, self.point_input.last_pick.as_ref())
         else {
             return input;
         };
@@ -769,8 +769,8 @@ impl OpenCADStudio {
         } else {
             self.tabs[i].scene.select_entities(&expanded);
         }
-        self.last_pick = Some((expanded, remove));
-        self.last_pick_groups = groups;
+        self.point_input.last_pick = Some((expanded, remove));
+        self.point_input.last_pick_groups = groups;
         self.refresh_properties();
         StepInput::SelectionComplete(
             self.tabs[i]
@@ -787,7 +787,7 @@ impl OpenCADStudio {
             return None;
         };
         // A pick belongs to this step only; never to a later one.
-        let last_pick = self.last_pick.take();
+        let last_pick = self.point_input.last_pick.take();
         let command = self.tabs[self.active_tab].active_cmd.as_ref()?;
         if !command.is_selection_gathering() {
             return None;
@@ -832,7 +832,7 @@ impl OpenCADStudio {
                 .collect(),
             remove,
         ));
-        let groups = std::mem::take(&mut self.last_pick_groups);
+        let groups = std::mem::take(&mut self.point_input.last_pick_groups);
         let line = if groups > 0 && found > 0 {
             let groups = if groups == 1 {
                 crate::tf!("{groups} group")
@@ -876,7 +876,7 @@ impl OpenCADStudio {
         });
         let dynamic = self.prefs.dynamic_ucs
             && self.dynamic_ucs_restore.is_none()
-            && self.last_point.is_none()
+            && self.point_input.last_point.is_none()
             && command.is_some_and(|command| dynamic_ucs_applies(command.name()));
         let wanted = self.tabs[i].editing_model_space() && (ucs_face_pick || dynamic);
         let at = wanted.then(|| {
@@ -898,7 +898,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         if !self.prefs.dynamic_ucs
             || self.dynamic_ucs_restore.is_some()
-            || self.last_point.is_some()
+            || self.point_input.last_point.is_some()
             || !self.tabs[i].editing_model_space()
             || self.tabs[i]
                 .active_cmd
@@ -946,7 +946,7 @@ impl OpenCADStudio {
         self.push_ucs_to_cmd(self.active_tab);
         // Whatever reaches the command ends a typed window still waiting
         // for its opposite corner.
-        if let Some((_, first)) = self.typed_window_corner.take() {
+        if let Some((_, first)) = self.point_input.typed_window_corner.take() {
             self.close_typed_window_box(self.active_tab, first);
         }
         let input = self.apply_group_pick(input);
@@ -1010,7 +1010,7 @@ impl OpenCADStudio {
             if !self.command_point_allowed(i, *point) {
                 return (Task::none(), true);
             }
-            self.angle_override = None;
+            self.keys.angle_override = None;
             // Typed / dynamic-input / headless points carry no snap (unless an
             // override snapped them), but the accepted-snap list must stay
             // index-parallel with the points the command collects.
@@ -1025,10 +1025,10 @@ impl OpenCADStudio {
             let StepInput::Point(point) = &input else {
                 unreachable!("default command start must be a point");
             };
-            self.last_point = Some(*point);
-            self.dyn_user_reshaped = false;
-            self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
-            self.dyn_coord_wcs = false;
+            self.point_input.last_point = Some(*point);
+            self.dyn_ui.dyn_user_reshaped = false;
+            self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
+            self.dyn_ui.dyn_coord_wcs = false;
             self.sync_dyn_fields();
             self.reset_tracking_after_point();
             self.push_ucs_to_cmd(i);
@@ -1111,8 +1111,8 @@ impl OpenCADStudio {
             }
         }
         self.refresh_command_point_pick_context(i);
-        let ctrl = self.ctrl_down;
-        let shift = self.shift_down;
+        let ctrl = self.keys.ctrl_down;
+        let shift = self.keys.shift_down;
         let picked_handle = if let StepInput::EntityPick(h, _) = &input {
             Some(*h)
         } else {
@@ -1624,7 +1624,7 @@ impl OpenCADStudio {
         if self.tabs[i].active_cmd.is_none() {
             return Task::none();
         }
-        self.last_point = None;
+        self.point_input.last_point = None;
         // An editor that is *already* open belongs to someone else (an earlier
         // line that stopped at the content step). Only the editor this line
         // opens by feeding its own tokens may be handed the tail.
@@ -1768,7 +1768,7 @@ impl OpenCADStudio {
             };
             let remove = self.select_remove_mode;
             self.selection_ui.selection_group_named = true;
-            self.last_pick = Some((add.clone(), remove));
+            self.point_input.last_pick = Some((add.clone(), remove));
             for handle in add {
                 if remove {
                     self.tabs[i].scene.deselect_entity(handle);
@@ -1809,7 +1809,7 @@ impl OpenCADStudio {
             let add = recall.selectable;
             let remove = self.select_remove_mode;
             self.selection_ui.selection_group_named = true;
-            self.last_pick = Some((add.clone(), remove));
+            self.point_input.last_pick = Some((add.clone(), remove));
             for handle in add {
                 if remove {
                     self.tabs[i].scene.deselect_entity(handle);
@@ -1852,7 +1852,7 @@ impl OpenCADStudio {
         if !kw.contains(',') {
             if let (Ok(distance), Some(anchor)) = (
                 kw.parse::<f64>(),
-                self.last_point.or(self.last_entered_point),
+                self.point_input.last_point.or(self.point_input.last_entered_point),
             ) {
                 let toward = self.tabs[i].last_cursor_world - anchor;
                 let toward = glam::DVec3::new(toward.x, toward.y, 0.0);
@@ -2024,7 +2024,7 @@ impl OpenCADStudio {
         // last object's whole group and counts it, as a pick does.
         self.selection_ui.selection_group_named = !matches!(kw.as_str(), "L" | "LAST");
         let remove = self.select_remove_mode;
-        self.last_pick = Some((add.clone(), remove));
+        self.point_input.last_pick = Some((add.clone(), remove));
         for h in add {
             if remove {
                 self.tabs[i].scene.deselect_entity(h);
@@ -2059,7 +2059,7 @@ impl OpenCADStudio {
     /// corner offers none, and a command with a Fence of its own (TRIM) reads
     /// the word itself.
     pub(in crate::app) fn box_corner_prompt_pending(&self) -> bool {
-        if self.typed_window_corner.is_some() {
+        if self.point_input.typed_window_corner.is_some() {
             return false;
         }
         let tab = &self.tabs[self.active_tab];
@@ -2146,7 +2146,7 @@ impl OpenCADStudio {
             .borrow_mut()
             .gesture
             .clear_left();
-        self.last_point = Some(anchor);
+        self.point_input.last_point = Some(anchor);
         self.command_line.input.clear();
         self.command_line.answer_last_prompt(&word);
         if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt()) {
@@ -2161,7 +2161,7 @@ impl OpenCADStudio {
         let (coord, kind) = crate::app::helpers::parse_coord(token)?;
         let ucs = &self.tabs[i].active_ucs.clone().filter(|_| !kind.is_world());
         Some(
-            match (kind.is_relative(), self.last_point) {
+            match (kind.is_relative(), self.point_input.last_point) {
                 (true, Some(base)) => {
                     base + match ucs {
                         Some(value) => crate::app::helpers::ucs_rotate_vec(coord, value),
@@ -2230,7 +2230,7 @@ impl OpenCADStudio {
     /// selection to the prompt.
     pub(in crate::app) fn feed_subobject_pick(&mut self, handle: Option<Handle>) -> Task<Message> {
         let i = self.active_tab;
-        self.last_pick = Some((handle.into_iter().collect(), false));
+        self.point_input.last_pick = Some((handle.into_iter().collect(), false));
         self.refresh_properties();
         let handles: Vec<Handle> = self.tabs[i]
             .scene
@@ -2252,7 +2252,7 @@ impl OpenCADStudio {
                 command.selection_options().and_then(|c| c.selection_entity_filter()),
             )
         })?;
-        if let Some((pending, first)) = self.typed_window_corner.take() {
+        if let Some((pending, first)) = self.point_input.typed_window_corner.take() {
             // The box a typed corner opened may already be gone: a click
             // finished it, or Esc dropped it.
             let still_open = self.tabs[i]
@@ -2266,7 +2266,7 @@ impl OpenCADStudio {
                 let Some(second) = self.typed_wcs(i, token) else {
                     // Enter or a word where the opposite corner belongs: the
                     // selection prompt comes back with the corner still open.
-                    self.typed_window_corner = Some((pending, first));
+                    self.point_input.typed_window_corner = Some((pending, first));
                     self.command_line
                         .push_error(crate::t!("Invalid window specification.").as_ref());
                     if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt()) {
@@ -2276,7 +2276,7 @@ impl OpenCADStudio {
                         .push_info(crate::t!("Specify opposite corner:").as_ref());
                     return Some(Task::none());
                 };
-                self.last_point = Some(second);
+                self.point_input.last_point = Some(second);
                 self.close_typed_window_box(i, first);
                 return Some(self.select_typed_window(first, second));
             }
@@ -2322,7 +2322,7 @@ impl OpenCADStudio {
             .then(|| entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance))
             .flatten();
         if gathering {
-            self.last_point = Some(wcs);
+            self.point_input.last_point = Some(wcs);
             // In SUbobject mode a polyline gives the segment under the
             // point; an object with no sub-objects of its own to pick is
             // passed over: nothing is found.
@@ -2345,7 +2345,7 @@ impl OpenCADStudio {
                             )
                         ) =>
                 {
-                    self.last_pick = Some((Vec::new(), false));
+                    self.point_input.last_pick = Some((Vec::new(), false));
                     let handles: Vec<Handle> = self.tabs[i]
                         .scene
                         .selected_entities()
@@ -2357,13 +2357,13 @@ impl OpenCADStudio {
                 other => other,
             };
             let Some(handle) = found else {
-                self.typed_window_corner = Some((key, wcs));
+                self.point_input.typed_window_corner = Some((key, wcs));
                 self.open_typed_window_box(i, wcs);
                 self.command_line
                     .push_info(crate::t!("Specify opposite corner:").as_ref());
                 return Some(Task::none());
             };
-            self.last_pick = Some((vec![handle], self.select_remove_mode));
+            self.point_input.last_pick = Some((vec![handle], self.select_remove_mode));
             if self.select_remove_mode {
                 self.tabs[i].scene.deselect_entity(handle);
             } else {
@@ -2381,14 +2381,14 @@ impl OpenCADStudio {
         if !self.command_point_allowed(i, wcs) {
             return Some(Task::none());
         }
-        self.last_point = Some(wcs);
+        self.point_input.last_point = Some(wcs);
         self.push_ucs_to_cmd(i);
         Some(self.feed_command(StepInput::EntityPick(found.unwrap_or(Handle::NULL), wcs)))
     }
 
     pub(in crate::app) fn feed_active_cmd(&mut self, token: &str) -> Task<Message> {
         let i = self.active_tab;
-        if self.typed_window_corner.is_some() {
+        if self.point_input.typed_window_corner.is_some() {
             if let Some(task) = self.typed_object_pick(token) {
                 return task;
             }
@@ -2455,7 +2455,7 @@ impl OpenCADStudio {
             if accepts_points {
                 if let Some(wcs) = self.typed_wcs(i, token) {
                     if self.command_point_allowed(i, wcs) {
-                        self.last_point = Some(wcs);
+                        self.point_input.last_point = Some(wcs);
                         self.push_ucs_to_cmd(i);
                         return self.feed_command(StepInput::Point(wcs));
                     }
@@ -2537,7 +2537,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
             let typed_base = self.relative_input_base(i);
-            self.last_point = Some(wcs);
+            self.point_input.last_point = Some(wcs);
             self.push_ucs_to_cmd(i);
             // A relative `@d<a` carries a direction: commands with a deferred
             // TAN/PER pick resolve it from that direction, not from the
@@ -2567,7 +2567,7 @@ impl OpenCADStudio {
             // claims becomes direct distance entry, measured along the cursor
             // direction from the command's anchor. Under a typed `<angle`
             // the number is the distance along it first.
-            if self.angle_override.is_some() {
+            if self.keys.angle_override.is_some() {
                 if let Some(distance) = self.try_direct_distance_entry(token) {
                     return distance;
                 }

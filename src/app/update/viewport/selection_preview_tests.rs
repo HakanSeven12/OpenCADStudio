@@ -871,7 +871,7 @@ fn hyperlink_click_respects_existing_pointer_owners() {
         let _ = app.run_command_line("ZOOM EXTENTS");
         app.tabs[i].scene.selection.borrow_mut().input.last_move_pos =
             Some(Point::new(400.0, 300.0));
-        app.ctrl_down = mode != "plain";
+        app.keys.ctrl_down = mode != "plain";
         match mode {
             "pan" => app.tabs[i].pan_mode = true,
             "orbit" => app.tabs[i].orbit_mode = true,

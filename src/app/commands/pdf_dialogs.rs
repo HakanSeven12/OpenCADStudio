@@ -613,7 +613,7 @@ impl OpenCADStudio {
             .iter()
             .position(|t| selected.contains(&t.handle))
             .unwrap_or(0);
-        self.underlay_layers = Some(UnderlayLayersState {
+        self.dialogs.underlay_layers = Some(UnderlayLayersState {
             targets,
             current,
             search: String::new(),
@@ -629,7 +629,7 @@ impl OpenCADStudio {
 
     /// TXT2MTXT's SEttings option: the dialog over the running command.
     pub(in crate::app) fn open_txt2mtxt_settings(&mut self) {
-        self.txt2mtxt_dialog = Some(self.prefs.txt2mtxt);
+        self.dialogs.txt2mtxt_dialog = Some(self.prefs.txt2mtxt);
         self.active_modal = Some(crate::app::ModalKind::Txt2MtxtSettings);
     }
 
@@ -682,7 +682,7 @@ impl OpenCADStudio {
                 "ByColor".to_string()
             },
         ];
-        self.matchprop_dialog = Some(crate::ui::window::pdf_dialogs::MatchPropDialog {
+        self.dialogs.matchprop_dialog = Some(crate::ui::window::pdf_dialogs::MatchPropDialog {
             mode: crate::entities::match_props::match_mode(),
             values,
             swatch,
@@ -1005,7 +1005,7 @@ impl OpenCADStudio {
                 self.finish_pdf_attach_geopdf(&path, &pages, available);
             }
             PdfDialogMsg::AttachPage(page) => {
-                let (ctrl, shift) = (self.ctrl_down, self.shift_down);
+                let (ctrl, shift) = (self.keys.ctrl_down, self.keys.shift_down);
                 if let Some(state) = self.pdf_dialogs.pdf_attach.as_mut() {
                     if state.kind == document::entities::UnderlayType::Pdf {
                         click_page(&mut state.selected, &mut state.anchor, page, ctrl, shift);
@@ -1199,19 +1199,19 @@ impl OpenCADStudio {
 
             // ── Underlay Layers ───────────────────────────────────────────
             PdfDialogMsg::LayersUnderlay(name) => {
-                if let Some(s) = self.underlay_layers.as_mut() {
+                if let Some(s) = self.dialogs.underlay_layers.as_mut() {
                     if let Some(at) = s.targets.iter().position(|t| t.name == name) {
                         s.current = at;
                     }
                 }
             }
             PdfDialogMsg::LayersSearch(text) => {
-                if let Some(s) = self.underlay_layers.as_mut() {
+                if let Some(s) = self.dialogs.underlay_layers.as_mut() {
                     s.search = text;
                 }
             }
             PdfDialogMsg::LayersToggle(layer) => {
-                if let Some(s) = self.underlay_layers.as_mut() {
+                if let Some(s) = self.dialogs.underlay_layers.as_mut() {
                     if let Some(t) = s.targets.get_mut(s.current) {
                         match t.hidden.iter().position(|h| *h == layer) {
                             Some(at) => {
@@ -1225,7 +1225,7 @@ impl OpenCADStudio {
                 }
             }
             PdfDialogMsg::LayersOk => {
-                if let Some(state) = self.underlay_layers.take() {
+                if let Some(state) = self.dialogs.underlay_layers.take() {
                     self.apply_underlay_layers(i, state.targets);
                 }
                 self.close_active_modal();
@@ -1272,27 +1272,27 @@ impl OpenCADStudio {
 
             // ── Text to MText Settings ────────────────────────────────────
             PdfDialogMsg::T2mCombine(on) => {
-                if let Some(s) = self.txt2mtxt_dialog.as_mut() {
+                if let Some(s) = self.dialogs.txt2mtxt_dialog.as_mut() {
                     s.combine = on;
                 }
             }
             PdfDialogMsg::T2mSelectOrder(on) => {
-                if let Some(s) = self.txt2mtxt_dialog.as_mut() {
+                if let Some(s) = self.dialogs.txt2mtxt_dialog.as_mut() {
                     s.select_order = on;
                 }
             }
             PdfDialogMsg::T2mWrap(on) => {
-                if let Some(s) = self.txt2mtxt_dialog.as_mut() {
+                if let Some(s) = self.dialogs.txt2mtxt_dialog.as_mut() {
                     s.word_wrap = on;
                 }
             }
             PdfDialogMsg::T2mUniform(on) => {
-                if let Some(s) = self.txt2mtxt_dialog.as_mut() {
+                if let Some(s) = self.dialogs.txt2mtxt_dialog.as_mut() {
                     s.uniform_spacing = on;
                 }
             }
             PdfDialogMsg::T2mOk => {
-                if let Some(s) = self.txt2mtxt_dialog {
+                if let Some(s) = self.dialogs.txt2mtxt_dialog {
                     if s != self.prefs.txt2mtxt {
                         self.prefs.txt2mtxt = s;
                         self.save_config();
@@ -1303,26 +1303,26 @@ impl OpenCADStudio {
 
             // ── Property Settings (MATCHPROP) ─────────────────────────────
             PdfDialogMsg::MpToggle(bit) => {
-                if let Some(s) = self.matchprop_dialog.as_mut() {
+                if let Some(s) = self.dialogs.matchprop_dialog.as_mut() {
                     if s.switchable() & bit != 0 {
                         s.mode ^= bit;
                     }
                 }
             }
             PdfDialogMsg::MpAll => {
-                if let Some(s) = self.matchprop_dialog.as_mut() {
+                if let Some(s) = self.dialogs.matchprop_dialog.as_mut() {
                     s.mode |= s.switchable();
                 }
             }
             PdfDialogMsg::MpNone => {
-                if let Some(s) = self.matchprop_dialog.as_mut() {
+                if let Some(s) = self.dialogs.matchprop_dialog.as_mut() {
                     s.mode &= !s.switchable();
                 }
             }
             // The settings line again, then (on close) the destination
             // prompt; the command goes on with the new set.
             PdfDialogMsg::MpOk => {
-                if let Some(s) = &self.matchprop_dialog {
+                if let Some(s) = &self.dialogs.matchprop_dialog {
                     let mode = s.mode;
                     if mode != crate::entities::match_props::match_mode() {
                         crate::entities::match_props::set_match_mode(mode);
@@ -1410,8 +1410,8 @@ impl OpenCADStudio {
             }
             PdfDialogMsg::ImportRead(ticket, path, read) => {
                 #[cfg(not(target_arch = "wasm32"))]
-                if self.import_dialogs.docx_drop_read == Some(ticket.id) {
-                    self.import_dialogs.docx_drop_read = None;
+                if self.dialogs.import_dialogs.docx_drop_read == Some(ticket.id) {
+                    self.dialogs.import_dialogs.docx_drop_read = None;
                 }
                 return self.open_pdf_import_window(ticket, &path, &read)
             }

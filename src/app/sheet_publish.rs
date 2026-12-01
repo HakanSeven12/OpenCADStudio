@@ -1,4 +1,4 @@
-//! PUBLISH from a sheet list (`.dsd`): the sheets of many drawings, in the
+//! PUBLISH from a sheet list (`.style_dialogs.dsd`): the sheets of many drawings, in the
 //! list's order, into one PDF with a bookmark per sheet, or into a PDF per
 //! sheet.
 //!
@@ -71,11 +71,11 @@ impl SheetPublish {
 }
 
 impl OpenCADStudio {
-    /// `PUBLISH <list.dsd>`: publish the sheet list at `path`.
+    /// `PUBLISH <list.style_dialogs.dsd>`: publish the sheet list at `path`.
     pub(in crate::app) fn start_sheet_publish(&mut self, path: &Path) -> Task<Message> {
         // A job a cancelled script left behind ends here, and takes its
         // unfinished file with it.
-        self.sheet_publish = None;
+        self.sheet_sets.sheet_publish = None;
         let list = match crate::io::dsd::read(path) {
             Ok(list) => list,
             Err(error) => {
@@ -130,7 +130,7 @@ impl OpenCADStudio {
                 .or_insert_with(|| name.clone());
             first_destinations.entry(drawing).or_insert(name);
         }
-        self.sheet_publish = Some(Box::new(SheetPublish {
+        self.sheet_sets.sheet_publish = Some(Box::new(SheetPublish {
             list,
             title,
             next: 0,
@@ -154,7 +154,7 @@ impl OpenCADStudio {
     /// Whether `path` is the drawing a sheet list is opening only to plot it.
     pub(in crate::app) fn opened_for_publish(&self, path: &Path) -> bool {
         let Some((opening, _, _)) = self
-            .sheet_publish
+            .sheet_sets.sheet_publish
             .as_ref()
             .and_then(|job| job.opening.as_ref())
         else {
@@ -171,7 +171,7 @@ impl OpenCADStudio {
     /// close it, then plot what is open already, open the next drawing, or
     /// finish the PDF.
     pub(in crate::app) fn sheet_publish_step(&mut self) -> Task<Message> {
-        let Some(mut job) = self.sheet_publish.take() else {
+        let Some(mut job) = self.sheet_sets.sheet_publish.take() else {
             return Task::none();
         };
         let mut tasks = Vec::new();
@@ -217,7 +217,7 @@ impl OpenCADStudio {
             self.scripts.script_queue.push_front(NEXT_STEP.to_string());
             self.scripts.script_queue
                 .push_front(format!("OPEN \"{}\"", drawing.display()));
-            self.sheet_publish = Some(job);
+            self.sheet_sets.sheet_publish = Some(job);
             return Task::batch(tasks);
         }
         let return_tab = job.return_tab;
@@ -520,7 +520,7 @@ mod tests {
         drawing(&a);
         drawing(&b);
         let out = dir.join("set.pdf");
-        let list = dir.join("set.dsd");
+        let list = dir.join("set.style_dialogs.dsd");
         std::fs::write(
             &list,
             [
@@ -577,7 +577,7 @@ mod tests {
         let dir = temp_dir("publish-single");
         let a = dir.join("a.dxf");
         drawing(&a);
-        let list = dir.join("single.dsd");
+        let list = dir.join("single.style_dialogs.dsd");
         std::fs::write(
             &list,
             [
@@ -596,7 +596,7 @@ mod tests {
         assert!(!app.scripts.script_running);
         let task = app.dispatch_command(&format!("PUBLISH \"{}\"", list.display()));
         app.drive_headless_task(task).unwrap();
-        assert!(app.sheet_publish.is_none(), "the job ran to its end");
+        assert!(app.sheet_sets.sheet_publish.is_none(), "the job ran to its end");
         assert!(dir.join("A_ one.pdf").is_file());
         assert!(dir.join("A two.pdf").is_file());
         assert_eq!(app.tabs.iter().filter(|tab| !tab.is_start).count(), 1);
@@ -690,7 +690,7 @@ mod tests {
         )
         .unwrap();
         let out = dir.join("set.pdf");
-        let list = dir.join("set.dsd");
+        let list = dir.join("set.style_dialogs.dsd");
         std::fs::write(
             &list,
             [

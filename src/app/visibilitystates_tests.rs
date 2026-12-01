@@ -217,7 +217,7 @@ mod palette {
         let mut app = opened("authoring-select.dwg");
         let i = app.active_tab;
         let _ = app.dispatch_command("VISIBILITYSTATESPANELOPEN");
-        assert!(app.bricscad_visibility.show);
+        assert!(app.palettes.bricscad_visibility.show);
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(
             states(&app)[0],
@@ -242,7 +242,7 @@ mod palette {
         send(&mut app, VisMsg::NewStateName("Leer".into()));
         send(&mut app, VisMsg::NewStateCommit);
         assert_eq!(
-            app.bricscad_visibility.page,
+            app.palettes.bricscad_visibility.page,
             Some(("P1".into(), "Leer".into()))
         );
         assert_eq!(shown_in(&app, "P1", "Leer"), Vec::<u64>::new());
@@ -293,7 +293,7 @@ mod palette {
         assert_eq!(states(&app), vec![("LAMPE".into(), vec!["An".into()], 0)]);
         assert_eq!(shown_in(&app, "LAMPE", "An"), vec![LINES[1], LINES[2]]);
         assert_eq!(
-            app.bricscad_visibility.page,
+            app.palettes.bricscad_visibility.page,
             Some(("LAMPE".into(), "An".into()))
         );
     }

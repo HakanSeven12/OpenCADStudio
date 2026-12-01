@@ -1416,15 +1416,15 @@ impl OpenCADStudio {
         let at = point(req)?;
         let modifiers = req["modifiers"].as_str().unwrap_or("").to_ascii_lowercase();
         let cursor = self.control_world_to_canvas(at)?;
-        let saved = (self.ctrl_down, self.shift_down);
-        self.ctrl_down = modifiers.contains("ctrl");
-        self.shift_down = modifiers.contains("shift");
+        let saved = (self.keys.ctrl_down, self.keys.shift_down);
+        self.keys.ctrl_down = modifiers.contains("ctrl");
+        self.keys.shift_down = modifiers.contains("shift");
         let tasks = [
             self.update(Message::Viewport(ViewportMsg::Move(cursor))),
             self.update(Message::Viewport(ViewportMsg::LeftPress)),
             self.update(Message::Viewport(ViewportMsg::LeftRelease)),
         ];
-        (self.ctrl_down, self.shift_down) = saved;
+        (self.keys.ctrl_down, self.keys.shift_down) = saved;
         Ok(Task::batch(tasks))
     }
 
@@ -1685,9 +1685,9 @@ impl OpenCADStudio {
             let values: Vec<f64> = value.as_array()?.iter().filter_map(Value::as_f64).collect();
             (values.len() == n && values.iter().all(|v| v.is_finite())).then_some(values)
         };
-        let saved = (self.ctrl_down, self.shift_down);
-        self.ctrl_down = modifiers.contains("ctrl");
-        self.shift_down = modifiers.contains("shift");
+        let saved = (self.keys.ctrl_down, self.keys.shift_down);
+        self.keys.ctrl_down = modifiers.contains("ctrl");
+        self.keys.shift_down = modifiers.contains("shift");
         let mut tasks = Vec::new();
         let mut steps = Vec::new();
         let mut outcome = Ok(());
@@ -1748,7 +1748,7 @@ impl OpenCADStudio {
                 "dragging_grip":tab.active_grip.is_some(),
             }));
         }
-        (self.ctrl_down, self.shift_down) = saved;
+        (self.keys.ctrl_down, self.keys.shift_down) = saved;
         outcome?;
         self.set_control_result(json!({"steps":steps}));
         Ok(Task::batch(tasks))
@@ -1927,7 +1927,7 @@ impl OpenCADStudio {
     pub(super) fn control_ui_action(&mut self, req: &Value) -> Result<Task<Message>, Value> {
         let name = string(req, "name")?;
         // The scale windows set Ctrl/Shift for one click only.
-        let modifiers = (self.ctrl_down, self.shift_down);
+        let modifiers = (self.keys.ctrl_down, self.keys.shift_down);
         // Without a prompt there is no failed open to retry.
         if name == "recovery_accept" && !self.focus_dialog(crate::app::ModalKind::RecoveryPrompt) {
             return Ok(Task::none());
@@ -2117,7 +2117,7 @@ impl OpenCADStudio {
                     "child" => {
                         let (name, n) = arg.rsplit_once(':').ok_or_else(bad)?;
                         let n: usize = n.parse().map_err(|_| bad())?;
-                        let [l, s, m] = self.count_palette.expansion(name).ok_or_else(bad)?;
+                        let [l, s, m] = self.palettes.count_palette.expansion(name).ok_or_else(bad)?;
                         let i = self.active_tab;
                         let area = self.tabs[i].count.as_ref().and_then(|c| c.area.clone());
                         let instances = document::count::block_instances(
@@ -2552,7 +2552,7 @@ impl OpenCADStudio {
                 }
             }
             "wblock_dialog" => {
-                if self.wblock.is_none() {
+                if self.dialogs.wblock.is_none() {
                     return Err(failure("no_dialog", "The Write Block dialog is not open"));
                 }
                 let value = string(req, "value")?;
@@ -2959,7 +2959,7 @@ impl OpenCADStudio {
                             }
                         };
                         if action == A::ImportLayout {
-                            self.sheet_set_import_parent = Some(target(self, spec)?);
+                            self.sheet_sets.sheet_set_import_parent = Some(target(self, spec)?);
                             return Ok(Task::none());
                         }
                         M::Menu(target(self, spec)?, action)
@@ -3032,7 +3032,7 @@ impl OpenCADStudio {
                     "new_category" => M::NewCategory,
                     "category" => {
                         let id = self
-                            .sheet_set
+                            .sheet_sets.sheet_set
                             .db()
                             .and_then(|db| {
                                 db.view_categories()
@@ -3045,7 +3045,7 @@ impl OpenCADStudio {
                     }
                     "remove_category" => {
                         let id = self
-                            .sheet_set
+                            .sheet_sets.sheet_set
                             .db()
                             .and_then(|db| {
                                 db.view_categories()
@@ -3063,7 +3063,7 @@ impl OpenCADStudio {
                     "add_location" => M::LocationPicked(Some(std::path::PathBuf::from(arg))),
                     "remove_location" => {
                         let id = self
-                            .sheet_set
+                            .sheet_sets.sheet_set
                             .locations
                             .iter()
                             .find(|(_, folder, _)| {
@@ -3091,7 +3091,7 @@ impl OpenCADStudio {
                             .rsplit_once(':')
                             .ok_or_else(|| failure("invalid_value", "view=<view>:<action>"))?;
                         let db = self
-                            .sheet_set
+                            .sheet_sets.sheet_set
                             .db()
                             .ok_or_else(|| failure("invalid_state", "No sheet set"))?;
                         let view = db
@@ -3729,7 +3729,7 @@ impl OpenCADStudio {
                         (K::CreateSurface, "layer_list") => D::OpenLayerList,
                         (K::CreateSurface, "layer_pick") => {
                             let k = self
-                                .surface_dialogs
+                                .dialogs.surface_dialogs
                                 .create
                                 .as_ref()
                                 .and_then(|w| w.layer_step.as_ref())
@@ -4510,8 +4510,8 @@ impl OpenCADStudio {
                 }
                 let spec = string(req, "value")?;
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
-                self.ctrl_down = key == "ctrl";
-                self.shift_down = key == "shift";
+                self.keys.ctrl_down = key == "ctrl";
+                self.keys.shift_down = key == "shift";
                 match key {
                     "select" | "ctrl" | "shift" => {
                         Message::AnnoObject(AnnoObjectMsg::ScaleSelect(value.to_string()))
@@ -4540,8 +4540,8 @@ impl OpenCADStudio {
                 }
                 let spec = string(req, "value")?;
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
-                self.ctrl_down = key == "ctrl";
-                self.shift_down = key == "shift";
+                self.keys.ctrl_down = key == "ctrl";
+                self.keys.shift_down = key == "shift";
                 match key {
                     "select" | "ctrl" | "shift" => Message::ScaleManager(ScaleManagerMsg::Select(value.to_string())),
                     "add" => Message::ScaleManager(ScaleManagerMsg::New),
@@ -4840,7 +4840,7 @@ impl OpenCADStudio {
                     "clear" => I::TdsClear,
                     "check" | "uncheck" => {
                         let k = self
-                            .import_dialogs
+                            .dialogs.import_dialogs
                             .tds
                             .as_ref()
                             .and_then(|s| {
@@ -4882,7 +4882,7 @@ impl OpenCADStudio {
                         let k = if value.is_empty() {
                             0
                         } else {
-                            self.import_dialogs
+                            self.dialogs.import_dialogs
                                 .tds_material
                                 .as_ref()
                                 .and_then(|s| s.queue.first())
@@ -5616,7 +5616,7 @@ impl OpenCADStudio {
             }
         };
         let task = self.update(msg);
-        (self.ctrl_down, self.shift_down) = modifiers;
+        (self.keys.ctrl_down, self.keys.shift_down) = modifiers;
         Ok(task)
     }
 }

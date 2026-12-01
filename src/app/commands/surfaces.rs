@@ -112,7 +112,7 @@ impl OpenCADStudio {
             Purpose::Create => SurfaceKind::ALL.to_vec(),
             Purpose::Detach(_) => vec![SurfaceKind::Tin],
         };
-        self.surface_dialogs.create = Some(CreateSurfaceWindow {
+        self.dialogs.surface_dialogs.create = Some(CreateSurfaceWindow {
             purpose,
             kind: SurfaceKind::Tin,
             kinds,
@@ -162,7 +162,7 @@ impl OpenCADStudio {
             self.command_line.push_error(&crate::t!("There are no grading groups in the current drawing."));
             return;
         }
-        self.surface_dialogs.grading = Some(GradingGroupWindow { sites, site: 0, group: 0, description: String::new(), error: None });
+        self.dialogs.surface_dialogs.grading = Some(GradingGroupWindow { sites, site: 0, group: 0, description: String::new(), error: None });
         self.active_modal = Some(ModalKind::GradingGroupSelect);
     }
 
@@ -204,19 +204,19 @@ impl OpenCADStudio {
             return;
         }
         let corridor = corridors[0].value();
-        self.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, rows });
+        self.dialogs.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, rows });
         self.active_modal = Some(ModalKind::CorridorSurfaces);
     }
 
     pub(in crate::app) fn on_surface_dialog(&mut self, message: M) -> Task<Message> {
         let i = self.active_tab;
-        if let Some(w) = self.surface_dialogs.create.as_mut() {
+        if let Some(w) = self.dialogs.surface_dialogs.create.as_mut() {
             w.error = None;
         }
-        if let Some(w) = self.surface_dialogs.grading.as_mut() {
+        if let Some(w) = self.dialogs.surface_dialogs.grading.as_mut() {
             w.error = None;
         }
-        let w = self.surface_dialogs.create.as_mut();
+        let w = self.dialogs.surface_dialogs.create.as_mut();
         match message {
             M::Kind(k) => {
                 if let Some(w) = w {
@@ -290,7 +290,7 @@ impl OpenCADStudio {
                     })
                     .collect();
                 layers.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-                if let Some(step) = self.surface_dialogs.create.as_mut().and_then(|w| w.layer_step.as_mut()) {
+                if let Some(step) = self.dialogs.surface_dialogs.create.as_mut().and_then(|w| w.layer_step.as_mut()) {
                     let picked = layers.iter().position(|l| l.0.eq_ignore_ascii_case(&step.base)).unwrap_or(0);
                     step.list = Some(LayerList { layers, picked, new_name: String::new() });
                 }
@@ -383,36 +383,36 @@ impl OpenCADStudio {
             }
             M::NameCancel => w.into_iter().for_each(|w| w.name_step = None),
             M::GradingSite(s) => {
-                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                if let Some(g) = self.dialogs.surface_dialogs.grading.as_mut() {
                     g.site = g.sites.iter().position(|x| x.0 == s).unwrap_or(g.site);
                     g.group = 0;
                 }
             }
             M::GradingGroup(s) => {
-                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                if let Some(g) = self.dialogs.surface_dialogs.grading.as_mut() {
                     g.group = g.sites.get(g.site).and_then(|x| x.1.iter().position(|y| y.0 == s)).unwrap_or(g.group);
                 }
             }
             M::GradingDescription(s) => {
-                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                if let Some(g) = self.dialogs.surface_dialogs.grading.as_mut() {
                     g.description = s;
                 }
             }
             M::GradingOk => {
-                let group = self.surface_dialogs.grading.as_ref().and_then(|g| g.sites.get(g.site)).and_then(|s| s.1.get(self.surface_dialogs.grading.as_ref()?.group)).map(|x| x.1);
+                let group = self.dialogs.surface_dialogs.grading.as_ref().and_then(|g| g.sites.get(g.site)).and_then(|s| s.1.get(self.dialogs.surface_dialogs.grading.as_ref()?.group)).map(|x| x.1);
                 if let Some(group) = group {
-                    self.surface_dialogs.grading = None;
+                    self.dialogs.surface_dialogs.grading = None;
                     self.open_create_surface(Purpose::Detach(group));
                 }
             }
             M::CorridorPick(k, on) => {
-                if let Some(row) = self.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
+                if let Some(row) = self.dialogs.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
                     row.1 = on;
                 }
             }
             M::CorridorOk => self.corridor_extract_ok(),
             M::CropSource(s) => {
-                if let Some(c) = self.surface_dialogs.crop.as_mut() {
+                if let Some(c) = self.dialogs.surface_dialogs.crop.as_mut() {
                     c.source = c.surfaces.iter().position(|x| x.0 == s);
                 }
             }
@@ -423,16 +423,16 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            M::CropTarget(t) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.target = t),
-            M::CropTemplate(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.template = s.clone()),
-            M::CropExistingPath(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.existing_path = s.clone()),
+            M::CropTarget(t) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.target = t),
+            M::CropTemplate(s) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.template = s.clone()),
+            M::CropExistingPath(s) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.existing_path = s.clone()),
             M::CropOpen(s) => {
-                if let Some(c) = self.surface_dialogs.crop.as_mut() {
+                if let Some(c) = self.dialogs.surface_dialogs.crop.as_mut() {
                     c.open_pick = c.open.iter().position(|o| o.0 == s).unwrap_or(c.open_pick);
                 }
             }
-            M::CropName(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.name = s.clone()),
-            M::CropDescription(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.description = s.clone()),
+            M::CropName(s) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.name = s.clone()),
+            M::CropDescription(s) => self.dialogs.surface_dialogs.crop.iter_mut().for_each(|c| c.description = s.clone()),
             M::CropBrowseNew | M::CropBrowseExisting => {
                 let existing = matches!(message, M::CropBrowseExisting);
                 return Task::perform(
@@ -497,9 +497,9 @@ impl OpenCADStudio {
 
     fn create_surface_ok(&mut self) {
         let i = self.active_tab;
-        let Some(w) = self.surface_dialogs.create.clone() else { return };
+        let Some(w) = self.dialogs.surface_dialogs.create.clone() else { return };
         let fail = |s: &mut Self, e: String| {
-            if let Some(w) = s.surface_dialogs.create.as_mut() {
+            if let Some(w) = s.dialogs.surface_dialogs.create.as_mut() {
                 w.error = Some(e);
             }
         };
@@ -575,7 +575,7 @@ impl OpenCADStudio {
                         _ => common.material_flags = 0,
                     }
                 }
-                self.surface_dialogs.create = None;
+                self.dialogs.surface_dialogs.create = None;
                 self.close_active_modal();
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
@@ -600,7 +600,7 @@ impl OpenCADStudio {
             .filter_map(|e| arch_entity(e).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").map(|a| (surface_name(a), e.common().handle.value())))
             .collect();
         let open: Vec<(String, usize)> = self.tabs.iter().enumerate().filter(|(k, t)| *k != i && !t.is_start).map(|(k, t)| (t.tab_display_name(), k)).collect();
-        self.surface_dialogs.crop = Some(CropSurfaceWindow {
+        self.dialogs.surface_dialogs.crop = Some(CropSurfaceWindow {
             surfaces,
             source: None,
             area: None,
@@ -627,7 +627,7 @@ impl OpenCADStudio {
         if kind == Some("cancel") {
             self.command_line.push_output(&crate::t!("*Cancel*"));
         }
-        if let (Some(c), Some(kind)) = (self.surface_dialogs.crop.as_mut(), kind) {
+        if let (Some(c), Some(kind)) = (self.dialogs.surface_dialogs.crop.as_mut(), kind) {
             let kind: &'static str = match kind {
                 "Window" => "Window",
                 "Polygon" => "Polygon",
@@ -638,19 +638,19 @@ impl OpenCADStudio {
                 c.area = Some((values.chunks(2).map(|p| [p[0], p[1]]).collect(), kind));
             }
         }
-        if self.surface_dialogs.crop.is_some() {
+        if self.dialogs.surface_dialogs.crop.is_some() {
             self.active_modal = Some(ModalKind::CropSurface);
         }
     }
 
     fn crop_surface_ok(&mut self) -> Task<Message> {
         let i = self.active_tab;
-        let Some(w) = self.surface_dialogs.crop.clone() else { return Task::none() };
+        let Some(w) = self.dialogs.surface_dialogs.crop.clone() else { return Task::none() };
         if !w.ready() {
             return Task::none();
         }
         let fail = |s: &mut Self, e: String| {
-            if let Some(c) = s.surface_dialogs.crop.as_mut() {
+            if let Some(c) = s.dialogs.surface_dialogs.crop.as_mut() {
                 c.error = Some(e);
             }
         };
@@ -715,20 +715,20 @@ impl OpenCADStudio {
             CropTarget::NewDrawing => {
                 // The new drawing opens first (from the template when one is
                 // given, as the application makes it), then takes the surface.
-                self.surface_dialogs.crop_pending = Some((definitions, w.name.clone(), w.description.clone(), w.template.trim().to_string()));
-                self.surface_dialogs.crop = None;
+                self.dialogs.surface_dialogs.crop_pending = Some((definitions, w.name.clone(), w.description.clone(), w.template.trim().to_string()));
+                self.dialogs.surface_dialogs.crop = None;
                 self.close_active_modal();
                 return Task::done(Message::Tab(TabMsg::New)).chain(Task::done(Message::SurfaceDialog(M::CropIntoNew)));
             }
         }
-        self.surface_dialogs.crop = None;
+        self.dialogs.surface_dialogs.crop = None;
         self.close_active_modal();
         Task::none()
     }
 
     /// The new drawing Create Cropped Surface opened takes the surface.
     fn crop_into_new(&mut self) {
-        let Some((definitions, name, description, template)) = self.surface_dialogs.crop_pending.take() else { return };
+        let Some((definitions, name, description, template)) = self.dialogs.surface_dialogs.crop_pending.take() else { return };
         let i = self.active_tab;
         if !template.is_empty() {
             match self.apply_template(&template) {
@@ -751,7 +751,7 @@ impl OpenCADStudio {
 
     fn corridor_extract_ok(&mut self) {
         let i = self.active_tab;
-        let Some(state) = self.surface_dialogs.corridor.take() else { return };
+        let Some(state) = self.dialogs.surface_dialogs.corridor.take() else { return };
         self.close_active_modal();
         let picked: Vec<_> = state.rows.iter().filter(|r| r.1).cloned().collect();
         if picked.is_empty() {

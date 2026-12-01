@@ -246,13 +246,13 @@ fn annotative_dimension_text_follows_the_scale_once() {
     // drew its text at the square of that scale.
     let (mut app, i) = app();
     let _ = app.dispatch_command("CANNOSCALE 1:1");
-    app.dimstyle_selected = app.tabs[i]
+    app.style_dialogs.dimstyle_selected = app.tabs[i]
         .scene
         .session.document
         .header
         .current_dimstyle_name
         .clone();
-    let name = app.dimstyle_selected.clone();
+    let name = app.style_dialogs.dimstyle_selected.clone();
     if let Some(style) = app.tabs[i].scene.session.document.dim_styles.get_mut(&name) {
         style.annotative = true;
         style.dimscale = 0.0;
@@ -701,7 +701,7 @@ fn annotative_dimension_follows_the_scale_after_metres_become_millimetres() {
     let (mut app, i) = app();
     let _ = app.dispatch_command("INSUNITS 4");
     app.tabs[i].scene.session.document.header.current_dimstyle_name = "Annotative".into();
-    app.dimstyle_selected = "Annotative".into();
+    app.style_dialogs.dimstyle_selected = "Annotative".into();
     let _ = app.dispatch_command("CANNOSCALE 1:50");
     let dimension = place_linear(
         &mut app,

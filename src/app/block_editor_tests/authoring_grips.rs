@@ -742,9 +742,9 @@ fn double_clicking_block_parameter_label_starts_rename() {
             Some((parameter, item.graphic.labels[0].1.clone()))
         );
         assert!(app.authoring_name_is_editable(parameter));
-        app.last_vp_click_time =
+        app.point_input.last_vp_click_time =
             Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
-        app.last_vp_click_pos = Some(cursor_local);
+        app.point_input.last_vp_click_pos = Some(cursor_local);
         let _ = app.update(Message::Viewport(ViewportMsg::Move(cursor)));
         let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
 

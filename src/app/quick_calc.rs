@@ -126,7 +126,7 @@ impl OpenCADStudio {
     ) -> Element<'a, Message> {
         let pick_step = tab.active_cmd.as_ref().and_then(|c| c.quick_calc_step());
         crate::ui::window::quick_calc::view(
-            &self.quick_calc,
+            &self.palettes.quick_calc,
             crate::ui::window::quick_calc::Inputs {
                 sysvars: Some(sysvars(tab)),
                 base_unit: base_unit(tab),
@@ -141,7 +141,7 @@ impl OpenCADStudio {
 
     fn quick_calc_context(&self) -> CalcContext {
         let tab = &self.tabs[self.active_tab];
-        self.quick_calc.context(base_unit(tab), Some(sysvars(tab)))
+        self.palettes.quick_calc.context(base_unit(tab), Some(sysvars(tab)))
     }
 
     /// A numeric Properties entry as the value it stands for: the
@@ -166,7 +166,7 @@ impl OpenCADStudio {
             return self.on_dock(crate::ui::dock::DockMsg::Close(PanelId::QuickCalc));
         }
         self.float_on_first_open(PanelId::QuickCalc);
-        self.quick_calc.show = true;
+        self.palettes.quick_calc.show = true;
         self.dock_open_at_default(PanelId::QuickCalc);
         self.save_config();
         focus_input()
@@ -184,23 +184,23 @@ impl OpenCADStudio {
         }
         let base = key.rsplit('+').next().unwrap_or(key);
         // An open flyout closes first, wherever the focus is.
-        if base == "ESCAPE" && self.quick_calc.flyout.is_some() {
-            self.quick_calc.flyout = None;
+        if base == "ESCAPE" && self.palettes.quick_calc.flyout.is_some() {
+            self.palettes.quick_calc.flyout = None;
             return Some(Task::none());
         }
         // Escape in the variable form cancels it.
-        if base == "ESCAPE" && self.quick_calc.typing && self.quick_calc.form.is_some() {
-            self.quick_calc.form = None;
+        if base == "ESCAPE" && self.palettes.quick_calc.typing && self.palettes.quick_calc.form.is_some() {
+            self.palettes.quick_calc.form = None;
             return Some(Task::none());
         }
-        if !self.quick_calc.typing {
+        if !self.palettes.quick_calc.typing {
             return None;
         }
         let accel = key.starts_with("CTRL+") || key.starts_with("CMD+");
         if base == "ESCAPE" && self.tabs[self.active_tab].active_cmd.is_none() {
-            self.quick_calc.typing = false;
-            self.quick_calc.input.clear();
-            self.quick_calc.hist_idx = None;
+            self.palettes.quick_calc.typing = false;
+            self.palettes.quick_calc.input.clear();
+            self.palettes.quick_calc.hist_idx = None;
             return Some(Task::none());
         }
         if accel && matches!(base, "ENTER" | "RETURN") {
@@ -222,7 +222,7 @@ impl OpenCADStudio {
         )
         .then(|| self.quick_calc_context());
         let ctx = || ctx.as_ref().expect("built for this message");
-        let qc = &mut self.quick_calc;
+        let qc = &mut self.palettes.quick_calc;
         // Doing anything else in the pallet closes an open flyout.
         if !matches!(
             msg,
@@ -293,7 +293,7 @@ impl OpenCADStudio {
                 {
                     return self.update(Message::CommandLine(CommandLineMsg::Escape));
                 }
-                self.quick_calc.pick = None;
+                self.palettes.quick_calc.pick = None;
                 Task::none()
             }
             QuickCalcMsg::Picked(value) => {
@@ -402,7 +402,7 @@ impl OpenCADStudio {
         // Only New and Save evaluate; the snapshot of the drawing's system
         // variables is built for them alone.
         let sys = matches!(msg, VarMsg::New | VarMsg::Form(FormMsg::Save)).then(|| sysvars(tab));
-        let qc = &mut self.quick_calc;
+        let qc = &mut self.palettes.quick_calc;
         let insert = |qc: &mut crate::ui::window::quick_calc::QuickCalcPalette, name: &str| {
             qc.append(&format!("${name}"));
             qc.typing = true;
@@ -468,13 +468,13 @@ impl OpenCADStudio {
     fn quick_calc_pick(&mut self, kind: PickKind) -> Task<Message> {
         let i = self.active_tab;
         if self.tabs[i].active_cmd.is_some() {
-            self.quick_calc
+            self.palettes.quick_calc
                 .set_flash(crate::t!("Finish the current command first").into_owned());
             return Task::none();
         }
-        self.quick_calc.pick = Some(kind);
-        self.quick_calc.typing = false;
-        let cmd = CalcPickCommand::new(kind, self.quick_calc.mode);
+        self.palettes.quick_calc.pick = Some(kind);
+        self.palettes.quick_calc.typing = false;
+        let cmd = CalcPickCommand::new(kind, self.palettes.quick_calc.mode);
         self.command_line.push_info(&cmd.prompt());
         self.tabs[i].active_cmd = Some(Box::new(cmd));
         Task::none()
@@ -576,12 +576,12 @@ mod tests {
                 QuickCalcMsg::Var(VarMsg::Delete),
             ],
         );
-        assert!(app.quick_calc.variables.is_empty());
+        assert!(app.palettes.quick_calc.variables.is_empty());
         assert!(app.current_settings().quick_calc.variables.is_empty());
-        assert!(app.quick_calc.flash.is_some());
+        assert!(app.palettes.quick_calc.flash.is_some());
         enter(&mut app, "getvar(insunits) + getvar(luprec)");
         let expected = 4.0 + f64::from(app.tabs[i].scene.session.document.header.linear_unit_precision);
-        assert_eq!(app.quick_calc.ans, Some(Value::Number(expected)));
+        assert_eq!(app.palettes.quick_calc.ans, Some(Value::Number(expected)));
     }
 
     #[test]
@@ -608,13 +608,13 @@ mod tests {
         assert!(app.tabs[i].active_cmd.is_none());
         // The routed message, as the runtime delivers it.
         send(&mut app, [QuickCalcMsg::Picked(Value::Number(3600.0))]);
-        assert_eq!(app.quick_calc.input, "wall + 3600");
+        assert_eq!(app.palettes.quick_calc.input, "wall + 3600");
     }
 
     #[test]
     fn keyboard_paste_and_memory() {
         let mut app = app();
-        app.quick_calc.show = true;
+        app.palettes.quick_calc.show = true;
         app.dock_open_at_default(PanelId::QuickCalc);
         // Ctrl+Enter sends the value to the command line as a coordinate.
         send(&mut app, [QuickCalcMsg::Input("[1,2] * 2".into())]);
@@ -630,13 +630,13 @@ mod tests {
             ],
         );
         assert!(app.quick_calc_shortcut("ESCAPE").is_some());
-        assert_eq!(app.quick_calc.flyout, None);
+        assert_eq!(app.palettes.quick_calc.flyout, None);
         send(&mut app, [QuickCalcMsg::Memory(MemoryOp::Store)]);
         assert!(app.quick_calc_shortcut("ESCAPE").is_some());
-        assert!(app.quick_calc.input.is_empty());
+        assert!(app.palettes.quick_calc.input.is_empty());
         // Not while typing elsewhere.
-        app.quick_calc.input = "12".into();
-        app.quick_calc.typing = false;
+        app.palettes.quick_calc.input = "12".into();
+        app.palettes.quick_calc.typing = false;
         assert!(app.quick_calc_shortcut("ESCAPE").is_none());
         // The memory flyout inserts a stored value.
         send(
@@ -647,7 +647,7 @@ mod tests {
                 QuickCalcMsg::MemoryInsert(0),
             ],
         );
-        assert_eq!(app.quick_calc.input, "870");
-        assert_eq!(app.quick_calc.flyout, None);
+        assert_eq!(app.palettes.quick_calc.input, "870");
+        assert_eq!(app.palettes.quick_calc.flyout, None);
     }
 }

@@ -65,7 +65,7 @@ impl OpenCADStudio {
                     // …or maybe the QuickCalc input, whose ↑/↓ step through
                     // its history.
                     let up = matches!(direction, ArrowKey::Up);
-                    if !self.quick_calc.show || !matches!(direction, ArrowKey::Up | ArrowKey::Down)
+                    if !self.palettes.quick_calc.show || !matches!(direction, ArrowKey::Up | ArrowKey::Down)
                     {
                         return Task::none();
                     }

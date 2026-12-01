@@ -859,7 +859,7 @@ impl OpenCADStudio {
             (TreeNode::Unused, A::Purge) => {
                 let unused = self.tabs[i].layers.node_layers(&TreeNode::Unused);
                 self.open_purge_dialog();
-                if let Some(state) = self.purge_dialog.as_mut() {
+                if let Some(state) = self.dialogs.purge_dialog.as_mut() {
                     for (name, ticked) in &mut state.items[0] {
                         *ticked = unused.iter().any(|u| u.eq_ignore_ascii_case(name));
                     }
@@ -898,8 +898,8 @@ impl OpenCADStudio {
     /// changed.
     pub(in crate::app) fn refresh_layer_highlight(&mut self, i: usize) {
         if self.tabs[i].layers.eye_layers.is_empty()
-            || self.filter_dialog.is_some()
-            || self.qselect.is_some()
+            || self.dialogs.filter_dialog.is_some()
+            || self.dialogs.qselect.is_some()
         {
             // The dialog owns the highlight now; recompute once it closes.
             self.tabs[i].layers.highlight_key = None;

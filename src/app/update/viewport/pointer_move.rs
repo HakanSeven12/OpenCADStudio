@@ -14,7 +14,7 @@ impl OpenCADStudio {
         // leaks through the stack to the pane mouse_area beneath and
         // would track the crosshair over the dropdown's empty areas.
         // Drop the move here instead. (#227)
-        if self.ribbon.open_dropdown.is_some() || self.color_picker.is_some() {
+        if self.ribbon.open_dropdown.is_some() || self.colors.color_picker.is_some() {
             return Task::none();
         }
         let i = self.active_tab;
@@ -56,8 +56,8 @@ impl OpenCADStudio {
         // Modifier-driven selection must be known before cursor_plane/axis and
         // drafting constraints are read, not merely before the final callback.
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.ctrl_down);
-            command.set_shift(self.shift_down);
+            command.set_ctrl(self.keys.ctrl_down);
+            command.set_shift(self.keys.shift_down);
         }
         let pre_grip_ms = crate::perf::elapsed_ms(perf_move.then_some(move_started));
 
@@ -141,7 +141,7 @@ impl OpenCADStudio {
                 // mostly moved along; the orbit Shift brings is for a drag
                 // that starts with it (#2155).
                 let constrained_from = sel.input.middle_pan_from.filter(|_| {
-                    self.shift_down
+                    self.keys.shift_down
                         && !self.tabs[i].orbit_mode
                         && self.prefs.navigation_style == crate::app::settings::NavigationStyle::Cad
                 });
@@ -1535,9 +1535,9 @@ impl OpenCADStudio {
                     && !command.wants_raw_point()
                     && command.cursor_axis().is_none()
             })
-            && !self.shift_down
-            && self.angle_override.is_none()
-            && self.axis_lock_dir.is_none()
+            && !self.keys.shift_down
+            && self.keys.angle_override.is_none()
+            && self.keys.axis_lock_dir.is_none()
             && !(self.snapper.grid_snap()
                 || !self.snapper.tracking_points.is_empty()
                 || self.snapper.parallel_ref.is_some()
@@ -1768,7 +1768,7 @@ impl OpenCADStudio {
                         .is_some();
                     if !uses_command_cursor_plane {
                         let mut drafted_elevation = false;
-                        if let Some(base) = self.last_point {
+                        if let Some(base) = self.point_input.last_point {
                             // Match the authoritative Ortho/Polar path, including
                             // elevated drafting planes and the UCS Z direction.
                             if let Some((point, on_z)) =
@@ -1967,7 +1967,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|command| command.cursor_plane())
                 .is_some();
-            let axis_lock = if let Some(base) = self.last_point {
+            let axis_lock = if let Some(base) = self.point_input.last_point {
                 self.active_axis_lock(
                     i,
                     cursor_world,
@@ -1975,7 +1975,7 @@ impl OpenCADStudio {
                     wants_point && !free_point && !uses_command_cursor_plane,
                 )
             } else {
-                self.axis_lock_dir = None;
+                self.keys.axis_lock_dir = None;
                 None
             };
             let tracking_probe = (axis_lock.is_none() && !free_point)
@@ -1984,7 +1984,7 @@ impl OpenCADStudio {
                         i,
                         cursor_world,
                         None,
-                        self.last_point,
+                        self.point_input.last_point,
                         true,
                         view_rot,
                         eye,
@@ -2012,7 +2012,7 @@ impl OpenCADStudio {
                 let (go, gr) = self.drafting_grid_basis(i);
                 // Construction anchor for perpendicular and tangent snaps
                 // in full f64 precision.
-                self.snapper.from_point = self.last_point;
+                self.snapper.from_point = self.point_input.last_point;
                 self.snapper.tangent_lines = self.tabs[i]
                     .active_cmd
                     .as_ref()
@@ -2021,7 +2021,7 @@ impl OpenCADStudio {
                 let construction_ray = if free_point {
                     None
                 } else {
-                    self.last_point.and_then(|base| {
+                    self.point_input.last_point.and_then(|base| {
                         self.active_construction_ray(i, p, snap_cursor, base, view_rot, eye, bounds)
                     })
                 };
@@ -2061,7 +2061,7 @@ impl OpenCADStudio {
             // arrives already projected onto the sheet, so everything
             // downstream keeps working in paper coordinates — LINE still draws
             // at the projected paper point.
-            self.vp_snap_frame = None;
+            self.point_input.vp_snap_frame = None;
             if edit_cam.is_none()
                 && !needs_entity
                 && !is_gathering
@@ -2075,7 +2075,7 @@ impl OpenCADStudio {
                     let merged =
                         crate::snap::merge_snap(self.tabs[i].snap_result, Some(vp_hit), p_full);
                     if merged.is_some_and(|hit| hit.viewport.is_some()) {
-                        self.vp_snap_frame = Some(frame);
+                        self.point_input.vp_snap_frame = Some(frame);
                     }
                     self.tabs[i].snap_result = merged;
                 }
@@ -2101,7 +2101,7 @@ impl OpenCADStudio {
                     eye,
                     bounds,
                     self.snapper.osnap_radius_px,
-                    self.last_point,
+                    self.point_input.last_point,
                     self.snapper
                         .is_on_3d(crate::snap::SnapType::FacePerpendicular),
                     self.snapper.is_on_3d(crate::snap::SnapType::NearestFace),
@@ -2138,7 +2138,7 @@ impl OpenCADStudio {
                     i,
                     cursor_world,
                     self.tabs[i].snap_result,
-                    self.last_point,
+                    self.point_input.last_point,
                     !free_point,
                     view_rot,
                     eye,
@@ -2163,10 +2163,10 @@ impl OpenCADStudio {
             {
                 if let Some(par) =
                     self.snapper
-                        .parallel_snap(cursor_world, self.last_point, view_rot, eye, bounds)
+                        .parallel_snap(cursor_world, self.point_input.last_point, view_rot, eye, bounds)
                 {
                     if let (Some(base), Some((dir, _))) =
-                        (self.last_point, self.snapper.parallel_ref)
+                        (self.point_input.last_point, self.snapper.parallel_ref)
                     {
                         self.otrack.otrack_active = Some((base, dir));
                         self.otrack.otrack_cross = None;
@@ -2191,7 +2191,7 @@ impl OpenCADStudio {
                 // Ortho / polar from the last point keep its elevation.
                 let mut drafted_elevation = false;
                 let mut pt: glam::DVec3 = if let (Some(dir), Some(base)) =
-                    (axis_lock, self.last_point)
+                    (axis_lock, self.point_input.last_point)
                 {
                     let point = pull.map(|snap| snap.world).unwrap_or(cursor_world);
                     axis_lock_apply(point, base, dir)
@@ -2214,7 +2214,7 @@ impl OpenCADStudio {
                     let osnap_locked =
                         pull.is_some_and(|s| s.snap_type != crate::snap::SnapType::Grid);
                     let drafted = (!osnap_locked && !free_point && !uses_command_cursor_plane)
-                        .then_some(self.last_point)
+                        .then_some(self.point_input.last_point)
                         .flatten()
                         .and_then(|base| {
                             let hit = self.drafting_point(i, p, pt, base, view_rot, eye, bounds)?;
@@ -2306,7 +2306,7 @@ impl OpenCADStudio {
             // eye) is the model→screen view — the viewport camera inside
             // a viewport, the model/paper camera otherwise — so feed them
             // straight through; no paper mapping needed.
-            let anchor = self.tabs[i].dyn_anchor.or(self.last_point);
+            let anchor = self.tabs[i].dyn_anchor.or(self.point_input.last_point);
             let dyn_ref = self.tabs[i].dyn_ref;
             let lps = anchor.map(&proj);
             let drs = dyn_ref.map(&proj);
@@ -2504,7 +2504,7 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                let shift = self.shift_down;
+                let shift = self.keys.shift_down;
                 let mut p = self.tabs[i]
                     .active_cmd
                     .as_mut()
@@ -2753,7 +2753,7 @@ impl OpenCADStudio {
             // Polar tracking guide line: dotted line from last_point along
             // the snapped angle direction, extending across the drawing.
             if self.prefs.polar && !needs_entity {
-                if let Some(base) = self.last_point {
+                if let Some(base) = self.point_input.last_point {
                     // Screen-space dotted guide (render geometry is f32).
                     let base = base.as_vec3();
                     let effective = effective.as_vec3();

@@ -93,7 +93,7 @@ impl OpenCADStudio {
         event: i32,
         resume: Option<Message>,
     ) -> Option<Task<Message>> {
-        if std::mem::take(&mut self.extraction_checked) || i >= self.tabs.len() {
+        if std::mem::take(&mut self.extraction.extraction_checked) || i >= self.tabs.len() {
             return None;
         }
         let dxeval = annotation_data::dxeval(&self.tabs[i].scene.session.document);
@@ -112,7 +112,7 @@ impl OpenCADStudio {
             self.update_outdated(i, outdated);
             return None;
         }
-        self.extraction_outdated = Some(ExtractionPrompt {
+        self.extraction.extraction_outdated = Some(ExtractionPrompt {
             count: outdated.len(),
             tables: outdated,
             resume,
@@ -138,7 +138,7 @@ impl OpenCADStudio {
     /// One answer of the outdated table window; the event goes on when no
     /// table is left to answer for.
     pub(crate) fn on_extraction_outdated(&mut self, choice: OutdatedChoice) -> Task<Message> {
-        let Some(mut prompt) = self.extraction_outdated.take() else {
+        let Some(mut prompt) = self.extraction.extraction_outdated.take() else {
             return Task::none();
         };
         let i = self.active_tab;
@@ -161,7 +161,7 @@ impl OpenCADStudio {
             OutdatedChoice::SkipAll => prompt.tables.clear(),
         }
         if !prompt.tables.is_empty() {
-            self.extraction_outdated = Some(prompt);
+            self.extraction.extraction_outdated = Some(prompt);
             return Task::none();
         }
         if self.focus_dialog(ModalKind::ExtractionOutdated) {
@@ -170,7 +170,7 @@ impl OpenCADStudio {
         }
         match prompt.resume {
             Some(message) => {
-                self.extraction_checked = true;
+                self.extraction.extraction_checked = true;
                 Task::done(message)
             }
             None => Task::none(),

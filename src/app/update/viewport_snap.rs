@@ -59,7 +59,7 @@ impl OpenCADStudio {
     /// Snaps accepted by the active command's point steps, oldest first, in
     /// step order.
     pub(crate) fn accepted_snaps(&self) -> &[AcceptedSnap] {
-        &self.accepted_snaps
+        &self.point_input.accepted_snaps
     }
 
     /// Infer direct sources only when the measurement uses the active space.
@@ -87,7 +87,7 @@ impl OpenCADStudio {
 
     /// Forget the accepted snaps of a finished / abandoned command.
     pub(crate) fn clear_accepted_snaps(&mut self) {
-        self.accepted_snaps.clear();
+        self.point_input.accepted_snaps.clear();
     }
 
     /// A hot grip is waiting for its placement point. Grip editing is not a
@@ -168,7 +168,7 @@ impl OpenCADStudio {
         let Some(mode) = mode else {
             return Some(Ok(None));
         };
-        let from = self.last_point;
+        let from = self.point_input.last_point;
         if let Some(hit) = self.snap_query(i, wcs, from, None) {
             return Some(Ok(Some(hit)));
         }
@@ -230,9 +230,9 @@ impl OpenCADStudio {
         &mut self,
         s: &str,
     ) -> Option<iced::Task<crate::app::Message>> {
-        if !self.shift_down
-            || self.ctrl_down
-            || self.alt_down
+        if !self.keys.shift_down
+            || self.keys.ctrl_down
+            || self.keys.alt_down
             || !self.command_line.input.is_empty()
         {
             return None;
@@ -270,7 +270,7 @@ impl OpenCADStudio {
     }
 
     fn hold_override(&mut self, ch: char, key: OverrideKey) {
-        let held = self.held_override.map(|(c, _)| c);
+        let held = self.keys.held_override.map(|(c, _)| c);
         if held.is_some_and(|c| !c.eq_ignore_ascii_case(&ch)) {
             self.release_held_override();
         }
@@ -279,14 +279,14 @@ impl OpenCADStudio {
             // held one lasts until the key goes up.
             OverrideKey::Snap(Some(t)) => self.snapper.set_override(t),
             OverrideKey::Snap(None) => self.snapper.set_override_none(),
-            OverrideKey::Toggle(_) if self.held_override.is_some() => return,
+            OverrideKey::Toggle(_) if self.keys.held_override.is_some() => return,
             OverrideKey::Toggle(kind) => self.flip_held(kind),
         }
         let kind = match key {
             OverrideKey::Snap(_) => HeldOverride::Snap,
             OverrideKey::Toggle(kind) => kind,
         };
-        self.held_override = Some((ch, kind));
+        self.keys.held_override = Some((ch, kind));
     }
 
     fn flip_held(&mut self, kind: HeldOverride) {
@@ -300,7 +300,7 @@ impl OpenCADStudio {
 
     /// The held override's key (or Shift) went up: undo what it changed.
     pub(in crate::app) fn release_held_override(&mut self) {
-        if let Some((_, kind)) = self.held_override.take() {
+        if let Some((_, kind)) = self.keys.held_override.take() {
             self.flip_held(kind);
         }
     }
@@ -468,10 +468,10 @@ impl OpenCADStudio {
 
     /// Retain a bounded history for point and object picks.
     pub(crate) fn push_accepted_snap(&mut self, accepted: AcceptedSnap) {
-        if self.accepted_snaps.len() >= MAX_ACCEPTED_SNAPS {
-            self.accepted_snaps.remove(0);
+        if self.point_input.accepted_snaps.len() >= MAX_ACCEPTED_SNAPS {
+            self.point_input.accepted_snaps.remove(0);
         }
-        self.accepted_snaps.push(accepted);
+        self.point_input.accepted_snaps.push(accepted);
     }
 
     /// Tab at a point prompt: show the next object snap under the cursor,

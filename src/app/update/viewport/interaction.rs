@@ -153,7 +153,7 @@ impl OpenCADStudio {
         p: Point,
         expected_viewport: Option<document::Handle>,
     ) -> Task<Message> {
-        if self.color_picker.is_some() {
+        if self.colors.color_picker.is_some() {
             return Task::none();
         }
 
@@ -450,7 +450,7 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|cmd| cmd.is_selection_gathering())
         {
-            self.last_pick = Some((vec![handle], remove));
+            self.point_input.last_pick = Some((vec![handle], remove));
         }
         if remove {
             tab.scene.deselect_entity(handle);
@@ -477,19 +477,19 @@ impl OpenCADStudio {
         gathering: bool,
     ) {
         let scene = &mut self.tabs[i].scene;
-        if !self.select_remove_mode && self.shift_down && !add {
+        if !self.select_remove_mode && self.keys.shift_down && !add {
             let grouped = scene.handles_expanded_for_selectable_groups(handles);
             let (removed, added): (Vec<_>, Vec<_>) = grouped
                 .into_iter()
                 .partition(|handle| scene.session.selection_set.selected.contains(handle));
             scene.deselect_entities(&removed);
             scene.select_entities(&added);
-            self.last_pick = None;
+            self.point_input.last_pick = None;
             return;
         }
-        let remove = self.select_remove_mode || (self.shift_down && add);
+        let remove = self.select_remove_mode || (self.keys.shift_down && add);
         if gathering {
-            self.last_pick = Some((handles.to_vec(), remove));
+            self.point_input.last_pick = Some((handles.to_vec(), remove));
         }
         if remove {
             scene.deselect_entities(handles);
@@ -622,7 +622,7 @@ impl OpenCADStudio {
             command_drag || active_cmd.is_some_and(|cmd| cmd.is_selection_gathering())
         };
         if !enabled
-            || self.drag_move.is_some()
+            || self.point_input.drag_move.is_some()
             || (!command_drag
                 && (self.pick_drag_mode == 0 || !(lasso || implied_window || over_object)))
         {

@@ -353,9 +353,9 @@ fn shift_select_skips_filtered_out_rows() {
     let i = app.active_tab;
     app.tabs[i].layers.filter = "1".to_string();
     let _ = app.update(Message::Layer(LayerMsg::Select("A1".to_string())));
-    app.shift_down = true;
+    app.keys.shift_down = true;
     let _ = app.update(Message::Layer(LayerMsg::Select("C1".to_string())));
-    app.shift_down = false;
+    app.keys.shift_down = false;
     let multi = app.tabs[i].layers.selected_multi.clone();
     let names: Vec<String> = multi
         .iter()
@@ -515,9 +515,9 @@ fn ctrl_click_on_a_layer_name_extends_the_selection() {
     let mut app = app_with_zulu_alpha();
     let i = app.active_tab;
     let _ = app.update(Message::Layer(LayerMsg::Select("ALPHA".to_string())));
-    app.ctrl_down = true;
+    app.keys.ctrl_down = true;
     let _ = app.update(Message::Layer(LayerMsg::RenameStart("ZULU".to_string())));
-    app.ctrl_down = false;
+    app.keys.ctrl_down = false;
     assert!(app.tabs[i].layers.editing.is_none(), "no rename starts");
     let selected: Vec<String> = app.tabs[i]
         .layers
@@ -946,7 +946,7 @@ fn groups_from_menu_and_drop_node_eye_and_purge() {
         TreeNode::Unused,
         TreeAction::Purge,
     )));
-    let state = app.purge_dialog.as_ref().expect("Purge opens");
+    let state = app.dialogs.purge_dialog.as_ref().expect("Purge opens");
     let ticked: Vec<&str> = state.items[0]
         .iter()
         .filter(|(_, t)| *t)
@@ -1020,7 +1020,7 @@ fn layer_tree_sections_counts_and_group_delete() {
     // New Filter: no first row from the search text.
     app.tabs[i].layers.filter = "LU".into();
     let _ = app.update(Message::Layer(LayerMsg::FilterEdit(Some(String::new()))));
-    let state = app.filter_dialog.as_ref().expect("FILTER over the layers");
+    let state = app.dialogs.filter_dialog.as_ref().expect("FILTER over the layers");
     assert_eq!(state.live_count, 3, "an empty row finds every layer");
 }
 
@@ -1037,7 +1037,7 @@ fn layer_filter_from_the_editor_and_the_node_menu() {
     // The search text becomes the first row.
     app.tabs[i].layers.filter = "LU".into();
     let _ = app.update(Message::Layer(LayerMsg::FilterEdit(None)));
-    let state = app.filter_dialog.as_ref().expect("FILTER over the layers");
+    let state = app.dialogs.filter_dialog.as_ref().expect("FILTER over the layers");
     assert_eq!(state.layer_filter.as_deref(), Some(""));
     assert_eq!(state.live_count, 1, "*LU* finds ZULU");
     assert!(state
@@ -1053,12 +1053,12 @@ fn layer_filter_from_the_editor_and_the_node_menu() {
         FilterRow::Root(0),
         FilterRowEdit::Value("A*,Z*".into()),
     );
-    assert_eq!(app.filter_dialog.as_ref().unwrap().live_count, 2);
+    assert_eq!(app.dialogs.filter_dialog.as_ref().unwrap().live_count, 2);
     let _ = app.update(Message::FilterDialog(FilterMsg::LayerName(
         "Letters".into(),
     )));
     let _ = app.update(Message::FilterDialog(FilterMsg::SaveLayerFilter));
-    assert!(app.filter_dialog.is_none());
+    assert!(app.dialogs.filter_dialog.is_none());
     let node = TreeNode::Filter("Letters".into());
     assert_eq!(app.tabs[i].layers.view, node);
     assert_eq!(app.tabs[i].layers.node_layers(&node).len(), 2);
@@ -1084,7 +1084,7 @@ fn layer_filter_from_the_editor_and_the_node_menu() {
     // Edit opens it again; Delete removes it, the layers stay.
     let _ = app.update(Message::Layer(LayerMsg::TreeAction(node.clone(), TreeAction::Edit)));
     assert_eq!(
-        app.filter_dialog.as_ref().unwrap().layer_filter.as_deref(),
+        app.dialogs.filter_dialog.as_ref().unwrap().layer_filter.as_deref(),
         Some("Letters")
     );
     let _ = app.update(Message::FilterDialog(FilterMsg::Close));
@@ -1198,14 +1198,14 @@ fn layer_manager_and_drawing_work_together() {
         "ALPHA".into(),
         LayerMenuAction::FilterObjects,
     )));
-    assert_eq!(app.filter_dialog.as_ref().unwrap().live_count, 1);
+    assert_eq!(app.dialogs.filter_dialog.as_ref().unwrap().live_count, 1);
     // FILTER's result opens in the manager as its own node.
     let _ = app.update(Message::FilterDialog(FilterMsg::Edit(
         FilterRow::Root(0),
         FilterRowEdit::Value("*".into()),
     )));
     let _ = app.update(Message::FilterDialog(FilterMsg::ShowLayers));
-    assert!(app.filter_dialog.is_none());
+    assert!(app.dialogs.filter_dialog.is_none());
     assert_eq!(app.tabs[i].layers.view, TreeNode::Found);
     assert_eq!(
         app.tabs[i].layers.node_layers(&TreeNode::Found),

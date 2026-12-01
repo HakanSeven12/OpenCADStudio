@@ -27,16 +27,16 @@ impl OpenCADStudio {
     /// Open or close the Selection Sets palette.
     pub(in crate::app) fn set_named_selections_palette(&mut self, open: bool) {
         let id = crate::ui::dock::PanelId::NamedSelections;
-        if open != self.named_selections.show {
+        if open != self.palettes.named_selections.show {
             // Off each time the palette opens; a second NAMEDSELOPEN keeps it.
-            self.named_selections.show_hidden = false;
+            self.palettes.named_selections.show_hidden = false;
         }
-        self.named_selections.show = open;
+        self.palettes.named_selections.show = open;
         if open {
             self.dock_open_at_default(id);
             self.refresh_named_selections_palette();
         } else {
-            self.named_selections.close_boxes();
+            self.palettes.named_selections.close_boxes();
             self.apply_named_selection_reveal();
             self.dock_unpeek(id);
         }
@@ -45,8 +45,8 @@ impl OpenCADStudio {
     /// Whether the picked set of the active tab is hidden or isolated now.
     fn update_picked_visibility(&mut self) {
         let i = self.active_tab;
-        self.named_selections.picked_visibility = self
-            .named_selections
+        self.palettes.named_selections.picked_visibility = self
+            .palettes.named_selections
             .picked
             .as_ref()
             .map(|name| self.tabs[i].scene.named_selection_visibility(name))
@@ -58,7 +58,7 @@ impl OpenCADStudio {
     /// Each scene redraws only the handles that change.
     pub(in crate::app) fn apply_named_selection_reveal(&mut self) {
         let i = self.active_tab;
-        let palette = &self.named_selections;
+        let palette = &self.palettes.named_selections;
         // After a tab switch the pick is for the last tab until the rows are
         // built again.
         let same_tab = palette.key().is_none_or(|key| key.tab == self.tabs[i].id);
@@ -103,11 +103,11 @@ impl OpenCADStudio {
     /// Build the rows of the open palette again when what they depend on
     /// changed. One pass over the members of each set.
     pub(in crate::app) fn refresh_named_selections_palette(&mut self) {
-        if !self.named_selections.show {
+        if !self.palettes.named_selections.show {
             return;
         }
         let i = self.active_tab;
-        if self.named_selections.key() == Some(self.named_selections_key(i)) {
+        if self.palettes.named_selections.key() == Some(self.named_selections_key(i)) {
             return;
         }
         // The reveal first: it moves the geometry epoch, and the counts
@@ -126,7 +126,7 @@ impl OpenCADStudio {
                 out_of_reach,
             })
             .collect();
-        self.named_selections.set_rows(key, rows);
+        self.palettes.named_selections.set_rows(key, rows);
         self.update_picked_visibility();
     }
 }
@@ -142,65 +142,65 @@ impl OpenCADStudio {
         match message {
             Msg::Pick { name, add } => {
                 let same = self
-                    .named_selections
+                    .palettes.named_selections
                     .picked
                     .as_ref()
                     .is_some_and(|picked| picked.eq_ignore_ascii_case(&name));
                 if !same {
                     // The Rename box is for the picked set only.
-                    self.named_selections.rename = None;
+                    self.palettes.named_selections.rename = None;
                 }
-                if !(add || self.shift_down) {
+                if !(add || self.keys.shift_down) {
                     self.tabs[i].scene.session.deselect_all();
                 }
-                if self.named_selections.show_hidden
+                if self.palettes.named_selections.show_hidden
                     && self.tabs[i].scene.named_selection(&name).is_some()
                 {
                     // Reveal the new set before its members are selected.
-                    self.named_selections.picked = Some(name.clone());
+                    self.palettes.named_selections.picked = Some(name.clone());
                     self.apply_named_selection_reveal();
                 }
                 if let Some(saved) = self.select_named_selection_members(i, &name) {
-                    self.named_selections.picked = Some(saved);
+                    self.palettes.named_selections.picked = Some(saved);
                 }
                 self.update_picked_visibility();
                 Task::none()
             }
             Msg::ShowHidden(on) => {
-                self.named_selections.show_hidden = on;
+                self.palettes.named_selections.show_hidden = on;
                 self.apply_named_selection_reveal();
                 Task::none()
             }
             Msg::SaveStart => {
-                self.named_selections.save_name = Some(String::new());
+                self.palettes.named_selections.save_name = Some(String::new());
                 Task::none()
             }
             Msg::SaveName(text) => {
-                self.named_selections.save_name = Some(text);
+                self.palettes.named_selections.save_name = Some(text);
                 Task::none()
             }
             Msg::SaveCancel => {
-                self.named_selections.save_name = None;
+                self.palettes.named_selections.save_name = None;
                 Task::none()
             }
             Msg::SaveSubmit => {
-                let Some(name) = self.named_selections.save_name.clone() else {
+                let Some(name) = self.palettes.named_selections.save_name.clone() else {
                     return Task::none();
                 };
                 let name = name.trim().to_string();
                 if !self.named_selection_name_is_valid(&name) {
                     return Task::none();
                 }
-                self.named_selections.save_name = None;
+                self.palettes.named_selections.save_name = None;
                 let task = self.named_selection_change(i, Gather::Save, &name);
                 if self.tabs[i].scene.named_selection(&name).is_some() {
-                    self.named_selections.picked = Some(name);
+                    self.palettes.named_selections.picked = Some(name);
                     self.update_picked_visibility();
                 }
                 task
             }
             Msg::Add | Msg::Remove => {
-                let Some(name) = self.named_selections.picked.clone() else {
+                let Some(name) = self.palettes.named_selections.picked.clone() else {
                     return Task::none();
                 };
                 let gather = if matches!(message, Msg::Add) {
@@ -211,23 +211,23 @@ impl OpenCADStudio {
                 self.named_selection_change(i, gather, &name)
             }
             Msg::RenameStart => {
-                self.named_selections.rename = self.named_selections.picked.clone();
+                self.palettes.named_selections.rename = self.palettes.named_selections.picked.clone();
                 Task::none()
             }
             Msg::RenameName(text) => {
-                if self.named_selections.rename.is_some() {
-                    self.named_selections.rename = Some(text);
+                if self.palettes.named_selections.rename.is_some() {
+                    self.palettes.named_selections.rename = Some(text);
                 }
                 Task::none()
             }
             Msg::RenameCancel => {
-                self.named_selections.rename = None;
+                self.palettes.named_selections.rename = None;
                 Task::none()
             }
             Msg::RenameSubmit => {
                 let (Some(old), Some(new)) = (
-                    self.named_selections.picked.clone(),
-                    self.named_selections.rename.clone(),
+                    self.palettes.named_selections.picked.clone(),
+                    self.palettes.named_selections.rename.clone(),
                 ) else {
                     return Task::none();
                 };
@@ -243,26 +243,26 @@ impl OpenCADStudio {
                 let renamed = scene.named_selection(&new).is_some()
                     && (scene.named_selection(&old).is_none() || old.eq_ignore_ascii_case(&new));
                 if renamed {
-                    self.named_selections.picked = Some(new);
+                    self.palettes.named_selections.picked = Some(new);
                     self.update_picked_visibility();
-                    self.named_selections.rename = None;
+                    self.palettes.named_selections.rename = None;
                 }
                 task
             }
             Msg::Delete => {
-                let Some(name) = self.named_selections.picked.take() else {
+                let Some(name) = self.palettes.named_selections.picked.take() else {
                     return Task::none();
                 };
-                self.named_selections.rename = None;
+                self.palettes.named_selections.rename = None;
                 // Not in Repeat or the recall: the user clicked a button.
                 self.dispatch_unrecorded(&format!("NAMEDSEL DELETE {name}"))
             }
             Msg::Scrolled { offset, height } => {
-                self.named_selections.scroll = (offset, height);
+                self.palettes.named_selections.scroll = (offset, height);
                 Task::none()
             }
             Msg::Unhide => {
-                let Some(name) = self.named_selections.picked.clone() else {
+                let Some(name) = self.palettes.named_selections.picked.clone() else {
                     return Task::none();
                 };
                 let members = self.tabs[i].scene.named_selection_members_here(&name);
@@ -291,7 +291,7 @@ impl OpenCADStudio {
             // A command the user could type, so Repeat keeps it, as typed.
             Msg::Unisolate => self.dispatch_command("UNISOLATEOBJECTS"),
             Msg::Hide | Msg::Isolate => {
-                let Some(name) = self.named_selections.picked.clone() else {
+                let Some(name) = self.palettes.named_selections.picked.clone() else {
                     return Task::none();
                 };
                 self.tabs[i].scene.session.deselect_all();

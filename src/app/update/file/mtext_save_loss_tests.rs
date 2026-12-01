@@ -45,7 +45,7 @@ fn an_older_dwg_target_asks_before_dropping_mtext_data() {
         Some(crate::app::ModalKind::ConversionLoss)
     );
     assert_eq!(
-        app.conversion_losses,
+        app.save_warnings.conversion_losses,
         vec![Columns.message(1), BoxHeight.message(1)]
     );
     assert_eq!(
@@ -61,7 +61,7 @@ fn an_older_dwg_target_asks_before_dropping_mtext_data() {
 fn an_older_dxf_target_asks_before_dropping_mtext_columns() {
     let mut app = app();
     save(&mut app, "old.dxf", DxfVersion::AC1018);
-    assert_eq!(app.conversion_losses, vec![Columns.message(1)]);
+    assert_eq!(app.save_warnings.conversion_losses, vec![Columns.message(1)]);
     assert_eq!(
         app.pending.pending_conversion_save
             .as_ref()
@@ -77,7 +77,7 @@ fn drawing_properties_and_mtext_losses_share_one_question() {
     app.tabs[1].scene.session.document.summary_info.title = "Title".into();
     save(&mut app, "r2000.dwg", DxfVersion::AC1015);
     assert_eq!(
-        app.conversion_losses,
+        app.save_warnings.conversion_losses,
         vec![
             crate::tr!("dwgprops-dialog", "save-loss", format = "DWG", count = "1"),
             Columns.message(1),

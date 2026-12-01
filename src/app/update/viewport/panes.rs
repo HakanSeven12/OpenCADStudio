@@ -343,7 +343,7 @@ impl OpenCADStudio {
     /// with Ctrl) runs on the selection from the grabbed point, so the drop
     /// gets the command's preview, snaps and ortho.
     pub(in crate::app) fn start_drag_move(&mut self, i: usize, p: Point) -> Option<Task<Message>> {
-        let (base, false) = self.drag_move? else {
+        let (base, false) = self.point_input.drag_move? else {
             return None;
         };
         {
@@ -360,11 +360,11 @@ impl OpenCADStudio {
             sel.input.left_dragging = true;
             sel.gesture.clear_left();
         }
-        self.drag_move = Some((base, true));
-        let command = if self.ctrl_down { "COPY" } else { "MOVE" };
+        self.point_input.drag_move = Some((base, true));
+        let command = if self.keys.ctrl_down { "COPY" } else { "MOVE" };
         let started = self.update(Message::Command(command.to_string()));
         if self.tabs[i].active_cmd.is_none() {
-            self.drag_move = None;
+            self.point_input.drag_move = None;
             return Some(started);
         }
         Some(Task::batch([
@@ -401,8 +401,8 @@ impl OpenCADStudio {
     pub(in crate::app) fn set_cursor_for_press(&mut self, position: Point) {
         let i = self.active_tab;
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.ctrl_down);
-            command.set_shift(self.shift_down);
+            command.set_ctrl(self.keys.ctrl_down);
+            command.set_shift(self.keys.shift_down);
         }
         // This position supersedes anything the gate withheld; answering the
         // older one after the press would send the cursor backwards, the

@@ -60,7 +60,7 @@ impl OpenCADStudio {
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));
         self.tabs[i].last_cursor_world = anchor;
-        self.last_point = Some(anchor);
+        self.point_input.last_point = Some(anchor);
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.refresh_command_point_pick_context(i);

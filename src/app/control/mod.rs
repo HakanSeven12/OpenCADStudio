@@ -648,7 +648,7 @@ impl OpenCADStudio {
         let missing_fonts = crate::io::font_repo::missing_shx_fonts(&tab.scene.session.document);
         json!({"ok":true,"protocol":1,"session_id":session_id(),"version":env!("OCS_APP_VERSION"),
             "mode":if self.windows.main_window.is_some(){"gui"}else{"headless"},"enabled":self.control.enabled,
-            "read_only":self.read_only,"missing_fonts":missing_fonts,
+            "read_only":self.lifecycle.read_only,"missing_fonts":missing_fonts,
             "xrefs":tab.xref_report.iter().map(|(name,path,status)|json!({"name":name,"path":path,"status":status})).collect::<Vec<_>>(),
             "document_id":tab.id,"revision":tab.edit_revision,"geometry_revision":tab.scene.epochs.geometry_epoch,"camera_revision":tab.scene.epochs.camera_generation,
             "hand_seed":format!("{:X}",tab.scene.session.document.header.handle_seed.max(tab.scene.session.document.next_handle())),
@@ -1409,7 +1409,7 @@ impl OpenCADStudio {
                                 }
                             }
                             "relative" => {
-                                let base = self.last_point.ok_or_else(|| {
+                                let base = self.point_input.last_point.ok_or_else(|| {
                                     failure(
                                         "no_base_point",
                                         "Relative input needs a previous point",
@@ -1638,7 +1638,7 @@ impl OpenCADStudio {
                         .extension()
                         .and_then(|e| e.to_str())
                         .is_some_and(|e| ocs_save::external_format(e).is_some());
-                    self.conversion_loss_allowed =
+                    self.save_warnings.conversion_loss_allowed =
                         !converter && req["allow_lossy"].as_bool() == Some(true);
                     self.queue_native_save(
                         i,

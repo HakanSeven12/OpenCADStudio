@@ -310,7 +310,7 @@ impl OpenCADStudio {
                     self.text_style_manager.textstyle_selected = first.clone();
                     self.load_textstyle_draft(self.active_tab);
                 }
-                StyleKind::Dim => self.dimstyle_selected = first.clone(),
+                StyleKind::Dim => self.style_dialogs.dimstyle_selected = first.clone(),
                 _ => {}
             }
         }

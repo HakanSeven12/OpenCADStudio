@@ -618,7 +618,7 @@ fn floating_title_bar_without_docking_flips_at_the_screen_edge() {
     app.dock.set_docking(PanelId::Count, false);
     app.dock
         .float(FloatPanel::new(PanelId::Count, 600.0, 100.0, 280.0, 300.0));
-    app.count_palette.show = true;
+    app.palettes.count_palette.show = true;
     // Against the docked Properties column it does not flip...
     drag_panel(
         &mut app,
@@ -1735,7 +1735,7 @@ fn block_actions_stretch_palette_requires_distance_parameter() {
     with_stack(|| {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        app.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
+        app.palettes.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
         let point = authoring_control(&app, "authoring-tool-stretch-action");
         authoring_click(&mut app, point);
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
@@ -1756,7 +1756,7 @@ fn block_actions_array_palette_requires_distance_parameter() {
     with_stack(|| {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        app.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
+        app.palettes.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
         let point = authoring_control(&app, "authoring-tool-array-action");
         authoring_click(&mut app, point);
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
@@ -1784,7 +1784,7 @@ fn block_actions_lookup_palette_asks_for_the_parameter_before_the_table() {
         use crate::ui::window::authoring_palettes::Tab;
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        app.authoring_palette_tab = Tab::Actions;
+        app.palettes.authoring_palette_tab = Tab::Actions;
         let _ = app.run_command_line("BPARAMETER LOOKUP 0,0");
         let i = app.active_tab;
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
@@ -2207,7 +2207,7 @@ fn authoring_palettes_unwired_move_action_does_not_start_a_command() {
     with_stack(|| {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
-        app.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
+        app.palettes.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
         let point = find_in_view(&app, "Move");
         let before = app.tabs[app.active_tab].scene.session.document.clone();
         drive_view(
@@ -2313,7 +2313,7 @@ fn authoring_palettes_real_tabs_start_supported_rows_without_placing_until_picke
         ] {
             let point = authoring_control(&app, tab.widget_id());
             authoring_click(&mut app, point);
-            assert_eq!(app.authoring_palette_tab, tab);
+            assert_eq!(app.palettes.authoring_palette_tab, tab);
             authoring_capture(&app, tab.widget_id());
             let point = find_in_view(&app, row);
             authoring_click(&mut app, point);
@@ -2362,7 +2362,7 @@ fn authoring_palettes_constraints_start_the_existing_commands_from_real_rows() {
         let _ = app.dispatch_command("BAUTHORPALETTE");
         let point = authoring_control(&app, Tab::Constraints.widget_id());
         authoring_click(&mut app, point);
-        assert_eq!(app.authoring_palette_tab, Tab::Constraints);
+        assert_eq!(app.palettes.authoring_palette_tab, Tab::Constraints);
         authoring_capture(&app, Tab::Constraints.widget_id());
         // The palette row is distinct from the ribbon's Coincident button.
         let point = authoring_control(&app, "authoring-tool-CCONSTRAINT");
@@ -2414,14 +2414,14 @@ fn authoring_palettes_selected_page_survives_test_block_and_close_and_ignores_hi
     let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::ParameterSets));
     let _ = app.dispatch_command("BTESTBLOCK");
     let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::Constraints));
-    assert_eq!(app.authoring_palette_tab, Tab::ParameterSets);
+    assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
-    assert_eq!(app.authoring_palette_tab, Tab::ParameterSets);
+    assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BAUTHORPALETTECLOSE");
     let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::Actions));
-    assert_eq!(app.authoring_palette_tab, Tab::ParameterSets);
+    assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BAUTHORPALETTE");
-    assert_eq!(app.authoring_palette_tab, Tab::ParameterSets);
+    assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
 }
 
 /// Optional rendered evidence when reviewing palette layout changes.
@@ -3463,7 +3463,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
                 )));
                 assert_eq!(app.dock_ui.dock_window_menu, None, "{case}: the menu closed");
             }
-            Before::Ctrl => app.ctrl_down = true,
+            Before::Ctrl => app.keys.ctrl_down = true,
         }
         let target = drag_window_to(&mut app, window, to);
         match lands {
@@ -3972,7 +3972,7 @@ fn ctrl_keeps_a_drag_in_the_main_window_from_docking() {
     use crate::ui::dock::{DropTarget, PanelId};
     let mut app = dock_app();
     let _ = app.on_dock(crate::ui::dock::DockMsg::FloatOut(PanelId::BlockPalette));
-    app.ctrl_down = true;
+    app.keys.ctrl_down = true;
     let target = drag_panel(
         &mut app,
         PanelId::BlockPalette,

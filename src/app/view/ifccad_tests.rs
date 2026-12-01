@@ -117,10 +117,10 @@ fn ifccad_consent_belongs_to_the_saved_tab_and_includes_conversion_losses() {
     assert!(!app.tabs[1].ifccad_alpha_acknowledged);
     assert_eq!(app.active_modal, Some(ModalKind::IfccadAlphaWarning));
     assert!(app
-        .conversion_losses
+        .save_warnings.conversion_losses
         .iter()
         .any(|loss| loss.to_ascii_lowercase().contains("ray")));
-    assert!(!app.conversion_loss_allowed);
+    assert!(!app.save_warnings.conversion_loss_allowed);
     let _ = app.update(Message::CloseModal);
     let _ = ask_alpha(&mut app, 1, SavePurpose::Manual);
     assert_eq!(app.active_modal, Some(ModalKind::IfccadAlphaWarning));
@@ -161,7 +161,7 @@ fn ifccad_alpha_buttons_are_visible_and_emit_separate_actions() {
                 let mut app = OpenCADStudio::new_for_test();
                 app.active_modal = Some(crate::app::ModalKind::IfccadAlphaWarning);
                 if with_losses {
-                    app.conversion_losses = vec!["One unsupported entity".into()];
+                    app.save_warnings.conversion_losses = vec!["One unsupported entity".into()];
                 }
                 let title = app.modal_title();
                 let mut ui = iced_test::Simulator::with_size(

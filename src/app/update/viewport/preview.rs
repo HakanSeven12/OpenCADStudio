@@ -96,9 +96,9 @@ impl OpenCADStudio {
     ) -> Option<crate::app::settings::NavAction> {
         self.prefs.navigation_style.action(
             held,
-            self.shift_down,
-            self.ctrl_down,
-            self.alt_down,
+            self.keys.shift_down,
+            self.keys.ctrl_down,
+            self.keys.alt_down,
             dragging,
         )
     }

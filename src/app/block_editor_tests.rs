@@ -404,12 +404,12 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
                 )
                 .unwrap();
             let cursor = iced::Point::new(screen.x + tile.x, screen.y + tile.y);
-            let previous = (app.ctrl_down, app.shift_down);
-            app.ctrl_down = modifiers.contains("ctrl");
-            app.shift_down = modifiers.contains("shift");
+            let previous = (app.keys.ctrl_down, app.keys.shift_down);
+            app.keys.ctrl_down = modifiers.contains("ctrl");
+            app.keys.shift_down = modifiers.contains("shift");
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
             let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-            (app.ctrl_down, app.shift_down) = previous;
+            (app.keys.ctrl_down, app.keys.shift_down) = previous;
         };
         click(&mut app, [2., 0., 0.], "");
         assert!(app.tabs[source]

@@ -158,7 +158,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn set_bricscad_visibility_panel(&mut self, open: bool) {
         let id = crate::ui::dock::PanelId::BricscadVisibility;
-        self.bricscad_visibility.show = open;
+        self.palettes.bricscad_visibility.show = open;
         if open {
             self.dock_open_at_default(id);
         } else {
@@ -178,7 +178,7 @@ impl OpenCADStudio {
             tab.edit_revision,
             crate::i18n::language_generation(),
         );
-        let mut cache = self.bricscad_visibility.cache.borrow_mut();
+        let mut cache = self.palettes.bricscad_visibility.cache.borrow_mut();
         match cache.as_ref() {
             Some((at, model)) if *at == key => Some(model.clone()),
             _ => {
@@ -193,7 +193,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_bricscad_visibility(&mut self, message: VisMsg) -> Task<Message> {
         let i = self.active_tab;
-        let panel = &mut self.bricscad_visibility;
+        let panel = &mut self.palettes.bricscad_visibility;
         match message {
             VisMsg::Select(parameter, state) => {
                 self.apply_bricscad_visibility(i, &parameter, &state, Action::Select, &[]);
@@ -265,9 +265,9 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 if self.apply_bricscad_visibility(i, &parameter, &name, Action::NewState, &[]) {
-                    self.bricscad_visibility.page = Some((parameter, name));
+                    self.palettes.bricscad_visibility.page = Some((parameter, name));
                 } else {
-                    self.bricscad_visibility.new_state = Some((parameter, name));
+                    self.palettes.bricscad_visibility.new_state = Some((parameter, name));
                 }
             }
             VisMsg::Cancel => {

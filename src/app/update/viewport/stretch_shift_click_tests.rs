@@ -27,7 +27,7 @@ fn shift_click_takes_a_whole_object_out_of_stretch() {
         Vec::new(),
     )));
     app.tabs[i].scene.session.selection_set.selected.insert(handle);
-    app.shift_down = true;
+    app.keys.shift_down = true;
 
     let _ = app.on_viewport_left_press();
     assert!(

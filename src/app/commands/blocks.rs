@@ -541,7 +541,7 @@ impl OpenCADStudio {
                     .filter_map(|s| s.parse::<f64>().ok())
                     .collect();
                 if parts.len() == 3 {
-                    if let Some(state) = self.wblock.as_mut() {
+                    if let Some(state) = self.dialogs.wblock.as_mut() {
                         state.show_base_point(glam::DVec3::new(parts[0], parts[1], parts[2]));
                     }
                 }
@@ -708,7 +708,7 @@ impl OpenCADStudio {
                 || cmd.starts_with("WBLOCK ")
                 || cmd.starts_with("WB ") =>
             {
-                if self.read_only {
+                if self.lifecycle.read_only {
                     self.command_line.push_error(
                         crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
                     );
@@ -2060,7 +2060,7 @@ fn start_wblock_objects_gathered(app: &mut OpenCADStudio, command_text: &str, i:
         .into_iter()
         .map(|(h, _)| h)
         .collect();
-    if let Some(state) = app.wblock.as_mut() {
+    if let Some(state) = app.dialogs.wblock.as_mut() {
         state.selected_handles = handles;
     }
     app.tabs[i].active_cmd = None;
@@ -2241,7 +2241,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_wblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    if app.read_only {
+    if app.lifecycle.read_only {
         app.command_line.push_error(
             crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
         );
@@ -2267,7 +2267,7 @@ fn start_wblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         Some(folder) => folder.join("new block").to_string_lossy().to_string(),
         None => "new block".to_string(),
     };
-    app.wblock = Some(crate::ui::window::wblock::WblockState::new(
+    app.dialogs.wblock = Some(crate::ui::window::wblock::WblockState::new(
         existing_blocks,
         handles,
         default_unit,
@@ -2423,10 +2423,10 @@ mod tests {
         let i = app.active_tab;
         app.tabs[i].scene.session.document.header.linear_unit_precision = 2;
         let _ = app.run_command_line("WBLOCK");
-        let state = app.wblock.as_ref().expect("the dialog opens");
+        let state = app.dialogs.wblock.as_ref().expect("the dialog opens");
         assert_eq!(state.base_point_x, "0.00", "bare zero at LUPREC 2");
         let _ = app.dispatch_command("WBLOCK_POINT_PICKED 2.5 7.126 0");
-        let state = app.wblock.as_ref().expect("the dialog stays open");
+        let state = app.dialogs.wblock.as_ref().expect("the dialog stays open");
         assert_eq!(state.base_point_x, "2.50");
         assert_eq!(state.base_point_y, "7.13");
         assert_eq!(state.base_point_z, "0.00");

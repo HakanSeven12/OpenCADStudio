@@ -201,7 +201,7 @@ impl OpenCADStudio {
             })
             .collect::<Vec<_>>();
         let options = &self.prefs.refedit;
-        self.refedit_dialog = Some(RefEditDialogState {
+        self.dialogs.refedit_dialog = Some(RefEditDialogState {
             top,
             level: levels.len().saturating_sub(1),
             levels,
@@ -218,7 +218,7 @@ impl OpenCADStudio {
         &mut self,
         message: RefEditDialogMsg,
     ) -> Task<Message> {
-        let Some(state) = self.refedit_dialog.as_mut() else {
+        let Some(state) = self.dialogs.refedit_dialog.as_mut() else {
             return Task::none();
         };
         match message {
@@ -234,7 +234,7 @@ impl OpenCADStudio {
                     .push_info(&crate::tr!("ref-edit", "dialog-help"));
             }
             RefEditDialogMsg::Ok => {
-                let Some(state) = self.refedit_dialog.take() else {
+                let Some(state) = self.dialogs.refedit_dialog.take() else {
                     return Task::none();
                 };
                 self.close_active_modal();

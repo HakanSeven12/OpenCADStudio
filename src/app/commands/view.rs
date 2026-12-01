@@ -2246,7 +2246,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_popmenu(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     let i = app.active_tab;
     let at = app.tabs[i].scene.selection.borrow().input.last_move_pos;
-    let Some(at) = at.filter(|_| !app.context_menu_custom.custom.is_empty()) else {
+    let Some(at) = at.filter(|_| !app.menus.context_menu_custom.custom.is_empty()) else {
         app.command_line.push_info(
             crate::t!("POPMENU  Add commands to the right-click menu with its Customize row first.")
                 .as_ref(),
@@ -2258,8 +2258,8 @@ fn start_popmenu(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
         sel.menu.open(at);
         sel.menu.user = true;
     }
-    app.menu_bar_popup = None;
-    app.context_menu_editing = None;
+    app.menus.menu_bar_popup = None;
+    app.menus.context_menu_editing = None;
     return Some(app.unfocus_widgets());
 }
 

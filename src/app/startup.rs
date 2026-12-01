@@ -89,18 +89,18 @@ impl OpenCADStudio {
     /// gets no word here — the `[gpu] adapter:` log line already names it.
     pub(super) fn refresh_gpu_status(&mut self) {
         let Some(status) =
-            crate::scene::pipeline::gpu_status_if_changed(&mut self.gpu_status_generation)
+            crate::scene::pipeline::gpu_status_if_changed(&mut self.gpu.gpu_status_generation)
         else {
             return;
         };
-        if status == self.gpu_status {
+        if status == self.gpu.gpu_status {
             return;
         }
-        self.gpu_status = status;
-        let Some(identity) = self.gpu_status.identity() else {
+        self.gpu.gpu_status = status;
+        let Some(identity) = self.gpu.gpu_status.identity() else {
             return;
         };
-        match &self.gpu_status {
+        match &self.gpu.gpu_status {
             GpuStatus::Software(adapter) => {
                 self.command_line
                     .push_warning(&software_rasterizer_warning(adapter));
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn silencing_the_popup_is_per_verdict_and_survives_a_settings_round_trip() {
         let mut app = OpenCADStudio::new_for_test();
-        app.gpu_status = GpuStatus::NoRenderer;
+        app.gpu.gpu_status = GpuStatus::NoRenderer;
         let _ = app.update(Message::About(crate::ui::window::about::AboutMsg::GpuWarningSilence));
         assert_eq!(app.prefs.gpu_warning_silenced, "no-renderer");
         assert!(app.active_modal.is_none());

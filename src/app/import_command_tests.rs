@@ -371,7 +371,7 @@ fn acisin_reads_a_sat_file() {
 
 /// The 3D Studio Import window's rows: name, kind and material count.
 fn rows(app: &OpenCADStudio) -> Vec<(String, &'static str, usize)> {
-    app.import_dialogs
+    app.dialogs.import_dialogs
         .tds
         .as_ref()
         .map(|s| s.objects.clone())

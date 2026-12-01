@@ -398,6 +398,10 @@ pub struct UserSettings {
     /// The annotation scale is asked for before a session's first annotative
     /// text ("Don't ask again" turns it off).
     pub annotation_scale_prompt: bool,
+    /// Create Cropped Surface: the drawing the last surface went to (0 a
+    /// new drawing, 1 an open drawing, 2 an existing drawing; measured:
+    /// kept between sessions).
+    pub crop_surface_target: u8,
     /// HYPERLINKOPTIONS: the hyperlink cursor, tooltip and shortcut menu.
     pub hyperlink_options: bool,
     /// XDWGFADECTL: how much referenced drawings fade (-90..=90; negative is off).
@@ -987,6 +991,7 @@ impl Default for UserSettings {
             wblock_object_mode: 0,
             field_display: true,
             annotation_scale_prompt: true,
+            crop_surface_target: 0,
             hyperlink_options: true,
             xref_fade: 50,
             layer_lock_fade: 50,

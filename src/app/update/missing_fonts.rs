@@ -17,8 +17,8 @@ impl OpenCADStudio {
                 }
                 // Remember the source across sessions — and across drawings.
                 let source = self.missing_fonts_ui.font_source_input.trim().to_string();
-                if self.missing_fonts_ui.font_source_url != source {
-                    self.missing_fonts_ui.font_source_url = source.clone();
+                if self.prefs.font_source_url != source {
+                    self.prefs.font_source_url = source.clone();
                     self.save_config();
                 }
                 let fonts = self.missing_fonts_ui.missing_fonts.clone().unwrap_or_default();

@@ -23,7 +23,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            crate::ui::overlay::pick_box_aperture_px(self.pick_box) * 2.0,
+            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
         );
         let candidate_handles = self.tabs[i]
             .scene
@@ -40,7 +40,7 @@ impl OpenCADStudio {
             eye,
             bounds,
             self.tabs[i].scene.session.document.header.lineweight_display,
-            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             &self.tabs[i].scene.draw_depth_map(),
         )
         .and_then(Scene::handle_from_wire_name)
@@ -54,7 +54,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
             )
@@ -66,7 +66,7 @@ impl OpenCADStudio {
                 view_rot,
                 eye,
                 bounds,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
             )
@@ -79,7 +79,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 candidate_handles.as_ref(),
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             )
         })
         // Inside an empty table cell nothing is drawn to hit: the

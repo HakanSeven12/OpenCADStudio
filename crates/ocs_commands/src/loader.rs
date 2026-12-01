@@ -551,6 +551,11 @@ async fn resolve_web_xrefs(
     let total = pending.len().max(1);
     for (index, raw_path) in pending.iter().enumerate() {
         progress.set(OPEN_PHASE_XREF, 5900, index, total);
+        // The IFC resolver reads the source snapshot and generates the
+        // selected slice itself; the DWG/DXF worker cannot parse that file.
+        if crate::io::xref::ifc_slice::is_ifc(Path::new(raw_path)) {
+            continue;
+        }
         let Some(key) = crate::io::xref::find_registered_source(raw_path) else {
             continue;
         };

@@ -2030,7 +2030,7 @@ impl OpenCADStudio {
             // the configured default is for new drawings (#2215).
             format
         } else {
-            self.default_save_format.clone()
+            self.prefs.default_save_format.clone()
         };
         let (ext, _) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
         self.save_dialog.save_dialog_filename = self.tabs[tab_idx]

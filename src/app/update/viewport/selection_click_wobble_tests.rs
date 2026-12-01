@@ -80,7 +80,7 @@ fn selected(app: &OpenCADStudio, h: Handle) -> bool {
 /// The first click wobbles 8 px, the second click closes the window.
 fn wobbly_window(pick_auto: u8) -> (OpenCADStudio, Handle, Handle) {
     let (mut app, inside, away) = drawing();
-    app.pick_auto = pick_auto;
+    app.prefs.pick_auto = pick_auto;
     app.pick_drag_mode = 2;
     let first = screen(&app, 2.0, 2.0);
     press_move_release(&mut app, first, (6.0, -5.0), 0);
@@ -110,7 +110,7 @@ fn a_wobbly_click_starts_a_click_click_window_with_the_lasso_off() {
 #[test]
 fn a_held_press_and_drag_still_selects_on_release() {
     let (mut app, inside, away) = drawing();
-    app.pick_auto = 1;
+    app.prefs.pick_auto = 1;
     app.pick_drag_mode = 2;
     let from = screen(&app, 2.0, 2.0);
     let to = screen(&app, 10.0, 10.0);
@@ -123,7 +123,7 @@ fn a_held_press_and_drag_still_selects_on_release() {
 #[test]
 fn a_fast_long_rectangle_stroke_is_a_drag_without_the_lasso() {
     let (mut app, inside, _) = drawing();
-    app.pick_auto = 1;
+    app.prefs.pick_auto = 1;
     app.pick_drag_mode = 2;
     let from = screen(&app, 2.0, 2.0);
     let to = screen(&app, 10.0, 10.0);
@@ -135,7 +135,7 @@ fn a_fast_long_rectangle_stroke_is_a_drag_without_the_lasso() {
 #[test]
 fn press_and_drag_only_keeps_its_short_start() {
     let (mut app, _, _) = drawing();
-    app.pick_auto = 1;
+    app.prefs.pick_auto = 1;
     app.pick_drag_mode = 1;
     let from = screen(&app, 2.0, 2.0);
     let _ = app.on_viewport_move(from);

@@ -417,7 +417,6 @@ impl OpenCADStudio {
             sections.extend(object_sections);
         }
 
-        #[cfg(not(target_arch = "wasm32"))]
         if matches!(entity, document::EntityType::Dimension(_)) {
             let document = &self.tabs[i].scene.session.document;
             let count = crate::io::xref::ifc_slice::unresolved(document, Some(handle), None);
@@ -1524,10 +1523,13 @@ impl OpenCADStudio {
                             })
                             .unwrap_or_else(|| "Standard".to_string());
                         update_row_text(&mut sections, "tbl_cell_text_style", text_style_name);
-                        let text_height = local(CellStylePropertyFlags::TEXT_HEIGHT)
-                            .map(|style| style.text_height)
-                            .or_else(|| document_row_style.map(|style| style.text_height))
-                            .unwrap_or(0.18);
+                        let text_height = crate::entities::table::panel_cell_text_height(
+                            table,
+                            row,
+                            column_index,
+                            cell,
+                            document_row_style.map(|style| style.text_height),
+                        );
                         update_row_text(
                             &mut sections,
                             "tbl_cell_text_height",
@@ -3992,7 +3994,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         let wo = if is_paper { [0.0f64; 3] } else { [0.0_f64; 3] };
         let group_boxes;
         let (new_handle, new_grips, new_grip_handles) = {
-            let limit = self.grip_edit.grip_object_limit;
+            let limit = self.prefs.grip_object_limit;
             // The limit is based on live entities, not raw handles. Count only
             // up to the threshold before allocating or ordering the full set.
             let over_limit = limit > 0
@@ -6885,7 +6887,7 @@ mod grip_limit_tests {
             let mut app = OpenCADStudio::new_for_test();
             app.automation_op(r#"{"op":"new"}"#);
             if let Some(limit) = limit {
-                app.grip_edit.grip_object_limit = limit;
+                app.prefs.grip_object_limit = limit;
             }
             let i = app.active_tab;
             let handles: Vec<_> = (0..n)
@@ -6953,22 +6955,22 @@ mod grip_limit_tests {
     #[test]
     fn the_selection_settings_survive_a_save_and_load() {
         let mut app = OpenCADStudio::new_for_test();
-        app.pick_add = false;
+        app.prefs.pick_add = false;
         app.pick_drag_mode = 1;
-        app.pick_auto = 1;
-        app.pick_box = 11;
-        app.grip_edit.grip_object_limit = 0;
+        app.prefs.pick_auto = 1;
+        app.prefs.pick_box = 11;
+        app.prefs.grip_object_limit = 0;
 
         let saved = app.current_settings();
         let mut restored = OpenCADStudio::new_for_test();
         restored.apply_settings(&saved);
 
-        assert!(!restored.pick_add);
+        assert!(!restored.prefs.pick_add);
         assert_eq!(restored.pick_drag_mode, 1);
-        assert_eq!(restored.pick_auto, 1);
-        assert_eq!(restored.pick_box, 11);
+        assert_eq!(restored.prefs.pick_auto, 1);
+        assert_eq!(restored.prefs.pick_box, 11);
         assert_eq!(
-            restored.grip_edit.grip_object_limit, 0,
+            restored.prefs.grip_object_limit, 0,
             "zero is a real value here, not an unset field",
         );
     }
@@ -6983,7 +6985,7 @@ mod grip_limit_tests {
 
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.grip_edit.grip_object_limit = 0;
+        app.prefs.grip_object_limit = 0;
         let i = app.active_tab;
         let over = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT as usize * 3;
         let handles: Vec<_> = (0..over)

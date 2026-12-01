@@ -324,7 +324,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 self.tabs[i].scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
             .and_then(Scene::handle_from_wire_name);
@@ -542,7 +542,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 self.tabs[i].scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
             .and_then(Scene::handle_from_wire_name)
@@ -578,7 +578,7 @@ impl OpenCADStudio {
                 eye,
                 bounds,
                 self.tabs[i].scene.session.document.header.lineweight_display,
-                crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
             )
             .and_then(Scene::handle_from_wire_name)
@@ -711,7 +711,7 @@ impl OpenCADStudio {
         // A press on a selected object may become a drag of the selection.
         self.point_input.drag_move = (self.tabs[i].active_cmd.is_none()
             && self.prefs.pick_first
-            && (self.pick_drag_mode == 0 || self.pick_auto & 2 == 0)
+            && (self.pick_drag_mode == 0 || self.prefs.pick_auto & 2 == 0)
             && self.tabs[i].scene.selection.borrow().gesture.box_anchor.is_none()
             && !self.keys.shift_down
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()
@@ -968,7 +968,7 @@ impl OpenCADStudio {
             .gesture
             .box_anchor
             .is_some();
-        let selection_pick_add = self.pick_add
+        let selection_pick_add = self.prefs.pick_add
             || self.tabs[i]
                 .active_cmd
                 .as_ref()
@@ -1373,7 +1373,7 @@ impl OpenCADStudio {
                 .map(|c| c.needs_entity_pick())
                 .unwrap_or(false)
             {
-                let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+                let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
                 let (view_rot2, eye2, all_wires2) = self.pick_view(i, &edit_cam, bounds);
                 let click_candidates = self.tabs[i].scene.interaction_pick_candidates_near(
                     all_wires2,
@@ -1418,7 +1418,7 @@ impl OpenCADStudio {
                         view_rot2,
                         eye2,
                         bounds,
-                        crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                        crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         &self.tabs[i].scene.draw_depth_map(),
                         candidate_handles.as_ref(),
                     )
@@ -1431,7 +1431,7 @@ impl OpenCADStudio {
                             view_rot2,
                             eye2,
                             bounds,
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                             &self.tabs[i].scene.draw_depth_map(),
                             candidate_handles.as_ref(),
                         )
@@ -1680,7 +1680,7 @@ impl OpenCADStudio {
                         self.try_dimension_viewport_entity_pick(
                             i,
                             pick_wcs,
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box) as f64 * per_px,
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) as f64 * per_px,
                         )
                     } else {
                         None
@@ -2130,7 +2130,7 @@ properties={:.1}ms picked={}",
                             view,
                             eye,
                             bounds,
-                            aperture_px: crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         };
                         let remove = self.keys.shift_down || self.select_remove_mode;
                         let tab = &mut self.tabs[i];
@@ -2173,8 +2173,8 @@ properties={:.1}ms picked={}",
                                 scope,
                                 canvas_sz,
                                 self.prefs.show_constraint_values,
-                                self.constraint_ui.constraint_bar_display,
-                                self.constraint_ui.constraint_bar_mode,
+                                self.prefs.constraint_bar_display,
+                                self.prefs.constraint_bar_mode,
                                 p_full,
                             )
                         })
@@ -2190,7 +2190,7 @@ properties={:.1}ms picked={}",
                     let mut cell_hit = false;
                     if glyph_hit.is_none() && self.tabs[i].active_cmd.is_none() {
                         let click_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-                        let aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+                        let aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
                         let edge = self.cursor_model_point(
                             i,
                             &edit_cam,
@@ -2245,7 +2245,7 @@ properties={:.1}ms picked={}",
                         let click_world = self.cursor_model_point(i, &edit_cam, p, bounds);
                         let t_arm = crate::perf::enabled().then(Instant::now);
                         let prior_selection = self.tabs[i].scene.session.selection_set.selected.len();
-                        let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+                        let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
                         let query_started = crate::perf::enabled().then(Instant::now);
                         let click_candidates = self.tabs[i].scene.interaction_pick_candidates_near(
                             all_wires,
@@ -2342,7 +2342,7 @@ properties={:.1}ms picked={}",
                                     self.tabs[i].last_crossing_window = None;
                                     self.queue_properties_refresh(i);
                                 }
-                                if self.pick_auto & 1 == 0 || self.pick_drag_mode == 1 {
+                                if self.prefs.pick_auto & 1 == 0 || self.pick_drag_mode == 1 {
                                     self.tabs[i]
                                         .scene
                                         .selection
@@ -2644,7 +2644,7 @@ properties={:.1}ms picked={}",
                     view_rot,
                     eye,
                     bounds,
-                    crate::ui::overlay::pick_box_aperture_px(self.pick_box) * 2.0,
+                    crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
                 );
 
                 let raw_wire_hit = scene::pick::hit_test::click_hit(
@@ -2654,7 +2654,7 @@ properties={:.1}ms picked={}",
                     eye,
                     bounds,
                     self.tabs[i].scene.session.document.header.lineweight_display,
-                    crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                    crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                     &self.tabs[i].scene.draw_depth_map(),
                 )
                 .and_then(Scene::handle_from_wire_name);

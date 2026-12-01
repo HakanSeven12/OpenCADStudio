@@ -101,7 +101,7 @@ impl OpenCADStudio {
                 p.x - cube_tile.x,
                 p.y - cube_tile.y,
                 cube_tile.width,
-                self.render_menu.navvcube_opacity,
+                self.prefs.navvcube_opacity,
             ),
         );
 
@@ -1417,7 +1417,7 @@ impl OpenCADStudio {
                 height: vp_size.1,
             };
             let cursor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-            let (gx, gy, adaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.prefs.grid_adaptive);
+            let (gx, gy, adaptive) = (self.prefs.grid_spacing_x, self.prefs.grid_spacing_y, self.prefs.grid_adaptive);
             let visible_step = |distance: f32, fov_y: f32| {
                 let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                     gx, gy, distance, fov_y, bounds, adaptive,
@@ -1856,7 +1856,7 @@ impl OpenCADStudio {
             // content), so snap / hit-test / preview run exactly like the
             // main model view — no paper projection, tracks pan/zoom/twist.
             let cursor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-            let (gx, gy, adaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.prefs.grid_adaptive);
+            let (gx, gy, adaptive) = (self.prefs.grid_spacing_x, self.prefs.grid_spacing_y, self.prefs.grid_adaptive);
             let visible_step = |distance: f32, fov_y: f32| {
                 let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                     gx, gy, distance, fov_y, bounds, adaptive,
@@ -2410,7 +2410,7 @@ impl OpenCADStudio {
                 // Moving the cursor clears that outline without rebuilding it.
                 Vec::new()
             } else if needs_entity {
-                let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+                let pick_aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
                 let include_fills = self.tabs[i]
                     .active_cmd
                     .as_ref()
@@ -2446,7 +2446,7 @@ impl OpenCADStudio {
                         view_rot,
                         eye,
                         bounds,
-                        crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                        crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         &self.tabs[i].scene.draw_depth_map(),
                         candidate_handles.as_ref(),
                     )
@@ -2459,7 +2459,7 @@ impl OpenCADStudio {
                             view_rot,
                             eye,
                             bounds,
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                             &self.tabs[i].scene.draw_depth_map(),
                             candidate_handles.as_ref(),
                         )
@@ -2554,7 +2554,7 @@ impl OpenCADStudio {
                         eye,
                         bounds,
                         self.tabs[i].scene.session.document.header.lineweight_display,
-                        crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                        crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         &self.tabs[i].scene.draw_depth_map(),
                     )
                     .and_then(Scene::handle_from_wire_name)
@@ -2567,7 +2567,7 @@ impl OpenCADStudio {
                             view_rot,
                             eye,
                             bounds,
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                             &self.tabs[i].scene.draw_depth_map(),
                             candidate_handles.as_ref(),
                         )
@@ -2579,7 +2579,7 @@ impl OpenCADStudio {
                             view_rot,
                             eye,
                             bounds,
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                             &self.tabs[i].scene.draw_depth_map(),
                             candidate_handles.as_ref(),
                         )
@@ -2601,7 +2601,7 @@ impl OpenCADStudio {
                             view_rot,
                             eye,
                             bounds,
-                            crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         )
                     })
                 };

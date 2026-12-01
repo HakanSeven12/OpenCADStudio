@@ -10,8 +10,9 @@ fn make_mesh_lod_set(
     faces: Vec<Vec<usize>>,
     visible_edges: std::collections::HashSet<(usize, usize)>,
     face_colors: &[Option<[f32; 4]>],
+    edge_smooth: f32,
 ) -> Option<crate::scene::model::mesh_model::MeshLodSet> {
-    let visible_edges = crease_edges(&vertices, &faces, visible_edges);
+    let visible_edges = crease_edges(&vertices, &faces, visible_edges, edge_smooth);
     let (indices, triangle_faces) = face_triangle_indices(&vertices, &faces);
     if indices.is_empty() {
         return None;
@@ -50,6 +51,7 @@ fn make_mesh_lod_set(
 pub fn tessellate_shaded_mesh(
     entity: &document::EntityType,
     color: [f32; 4],
+    edge_smooth: f32,
 ) -> Option<crate::scene::model::mesh_model::MeshLodSet> {
     use std::collections::HashSet;
 
@@ -69,6 +71,7 @@ pub fn tessellate_shaded_mesh(
                 display.faces,
                 edges,
                 &[],
+                edge_smooth,
             )
         }
         document::EntityType::PolygonMesh(mesh) => {
@@ -103,6 +106,7 @@ pub fn tessellate_shaded_mesh(
                 faces,
                 edges,
                 &[],
+                edge_smooth,
             )
         }
         document::EntityType::PolyfaceMesh(mesh) => {
@@ -147,6 +151,7 @@ pub fn tessellate_shaded_mesh(
                 faces,
                 edges,
                 &face_colors,
+                edge_smooth,
             )
         }
         _ => None,

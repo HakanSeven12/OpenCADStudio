@@ -58,33 +58,6 @@ impl OpenCADStudio {
             "ATTMODE0" => self.dispatch_draw("ATTDISP OFF", i),
             "ATTMODE1" => self.dispatch_draw("ATTDISP NORMAL", i),
             "ATTMODE2" => self.dispatch_draw("ATTDISP ON", i),
-            "_ATTDEF_VALUE" => {
-                let value = attdef::session().editor_value.take();
-                if let Some(state) = self.attribute_dialogs.attdef_dialog.as_mut() {
-                    if let Some(value) = value {
-                        state.default = value;
-                        state.field = None;
-                    }
-                    self.active_modal = Some(crate::app::ModalKind::AttDef);
-                }
-                Some(Task::none())
-            }
-            cmd if cmd == "_ATTDEF_PICKED" || cmd.starts_with("_ATTDEF_PICKED ") => {
-                let mut parts = cmd.split_whitespace().skip(1);
-                if let (Some(kind), Some(value), Some(state)) =
-                    (parts.next(), parts.next(), self.attribute_dialogs.attdef_dialog.as_mut())
-                {
-                    match kind {
-                        "H" => state.height = value.to_string(),
-                        "R" => state.rotation = value.to_string(),
-                        _ => state.width = value.to_string(),
-                    }
-                }
-                if self.attribute_dialogs.attdef_dialog.is_some() {
-                    self.active_modal = Some(crate::app::ModalKind::AttDef);
-                }
-                Some(Task::none())
-            }
             _ => self.dispatch_aflags(cmd),
         }
     }
@@ -410,6 +383,51 @@ impl OpenCADStudio {
         self.post_editor_closed(changed)
     }
 }
+
+fn start_attdef_picked_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mut parts = cmd.split_whitespace().skip(1);
+    if let (Some(kind), Some(value), Some(state)) =
+        (parts.next(), parts.next(), app.attribute_dialogs.attdef_dialog.as_mut())
+    {
+        match kind {
+            "H" => state.height = value.to_string(),
+            "R" => state.rotation = value.to_string(),
+            _ => state.width = value.to_string(),
+        }
+    }
+    if app.attribute_dialogs.attdef_dialog.is_some() {
+        app.active_modal = Some(crate::app::ModalKind::AttDef);
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_ATTDEF_PICKED"],
+    start: start_attdef_picked_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_ATTDEF_PICKED ",
+    start: start_attdef_picked_args,
+});
+
+fn start_attdef_value(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let value = attdef::session().editor_value.take();
+    if let Some(state) = app.attribute_dialogs.attdef_dialog.as_mut() {
+        if let Some(value) = value {
+            state.default = value;
+            state.field = None;
+        }
+        app.active_modal = Some(crate::app::ModalKind::AttDef);
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_ATTDEF_VALUE"],
+    start: start_attdef_value,
+});
 
 #[cfg(test)]
 mod tests {

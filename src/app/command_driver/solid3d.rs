@@ -15,7 +15,7 @@ impl OpenCADStudio {
         else {
             unreachable!("router only routes the matching variant");
         };
-        let delete_sources = self.delete_objects != 0;
+        let delete_sources = self.prefs.delete_objects != 0;
         if handles.is_empty()
             || handles
                 .iter()
@@ -120,7 +120,7 @@ impl OpenCADStudio {
                     None => self.add_surface_model(surface, body),
                 };
                 // An associative surface keeps reading its profile.
-                if self.surface_associativity && path.is_none() && !created.is_null() {
+                if self.prefs.surface_associativity && path.is_none() && !created.is_null() {
                     use crate::scene::model::surface_sources::{
                         link_surface_sources, SurfaceSources,
                     };
@@ -351,7 +351,7 @@ impl OpenCADStudio {
             self.restore_pre_cmd_tangent();
             return Some(Task::none());
         }
-        let delete_sources = self.delete_objects != 0;
+        let delete_sources = self.prefs.delete_objects != 0;
         use crate::command::ExtrudeMode;
         use crate::modules::insert::solid3d_cmds::{empty_revolved_surface, empty_solid3d};
         use crate::scene::model::sweep_model;
@@ -396,7 +396,7 @@ impl OpenCADStudio {
                     body,
                 );
                 // An associative surface keeps reading its profile and axis.
-                if self.surface_associativity && !created.is_null() {
+                if self.prefs.surface_associativity && !created.is_null() {
                     use crate::scene::model::surface_sources::{
                         link_surface_sources, SurfaceSources,
                     };
@@ -497,7 +497,7 @@ impl OpenCADStudio {
         use crate::command::ExtrudeMode;
         use crate::modules::insert::solid3d_cmds::empty_solid3d;
         use crate::scene::model::sweep_model;
-        let delete_objects = self.delete_objects;
+        let delete_objects = self.prefs.delete_objects;
         let delete_profiles = delete_objects != 0;
         let path = self.tabs[i].scene.session.document.get_entity(path_handle).cloned();
         let mut profiles = Vec::new();
@@ -578,7 +578,7 @@ impl OpenCADStudio {
                 }
             };
             // An associative surface keeps the profile and path it reads.
-            let associative = surface && self.surface_associativity;
+            let associative = surface && self.prefs.surface_associativity;
             let deletes_path =
                 !associative && crate::app::delobj_deletes_auxiliary(delete_objects, surface);
             if deletes_path && self.tabs[i].scene.is_layer_locked(path_handle) {
@@ -686,7 +686,7 @@ impl OpenCADStudio {
             .collect::<Vec<_>>();
         sources.sort_unstable_by_key(|handle| handle.value());
         sources.dedup();
-        let delete_objects = self.delete_objects;
+        let delete_objects = self.prefs.delete_objects;
         let delete_sections = delete_objects != 0;
         let section_locked = delete_sections
             && sources
@@ -758,7 +758,7 @@ impl OpenCADStudio {
                             })
                             .collect();
                         if let Some(single) = single.filter(|_| {
-                            self.surface_associativity
+                            self.prefs.surface_associativity
                                 && guides.is_empty()
                                 && path.is_none()
                         }) {

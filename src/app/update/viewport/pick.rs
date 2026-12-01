@@ -42,7 +42,7 @@ impl OpenCADStudio {
             view,
             eye,
             bounds,
-            aperture_px: crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+            aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
         };
         let remove = self.keys.shift_down || self.select_remove_mode;
         let tab = &mut self.tabs[i];
@@ -122,7 +122,7 @@ impl OpenCADStudio {
                 &xf,
                 self.prefs.isometric_drafting,
                 self.prefs.iso_plane,
-                self.snap_ui.snap_angle_deg,
+                self.prefs.snap_angle_deg,
             ))
         } else {
             polar_constrain_if_near(
@@ -165,7 +165,7 @@ impl OpenCADStudio {
                 uz,
                 self.prefs.isometric_drafting,
                 self.prefs.iso_plane,
-                self.snap_ui.snap_angle_deg,
+                self.prefs.snap_angle_deg,
             );
             [a, b]
                 .into_iter()
@@ -221,7 +221,7 @@ impl OpenCADStudio {
                     &ucs,
                     self.prefs.isometric_drafting,
                     self.prefs.iso_plane,
-                    self.snap_ui.snap_angle_deg,
+                    self.prefs.snap_angle_deg,
                 );
             }
         } else {
@@ -450,7 +450,7 @@ impl OpenCADStudio {
             z,
             self.prefs.isometric_drafting,
             self.prefs.iso_plane,
-            self.snap_ui.snap_angle_deg,
+            self.prefs.snap_angle_deg,
         );
         (origin, (x.as_vec3(), y.as_vec3(), z.as_vec3()))
     }
@@ -596,7 +596,7 @@ impl OpenCADStudio {
             .clone()
             .unwrap_or_else(|| scene.view_state.camera.borrow().clone());
         let view = (camera.rotation * glam::Vec3::NEG_Z).as_dvec3();
-        let reach = crate::ui::overlay::pick_box_aperture_px(self.pick_box) as f64
+        let reach = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) as f64
             * camera.ortho_size() as f64
             * 2.0
             / (bounds.height as f64).max(1.0);

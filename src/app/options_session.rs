@@ -52,7 +52,7 @@ impl OpenCADStudio {
         OptionsSnapshot {
             config: self.current_config(),
             header,
-            textfill: crate::scene::text::sdf_atlas::textfill(),
+            textfill: self.prefs.textfill,
         }
     }
 
@@ -164,16 +164,16 @@ mod tests {
         let mut app = app();
         let _ = app.update(Message::Options(OptionsMsg::Open));
         assert!(!app.options_dirty());
-        let before = app.zoom_factor;
+        let before = app.prefs.zoom_factor;
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorChanged(before + 7)));
-        assert_eq!(app.zoom_factor, before + 7, "the change is live");
+        assert_eq!(app.prefs.zoom_factor, before + 7, "the change is live");
         assert!(app.options_dirty());
         // The first Close asks; the discard puts the value back.
         let _ = app.update(Message::Options(OptionsMsg::Close));
         assert!(app.options_dialog.options_close_confirm);
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::Options));
         let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
-        assert_eq!(app.zoom_factor, before);
+        assert_eq!(app.prefs.zoom_factor, before);
         assert_eq!(app.active_modal, None);
         assert!(!app.options_dirty());
     }
@@ -182,7 +182,7 @@ mod tests {
     fn apply_makes_the_change_the_new_baseline() {
         let mut app = app();
         let _ = app.update(Message::Options(OptionsMsg::Open));
-        let before = app.zoom_factor;
+        let before = app.prefs.zoom_factor;
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorChanged(before + 7)));
         let _ = app.update(Message::Options(OptionsMsg::Apply));
         assert!(!app.options_dirty(), "Apply commits");
@@ -190,7 +190,7 @@ mod tests {
         let _ = app.update(Message::Options(OptionsMsg::Close));
         let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
         assert_eq!(
-            app.zoom_factor,
+            app.prefs.zoom_factor,
             before + 7,
             "back to the applied value, not the original"
         );
@@ -200,11 +200,11 @@ mod tests {
     fn ok_commits_and_closes_and_a_clean_close_asks_nothing() {
         let mut app = app();
         let _ = app.update(Message::Options(OptionsMsg::Open));
-        let before = app.zoom_factor;
+        let before = app.prefs.zoom_factor;
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorChanged(before + 7)));
         let _ = app.update(Message::Options(OptionsMsg::Ok));
         assert_eq!(app.active_modal, None);
-        assert_eq!(app.zoom_factor, before + 7);
+        assert_eq!(app.prefs.zoom_factor, before + 7);
         let _ = app.update(Message::Options(OptionsMsg::Open));
         let _ = app.update(Message::Options(OptionsMsg::Close));
         assert_eq!(app.active_modal, None, "nothing to lose, nothing to ask");
@@ -216,7 +216,7 @@ mod tests {
         assert!(app.options_dialog.options_close_confirm, "the × asks like Close does");
         let _ = app.update(Message::Options(OptionsMsg::CloseKeep));
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::Options));
-        assert_eq!(app.zoom_factor, before + 11);
+        assert_eq!(app.prefs.zoom_factor, before + 11);
     }
 
     #[test]
@@ -248,25 +248,25 @@ mod tests {
     fn the_zoom_factor_field_reaches_past_the_system_variable() {
         let mut app = app();
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged("150".into())));
-        assert_eq!(app.zoom_factor, 150);
+        assert_eq!(app.prefs.zoom_factor, 150);
 
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged("600".into())));
-        assert_eq!(app.zoom_factor, settings::ZOOM_FACTOR_MAX);
+        assert_eq!(app.prefs.zoom_factor, settings::ZOOM_FACTOR_MAX);
 
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged(String::new())));
         assert_eq!(
-            app.zoom_factor,
+            app.prefs.zoom_factor,
             settings::ZOOM_FACTOR_MAX,
             "a cleared field keeps the value it set"
         );
         assert_eq!(app.zoom_factor_input, "", "while the field stays as typed");
 
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged("nonsense".into())));
-        assert_eq!(app.zoom_factor, settings::ZOOM_FACTOR_MAX);
+        assert_eq!(app.prefs.zoom_factor, settings::ZOOM_FACTOR_MAX);
 
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged("1".into())));
         assert_eq!(
-            app.zoom_factor,
+            app.prefs.zoom_factor,
             settings::ZOOM_FACTOR_MIN,
             "the floor holds"
         );
@@ -280,7 +280,7 @@ mod tests {
         let mut app = app();
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged("250".into())));
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorChanged(40)));
-        assert_eq!(app.zoom_factor, 40);
+        assert_eq!(app.prefs.zoom_factor, 40);
         assert_eq!(app.zoom_factor_input, "40");
     }
 
@@ -290,12 +290,12 @@ mod tests {
     fn closing_puts_the_zoom_factor_and_its_field_back() {
         let mut app = app();
         let _ = app.update(Message::Options(OptionsMsg::Open));
-        let before = app.zoom_factor;
+        let before = app.prefs.zoom_factor;
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged("250".into())));
         assert!(app.options_dirty());
         let _ = app.update(Message::Options(OptionsMsg::Close));
         let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
-        assert_eq!(app.zoom_factor, before);
+        assert_eq!(app.prefs.zoom_factor, before);
         assert_eq!(app.zoom_factor_input, before.to_string());
     }
 }

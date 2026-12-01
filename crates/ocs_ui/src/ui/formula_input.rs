@@ -65,6 +65,7 @@ pub fn formula_input<'a, Message>(
         size: 12.0,
         on_change: Box::new(on_change),
         on_caret: None,
+        on_insert_field: None,
     }
 }
 
@@ -75,6 +76,7 @@ pub struct FormulaInput<'a, Message> {
     size: f32,
     on_change: Box<dyn Fn(String) -> Message + 'a>,
     on_caret: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+    on_insert_field: Option<Box<dyn Fn() -> Message + 'a>>,
 }
 
 #[derive(Default)]
@@ -106,6 +108,12 @@ impl<'a, Message> FormulaInput<'a, Message> {
     /// an operand added from outside can go in there.
     pub fn on_caret(mut self, on_caret: impl Fn(usize) -> Message + 'a) -> Self {
         self.on_caret = Some(Box::new(on_caret));
+        self
+    }
+
+    /// Ctrl+F asks for the Insert Field dialog, as the button beside the box does.
+    pub fn on_insert_field(mut self, message: impl Fn() -> Message + 'a) -> Self {
+        self.on_insert_field = Some(Box::new(message));
         self
     }
 
@@ -318,6 +326,12 @@ impl<Message> FormulaInput<'_, Message> {
                         Some('v') => {
                             state.pasting = true;
                             shell.read_clipboard(clipboard::Kind::Text);
+                        }
+                        Some('f') => {
+                            let Some(message) = self.on_insert_field.as_ref() else {
+                                return;
+                            };
+                            shell.publish(message());
                         }
                         _ => return,
                     }

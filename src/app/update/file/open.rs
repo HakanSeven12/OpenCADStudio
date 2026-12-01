@@ -879,6 +879,9 @@ impl OpenCADStudio {
         self.tabs[i].scene.models.images = caches.images;
         self.tabs[i].scene.models.meshes = caches.meshes;
         self.tabs[i].scene.models.block_meshes = caches.block_meshes;
+        // The open built the meshes at the default VSEDGESMOOTH.
+        self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
+        self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
         self.tabs[i].scene.caches.object_data_cache = caches.object_data;
         let prepared_geometry = caches.prepared_geometry.take();
         // Invalidate the wire cache so the new document is tessellated.
@@ -886,8 +889,6 @@ impl OpenCADStudio {
         if let Some(prepared) = prepared_geometry {
             self.tabs[i].scene.install_prepared_open_geometry(prepared);
         }
-        // Pay for the interaction index here, not on the first hover.
-        self.tabs[i].scene.warm_interaction_caches();
         self.tabs[i]
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());
@@ -967,8 +968,6 @@ impl OpenCADStudio {
         // selected — see #21.
         self.sync_ribbon_from_selection();
         self.tabs[i].scene.restore_saved_camera();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.tabs[i].scene.prepare_projected_interaction();
         // Grid/snap are per-drawing view settings - adopt the opened
         // file's active viewport state rather than a global preference.
         self.adopt_view_display(i);
@@ -978,15 +977,6 @@ impl OpenCADStudio {
         self.tabs[i].recovery_save_as_required = document_repaired;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();
         self.refresh_properties();
-        #[cfg(not(target_arch = "wasm32"))]
-        let interaction_task = {
-            let wires = self.tabs[i].scene.hit_test_wires();
-            let screen_height = self.tabs[i].scene.selection.borrow().view.vp_size.1;
-            self.prepare_interaction_index_task(i, wires, screen_height)
-                .unwrap_or_else(Task::none)
-        };
-        #[cfg(target_arch = "wasm32")]
-        let interaction_task = Task::none();
         if let Some(opening) = &self.file_jobs.opening {
             opening
                 .state
@@ -1004,6 +994,8 @@ impl OpenCADStudio {
         // boundary announces `DocumentOpened` to native plugins exactly once
         // for this load (API v9).
         self.tabs[i].note_document_loaded(ifccad_session);
+        // Create Cropped Surface waiting for this drawing.
+        self.crop_into_opened(i);
         // The tab list just changed (and the active tab with it): remember
         // it for the next boot's restore flow (web session memory).
         #[cfg(target_arch = "wasm32")]
@@ -1041,7 +1033,7 @@ impl OpenCADStudio {
                     let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
                     self.command_line.push_warning(&list);
                 } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.lifecycle.read_only {
-                    self.missing_fonts_ui.font_source_input = self.missing_fonts_ui.font_source_url.clone();
+                    self.missing_fonts_ui.font_source_input = self.prefs.font_source_url.clone();
                     self.missing_fonts_ui.missing_fonts = Some(missing);
                     self.missing_fonts_ui.missing_fonts_path = self.tabs[i].current_path.clone();
                     self.missing_fonts_ui.missing_fonts_downloading = false;
@@ -1061,7 +1053,6 @@ impl OpenCADStudio {
         Task::batch([
             thumbs_task,
             pending_open_task,
-            interaction_task,
             startup_script_task,
             sheet_set_task,
             enter_viewport_task,

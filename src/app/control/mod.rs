@@ -2054,6 +2054,7 @@ impl OpenCADStudio {
                         h.facet_resolution,
                         crate::entities::solid3d::display_deflection(h, h.facet_resolution),
                         crate::entities::solid3d::clamp_header_isolines(h.isolines),
+                        tab.scene.display_settings.edge_smooth,
                     )
                 });
             let valid_bounds = |(min, max): &([f64; 3], [f64; 3])| {
@@ -3173,7 +3174,7 @@ mod tests {
 
         // PICKADD 0 swaps the plain pick's rule to replace, and Shift becomes
         // the toggle that puts an unselected object into the set.
-        app.pick_add = false;
+        app.prefs.pick_add = false;
         assert_eq!(click(&mut app, 0.0, ""), 1, "PICKADD 0 replaces");
         assert_eq!(
             click(&mut app, 4.0, "shift"),

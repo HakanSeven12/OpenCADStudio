@@ -46,7 +46,7 @@ mod selection_and_attribute_sync_tests {
         app.tabs[i].scene.select_entities(&[visible]);
         // Type-only similarity: both objects are lines, so layer is the only
         // thing that can keep the hidden one out.
-        app.select_similar_mode = 0;
+        app.prefs.select_similar_mode = 0;
         let _ = app.run_command_line("SELECTSIMILAR");
 
         let out = out_text(&app);

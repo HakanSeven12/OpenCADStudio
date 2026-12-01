@@ -220,7 +220,7 @@ impl OpenCADStudio {
                 self.cursor_pos.x - tile.x,
                 self.cursor_pos.y - tile.y,
                 tile.width,
-                self.render_menu.navvcube_opacity,
+                self.prefs.navvcube_opacity,
             ),
         );
         Task::none()
@@ -437,7 +437,7 @@ impl OpenCADStudio {
             self.command_line.push_info("1 was on a locked layer.");
             return false;
         }
-        let add = self.pick_add
+        let add = self.prefs.pick_add
             || tab
                 .active_cmd
                 .as_ref()
@@ -605,16 +605,16 @@ impl OpenCADStudio {
             .input
             .left_press_time
             .map_or(u128::MAX, |time| time.elapsed().as_millis());
-        let lasso = self.pick_auto & 4 != 0;
+        let lasso = self.prefs.pick_auto & 4 != 0;
         // A click may also arm a click-click window (PICKDRAG 0 or 2).
-        let click_window = self.pick_auto & 1 != 0 && self.pick_drag_mode != 1;
+        let click_window = self.prefs.pick_auto & 1 != 0 && self.pick_drag_mode != 1;
         if !selection_drag_should_start(press, cursor, held_ms, click_window, lasso) {
             return;
         }
         let active_cmd = tab.active_cmd.as_ref();
         let idle = active_cmd.is_none();
-        let over_object = idle && self.pick_auto & 2 != 0;
-        let implied_window = self.pick_auto & 1 != 0;
+        let over_object = idle && self.prefs.pick_auto & 2 != 0;
+        let implied_window = self.prefs.pick_auto & 1 != 0;
         let command_drag = active_cmd.is_some_and(|cmd| cmd.drag_selection().is_some_and(|c| c.accepts_drag_selection()));
         let enabled = if idle {
             self.prefs.pick_first

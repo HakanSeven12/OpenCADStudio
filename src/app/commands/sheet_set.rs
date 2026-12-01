@@ -2620,6 +2620,7 @@ impl OpenCADStudio {
                 // The viewport: lower-left corner at the point, the view at the scale.
                 let (w, h) = (mv.width * scale, mv.height * scale);
                 let mut vp = document::entities::Viewport::new();
+                ocs_model::entities::layout_sheet::show_ucs_icon_at_origin(&mut vp);
                 vp.center = Vector3::new(x + w / 2.0, y + h / 2.0, 0.0);
                 vp.width = w;
                 vp.height = h;

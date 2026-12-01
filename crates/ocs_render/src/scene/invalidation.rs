@@ -1,5 +1,33 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+enum GeometryReplay {
+    All,
+    Spatial,
+    Interaction,
+}
+
+impl GeometryReplay {
+    fn changes(self, delta: &GeometryDelta) -> impl Iterator<Item = (Handle, ChangeKind)> + '_ {
+        let handles = match self {
+            Self::Spatial if delta.layer_visibility_only => Some(&[][..]),
+            Self::Interaction => delta.layer_hide_block_users.as_deref(),
+            _ => None,
+        };
+        let changes = if handles.is_some() {
+            &[]
+        } else {
+            delta.changes.as_slice()
+        };
+        handles
+            .into_iter()
+            .flatten()
+            .copied()
+            .map(|handle| (handle, ChangeKind::Modified))
+            .chain(changes.iter().copied())
+    }
+}
+
 impl Scene {
     /// Push one delta onto the journal, evicting the oldest past the cap and
     /// raising the floor so a consumer that fell behind falls back to a full
@@ -32,6 +60,7 @@ impl Scene {
             removed_categories,
             full,
             layer_visibility_only: false,
+            layer_hide_block_users: None,
         });
         while ring.len() > GEOMETRY_JOURNAL_CAP {
             if let Some(ev) = ring.pop_front() {
@@ -46,20 +75,66 @@ impl Scene {
     /// in which case the consumer must rebuild from scratch. Added+Removed of the
     /// same handle cancel; otherwise the last change wins.
     pub fn replay_since(&self, last_epoch: u64) -> Option<Vec<(Handle, ChangeKind)>> {
+        self.replay_changes_since(last_epoch, GeometryReplay::All)
+    }
+
+    pub(super) fn replay_spatial_changes_since(
+        &self,
+        last_epoch: u64,
+    ) -> Option<Vec<(Handle, ChangeKind)>> {
+        self.replay_changes_since(last_epoch, GeometryReplay::Spatial)
+    }
+
+    pub(super) fn replay_interaction_changes_since(
+        &self,
+        last_epoch: u64,
+    ) -> Option<Vec<(Handle, ChangeKind)>> {
+        self.replay_changes_since(last_epoch, GeometryReplay::Interaction)
+    }
+
+    pub(super) fn layer_visibility_changes_only_since(&self, last_epoch: u64) -> bool {
+        last_epoch >= self.tessellation.geometry_journal_floor.get()
+            && self.tessellation.geometry_deltas
+                .borrow()
+                .iter()
+                .filter(|delta| delta.epoch > last_epoch)
+                .all(|delta| !delta.full && delta.layer_visibility_only)
+    }
+
+    pub(super) fn direct_layer_hides_only_since(&self, last_epoch: u64) -> bool {
+        last_epoch >= self.tessellation.geometry_journal_floor.get()
+            && self.tessellation.geometry_deltas
+                .borrow()
+                .iter()
+                .filter(|delta| delta.epoch > last_epoch)
+                .all(|delta| {
+                    delta.layer_hide_block_users.as_ref().is_some_and(Vec::is_empty)
+                })
+    }
+
+    fn replay_changes_since(
+        &self,
+        last_epoch: u64,
+        mode: GeometryReplay,
+    ) -> Option<Vec<(Handle, ChangeKind)>> {
         // Anything at or below the floor was evicted — can't catch up.
         if last_epoch < self.tessellation.geometry_journal_floor.get() {
             return None;
         }
         let ring = self.tessellation.geometry_deltas.borrow();
         let mut state: HashMap<Handle, ChangeKind> = HashMap::default();
-        for d in ring.iter() {
-            if d.epoch <= last_epoch {
-                continue;
+        let mut deltas = ring.iter().filter(|d| d.epoch > last_epoch).peekable();
+        if let Some(d) = deltas.peek() {
+            if d.layer_visibility_only && !d.full && d.epoch == self.epochs.geometry_epoch {
+                // Visibility records already contain unique handles.
+                return Some(mode.changes(d).collect());
             }
+        }
+        for d in deltas {
             if d.full {
                 return None;
             }
-            for &(h, k) in &d.changes {
+            for (h, k) in mode.changes(d) {
                 use ChangeKind::*;
                 match (state.get(&h).copied(), k) {
                     (None, k) => {
@@ -290,12 +365,7 @@ impl Scene {
     /// entirely on the common (no-recording) path.
     #[doc(hidden)]
     pub fn record_undo_before(&mut self, handle: Handle, before: Option<Arc<EntityType>>) {
-        if let Some(rec) = self.session.undo_recording.as_mut() {
-            if !rec.before.contains_key(&handle) {
-                rec.order.push(handle);
-                rec.before.insert(handle, before);
-            }
-        }
+        self.session.record_undo_before(handle, before);
     }
 
     /// Record one parametric-constraint scope's whole-set image before its first

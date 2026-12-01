@@ -2502,7 +2502,7 @@ impl super::OpenCADStudio {
             surfaces.push(surf);
         }
         self.push_undo_snapshot(i, "CONVTOSURFACE");
-        if self.delete_objects != 0 {
+        if self.prefs.delete_objects != 0 {
             self.tabs[i].scene.erase_entities(&handles);
         }
         let n = surfaces.len();

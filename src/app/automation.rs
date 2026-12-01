@@ -6445,9 +6445,9 @@ DEAD
             let mut app = OpenCADStudio::new_for_test();
             app.automation_op(r#"{"op":"new"}"#);
             let i = app.active_tab;
-            app.pick_add = add;
+            app.prefs.pick_add = add;
             app.pick_drag_mode = if rect { 1 } else { 2 };
-            app.pick_auto = if rect { 1 } else { 5 };
+            app.prefs.pick_auto = if rect { 1 } else { 5 };
             let _ = app.run_command_line("LINE 0,0 10,10");
             app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
             let _ = app.run_command_line("ZOOM EXTENTS");
@@ -6566,12 +6566,12 @@ DEAD
         // The Start tab blocks drawing commands — open a drawing first.
         app.automation_op(r#"{"op":"new"}"#);
         // The boot path may have restored a persisted value — normalize.
-        app.pick_add = true;
+        app.prefs.pick_add = true;
         app.pick_drag_mode = 0;
         let _ = app.run_command_line("PICKADD 0");
-        assert!(!app.pick_add, "PICKADD 0 must switch to replace mode");
+        assert!(!app.prefs.pick_add, "PICKADD 0 must switch to replace mode");
         let _ = app.run_command_line("PICKADD 1");
-        assert!(app.pick_add);
+        assert!(app.prefs.pick_add);
         let _ = app.run_command_line("PICKDRAG");
         assert_eq!(app.pending.pending_setvar.as_deref(), Some("PICKDRAG"));
         app.command_line.input = "1".into();

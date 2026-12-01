@@ -77,7 +77,7 @@ impl Scene {
         if let (Some(root), None) = (from.xdictionary_handle, to.xdictionary_handle) {
             let none = rustc_hash::FxHashMap::default();
             let mut created = Vec::new();
-            if let Some(xdict) = Self::clone_xdict_tree(
+            if let Some(xdict) = ocs_session::Session::clone_xdict_tree(
                 &mut self.session.document,
                 from.handle,
                 root,

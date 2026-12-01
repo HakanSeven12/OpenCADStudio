@@ -6,6 +6,7 @@
 
 use ocs_save::is_drawing_name;
 use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use wasm_bindgen::JsCast;
@@ -136,8 +137,10 @@ pub fn ocs_web_drop_file(name: String, bytes: js_sys::Uint8Array) {
         return;
     }
     let name = super::host_bridge::sanitize_host_filename(&name);
-    if !is_drawing_name(&name) {
-        warn(&format!("ocs: ignoring non-drawing dropped file \"{name}\""));
+    if !is_drawing_name(&name) && !super::xref::ifc_slice::is_ifc(Path::new(&name)) {
+        warn(&format!(
+            "ocs: ignoring unsupported dropped file \"{name}\""
+        ));
         return;
     }
     if (bytes.byte_length() as usize) > super::host_bridge::MAX_HOST_OPEN_BYTES {
@@ -203,9 +206,9 @@ pub fn install() {
                 let name = file.name();
                 let size = file.size();
                 // A drop has no picker filter: accept the formats the web Open
-                // dialog accepts, plus the raster formats the IMAGE command
-                // accepts; anything else is logged, never parsed.
-                if is_drawing_name(&name) {
+                // dialog accepts, IFC reference sources, and the raster
+                // formats the IMAGE command accepts.
+                if is_drawing_name(&name) || super::xref::ifc_slice::is_ifc(Path::new(&name)) {
                     if size > super::host_bridge::MAX_HOST_OPEN_BYTES as f64 {
                         warn(&format!(
                             "ocs: ignoring oversized dropped drawing \"{name}\""
@@ -223,7 +226,7 @@ pub fn install() {
                     image_reads.push((name, file.array_buffer()));
                 } else {
                     warn(&format!(
-                        "ocs: ignored dropped file \"{name}\" (not .dwg/.dxf/image)"
+                        "ocs: ignored dropped file \"{name}\" (unsupported drawing, IFC or image format)"
                     ));
                 }
             }

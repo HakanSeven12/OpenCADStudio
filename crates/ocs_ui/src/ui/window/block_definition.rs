@@ -265,6 +265,19 @@ fn empty_band<'a>() -> Element<'a, Message> {
     .into()
 }
 
+/// Id of the card holding the Name field, so focus can be sent into it.
+const NAME_CARD_ID: &str = "block-definition-name-card";
+
+/// Give the Name field the keyboard: the first field inside the name card.
+pub fn focus_name<T>() -> iced::Task<T> {
+    use iced::advanced::widget::operation::{focusable, scope};
+    let id = iced::widget::Id::new(NAME_CARD_ID);
+    iced_runtime::task::effect(iced_runtime::Action::widget(scope(
+        id,
+        focusable::focus_next(),
+    )))
+}
+
 pub fn view_window<'a>(
     state: &'a BlockDefinitionState,
     sizing: crate::ui::modal::ModalSizing,
@@ -328,6 +341,7 @@ pub fn view_window<'a>(
         .height(Length::Fixed(92.0))
         .style(crate::ui::window::pdf_dialogs::well_style);
     let name_section = container(row![name_column, preview].spacing(12).align_y(iced::Center))
+        .id(NAME_CARD_ID)
         .padding([8, 10])
         .width(Fill)
         .style(crate::ui::window::pdf_dialogs::card_style);

@@ -7,1167 +7,6 @@ use crate::ui::style::mleaderstyle::MLeaderMsg;
 impl OpenCADStudio {
     pub(super) fn dispatch_layerprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            // ── LAYER management ─────────────────────────────────────────
-            cmd if cmd == "LAYER" || cmd.starts_with("LAYER ") || cmd.starts_with("LA ") => {
-                use document::tables::Layer;
-                let raw_rest = if cmd.starts_with("LAYER ") {
-                    cmd.trim_start_matches("LAYER ").trim()
-                } else if cmd.starts_with("LA ") {
-                    cmd.trim_start_matches("LA ").trim()
-                } else {
-                    ""
-                };
-                let parts: Vec<&str> = raw_rest.split_whitespace().collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "LIST" | "?" => {
-                        let info: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .layers
-                            .iter()
-                            .map(|l| {
-                                let state = if l.flags.frozen {
-                                    "frozen"
-                                } else if l.flags.off {
-                                    "off"
-                                } else if l.flags.locked {
-                                    "locked"
-                                } else {
-                                    "on"
-                                };
-                                format!("{}({})", l.name, state)
-                            })
-                            .collect();
-                        self.command_line
-                            .push_output(crate::tf!("Layers: {}", info.join(", ")).as_ref());
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: LAYER NEW <name>").as_ref());
-                        } else if self.tabs[i].scene.session.document.layers.contains(&name) {
-                            self.command_line.push_error(
-                                crate::tf!("LAYER: '{}' already exists.", name).as_ref(),
-                            );
-                        } else {
-                            // The snapshot records the state before the
-                            // change, so every option takes it first.
-                            self.push_undo_snapshot(i, "LAYER NEW");
-                            let mut layer = Layer::new(&name);
-                            // Allocate a unique handle so the layer survives a
-                            // DWG save (handle-based format; issue #67).
-                            layer.handle = self.tabs[i].scene.session.document.allocate_handle();
-                            let _ = self.tabs[i].scene.session.document.layers.add(layer);
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::tf!("LAYER: '{}' created.", name).as_ref());
-                        }
-                    }
-                    "ON" => {
-                        self.push_undo_snapshot(i, "LAYER ON");
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.off = false;
-                                l.flags.frozen = false;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers turned on.").as_ref());
-                    }
-                    "OFF" => {
-                        self.push_undo_snapshot(i, "LAYER OFF");
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.off = true;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers turned off.").as_ref());
-                    }
-                    "FREEZE" | "FR" => {
-                        self.push_undo_snapshot(i, "LAYER FREEZE");
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.frozen = true;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers frozen.").as_ref());
-                    }
-                    "THAW" | "TH" => {
-                        self.push_undo_snapshot(i, "LAYER THAW");
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.frozen = false;
-                            }
-                        }
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers thawed.").as_ref());
-                    }
-                    "LOCK" | "LO" => {
-                        self.push_undo_snapshot(i, "LAYER LOCK");
-                        let names: Vec<String> =
-                            parts[1..].iter().map(|name| (*name).to_string()).collect();
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.locked = true;
-                            }
-                        }
-                        self.tabs[i].scene.invalidate_layer_dependencies(&names);
-                        self.tabs[i].dirty = true;
-                        self.refresh_properties();
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers locked.").as_ref());
-                    }
-                    "UNLOCK" | "UL" => {
-                        self.push_undo_snapshot(i, "LAYER UNLOCK");
-                        let names: Vec<String> =
-                            parts[1..].iter().map(|name| (*name).to_string()).collect();
-                        for name in &parts[1..] {
-                            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                l.flags.locked = false;
-                            }
-                        }
-                        self.tabs[i].scene.invalidate_layer_dependencies(&names);
-                        self.tabs[i].dirty = true;
-                        self.refresh_properties();
-                        self.command_line
-                            .push_output(crate::t!("LAYER: layers unlocked.").as_ref());
-                    }
-                    "COLOR" | "C" => {
-                        use document::types::Color;
-                        // LAYER COLOR <name> <colour>  |  LAYER COLOR <colour> <name>
-                        // The colour is an ACI index or one of the names the
-                        // layer manager offers (RED, BYLAYER, ...), the same
-                        // values `-LAYER COLOR` takes.
-                        let first = parts.get(1).map(|s| s.trim()).unwrap_or("");
-                        let second = parts.get(2).map(|s| s.trim()).unwrap_or("");
-                        let exists = |name: &str| {
-                            self.tabs[i].scene.session.document.layers.contains(name)
-                        };
-                        let parsed = if !first.is_empty() && exists(first) {
-                            crate::ui::window::attman_dialog::parse_color(second)
-                                .map(|color| (first.to_string(), color))
-                        } else {
-                            crate::ui::window::attman_dialog::parse_color(first)
-                                .filter(|_| !second.is_empty() && exists(second))
-                                .map(|color| (second.to_string(), color))
-                        };
-                        let Some((layer_name, color)) = parsed else {
-                            self.command_line.push_error(
-                                crate::t!("Usage: LAYER COLOR <name> <color>").as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        self.push_undo_snapshot(i, "LAYER COLOR");
-                        let Some(layer) =
-                            self.tabs[i].scene.session.document.layers.get_mut(&layer_name)
-                        else {
-                            self.command_line.push_error(
-                                crate::tf!("LAYER: '{}' not found.", layer_name).as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        layer.color = color;
-                        layer.color_name = None;
-                        layer.book_name = None;
-                        self.tabs[i].dirty = true;
-                        // By-layer colour is baked into every wire on this
-                        // layer. The dependency index maps block children back
-                        // to their top-level INSERTs, so unrelated entities
-                        // stay warm.
-                        self.tabs[i]
-                            .scene
-                            .invalidate_layer_dependencies(std::slice::from_ref(&layer_name));
-                        let shown = match color {
-                            Color::Index(idx) => crate::tf!("ACI {idx}"),
-                            Color::ByLayer => crate::tf!("ByLayer"),
-                            Color::ByBlock => crate::tf!("ByBlock"),
-                            Color::None => crate::tf!("None"),
-                            Color::Rgb { r, g, b } => crate::tf!("RGB {r},{g},{b}"),
-                        };
-                        self.command_line.push_output(
-                            crate::tf!("LAYER: '{}' color set to {}.", layer_name, shown).as_ref(),
-                        );
-                    }
-                    "SET" | "S" | "CURRENT" => {
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        if self.tabs[i].scene.session.document.layers.contains(&name) {
-                            self.tabs[i].layers.current_layer = name.clone();
-                            self.command_line.push_output(
-                                crate::tf!("LAYER: current layer set to '{}'.", name).as_ref(),
-                            );
-                        } else {
-                            self.command_line
-                                .push_error(crate::tf!("LAYER: '{}' not found.", name).as_ref());
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!("Usage: LAYER LIST | NEW <name> | ON/OFF/FREEZE/THAW/LOCK/UNLOCK <name> | COLOR <name> <color> | SET <name>").as_ref()
-                        );
-                    }
-                }
-            }
-
-            // Bare UCS → interactive front-end (option then value as steps), so
-            // `UCS Z 90` is typable in the command line and works headlessly.
-            // The front-end delegates back to the inline handler below. (#169)
-            "UCS" => {
-                use crate::modules::view::ucs_cmd::UcsCommand;
-                let cmd_obj = UcsCommand::new();
-                self.command_line.push_info(&cmd_obj.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd_obj));
-            }
-
-            // ── UCS management (inline `UCS <option> …`) ─────────────────────
-            cmd if cmd.starts_with("UCS ") => {
-                use super::super::helpers::{ucs_rotated_z, ucs_to_wcs, ucs_z_axis};
-                use document::tables::Ucs;
-                use document::types::Vector3;
-                let parts: Vec<&str> = cmd.splitn(4, ' ').collect();
-                let sub = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
-                let mut active_changed = false;
-                match sub.as_str() {
-                    "" | "LIST" | "?" => {
-                        let active_name = self.tabs[i]
-                            .active_ucs
-                            .as_ref()
-                            .map(|u| u.name.clone())
-                            .unwrap_or_else(|| "WCS".into());
-                        let names: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .ucss
-                            .iter()
-                            .map(|u| u.name.clone())
-                            .collect();
-                        if names.is_empty() {
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "Active UCS: {}  |  No named UCSs defined.",
-                                    active_name
-                                )
-                                .as_ref(),
-                            );
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "Active UCS: {}  |  Named: {}",
-                                    active_name,
-                                    names.join(", ")
-                                )
-                                .as_ref(),
-                            );
-                        }
-                    }
-                    "SAVE" | "S" => {
-                        let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: UCS SAVE <name>").as_ref());
-                        } else {
-                            // Save the current active UCS under this name.
-                            let mut ucs = match &self.tabs[i].active_ucs {
-                                Some(u) => {
-                                    let mut saved = u.clone();
-                                    saved.name = name.clone();
-                                    saved
-                                }
-                                None => Ucs::new(&name), // save WCS (identity)
-                            };
-                            ucs.handle = self.tabs[i]
-                                .scene
-                                .session.document
-                                .ucss
-                                .get(&name)
-                                .map(|existing| existing.handle)
-                                .filter(|handle| !handle.is_null())
-                                .unwrap_or_else(|| self.tabs[i].scene.session.document.allocate_handle());
-                            self.tabs[i].scene.session.document.ucss.add_or_replace(ucs.clone());
-                            self.tabs[i].scene.bump_ucs_epoch();
-                            self.tabs[i].active_ucs = Some(ucs);
-                            active_changed = true;
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::tf!("UCS '{}' saved.", name).as_ref());
-                        }
-                    }
-                    "DELETE" | "DEL" | "D" => {
-                        let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: UCS DELETE <name>").as_ref());
-                        } else if let Some(removed) = self.tabs[i].scene.session.document.ucss.remove(&name)
-                        {
-                            self.tabs[i].scene.bump_ucs_epoch();
-                            let removed_handle = removed.handle;
-                            for entity in self.tabs[i].scene.session.document.entities_mut() {
-                                if let document::EntityType::Viewport(viewport) = entity {
-                                    if viewport.ucs_handle == removed_handle {
-                                        viewport.ucs_handle = document::Handle::NULL;
-                                    }
-                                }
-                            }
-                            let active_matches =
-                                self.tabs[i].active_ucs.as_ref().is_some_and(|ucs| {
-                                    (!removed_handle.is_null() && ucs.handle == removed_handle)
-                                        || ucs.name.eq_ignore_ascii_case(&name)
-                                });
-                            if active_matches {
-                                if let Some(active) = self.tabs[i].active_ucs.as_mut() {
-                                    active.name = "*ACTIVE*".to_string();
-                                    active.handle = document::Handle::NULL;
-                                    active.named_ucs_handle = document::Handle::NULL;
-                                    active.base_ucs_handle = document::Handle::NULL;
-                                }
-                                active_changed = true;
-                            }
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::tf!("UCS '{}' deleted.", name).as_ref());
-                        } else {
-                            self.command_line
-                                .push_error(crate::tf!("UCS '{}' not found.", name).as_ref());
-                        }
-                    }
-                    "W" | "WORLD" => {
-                        self.tabs[i].active_ucs = None;
-                        active_changed = true;
-                        self.command_line.push_output(
-                            crate::t!("UCS reset to World Coordinate System.").as_ref(),
-                        );
-                    }
-                    "VIEW" | "V" => {
-                        let rotation = self.tabs[i].scene.active_camera_rotation();
-                        let origin = self.tabs[i]
-                            .active_ucs
-                            .as_ref()
-                            .map(|ucs| ucs.origin)
-                            .unwrap_or(Vector3::ZERO);
-                        let x = rotation * glam::Vec3::X;
-                        let y = rotation * glam::Vec3::Y;
-                        let mut ucs = Ucs::new("*VIEW*");
-                        ucs.origin = origin;
-                        ucs.x_axis = Vector3::new(x.x as f64, x.y as f64, x.z as f64);
-                        ucs.y_axis = Vector3::new(y.x as f64, y.y as f64, y.z as f64);
-                        self.tabs[i].active_ucs = Some(ucs);
-                        active_changed = true;
-                        self.command_line
-                            .push_output(crate::t!("UCS aligned to the current view.").as_ref());
-                    }
-                    // UCS FACE <handle> <x,y,z> — adopt a solid's planar face
-                    // as the drawing plane. This is the move Fusion calls
-                    // "create sketch on a face": pick the face, draw flat on
-                    // it, extrude. The pick comes from a surface pick, so it
-                    // already lies on the face and serves as the origin.
-                    "FACE" | "F" => {
-                        let target = parts
-                            .get(2)
-                            .and_then(|token| {
-                                u64::from_str_radix(token.trim().trim_start_matches("0x"), 16).ok()
-                            })
-                            .map(document::Handle::new)
-                            .zip(
-                                parts
-                                    .get(3)
-                                    .and_then(|value| super::super::helpers::parse_coord(value))
-                                    .map(|(point, _)| point),
-                            );
-                        match target {
-                            // Bare `UCS FACE` starts the pick. The click comes
-                            // back through this same arm with a handle and a
-                            // surface point, so both entry points share the
-                            // plane construction below.
-                            None => {
-                                let picker = crate::command::UcsPickCommand { face: true };
-                                self.command_line.push_info(&picker.prompt());
-                                self.tabs[i].active_cmd = Some(Box::new(picker));
-                            }
-                            Some((handle, pick)) => {
-                                self.tabs[i].scene.set_ducs_face_at(None);
-                                self.tabs[i].scene.restore_solid_models(&[handle]);
-                                let built =
-                                    self.tabs[i]
-                                        .scene
-                                        .models.solid_models
-                                        .get(&handle)
-                                        .and_then(|body| {
-                                            use crate::scene::model::solid_model;
-                                            let face = solid_model::nearest_planar_face(
-                                                body,
-                                                pick.to_array(),
-                                            )?;
-                                            solid_model::planar_face_ucs(
-                                                body,
-                                                face,
-                                                pick.to_array(),
-                                            )
-                                        });
-                                match built {
-                                    Some(ucs) => {
-                                        self.tabs[i].active_ucs = Some(ucs);
-                                        active_changed = true;
-                                        self.command_line.push_output(
-                                            crate::t!("UCS aligned to the selected face.").as_ref(),
-                                        );
-                                    }
-                                    None => self.command_line.push_error(
-                                        crate::t!("UCS FACE: no planar face at that point.")
-                                            .as_ref(),
-                                    ),
-                                }
-                            }
-                        }
-                    }
-                    // UCS OBJECT <handle> — adopt the plane of a planar
-                    // entity. Reuses the profile extraction EXTRUDE already
-                    // runs, so anything extrudable can also be sketched on.
-                    "OBJECT" | "OB" => {
-                        let target = parts
-                            .get(2)
-                            .and_then(|token| {
-                                u64::from_str_radix(token.trim().trim_start_matches("0x"), 16).ok()
-                            })
-                            .map(document::Handle::new);
-                        match target {
-                            // Bare `UCS OBJECT` starts the pick; the click
-                            // comes back through this arm with the handle.
-                            None => {
-                                let picker = crate::command::UcsPickCommand { face: false };
-                                self.command_line.push_info(&picker.prompt());
-                                self.tabs[i].active_cmd = Some(Box::new(picker));
-                            }
-                            Some(handle) => {
-                                let pick = parts
-                                    .get(3)
-                                    .and_then(|value| super::super::helpers::parse_coord(value))
-                                    .map(|(point, _)| point);
-                                let entity = self.tabs[i].scene.session.document.get_entity(handle);
-                                let by_rule = entity
-                                    .and_then(|e| object_ucs_axes(e, pick))
-                                    .map(|(origin, x, y)| {
-                                        let mut ucs = Ucs::new("*ACTIVE*");
-                                        ucs.origin = Vector3::new(origin.x, origin.y, origin.z);
-                                        ucs.x_axis = Vector3::new(x.x, x.y, x.z);
-                                        ucs.y_axis = Vector3::new(y.x, y.y, y.z);
-                                        ucs
-                                    });
-                                let built = by_rule.or_else(|| {
-                                    entity.and_then(
-                                        crate::scene::model::sweep_model::extrusion_profile_of,
-                                    )
-                                    .and_then(|(profile, _)| {
-                                        // The profile plane already carries the
-                                        // entity's own in-plane axes, so adopt
-                                        // them rather than re-deriving X from
-                                        // the normal: a sketch started on a
-                                        // circle then lines up with how that
-                                        // circle is stored, not with an
-                                        // arbitrary reference direction.
-                                        let plane = profile.plane;
-                                        let x = glam::DVec3::from_array(plane.x_axis);
-                                        let y = glam::DVec3::from_array(plane.y_axis);
-                                        if x.length_squared() < 1e-12 || y.length_squared() < 1e-12
-                                        {
-                                            return None;
-                                        }
-                                        let mut ucs = Ucs::new("*ACTIVE*");
-                                        ucs.origin = Vector3::new(
-                                            plane.origin[0],
-                                            plane.origin[1],
-                                            plane.origin[2],
-                                        );
-                                        ucs.x_axis = Vector3::new(x.x, x.y, x.z);
-                                        ucs.y_axis = Vector3::new(y.x, y.y, y.z);
-                                        Some(ucs)
-                                    })
-                                });
-                                match built {
-                                    Some(ucs) => {
-                                        self.tabs[i].active_ucs = Some(ucs);
-                                        active_changed = true;
-                                        self.command_line.push_output(
-                                            crate::t!("UCS aligned to the selected object.")
-                                                .as_ref(),
-                                        );
-                                    }
-                                    None => self.command_line.push_error(
-                                        crate::t!("UCS OBJECT: entity defines no plane.").as_ref(),
-                                    ),
-                                }
-                            }
-                        }
-                    }
-                    "3POINTW" => {
-                        let raw = parts.get(2).copied().unwrap_or("");
-                        let points: Vec<glam::DVec3> = raw
-                            .split('|')
-                            .filter_map(|value| {
-                                super::super::helpers::parse_coord(value).map(|(point, _)| point)
-                            })
-                            .collect();
-                        if points.len() == 3 {
-                            let x = (points[1] - points[0]).normalize_or_zero();
-                            let toward_y = points[2] - points[0];
-                            let z = x.cross(toward_y).normalize_or_zero();
-                            let y = z.cross(x).normalize_or_zero();
-                            if x.length_squared() > 1e-12
-                                && y.length_squared() > 1e-12
-                                && z.length_squared() > 1e-12
-                            {
-                                let mut ucs = Ucs::new("*ACTIVE*");
-                                ucs.origin = Vector3::new(points[0].x, points[0].y, points[0].z);
-                                ucs.x_axis = Vector3::new(x.x, x.y, x.z);
-                                ucs.y_axis = Vector3::new(y.x, y.y, y.z);
-                                self.tabs[i].active_ucs = Some(ucs);
-                                active_changed = true;
-                                self.command_line.push_output(
-                                    crate::t!("UCS defined from three points.").as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::t!("UCS points must define two non-collinear axes.")
-                                        .as_ref(),
-                                );
-                            }
-                        } else {
-                            self.command_line.push_error(
-                                crate::t!("UCS requires origin, X-axis point and XY-plane point.")
-                                    .as_ref(),
-                            );
-                        }
-                    }
-                    // UCS ORIGIN x,y,z  — shift the active UCS origin, keep axes
-                    "ORIGIN" | "O" | "ORIGINW" => {
-                        let coord_str = parts.get(2).copied().unwrap_or("");
-                        if let Some((pt, _)) = super::super::helpers::parse_coord(coord_str) {
-                            // `pt` is in current UCS space; convert to WCS.
-                            // The @/# relative-coordinate prefix is ignored
-                            // here — a UCS origin is always absolute.
-                            let wcs_origin = if sub == "ORIGINW" {
-                                pt
-                            } else if let Some(ref ucs) = self.tabs[i].active_ucs {
-                                ucs_to_wcs(pt, ucs)
-                            } else {
-                                pt
-                            };
-                            let ucs = self.tabs[i]
-                                .active_ucs
-                                .get_or_insert_with(|| Ucs::new("*ACTIVE*"));
-                            ucs.origin = Vector3::new(
-                                wcs_origin.x as f64,
-                                wcs_origin.y as f64,
-                                wcs_origin.z as f64,
-                            );
-                            active_changed = true;
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "UCS origin set to ({:.4}, {:.4}, {:.4}).",
-                                    wcs_origin.x,
-                                    wcs_origin.y,
-                                    wcs_origin.z
-                                )
-                                .as_ref(),
-                            );
-                        } else {
-                            self.command_line
-                                .push_error(crate::t!("Usage: UCS ORIGIN x,y,z").as_ref());
-                        }
-                    }
-                    // UCS Z angle  — rotate active UCS around its Z axis by degrees
-                    "Z" => {
-                        let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
-                        if let Some(angle_deg) = deg {
-                            let rad = angle_deg.to_radians();
-                            let current = self.tabs[i].active_ucs.as_ref();
-                            let origin = current
-                                .map(|u| glam::DVec3::new(u.origin.x, u.origin.y, u.origin.z))
-                                .unwrap_or(glam::DVec3::ZERO);
-                            let mut new_ucs = ucs_rotated_z(origin, rad);
-                            // If already had axes, compose rotation on top
-                            if let Some(ref ucs) = self.tabs[i].active_ucs {
-                                let old_x = glam::Vec3::new(
-                                    ucs.x_axis.x as f32,
-                                    ucs.x_axis.y as f32,
-                                    ucs.x_axis.z as f32,
-                                );
-                                let old_y = glam::Vec3::new(
-                                    ucs.y_axis.x as f32,
-                                    ucs.y_axis.y as f32,
-                                    ucs.y_axis.z as f32,
-                                );
-                                let z_ax = ucs_z_axis(ucs).as_vec3();
-                                let rot = glam::Quat::from_axis_angle(z_ax, rad);
-                                let nx = rot * old_x;
-                                let ny = rot * old_y;
-                                new_ucs.x_axis =
-                                    Vector3::new(nx.x as f64, nx.y as f64, nx.z as f64);
-                                new_ucs.y_axis =
-                                    Vector3::new(ny.x as f64, ny.y as f64, ny.z as f64);
-                            }
-                            self.tabs[i].active_ucs = Some(new_ucs);
-                            active_changed = true;
-                            self.command_line.push_output(
-                                crate::tf!("UCS rotated {:.2}° around Z.", angle_deg).as_ref(),
-                            );
-                        } else {
-                            self.command_line
-                                .push_error(crate::t!("Usage: UCS Z <angle_degrees>").as_ref());
-                        }
-                    }
-                    // UCS X angle  — rotate around current UCS X axis
-                    "X" => {
-                        let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
-                        if let Some(angle_deg) = deg {
-                            let rad = angle_deg.to_radians();
-                            let ucs = self.tabs[i]
-                                .active_ucs
-                                .get_or_insert_with(|| Ucs::new("*ACTIVE*"));
-                            let x_ax = glam::Vec3::new(
-                                ucs.x_axis.x as f32,
-                                ucs.x_axis.y as f32,
-                                ucs.x_axis.z as f32,
-                            );
-                            let old_y = glam::Vec3::new(
-                                ucs.y_axis.x as f32,
-                                ucs.y_axis.y as f32,
-                                ucs.y_axis.z as f32,
-                            );
-                            let rot = glam::Quat::from_axis_angle(x_ax, rad);
-                            let ny = rot * old_y;
-                            ucs.y_axis = Vector3::new(ny.x as f64, ny.y as f64, ny.z as f64);
-                            active_changed = true;
-                            self.command_line.push_output(
-                                crate::tf!("UCS rotated {:.2}° around X.", angle_deg).as_ref(),
-                            );
-                        } else {
-                            self.command_line
-                                .push_error(crate::t!("Usage: UCS X <angle_degrees>").as_ref());
-                        }
-                    }
-                    // UCS Y angle  — rotate around current UCS Y axis
-                    "Y" => {
-                        let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
-                        if let Some(angle_deg) = deg {
-                            let rad = angle_deg.to_radians();
-                            let ucs = self.tabs[i]
-                                .active_ucs
-                                .get_or_insert_with(|| Ucs::new("*ACTIVE*"));
-                            let y_ax = glam::Vec3::new(
-                                ucs.y_axis.x as f32,
-                                ucs.y_axis.y as f32,
-                                ucs.y_axis.z as f32,
-                            );
-                            let old_x = glam::Vec3::new(
-                                ucs.x_axis.x as f32,
-                                ucs.x_axis.y as f32,
-                                ucs.x_axis.z as f32,
-                            );
-                            let rot = glam::Quat::from_axis_angle(y_ax, rad);
-                            let nx = rot * old_x;
-                            ucs.x_axis = Vector3::new(nx.x as f64, nx.y as f64, nx.z as f64);
-                            active_changed = true;
-                            self.command_line.push_output(
-                                crate::tf!("UCS rotated {:.2}° around Y.", angle_deg).as_ref(),
-                            );
-                        } else {
-                            self.command_line
-                                .push_error(crate::t!("Usage: UCS Y <angle_degrees>").as_ref());
-                        }
-                    }
-                    _ => {
-                        // UCS <name> — activate a named UCS
-                        let name = sub.clone();
-                        if let Some(named) = self.tabs[i].scene.session.document.ucss.get(&name).cloned() {
-                            self.tabs[i].active_ucs = Some(named);
-                            active_changed = true;
-                            self.command_line
-                                .push_output(crate::tf!("UCS '{}' activated.", name).as_ref());
-                        } else {
-                            self.command_line.push_error(crate::tf!(
-                                "UCS '{}' not found.  Usage: UCS LIST | SAVE <name> | DELETE <name> | W | ORIGIN x,y,z | X/Y/Z <angle>",
-                                name
-                            ).as_ref());
-                        }
-                    }
-                }
-                if active_changed {
-                    self.commit_active_ucs_change(i, "UCS");
-                }
-            }
-
-            // ── Named Views (VIEW command) ────────────────────────────────
-            // PLAN — plan view of a UCS (#326). Shows its options right on
-            // activation instead of flipping the view like a cube click; the
-            // view only changes once an option (or the Current default) runs.
-            // ── Sketch mode ──────────────────────────────────────────────
-            // Fusion's sketch loop, assembled from pieces that already exist:
-            // a UCS for the plane, PLAN for the square-on view, the snapper
-            // for the drafting aids. A sketch is a mode, not a document
-            // object, so what it produces is ordinary model-space geometry
-            // and the file stays a DWG every other program can still open.
-            cmd if cmd == "CREATESKETCH" || cmd.starts_with("CREATESKETCH ") => {
-                if self.tabs[i].sketch_session.is_some() {
-                    self.command_line.push_error(
-                        crate::t!("A sketch is already open — FINISHSKETCH closes it.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let arg = cmd["CREATESKETCH".len()..].trim().to_uppercase();
-                // The three origin planes. Without them the first sketch in
-                // an empty drawing would have no face to land on.
-                let origin_plane = match arg.as_str() {
-                    "XY" => Some(glam::DVec3::Z),
-                    "XZ" => Some(glam::DVec3::NEG_Y),
-                    "YZ" => Some(glam::DVec3::X),
-                    _ => None,
-                };
-                if let Some(normal) = origin_plane {
-                    self.tabs[i].active_ucs =
-                        super::super::helpers::ucs_from_normal(glam::DVec3::ZERO, normal);
-                    self.commit_active_ucs_change(i, "CREATESKETCH");
-                } else if !arg.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("Usage: CREATESKETCH [XY|XZ|YZ]; bare uses the current UCS.")
-                            .as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                self.open_sketch(i);
-            }
-            "PLAN" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "PLAN",
-                    "PLAN  [Current ucs / Ucs / World] <Current>:",
-                    vec![
-                        ("Current ucs", "CURRENT", None),
-                        ("Ucs", "UCS", Some("PLAN UCS  ucs name:")),
-                        ("World", "WORLD", None),
-                    ],
-                )
-                .with_default("CURRENT");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            cmd if cmd.starts_with("-VIEW >") => {
-                return Some(self.run_dash_view(&cmd["-VIEW >".len()..], i));
-            }
-            cmd if cmd.starts_with("-VIEW ") => {
-                return Some(self.run_command_line(cmd));
-            }
-            "VIEW" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "VIEW",
-                    "VIEW  [List / Save / Restore / Delete]:",
-                    vec![
-                        ("List", "LIST", None),
-                        ("Save", "SAVE", Some("VIEW SAVE  new view name:")),
-                        ("Restore", "RESTORE", Some("VIEW RESTORE  view name:")),
-                        ("Delete", "DELETE", Some("VIEW DELETE  view name:")),
-                    ],
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            // ── DimStyle management ───────────────────────────────────────
-            // TABLESTYLE — Table Style Manager.
-            cmd if cmd == "TABLESTYLE" || cmd == "TS" || cmd.starts_with("TABLESTYLE ") => {
-                use document::objects::{ObjectType, TableStyle};
-                let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-                let parts: Vec<&str> = raw_rest.split_whitespace().collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::TableStyle(TableStyleMsg::DialogOpen)));
-                    }
-                    "LIST" | "?" => {
-                        let doc = &self.tabs[i].scene.session.document;
-                        let styles: Vec<String> = doc
-                            .objects
-                            .values()
-                            .filter_map(|o| {
-                                if let ObjectType::TableStyle(s) = o {
-                                    Some(s)
-                                } else {
-                                    None
-                                }
-                            })
-                            .map(|s| {
-                                crate::tf!(
-                                    "{}  (h_margin:{:.2} v_margin:{:.2})",
-                                    s.name,
-                                    s.horizontal_margin,
-                                    s.vertical_margin
-                                )
-                                .into_owned()
-                            })
-                            .collect();
-                        if styles.is_empty() {
-                            self.command_line
-                                .push_output(crate::t!("No table styles.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("TableStyles:\n  {}", styles.join("\n  ")).as_ref(),
-                            );
-                        }
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: TABLESTYLE NEW <name>").as_ref());
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let exists = doc.objects.values().any(|o| {
-                                matches!(o, ObjectType::TableStyle(s) if s.name.eq_ignore_ascii_case(&name))
-                            });
-                            if exists {
-                                self.command_line.push_error(
-                                    crate::tf!("TABLESTYLE: '{}' already exists.", name).as_ref(),
-                                );
-                            } else {
-                                self.push_undo_snapshot(i, "TABLESTYLE NEW");
-                                let mut style = TableStyle::standard();
-                                style.name = name.clone();
-                                let nh = document::Handle::new(
-                                    self.tabs[i].scene.session.document.next_handle(),
-                                );
-                                style.handle = nh;
-                                self.tabs[i]
-                                    .scene
-                                    .session.document
-                                    .objects
-                                    .insert(nh, ObjectType::TableStyle(style));
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("TABLESTYLE: '{}' created.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "SET" | "S" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line.push_error(
-                                crate::t!(
-                                    "Usage: TABLESTYLE SET <name> [<property> <value>]"
-                                )
-                                .as_ref(),
-                            );
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let handle = doc.objects.iter().find_map(|(handle, object)| {
-                                match object {
-                                    ObjectType::TableStyle(s)
-                                        if s.name.eq_ignore_ascii_case(&name) =>
-                                    {
-                                        Some(*handle)
-                                    }
-                                    _ => None,
-                                }
-                            });
-                            let Some(handle) = handle else {
-                                self.command_line.push_error(
-                                    crate::tf!("TABLESTYLE: no table style named '{name}'.")
-                                        .as_ref(),
-                                );
-                                return Some(Task::none());
-                            };
-                            if parts.len() < 4 {
-                                self.push_undo_snapshot(i, "TABLESTYLE SET");
-                                let doc = &mut self.tabs[i].scene.session.document;
-                                let style_name = match doc.objects.get(&handle) {
-                                    Some(ObjectType::TableStyle(s)) => s.name.clone(),
-                                    _ => name.clone(),
-                                };
-                                doc.header.current_table_style_name = style_name.clone();
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("Table style set to '{style_name}'.").as_ref(),
-                                );
-                                return Some(Task::none());
-                            }
-                            // `SET <name> <property> <value>` authors the
-                            // style itself: margins, text, row visibility and
-                            // the annotative flag, the properties the style
-                            // manager edits.
-                            enum Change {
-                                HorizontalMargin(f64),
-                                VerticalMargin(f64),
-                                BothMargins(f64),
-                                TextHeight(f64),
-                                TextStyle(String, Option<document::Handle>),
-                                Title(bool),
-                                Header(bool),
-                                Annotative(bool),
-                            }
-                            let property = parts[2].to_ascii_lowercase().replace(['_', '-'], "");
-                            let value = parts[3];
-                            let number = |minimum: f64| {
-                                value
-                                    .parse::<f64>()
-                                    .ok()
-                                    .filter(|v| v.is_finite() && *v >= minimum)
-                            };
-                            let flag = |value: &str| {
-                                match value.to_ascii_uppercase().as_str() {
-                                    "1" | "YES" | "TRUE" | "ON" => Some(true),
-                                    "0" | "NO" | "FALSE" | "OFF" => Some(false),
-                                    _ => None,
-                                }
-                            };
-                            let change = match property.as_str() {
-                                "hmargin" | "horizontalmargin" => {
-                                    number(0.0).map(Change::HorizontalMargin)
-                                }
-                                "vmargin" | "verticalmargin" => {
-                                    number(0.0).map(Change::VerticalMargin)
-                                }
-                                "margin" | "cellmargin" => number(0.0).map(Change::BothMargins),
-                                "textheight" | "height" => number(0.0).map(Change::TextHeight),
-                                "textstyle" | "style" => {
-                                    self.tabs[i].scene.session.document.text_styles.get(value).map(
-                                        |text_style| {
-                                            Change::TextStyle(
-                                                text_style.name.clone(),
-                                                Some(text_style.handle),
-                                            )
-                                        },
-                                    )
-                                }
-                                "title" | "titlerow" => flag(value).map(Change::Title),
-                                "header" | "headerrow" => flag(value).map(Change::Header),
-                                "annotative" => flag(value).map(Change::Annotative),
-                                _ => {
-                                    self.command_line.push_error(
-                                        crate::tf!(
-                                            "TABLESTYLE: unknown property '{property}'. Try: hmargin vmargin margin textheight textstyle title header annotative"
-                                        )
-                                        .as_ref(),
-                                    );
-                                    return Some(Task::none());
-                                }
-                            };
-                            let Some(change) = change else {
-                                self.command_line.push_error(
-                                    crate::tf!(
-                                        "TABLESTYLE: '{value}' is not a valid value for {property}."
-                                    )
-                                    .as_ref(),
-                                );
-                                return Some(Task::none());
-                            };
-                            self.push_undo_snapshot(i, "TABLESTYLE SET");
-                            let doc = &mut self.tabs[i].scene.session.document;
-                            let Some(ObjectType::TableStyle(style)) = doc.objects.get_mut(&handle)
-                            else {
-                                return Some(Task::none());
-                            };
-                            let summary = match change {
-                                Change::HorizontalMargin(margin) => {
-                                    style.horizontal_margin = margin;
-                                    crate::tf!("horizontal margin = {margin:.3}")
-                                }
-                                Change::VerticalMargin(margin) => {
-                                    style.vertical_margin = margin;
-                                    crate::tf!("vertical margin = {margin:.3}")
-                                }
-                                Change::BothMargins(margin) => {
-                                    style.set_margins(margin);
-                                    crate::tf!("cell margin = {margin:.3}")
-                                }
-                                Change::TextHeight(height) => {
-                                    style.set_all_text_heights(height);
-                                    crate::tf!("text height = {height:.3}")
-                                }
-                                Change::TextStyle(text_style, text_handle) => {
-                                    style.set_all_text_styles(&text_style, text_handle);
-                                    crate::tf!("text style = {text_style}")
-                                }
-                                Change::Title(visible) => {
-                                    style.set_title_visible(visible);
-                                    crate::tf!("title row = {}", if visible { "shown" } else { "hidden" })
-                                }
-                                Change::Header(visible) => {
-                                    style.set_header_visible(visible);
-                                    crate::tf!("header row = {}", if visible { "shown" } else { "hidden" })
-                                }
-                                Change::Annotative(annotative) => {
-                                    style.annotative = annotative;
-                                    crate::tf!("annotative = {}", u8::from(annotative))
-                                }
-                            };
-                            self.tabs[i]
-                                .scene
-                                .invalidate_object_style_dependencies(&[handle]);
-                            self.tabs[i].dirty = true;
-                            self.command_line.push_output(
-                                crate::tf!("TABLESTYLE: '{name}': {summary}.").as_ref(),
-                            );
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("Usage: TABLESTYLE [LIST|NEW <name>|SET <name>]").as_ref(),
-                        );
-                    }
-                }
-            }
-
-            // MLSTYLE — Multiline Style Manager.
-            // Usage:
-            //   MLSTYLE                — open dialog
-            //   MLSTYLE LIST / ?       — list all multiline styles
-            //   MLSTYLE NEW <name>     — create a new style
-            //   MLSTYLE SET <name>     — set current multiline style
-            //   MLSTYLE DEL <name>     — delete a style (not Standard)
-            cmd if cmd == "MLSTYLE" || cmd.starts_with("MLSTYLE ") => {
-                use document::objects::{MLineStyle, ObjectType};
-                let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-                let parts: Vec<&str> = raw_rest.split_whitespace().collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::Ml(MlMsg::StyleDialogOpen)));
-                    }
-                    "LIST" | "?" => {
-                        let doc = &self.tabs[i].scene.session.document;
-                        let current = &doc.header.multiline_style;
-                        let styles: Vec<String> = doc
-                            .objects
-                            .values()
-                            .filter_map(|o| {
-                                if let ObjectType::MLineStyle(s) = o {
-                                    Some(s)
-                                } else {
-                                    None
-                                }
-                            })
-                            .map(|s| {
-                                let cur = if &s.name == current { " (current)" } else { "" };
-                                format!("{}  [{}]{}", s.name, s.elements.len(), cur)
-                            })
-                            .collect();
-                        if styles.is_empty() {
-                            self.command_line
-                                .push_output(crate::t!("No multiline styles.").as_ref());
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!("MLineStyles:\n  {}", styles.join("\n  ")).as_ref(),
-                            );
-                        }
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: MLSTYLE NEW <name>").as_ref());
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let exists = doc.objects.values().any(|o| {
-                                matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
-                            });
-                            if exists {
-                                self.command_line.push_error(
-                                    crate::tf!("MLSTYLE: '{}' already exists.", name).as_ref(),
-                                );
-                            } else {
-                                self.push_undo_snapshot(i, "MLSTYLE NEW");
-                                let mut style = MLineStyle::standard();
-                                style.name = name.clone();
-                                let nh = document::Handle::new(
-                                    self.tabs[i].scene.session.document.next_handle(),
-                                );
-                                style.handle = nh;
-                                self.tabs[i]
-                                    .scene
-                                    .session.document
-                                    .objects
-                                    .insert(nh, ObjectType::MLineStyle(style));
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("MLSTYLE: '{}' created.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "SET" | "S" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line
-                                .push_error(crate::t!("Usage: MLSTYLE SET <name>").as_ref());
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let exists = doc.objects.values().any(|o| {
-                                matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
-                            });
-                            if exists {
-                                self.push_undo_snapshot(i, "MLSTYLE SET");
-                                self.tabs[i].scene.session.document.header.multiline_style = name.clone();
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("MLSTYLE: current style set to '{}'.", name)
-                                        .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("MLSTYLE: '{}' not found.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "DEL" | "DELETE" => {
-                        let name = parts.get(1).copied().unwrap_or("").to_string();
-                        if name.is_empty() || name.eq_ignore_ascii_case("Standard") {
-                            self.command_line.push_error(
-                                crate::t!("Cannot delete the Standard style.").as_ref(),
-                            );
-                        } else {
-                            let doc = &self.tabs[i].scene.session.document;
-                            let handle = doc.objects.iter().find_map(|(&h, o)| {
-                                if let ObjectType::MLineStyle(s) = o {
-                                    if s.name.eq_ignore_ascii_case(&name) {
-                                        Some(h)
-                                    } else {
-                                        None
-                                    }
-                                } else {
-                                    None
-                                }
-                            });
-                            if let Some(h) = handle {
-                                self.push_undo_snapshot(i, "MLSTYLE DEL");
-                                self.tabs[i].scene.session.document.objects.remove(&h);
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("MLSTYLE: '{}' deleted.", name).as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("MLSTYLE: '{}' not found.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("Usage: MLSTYLE [LIST|NEW <name>|SET <name>|DEL <name>]")
-                                .as_ref(),
-                        );
-                    }
-                }
-            }
 
             cmd if cmd == "DIMSTYLE"
                 || cmd == "DDIM"
@@ -1314,322 +153,6 @@ impl OpenCADStudio {
                                 "Usage: DIMSTYLE LIST | NEW <name> | SET <name> <prop> <val>"
                             )
                             .as_ref(),
-                        );
-                    }
-                }
-            }
-
-            cmd if cmd == "MLEADERSTYLE" || cmd.starts_with("MLEADERSTYLE ") => {
-                use document::objects::{MultiLeaderStyle, ObjectType};
-                let raw_rest = cmd.trim_start_matches("MLEADERSTYLE").trim();
-                let parts: Vec<&str> = raw_rest.split_whitespace().collect();
-                let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
-                match sub.as_str() {
-                    "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::MLeader(MLeaderMsg::StyleDialogOpen)));
-                    }
-                    "LIST" | "?" => {
-                        let used: std::collections::HashMap<document::Handle, usize> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .entities()
-                            .filter_map(|entity| match entity {
-                                document::EntityType::MultiLeader(leader) => leader.style_handle,
-                                _ => None,
-                            })
-                            .fold(std::collections::HashMap::new(), |mut counts, handle| {
-                                *counts.entry(handle).or_insert(0) += 1;
-                                counts
-                            });
-                        let styles: Vec<String> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .objects
-                            .values()
-                            .filter_map(|o| {
-                                if let ObjectType::MultiLeaderStyle(s) = o {
-                                    Some(
-                                        crate::tf!(
-                                            "{}(txt:{:.2} asz:{:.2} landing:{:.2} used:{})",
-                                            s.name,
-                                            s.text_height,
-                                            s.arrowhead_size,
-                                            s.landing_distance,
-                                            used.get(&s.handle).copied().unwrap_or(0)
-                                        )
-                                        .into_owned(),
-                                    )
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect();
-                        let current = &self.tabs[i].active_mleader_style;
-                        if styles.is_empty() {
-                            self.command_line.push_output(
-                                crate::tf!("MLeader styles: (none)  active: {current}").as_ref(),
-                            );
-                        } else {
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "MLeader styles: {}  active: {current}",
-                                    styles.join(", ")
-                                )
-                                .as_ref(),
-                            );
-                        }
-                    }
-                    "NEW" | "N" => {
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        let options: Vec<(String, String)> = parts[2..]
-                            .chunks(2)
-                            .map(|pair| {
-                                (
-                                    pair.first().unwrap_or(&"").to_lowercase(),
-                                    pair.get(1).unwrap_or(&"").to_string(),
-                                )
-                            })
-                            .collect();
-                        if name.is_empty() {
-                            self.command_line.push_error(
-                                crate::t!("Usage: MLEADERSTYLE NEW <name> [property value …]")
-                                    .as_ref(),
-                            );
-                        } else if !parts[2..].len().is_multiple_of(2) {
-                            self.command_line.push_error(
-                                crate::t!("MLEADERSTYLE: name each option and its value in pairs, e.g. NEW NOTE-2.5 TEXT 2.5 ARROW CLOSED.").as_ref(),
-                            );
-                        } else if parts[2..]
-                            .chunks(2)
-                            .any(|pair| pair.get(1).is_none_or(|value| value.trim().is_empty()))
-                        {
-                            self.command_line.push_error(
-                                crate::t!("MLEADERSTYLE: an option is missing its value.").as_ref(),
-                            );
-                        } else {
-                            let already_exists = self.tabs[i].scene.session.document.objects.values().any(
-                                |o| matches!(o, ObjectType::MultiLeaderStyle(s) if s.name.eq_ignore_ascii_case(&name)),
-                            );
-                            if already_exists {
-                                self.command_line.push_error(
-                                    crate::tf!("MLEADERSTYLE: '{}' already exists.", name).as_ref(),
-                                );
-                            } else {
-                                let handle = self.tabs[i].scene.session.document.allocate_handle();
-                                let mut style = MultiLeaderStyle::new(&name);
-                                style.description = name.clone();
-                                style.handle = handle;
-                                self.tabs[i]
-                                    .scene
-                                    .session.document
-                                    .objects
-                                    .insert(handle, ObjectType::MultiLeaderStyle(style));
-                                crate::app::style_ops::sync_mleaderstyle_dictionary(
-                                    &mut self.tabs[i].scene.session.document,
-                                );
-                                self.push_undo_snapshot(i, "MLEADERSTYLE NEW");
-                                let mut applied_options = Vec::new();
-                                for (prop, value) in &options {
-                                    match self.set_mleader_style_property(i, &name, prop, value) {
-                                        Ok(_) => applied_options.push(prop.clone()),
-                                        Err(why) => {
-                                            self.command_line.push_error(
-                                                crate::tf!("MLEADERSTYLE: {why}").as_ref(),
-                                            );
-                                            return Some(Task::none());
-                                        }
-                                    }
-                                }
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!(
-                                        "MLEADERSTYLE: '{}' created{}{}.",
-                                        name,
-                                        if applied_options.is_empty() {
-                                            ""
-                                        } else {
-                                            " with "
-                                        },
-                                        applied_options.join(", ")
-                                    )
-                                    .as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "SET" | "S" => {
-                        // MLEADERSTYLE SET <name> <property> <value>
-                        // Properties: text_height arrowhead_size landing_distance
-                        // landing_gap scale arrowhead
-                        let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        let prop = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
-                        let val_str = parts.get(3).map(|s| s.trim()).unwrap_or("");
-                        if style_name.is_empty() || prop.is_empty() || val_str.is_empty() {
-                            self.command_line.push_error(
-                                crate::t!("Usage: MLEADERSTYLE SET <name> <property> <value>")
-                                    .as_ref(),
-                            );
-                        } else if mleader_style_by_name(&self.tabs[i].scene.session.document, &style_name)
-                            .is_none()
-                        {
-                            self.command_line.push_error(
-                                crate::tf!("MLEADERSTYLE: '{}' not found.", style_name).as_ref(),
-                            );
-                        } else {
-                            self.push_undo_snapshot(i, "MLEADERSTYLE SET");
-                            match self.set_mleader_style_property(i, &style_name, &prop, val_str) {
-                                Ok(updated) => {
-                                    self.tabs[i].dirty = true;
-                                    self.command_line.push_output(
-                                        crate::tf!(
-                                            "MLEADERSTYLE: '{style_name}'.{prop} = {val_str} ({updated} multileader(s) updated)."
-                                        )
-                                        .as_ref(),
-                                    );
-                                }
-                                Err(why) => self
-                                    .command_line
-                                    .push_error(crate::tf!("MLEADERSTYLE: {why}").as_ref()),
-                            }
-                        }
-                    }
-                    "APPLY" | "A" => {
-                        // MLEADERSTYLE APPLY <name> [ALL]
-                        // Without ALL the current selection is restyled.
-                        let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        let all = parts
-                            .get(2)
-                            .is_some_and(|word| word.eq_ignore_ascii_case("ALL"));
-                        let Some(style) =
-                            mleader_style_by_name(&self.tabs[i].scene.session.document, &style_name)
-                        else {
-                            self.command_line.push_error(
-                                crate::tf!("MLEADERSTYLE: '{}' not found.", style_name).as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        let handles: Vec<document::Handle> = if all {
-                            mleader_handles(&self.tabs[i].scene.session.document)
-                        } else {
-                            self.tabs[i]
-                                .scene
-                                .selected_entities()
-                                .into_iter()
-                                .map(|(handle, _)| handle)
-                                .filter(|handle| {
-                                    matches!(
-                                        self.tabs[i].scene.session.document.get_entity(*handle),
-                                        Some(document::EntityType::MultiLeader(_))
-                                    )
-                                })
-                                .collect()
-                        };
-                        if handles.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!(
-                                    "MLEADERSTYLE: select multileaders first, or add ALL to restyle every one."
-                                )
-                                .as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        self.push_undo_snapshot(i, "MLEADERSTYLE APPLY");
-                        let mut changed_handles = Vec::new();
-                        for &handle in &handles {
-                            if crate::scene::annotative::apply_mleader_style_to_object(
-                                &mut self.tabs[i].scene.session.document,
-                                handle,
-                                &style,
-                            ) {
-                                changed_handles.push(handle);
-                            }
-                        }
-                        let applied = changed_handles.len();
-                        self.invalidate_property_targets_or_blocks(i, &changed_handles);
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "MLEADERSTYLE: applied '{}' to {applied} multileader(s).",
-                                style.name
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    "INFO" | "STATUS" | "READ" => {
-                        // MLEADERSTYLE INFO [ALL]
-                        let all = parts
-                            .get(1)
-                            .is_some_and(|word| word.eq_ignore_ascii_case("ALL"));
-                        let handles: Vec<document::Handle> = if all {
-                            mleader_handles(&self.tabs[i].scene.session.document)
-                        } else {
-                            self.tabs[i]
-                                .scene
-                                .selected_entities()
-                                .into_iter()
-                                .map(|(handle, _)| handle)
-                                .filter(|handle| {
-                                    matches!(
-                                        self.tabs[i].scene.session.document.get_entity(*handle),
-                                        Some(document::EntityType::MultiLeader(_))
-                                    )
-                                })
-                                .collect()
-                        };
-                        if handles.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!(
-                                    "MLEADERSTYLE: select multileaders first, or add ALL to read every one."
-                                )
-                                .as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        for handle in handles {
-                            let style = match self.tabs[i].scene.session.document.get_entity(handle) {
-                                Some(document::EntityType::MultiLeader(leader)) => {
-                                    mleader_style_name(
-                                        &self.tabs[i].scene.session.document,
-                                        leader.style_handle,
-                                    )
-                                }
-                                _ => continue,
-                            };
-                            self.command_line.push_output(
-                                crate::tf!("MLEADER {:x}: {style}", handle.value()).as_ref(),
-                            );
-                        }
-                    }
-                    "CURRENT" | "C" | "ACTIVE" => {
-                        let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-                        if name.is_empty() {
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "Current MLeader style: {}",
-                                    self.tabs[i].active_mleader_style
-                                )
-                                .as_ref(),
-                            );
-                        } else {
-                            let exists = name.eq_ignore_ascii_case("Standard")
-                                || mleader_style_by_name(&self.tabs[i].scene.session.document, &name)
-                                    .is_some();
-                            if exists {
-                                self.tabs[i].active_mleader_style = name.clone();
-                                self.command_line.push_output(
-                                    crate::tf!("MLEADERSTYLE: current style set to '{name}'.")
-                                        .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("MLEADERSTYLE: '{}' not found.", name).as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!("Usage: MLEADERSTYLE LIST | NEW <name> [prop value …] | SET <name> <prop> <val> | APPLY <name> [ALL] | INFO [ALL] | CURRENT [<name>]").as_ref()
                         );
                     }
                 }
@@ -2455,6 +978,1589 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "VIEW ",
     start: start_view_args,
+});
+
+/// ── LAYER management ─────────────────────────────────────────
+fn start_layer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::tables::Layer;
+    let raw_rest = if cmd.starts_with("LAYER ") {
+        cmd.trim_start_matches("LAYER ").trim()
+    } else if cmd.starts_with("LA ") {
+        cmd.trim_start_matches("LA ").trim()
+    } else {
+        ""
+    };
+    let parts: Vec<&str> = raw_rest.split_whitespace().collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "LIST" | "?" => {
+            let info: Vec<String> = app.tabs[i]
+                .scene
+                .session.document
+                .layers
+                .iter()
+                .map(|l| {
+                    let state = if l.flags.frozen {
+                        "frozen"
+                    } else if l.flags.off {
+                        "off"
+                    } else if l.flags.locked {
+                        "locked"
+                    } else {
+                        "on"
+                    };
+                    format!("{}({})", l.name, state)
+                })
+                .collect();
+            app.command_line
+                .push_output(crate::tf!("Layers: {}", info.join(", ")).as_ref());
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: LAYER NEW <name>").as_ref());
+            } else if app.tabs[i].scene.session.document.layers.contains(&name) {
+                app.command_line.push_error(
+                    crate::tf!("LAYER: '{}' already exists.", name).as_ref(),
+                );
+            } else {
+                // The snapshot records the state before the
+                // change, so every option takes it first.
+                app.push_undo_snapshot(i, "LAYER NEW");
+                let mut layer = Layer::new(&name);
+                // Allocate a unique handle so the layer survives a
+                // DWG save (handle-based format; issue #67).
+                layer.handle = app.tabs[i].scene.session.document.allocate_handle();
+                let _ = app.tabs[i].scene.session.document.layers.add(layer);
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::tf!("LAYER: '{}' created.", name).as_ref());
+            }
+        }
+        "ON" => {
+            app.push_undo_snapshot(i, "LAYER ON");
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.off = false;
+                    l.flags.frozen = false;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::t!("LAYER: layers turned on.").as_ref());
+        }
+        "OFF" => {
+            app.push_undo_snapshot(i, "LAYER OFF");
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.off = true;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::t!("LAYER: layers turned off.").as_ref());
+        }
+        "FREEZE" | "FR" => {
+            app.push_undo_snapshot(i, "LAYER FREEZE");
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.frozen = true;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::t!("LAYER: layers frozen.").as_ref());
+        }
+        "THAW" | "TH" => {
+            app.push_undo_snapshot(i, "LAYER THAW");
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.frozen = false;
+                }
+            }
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::t!("LAYER: layers thawed.").as_ref());
+        }
+        "LOCK" | "LO" => {
+            app.push_undo_snapshot(i, "LAYER LOCK");
+            let names: Vec<String> =
+                parts[1..].iter().map(|name| (*name).to_string()).collect();
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.locked = true;
+                }
+            }
+            app.tabs[i].scene.invalidate_layer_dependencies(&names);
+            app.tabs[i].dirty = true;
+            app.refresh_properties();
+            app.command_line
+                .push_output(crate::t!("LAYER: layers locked.").as_ref());
+        }
+        "UNLOCK" | "UL" => {
+            app.push_undo_snapshot(i, "LAYER UNLOCK");
+            let names: Vec<String> =
+                parts[1..].iter().map(|name| (*name).to_string()).collect();
+            for name in &parts[1..] {
+                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
+                    l.flags.locked = false;
+                }
+            }
+            app.tabs[i].scene.invalidate_layer_dependencies(&names);
+            app.tabs[i].dirty = true;
+            app.refresh_properties();
+            app.command_line
+                .push_output(crate::t!("LAYER: layers unlocked.").as_ref());
+        }
+        "COLOR" | "C" => {
+            use document::types::Color;
+            // LAYER COLOR <name> <colour>  |  LAYER COLOR <colour> <name>
+            // The colour is an ACI index or one of the names the
+            // layer manager offers (RED, BYLAYER, ...), the same
+            // values `-LAYER COLOR` takes.
+            let first = parts.get(1).map(|s| s.trim()).unwrap_or("");
+            let second = parts.get(2).map(|s| s.trim()).unwrap_or("");
+            let exists = |name: &str| {
+                app.tabs[i].scene.session.document.layers.contains(name)
+            };
+            let parsed = if !first.is_empty() && exists(first) {
+                crate::ui::window::attman_dialog::parse_color(second)
+                    .map(|color| (first.to_string(), color))
+            } else {
+                crate::ui::window::attman_dialog::parse_color(first)
+                    .filter(|_| !second.is_empty() && exists(second))
+                    .map(|color| (second.to_string(), color))
+            };
+            let Some((layer_name, color)) = parsed else {
+                app.command_line.push_error(
+                    crate::t!("Usage: LAYER COLOR <name> <color>").as_ref(),
+                );
+                return Some(Task::none());
+            };
+            app.push_undo_snapshot(i, "LAYER COLOR");
+            let Some(layer) =
+                app.tabs[i].scene.session.document.layers.get_mut(&layer_name)
+            else {
+                app.command_line.push_error(
+                    crate::tf!("LAYER: '{}' not found.", layer_name).as_ref(),
+                );
+                return Some(Task::none());
+            };
+            layer.color = color;
+            layer.color_name = None;
+            layer.book_name = None;
+            app.tabs[i].dirty = true;
+            // By-layer colour is baked into every wire on this
+            // layer. The dependency index maps block children back
+            // to their top-level INSERTs, so unrelated entities
+            // stay warm.
+            app.tabs[i]
+                .scene
+                .invalidate_layer_dependencies(std::slice::from_ref(&layer_name));
+            let shown = match color {
+                Color::Index(idx) => crate::tf!("ACI {idx}"),
+                Color::ByLayer => crate::tf!("ByLayer"),
+                Color::ByBlock => crate::tf!("ByBlock"),
+                Color::None => crate::tf!("None"),
+                Color::Rgb { r, g, b } => crate::tf!("RGB {r},{g},{b}"),
+            };
+            app.command_line.push_output(
+                crate::tf!("LAYER: '{}' color set to {}.", layer_name, shown).as_ref(),
+            );
+        }
+        "SET" | "S" | "CURRENT" => {
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            if app.tabs[i].scene.session.document.layers.contains(&name) {
+                app.tabs[i].layers.current_layer = name.clone();
+                app.command_line.push_output(
+                    crate::tf!("LAYER: current layer set to '{}'.", name).as_ref(),
+                );
+            } else {
+                app.command_line
+                    .push_error(crate::tf!("LAYER: '{}' not found.", name).as_ref());
+            }
+        }
+        _ => {
+            app.command_line.push_info(
+                crate::t!("Usage: LAYER LIST | NEW <name> | ON/OFF/FREEZE/THAW/LOCK/UNLOCK <name> | COLOR <name> <color> | SET <name>").as_ref()
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYER"],
+    start: start_layer_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYER ",
+    start: start_layer_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LA ",
+    start: start_layer_args,
+});
+
+/// ── Named Views (VIEW command) ────────────────────────────────
+/// PLAN — plan view of a UCS (#326). Shows its options right on
+/// activation instead of flipping the view like a cube click; the
+/// view only changes once an option (or the Current default) runs.
+/// ── Sketch mode ──────────────────────────────────────────────
+/// Fusion's sketch loop, assembled from pieces that already exist:
+/// a UCS for the plane, PLAN for the square-on view, the snapper
+/// for the drafting aids. A sketch is a mode, not a document
+/// object, so what it produces is ordinary model-space geometry
+/// and the file stays a DWG every other program can still open.
+fn start_createsketch_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.tabs[i].sketch_session.is_some() {
+        app.command_line.push_error(
+            crate::t!("A sketch is already open — FINISHSKETCH closes it.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let arg = cmd["CREATESKETCH".len()..].trim().to_uppercase();
+    // The three origin planes. Without them the first sketch in
+    // an empty drawing would have no face to land on.
+    let origin_plane = match arg.as_str() {
+        "XY" => Some(glam::DVec3::Z),
+        "XZ" => Some(glam::DVec3::NEG_Y),
+        "YZ" => Some(glam::DVec3::X),
+        _ => None,
+    };
+    if let Some(normal) = origin_plane {
+        app.tabs[i].active_ucs =
+            super::super::helpers::ucs_from_normal(glam::DVec3::ZERO, normal);
+        app.commit_active_ucs_change(i, "CREATESKETCH");
+    } else if !arg.is_empty() {
+        app.command_line.push_error(
+            crate::t!("Usage: CREATESKETCH [XY|XZ|YZ]; bare uses the current UCS.")
+                .as_ref(),
+        );
+        return Some(Task::none());
+    }
+    app.open_sketch(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATESKETCH"],
+    start: start_createsketch_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CREATESKETCH ",
+    start: start_createsketch_args,
+});
+
+/// ── DimStyle management ───────────────────────────────────────
+/// TABLESTYLE — Table Style Manager.
+fn start_tablestyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::objects::{ObjectType, TableStyle};
+    let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+    let parts: Vec<&str> = raw_rest.split_whitespace().collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "DIALOG" | "UI" => {
+            return Some(Task::done(Message::TableStyle(TableStyleMsg::DialogOpen)));
+        }
+        "LIST" | "?" => {
+            let doc = &app.tabs[i].scene.session.document;
+            let styles: Vec<String> = doc
+                .objects
+                .values()
+                .filter_map(|o| {
+                    if let ObjectType::TableStyle(s) = o {
+                        Some(s)
+                    } else {
+                        None
+                    }
+                })
+                .map(|s| {
+                    crate::tf!(
+                        "{}  (h_margin:{:.2} v_margin:{:.2})",
+                        s.name,
+                        s.horizontal_margin,
+                        s.vertical_margin
+                    )
+                    .into_owned()
+                })
+                .collect();
+            if styles.is_empty() {
+                app.command_line
+                    .push_output(crate::t!("No table styles.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("TableStyles:\n  {}", styles.join("\n  ")).as_ref(),
+                );
+            }
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: TABLESTYLE NEW <name>").as_ref());
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let exists = doc.objects.values().any(|o| {
+                    matches!(o, ObjectType::TableStyle(s) if s.name.eq_ignore_ascii_case(&name))
+                });
+                if exists {
+                    app.command_line.push_error(
+                        crate::tf!("TABLESTYLE: '{}' already exists.", name).as_ref(),
+                    );
+                } else {
+                    app.push_undo_snapshot(i, "TABLESTYLE NEW");
+                    let mut style = TableStyle::standard();
+                    style.name = name.clone();
+                    let nh = document::Handle::new(
+                        app.tabs[i].scene.session.document.next_handle(),
+                    );
+                    style.handle = nh;
+                    app.tabs[i]
+                        .scene
+                        .session.document
+                        .objects
+                        .insert(nh, ObjectType::TableStyle(style));
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("TABLESTYLE: '{}' created.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        "SET" | "S" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line.push_error(
+                    crate::t!(
+                        "Usage: TABLESTYLE SET <name> [<property> <value>]"
+                    )
+                    .as_ref(),
+                );
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let handle = doc.objects.iter().find_map(|(handle, object)| {
+                    match object {
+                        ObjectType::TableStyle(s)
+                            if s.name.eq_ignore_ascii_case(&name) =>
+                        {
+                            Some(*handle)
+                        }
+                        _ => None,
+                    }
+                });
+                let Some(handle) = handle else {
+                    app.command_line.push_error(
+                        crate::tf!("TABLESTYLE: no table style named '{name}'.")
+                            .as_ref(),
+                    );
+                    return Some(Task::none());
+                };
+                if parts.len() < 4 {
+                    app.push_undo_snapshot(i, "TABLESTYLE SET");
+                    let doc = &mut app.tabs[i].scene.session.document;
+                    let style_name = match doc.objects.get(&handle) {
+                        Some(ObjectType::TableStyle(s)) => s.name.clone(),
+                        _ => name.clone(),
+                    };
+                    doc.header.current_table_style_name = style_name.clone();
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("Table style set to '{style_name}'.").as_ref(),
+                    );
+                    return Some(Task::none());
+                }
+                // `SET <name> <property> <value>` authors the
+                // style itself: margins, text, row visibility and
+                // the annotative flag, the properties the style
+                // manager edits.
+                enum Change {
+                    HorizontalMargin(f64),
+                    VerticalMargin(f64),
+                    BothMargins(f64),
+                    TextHeight(f64),
+                    TextStyle(String, Option<document::Handle>),
+                    Title(bool),
+                    Header(bool),
+                    Annotative(bool),
+                }
+                let property = parts[2].to_ascii_lowercase().replace(['_', '-'], "");
+                let value = parts[3];
+                let number = |minimum: f64| {
+                    value
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite() && *v >= minimum)
+                };
+                let flag = |value: &str| {
+                    match value.to_ascii_uppercase().as_str() {
+                        "1" | "YES" | "TRUE" | "ON" => Some(true),
+                        "0" | "NO" | "FALSE" | "OFF" => Some(false),
+                        _ => None,
+                    }
+                };
+                let change = match property.as_str() {
+                    "hmargin" | "horizontalmargin" => {
+                        number(0.0).map(Change::HorizontalMargin)
+                    }
+                    "vmargin" | "verticalmargin" => {
+                        number(0.0).map(Change::VerticalMargin)
+                    }
+                    "margin" | "cellmargin" => number(0.0).map(Change::BothMargins),
+                    "textheight" | "height" => number(0.0).map(Change::TextHeight),
+                    "textstyle" | "style" => {
+                        app.tabs[i].scene.session.document.text_styles.get(value).map(
+                            |text_style| {
+                                Change::TextStyle(
+                                    text_style.name.clone(),
+                                    Some(text_style.handle),
+                                )
+                            },
+                        )
+                    }
+                    "title" | "titlerow" => flag(value).map(Change::Title),
+                    "header" | "headerrow" => flag(value).map(Change::Header),
+                    "annotative" => flag(value).map(Change::Annotative),
+                    _ => {
+                        app.command_line.push_error(
+                            crate::tf!(
+                                "TABLESTYLE: unknown property '{property}'. Try: hmargin vmargin margin textheight textstyle title header annotative"
+                            )
+                            .as_ref(),
+                        );
+                        return Some(Task::none());
+                    }
+                };
+                let Some(change) = change else {
+                    app.command_line.push_error(
+                        crate::tf!(
+                            "TABLESTYLE: '{value}' is not a valid value for {property}."
+                        )
+                        .as_ref(),
+                    );
+                    return Some(Task::none());
+                };
+                app.push_undo_snapshot(i, "TABLESTYLE SET");
+                let doc = &mut app.tabs[i].scene.session.document;
+                let Some(ObjectType::TableStyle(style)) = doc.objects.get_mut(&handle)
+                else {
+                    return Some(Task::none());
+                };
+                let summary = match change {
+                    Change::HorizontalMargin(margin) => {
+                        style.horizontal_margin = margin;
+                        crate::tf!("horizontal margin = {margin:.3}")
+                    }
+                    Change::VerticalMargin(margin) => {
+                        style.vertical_margin = margin;
+                        crate::tf!("vertical margin = {margin:.3}")
+                    }
+                    Change::BothMargins(margin) => {
+                        style.set_margins(margin);
+                        crate::tf!("cell margin = {margin:.3}")
+                    }
+                    Change::TextHeight(height) => {
+                        style.set_all_text_heights(height);
+                        crate::tf!("text height = {height:.3}")
+                    }
+                    Change::TextStyle(text_style, text_handle) => {
+                        style.set_all_text_styles(&text_style, text_handle);
+                        crate::tf!("text style = {text_style}")
+                    }
+                    Change::Title(visible) => {
+                        style.set_title_visible(visible);
+                        crate::tf!("title row = {}", if visible { "shown" } else { "hidden" })
+                    }
+                    Change::Header(visible) => {
+                        style.set_header_visible(visible);
+                        crate::tf!("header row = {}", if visible { "shown" } else { "hidden" })
+                    }
+                    Change::Annotative(annotative) => {
+                        style.annotative = annotative;
+                        crate::tf!("annotative = {}", u8::from(annotative))
+                    }
+                };
+                app.tabs[i]
+                    .scene
+                    .invalidate_object_style_dependencies(&[handle]);
+                app.tabs[i].dirty = true;
+                app.command_line.push_output(
+                    crate::tf!("TABLESTYLE: '{name}': {summary}.").as_ref(),
+                );
+            }
+        }
+        _ => {
+            app.command_line.push_error(
+                crate::t!("Usage: TABLESTYLE [LIST|NEW <name>|SET <name>]").as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TABLESTYLE", "TS"],
+    start: start_tablestyle_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TABLESTYLE ",
+    start: start_tablestyle_args,
+});
+
+/// MLSTYLE — Multiline Style Manager.
+/// Usage:
+/// MLSTYLE                — open dialog
+/// MLSTYLE LIST / ?       — list all multiline styles
+/// MLSTYLE NEW <name>     — create a new style
+/// MLSTYLE SET <name>     — set current multiline style
+/// MLSTYLE DEL <name>     — delete a style (not Standard)
+fn start_mlstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::objects::{MLineStyle, ObjectType};
+    let raw_rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+    let parts: Vec<&str> = raw_rest.split_whitespace().collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "DIALOG" | "UI" => {
+            return Some(Task::done(Message::Ml(MlMsg::StyleDialogOpen)));
+        }
+        "LIST" | "?" => {
+            let doc = &app.tabs[i].scene.session.document;
+            let current = &doc.header.multiline_style;
+            let styles: Vec<String> = doc
+                .objects
+                .values()
+                .filter_map(|o| {
+                    if let ObjectType::MLineStyle(s) = o {
+                        Some(s)
+                    } else {
+                        None
+                    }
+                })
+                .map(|s| {
+                    let cur = if &s.name == current { " (current)" } else { "" };
+                    format!("{}  [{}]{}", s.name, s.elements.len(), cur)
+                })
+                .collect();
+            if styles.is_empty() {
+                app.command_line
+                    .push_output(crate::t!("No multiline styles.").as_ref());
+            } else {
+                app.command_line.push_output(
+                    crate::tf!("MLineStyles:\n  {}", styles.join("\n  ")).as_ref(),
+                );
+            }
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: MLSTYLE NEW <name>").as_ref());
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let exists = doc.objects.values().any(|o| {
+                    matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
+                });
+                if exists {
+                    app.command_line.push_error(
+                        crate::tf!("MLSTYLE: '{}' already exists.", name).as_ref(),
+                    );
+                } else {
+                    app.push_undo_snapshot(i, "MLSTYLE NEW");
+                    let mut style = MLineStyle::standard();
+                    style.name = name.clone();
+                    let nh = document::Handle::new(
+                        app.tabs[i].scene.session.document.next_handle(),
+                    );
+                    style.handle = nh;
+                    app.tabs[i]
+                        .scene
+                        .session.document
+                        .objects
+                        .insert(nh, ObjectType::MLineStyle(style));
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("MLSTYLE: '{}' created.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        "SET" | "S" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: MLSTYLE SET <name>").as_ref());
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let exists = doc.objects.values().any(|o| {
+                    matches!(o, ObjectType::MLineStyle(s) if s.name.eq_ignore_ascii_case(&name))
+                });
+                if exists {
+                    app.push_undo_snapshot(i, "MLSTYLE SET");
+                    app.tabs[i].scene.session.document.header.multiline_style = name.clone();
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("MLSTYLE: current style set to '{}'.", name)
+                            .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("MLSTYLE: '{}' not found.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        "DEL" | "DELETE" => {
+            let name = parts.get(1).copied().unwrap_or("").to_string();
+            if name.is_empty() || name.eq_ignore_ascii_case("Standard") {
+                app.command_line.push_error(
+                    crate::t!("Cannot delete the Standard style.").as_ref(),
+                );
+            } else {
+                let doc = &app.tabs[i].scene.session.document;
+                let handle = doc.objects.iter().find_map(|(&h, o)| {
+                    if let ObjectType::MLineStyle(s) = o {
+                        if s.name.eq_ignore_ascii_case(&name) {
+                            Some(h)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                });
+                if let Some(h) = handle {
+                    app.push_undo_snapshot(i, "MLSTYLE DEL");
+                    app.tabs[i].scene.session.document.objects.remove(&h);
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("MLSTYLE: '{}' deleted.", name).as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("MLSTYLE: '{}' not found.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        _ => {
+            app.command_line.push_error(
+                crate::t!("Usage: MLSTYLE [LIST|NEW <name>|SET <name>|DEL <name>]")
+                    .as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MLSTYLE"],
+    start: start_mlstyle_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "MLSTYLE ",
+    start: start_mlstyle_args,
+});
+
+/// ── UCS management (inline `UCS <option> …`) ─────────────────────
+fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use super::super::helpers::{ucs_rotated_z, ucs_to_wcs, ucs_z_axis};
+    use document::tables::Ucs;
+    use document::types::Vector3;
+    let parts: Vec<&str> = cmd.splitn(4, ' ').collect();
+    let sub = parts.get(1).map(|s| s.to_uppercase()).unwrap_or_default();
+    let mut active_changed = false;
+    match sub.as_str() {
+        "" | "LIST" | "?" => {
+            let active_name = app.tabs[i]
+                .active_ucs
+                .as_ref()
+                .map(|u| u.name.clone())
+                .unwrap_or_else(|| "WCS".into());
+            let names: Vec<String> = app.tabs[i]
+                .scene
+                .session.document
+                .ucss
+                .iter()
+                .map(|u| u.name.clone())
+                .collect();
+            if names.is_empty() {
+                app.command_line.push_output(
+                    crate::tf!(
+                        "Active UCS: {}  |  No named UCSs defined.",
+                        active_name
+                    )
+                    .as_ref(),
+                );
+            } else {
+                app.command_line.push_output(
+                    crate::tf!(
+                        "Active UCS: {}  |  Named: {}",
+                        active_name,
+                        names.join(", ")
+                    )
+                    .as_ref(),
+                );
+            }
+        }
+        "SAVE" | "S" => {
+            let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: UCS SAVE <name>").as_ref());
+            } else {
+                // Save the current active UCS under this name.
+                let mut ucs = match &app.tabs[i].active_ucs {
+                    Some(u) => {
+                        let mut saved = u.clone();
+                        saved.name = name.clone();
+                        saved
+                    }
+                    None => Ucs::new(&name), // save WCS (identity)
+                };
+                ucs.handle = app.tabs[i]
+                    .scene
+                    .session.document
+                    .ucss
+                    .get(&name)
+                    .map(|existing| existing.handle)
+                    .filter(|handle| !handle.is_null())
+                    .unwrap_or_else(|| app.tabs[i].scene.session.document.allocate_handle());
+                app.tabs[i].scene.session.document.ucss.add_or_replace(ucs.clone());
+                app.tabs[i].scene.bump_ucs_epoch();
+                app.tabs[i].active_ucs = Some(ucs);
+                active_changed = true;
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::tf!("UCS '{}' saved.", name).as_ref());
+            }
+        }
+        "DELETE" | "DEL" | "D" => {
+            let name = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line
+                    .push_error(crate::t!("Usage: UCS DELETE <name>").as_ref());
+            } else if let Some(removed) = app.tabs[i].scene.session.document.ucss.remove(&name)
+            {
+                app.tabs[i].scene.bump_ucs_epoch();
+                let removed_handle = removed.handle;
+                for entity in app.tabs[i].scene.session.document.entities_mut() {
+                    if let document::EntityType::Viewport(viewport) = entity {
+                        if viewport.ucs_handle == removed_handle {
+                            viewport.ucs_handle = document::Handle::NULL;
+                        }
+                    }
+                }
+                let active_matches =
+                    app.tabs[i].active_ucs.as_ref().is_some_and(|ucs| {
+                        (!removed_handle.is_null() && ucs.handle == removed_handle)
+                            || ucs.name.eq_ignore_ascii_case(&name)
+                    });
+                if active_matches {
+                    if let Some(active) = app.tabs[i].active_ucs.as_mut() {
+                        active.name = "*ACTIVE*".to_string();
+                        active.handle = document::Handle::NULL;
+                        active.named_ucs_handle = document::Handle::NULL;
+                        active.base_ucs_handle = document::Handle::NULL;
+                    }
+                    active_changed = true;
+                }
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::tf!("UCS '{}' deleted.", name).as_ref());
+            } else {
+                app.command_line
+                    .push_error(crate::tf!("UCS '{}' not found.", name).as_ref());
+            }
+        }
+        "W" | "WORLD" => {
+            app.tabs[i].active_ucs = None;
+            active_changed = true;
+            app.command_line.push_output(
+                crate::t!("UCS reset to World Coordinate System.").as_ref(),
+            );
+        }
+        "VIEW" | "V" => {
+            let rotation = app.tabs[i].scene.active_camera_rotation();
+            let origin = app.tabs[i]
+                .active_ucs
+                .as_ref()
+                .map(|ucs| ucs.origin)
+                .unwrap_or(Vector3::ZERO);
+            let x = rotation * glam::Vec3::X;
+            let y = rotation * glam::Vec3::Y;
+            let mut ucs = Ucs::new("*VIEW*");
+            ucs.origin = origin;
+            ucs.x_axis = Vector3::new(x.x as f64, x.y as f64, x.z as f64);
+            ucs.y_axis = Vector3::new(y.x as f64, y.y as f64, y.z as f64);
+            app.tabs[i].active_ucs = Some(ucs);
+            active_changed = true;
+            app.command_line
+                .push_output(crate::t!("UCS aligned to the current view.").as_ref());
+        }
+        // UCS FACE <handle> <x,y,z> — adopt a solid's planar face
+        // as the drawing plane. This is the move Fusion calls
+        // "create sketch on a face": pick the face, draw flat on
+        // it, extrude. The pick comes from a surface pick, so it
+        // already lies on the face and serves as the origin.
+        "FACE" | "F" => {
+            let target = parts
+                .get(2)
+                .and_then(|token| {
+                    u64::from_str_radix(token.trim().trim_start_matches("0x"), 16).ok()
+                })
+                .map(document::Handle::new)
+                .zip(
+                    parts
+                        .get(3)
+                        .and_then(|value| super::super::helpers::parse_coord(value))
+                        .map(|(point, _)| point),
+                );
+            match target {
+                // Bare `UCS FACE` starts the pick. The click comes
+                // back through this same arm with a handle and a
+                // surface point, so both entry points share the
+                // plane construction below.
+                None => {
+                    let picker = crate::command::UcsPickCommand { face: true };
+                    app.command_line.push_info(&picker.prompt());
+                    app.tabs[i].active_cmd = Some(Box::new(picker));
+                }
+                Some((handle, pick)) => {
+                    app.tabs[i].scene.set_ducs_face_at(None);
+                    app.tabs[i].scene.restore_solid_models(&[handle]);
+                    let built =
+                        app.tabs[i]
+                            .scene
+                            .models.solid_models
+                            .get(&handle)
+                            .and_then(|body| {
+                                use crate::scene::model::solid_model;
+                                let face = solid_model::nearest_planar_face(
+                                    body,
+                                    pick.to_array(),
+                                )?;
+                                solid_model::planar_face_ucs(
+                                    body,
+                                    face,
+                                    pick.to_array(),
+                                )
+                            });
+                    match built {
+                        Some(ucs) => {
+                            app.tabs[i].active_ucs = Some(ucs);
+                            active_changed = true;
+                            app.command_line.push_output(
+                                crate::t!("UCS aligned to the selected face.").as_ref(),
+                            );
+                        }
+                        None => app.command_line.push_error(
+                            crate::t!("UCS FACE: no planar face at that point.")
+                                .as_ref(),
+                        ),
+                    }
+                }
+            }
+        }
+        // UCS OBJECT <handle> — adopt the plane of a planar
+        // entity. Reuses the profile extraction EXTRUDE already
+        // runs, so anything extrudable can also be sketched on.
+        "OBJECT" | "OB" => {
+            let target = parts
+                .get(2)
+                .and_then(|token| {
+                    u64::from_str_radix(token.trim().trim_start_matches("0x"), 16).ok()
+                })
+                .map(document::Handle::new);
+            match target {
+                // Bare `UCS OBJECT` starts the pick; the click
+                // comes back through this arm with the handle.
+                None => {
+                    let picker = crate::command::UcsPickCommand { face: false };
+                    app.command_line.push_info(&picker.prompt());
+                    app.tabs[i].active_cmd = Some(Box::new(picker));
+                }
+                Some(handle) => {
+                    let pick = parts
+                        .get(3)
+                        .and_then(|value| super::super::helpers::parse_coord(value))
+                        .map(|(point, _)| point);
+                    let entity = app.tabs[i].scene.session.document.get_entity(handle);
+                    let by_rule = entity
+                        .and_then(|e| object_ucs_axes(e, pick))
+                        .map(|(origin, x, y)| {
+                            let mut ucs = Ucs::new("*ACTIVE*");
+                            ucs.origin = Vector3::new(origin.x, origin.y, origin.z);
+                            ucs.x_axis = Vector3::new(x.x, x.y, x.z);
+                            ucs.y_axis = Vector3::new(y.x, y.y, y.z);
+                            ucs
+                        });
+                    let built = by_rule.or_else(|| {
+                        entity.and_then(
+                            crate::scene::model::sweep_model::extrusion_profile_of,
+                        )
+                        .and_then(|(profile, _)| {
+                            // The profile plane already carries the
+                            // entity's own in-plane axes, so adopt
+                            // them rather than re-deriving X from
+                            // the normal: a sketch started on a
+                            // circle then lines up with how that
+                            // circle is stored, not with an
+                            // arbitrary reference direction.
+                            let plane = profile.plane;
+                            let x = glam::DVec3::from_array(plane.x_axis);
+                            let y = glam::DVec3::from_array(plane.y_axis);
+                            if x.length_squared() < 1e-12 || y.length_squared() < 1e-12
+                            {
+                                return None;
+                            }
+                            let mut ucs = Ucs::new("*ACTIVE*");
+                            ucs.origin = Vector3::new(
+                                plane.origin[0],
+                                plane.origin[1],
+                                plane.origin[2],
+                            );
+                            ucs.x_axis = Vector3::new(x.x, x.y, x.z);
+                            ucs.y_axis = Vector3::new(y.x, y.y, y.z);
+                            Some(ucs)
+                        })
+                    });
+                    match built {
+                        Some(ucs) => {
+                            app.tabs[i].active_ucs = Some(ucs);
+                            active_changed = true;
+                            app.command_line.push_output(
+                                crate::t!("UCS aligned to the selected object.")
+                                    .as_ref(),
+                            );
+                        }
+                        None => app.command_line.push_error(
+                            crate::t!("UCS OBJECT: entity defines no plane.").as_ref(),
+                        ),
+                    }
+                }
+            }
+        }
+        "3POINTW" => {
+            let raw = parts.get(2).copied().unwrap_or("");
+            let points: Vec<glam::DVec3> = raw
+                .split('|')
+                .filter_map(|value| {
+                    super::super::helpers::parse_coord(value).map(|(point, _)| point)
+                })
+                .collect();
+            if points.len() == 3 {
+                let x = (points[1] - points[0]).normalize_or_zero();
+                let toward_y = points[2] - points[0];
+                let z = x.cross(toward_y).normalize_or_zero();
+                let y = z.cross(x).normalize_or_zero();
+                if x.length_squared() > 1e-12
+                    && y.length_squared() > 1e-12
+                    && z.length_squared() > 1e-12
+                {
+                    let mut ucs = Ucs::new("*ACTIVE*");
+                    ucs.origin = Vector3::new(points[0].x, points[0].y, points[0].z);
+                    ucs.x_axis = Vector3::new(x.x, x.y, x.z);
+                    ucs.y_axis = Vector3::new(y.x, y.y, y.z);
+                    app.tabs[i].active_ucs = Some(ucs);
+                    active_changed = true;
+                    app.command_line.push_output(
+                        crate::t!("UCS defined from three points.").as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::t!("UCS points must define two non-collinear axes.")
+                            .as_ref(),
+                    );
+                }
+            } else {
+                app.command_line.push_error(
+                    crate::t!("UCS requires origin, X-axis point and XY-plane point.")
+                        .as_ref(),
+                );
+            }
+        }
+        // UCS ORIGIN x,y,z  — shift the active UCS origin, keep axes
+        "ORIGIN" | "O" | "ORIGINW" => {
+            let coord_str = parts.get(2).copied().unwrap_or("");
+            if let Some((pt, _)) = super::super::helpers::parse_coord(coord_str) {
+                // `pt` is in current UCS space; convert to WCS.
+                // The @/# relative-coordinate prefix is ignored
+                // here — a UCS origin is always absolute.
+                let wcs_origin = if sub == "ORIGINW" {
+                    pt
+                } else if let Some(ref ucs) = app.tabs[i].active_ucs {
+                    ucs_to_wcs(pt, ucs)
+                } else {
+                    pt
+                };
+                let ucs = app.tabs[i]
+                    .active_ucs
+                    .get_or_insert_with(|| Ucs::new("*ACTIVE*"));
+                ucs.origin = Vector3::new(
+                    wcs_origin.x as f64,
+                    wcs_origin.y as f64,
+                    wcs_origin.z as f64,
+                );
+                active_changed = true;
+                app.command_line.push_output(
+                    crate::tf!(
+                        "UCS origin set to ({:.4}, {:.4}, {:.4}).",
+                        wcs_origin.x,
+                        wcs_origin.y,
+                        wcs_origin.z
+                    )
+                    .as_ref(),
+                );
+            } else {
+                app.command_line
+                    .push_error(crate::t!("Usage: UCS ORIGIN x,y,z").as_ref());
+            }
+        }
+        // UCS Z angle  — rotate active UCS around its Z axis by degrees
+        "Z" => {
+            let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
+            if let Some(angle_deg) = deg {
+                let rad = angle_deg.to_radians();
+                let current = app.tabs[i].active_ucs.as_ref();
+                let origin = current
+                    .map(|u| glam::DVec3::new(u.origin.x, u.origin.y, u.origin.z))
+                    .unwrap_or(glam::DVec3::ZERO);
+                let mut new_ucs = ucs_rotated_z(origin, rad);
+                // If already had axes, compose rotation on top
+                if let Some(ref ucs) = app.tabs[i].active_ucs {
+                    let old_x = glam::Vec3::new(
+                        ucs.x_axis.x as f32,
+                        ucs.x_axis.y as f32,
+                        ucs.x_axis.z as f32,
+                    );
+                    let old_y = glam::Vec3::new(
+                        ucs.y_axis.x as f32,
+                        ucs.y_axis.y as f32,
+                        ucs.y_axis.z as f32,
+                    );
+                    let z_ax = ucs_z_axis(ucs).as_vec3();
+                    let rot = glam::Quat::from_axis_angle(z_ax, rad);
+                    let nx = rot * old_x;
+                    let ny = rot * old_y;
+                    new_ucs.x_axis =
+                        Vector3::new(nx.x as f64, nx.y as f64, nx.z as f64);
+                    new_ucs.y_axis =
+                        Vector3::new(ny.x as f64, ny.y as f64, ny.z as f64);
+                }
+                app.tabs[i].active_ucs = Some(new_ucs);
+                active_changed = true;
+                app.command_line.push_output(
+                    crate::tf!("UCS rotated {:.2}° around Z.", angle_deg).as_ref(),
+                );
+            } else {
+                app.command_line
+                    .push_error(crate::t!("Usage: UCS Z <angle_degrees>").as_ref());
+            }
+        }
+        // UCS X angle  — rotate around current UCS X axis
+        "X" => {
+            let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
+            if let Some(angle_deg) = deg {
+                let rad = angle_deg.to_radians();
+                let ucs = app.tabs[i]
+                    .active_ucs
+                    .get_or_insert_with(|| Ucs::new("*ACTIVE*"));
+                let x_ax = glam::Vec3::new(
+                    ucs.x_axis.x as f32,
+                    ucs.x_axis.y as f32,
+                    ucs.x_axis.z as f32,
+                );
+                let old_y = glam::Vec3::new(
+                    ucs.y_axis.x as f32,
+                    ucs.y_axis.y as f32,
+                    ucs.y_axis.z as f32,
+                );
+                let rot = glam::Quat::from_axis_angle(x_ax, rad);
+                let ny = rot * old_y;
+                ucs.y_axis = Vector3::new(ny.x as f64, ny.y as f64, ny.z as f64);
+                active_changed = true;
+                app.command_line.push_output(
+                    crate::tf!("UCS rotated {:.2}° around X.", angle_deg).as_ref(),
+                );
+            } else {
+                app.command_line
+                    .push_error(crate::t!("Usage: UCS X <angle_degrees>").as_ref());
+            }
+        }
+        // UCS Y angle  — rotate around current UCS Y axis
+        "Y" => {
+            let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
+            if let Some(angle_deg) = deg {
+                let rad = angle_deg.to_radians();
+                let ucs = app.tabs[i]
+                    .active_ucs
+                    .get_or_insert_with(|| Ucs::new("*ACTIVE*"));
+                let y_ax = glam::Vec3::new(
+                    ucs.y_axis.x as f32,
+                    ucs.y_axis.y as f32,
+                    ucs.y_axis.z as f32,
+                );
+                let old_x = glam::Vec3::new(
+                    ucs.x_axis.x as f32,
+                    ucs.x_axis.y as f32,
+                    ucs.x_axis.z as f32,
+                );
+                let rot = glam::Quat::from_axis_angle(y_ax, rad);
+                let nx = rot * old_x;
+                ucs.x_axis = Vector3::new(nx.x as f64, nx.y as f64, nx.z as f64);
+                active_changed = true;
+                app.command_line.push_output(
+                    crate::tf!("UCS rotated {:.2}° around Y.", angle_deg).as_ref(),
+                );
+            } else {
+                app.command_line
+                    .push_error(crate::t!("Usage: UCS Y <angle_degrees>").as_ref());
+            }
+        }
+        _ => {
+            // UCS <name> — activate a named UCS
+            let name = sub.clone();
+            if let Some(named) = app.tabs[i].scene.session.document.ucss.get(&name).cloned() {
+                app.tabs[i].active_ucs = Some(named);
+                active_changed = true;
+                app.command_line
+                    .push_output(crate::tf!("UCS '{}' activated.", name).as_ref());
+            } else {
+                app.command_line.push_error(crate::tf!(
+                    "UCS '{}' not found.  Usage: UCS LIST | SAVE <name> | DELETE <name> | W | ORIGIN x,y,z | X/Y/Z <angle>",
+                    name
+                ).as_ref());
+            }
+        }
+    }
+    if active_changed {
+        app.commit_active_ucs_change(i, "UCS");
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "UCS ",
+    start: start_ucs_args,
+});
+
+fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::objects::{MultiLeaderStyle, ObjectType};
+    let raw_rest = cmd.trim_start_matches("MLEADERSTYLE").trim();
+    let parts: Vec<&str> = raw_rest.split_whitespace().collect();
+    let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
+    match sub.as_str() {
+        "" | "DIALOG" | "UI" => {
+            return Some(Task::done(Message::MLeader(MLeaderMsg::StyleDialogOpen)));
+        }
+        "LIST" | "?" => {
+            let used: std::collections::HashMap<document::Handle, usize> = app.tabs[i]
+                .scene
+                .session.document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::MultiLeader(leader) => leader.style_handle,
+                    _ => None,
+                })
+                .fold(std::collections::HashMap::new(), |mut counts, handle| {
+                    *counts.entry(handle).or_insert(0) += 1;
+                    counts
+                });
+            let styles: Vec<String> = app.tabs[i]
+                .scene
+                .session.document
+                .objects
+                .values()
+                .filter_map(|o| {
+                    if let ObjectType::MultiLeaderStyle(s) = o {
+                        Some(
+                            crate::tf!(
+                                "{}(txt:{:.2} asz:{:.2} landing:{:.2} used:{})",
+                                s.name,
+                                s.text_height,
+                                s.arrowhead_size,
+                                s.landing_distance,
+                                used.get(&s.handle).copied().unwrap_or(0)
+                            )
+                            .into_owned(),
+                        )
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let current = &app.tabs[i].active_mleader_style;
+            if styles.is_empty() {
+                app.command_line.push_output(
+                    crate::tf!("MLeader styles: (none)  active: {current}").as_ref(),
+                );
+            } else {
+                app.command_line.push_output(
+                    crate::tf!(
+                        "MLeader styles: {}  active: {current}",
+                        styles.join(", ")
+                    )
+                    .as_ref(),
+                );
+            }
+        }
+        "NEW" | "N" => {
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let options: Vec<(String, String)> = parts[2..]
+                .chunks(2)
+                .map(|pair| {
+                    (
+                        pair.first().unwrap_or(&"").to_lowercase(),
+                        pair.get(1).unwrap_or(&"").to_string(),
+                    )
+                })
+                .collect();
+            if name.is_empty() {
+                app.command_line.push_error(
+                    crate::t!("Usage: MLEADERSTYLE NEW <name> [property value …]")
+                        .as_ref(),
+                );
+            } else if !parts[2..].len().is_multiple_of(2) {
+                app.command_line.push_error(
+                    crate::t!("MLEADERSTYLE: name each option and its value in pairs, e.g. NEW NOTE-2.5 TEXT 2.5 ARROW CLOSED.").as_ref(),
+                );
+            } else if parts[2..]
+                .chunks(2)
+                .any(|pair| pair.get(1).is_none_or(|value| value.trim().is_empty()))
+            {
+                app.command_line.push_error(
+                    crate::t!("MLEADERSTYLE: an option is missing its value.").as_ref(),
+                );
+            } else {
+                let already_exists = app.tabs[i].scene.session.document.objects.values().any(
+                    |o| matches!(o, ObjectType::MultiLeaderStyle(s) if s.name.eq_ignore_ascii_case(&name)),
+                );
+                if already_exists {
+                    app.command_line.push_error(
+                        crate::tf!("MLEADERSTYLE: '{}' already exists.", name).as_ref(),
+                    );
+                } else {
+                    let handle = app.tabs[i].scene.session.document.allocate_handle();
+                    let mut style = MultiLeaderStyle::new(&name);
+                    style.description = name.clone();
+                    style.handle = handle;
+                    app.tabs[i]
+                        .scene
+                        .session.document
+                        .objects
+                        .insert(handle, ObjectType::MultiLeaderStyle(style));
+                    crate::app::style_ops::sync_mleaderstyle_dictionary(
+                        &mut app.tabs[i].scene.session.document,
+                    );
+                    app.push_undo_snapshot(i, "MLEADERSTYLE NEW");
+                    let mut applied_options = Vec::new();
+                    for (prop, value) in &options {
+                        match app.set_mleader_style_property(i, &name, prop, value) {
+                            Ok(_) => applied_options.push(prop.clone()),
+                            Err(why) => {
+                                app.command_line.push_error(
+                                    crate::tf!("MLEADERSTYLE: {why}").as_ref(),
+                                );
+                                return Some(Task::none());
+                            }
+                        }
+                    }
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!(
+                            "MLEADERSTYLE: '{}' created{}{}.",
+                            name,
+                            if applied_options.is_empty() {
+                                ""
+                            } else {
+                                " with "
+                            },
+                            applied_options.join(", ")
+                        )
+                        .as_ref(),
+                    );
+                }
+            }
+        }
+        "SET" | "S" => {
+            // MLEADERSTYLE SET <name> <property> <value>
+            // Properties: text_height arrowhead_size landing_distance
+            // landing_gap scale arrowhead
+            let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let prop = parts.get(2).map(|s| s.trim()).unwrap_or("").to_string();
+            let val_str = parts.get(3).map(|s| s.trim()).unwrap_or("");
+            if style_name.is_empty() || prop.is_empty() || val_str.is_empty() {
+                app.command_line.push_error(
+                    crate::t!("Usage: MLEADERSTYLE SET <name> <property> <value>")
+                        .as_ref(),
+                );
+            } else if mleader_style_by_name(&app.tabs[i].scene.session.document, &style_name)
+                .is_none()
+            {
+                app.command_line.push_error(
+                    crate::tf!("MLEADERSTYLE: '{}' not found.", style_name).as_ref(),
+                );
+            } else {
+                app.push_undo_snapshot(i, "MLEADERSTYLE SET");
+                match app.set_mleader_style_property(i, &style_name, &prop, val_str) {
+                    Ok(updated) => {
+                        app.tabs[i].dirty = true;
+                        app.command_line.push_output(
+                            crate::tf!(
+                                "MLEADERSTYLE: '{style_name}'.{prop} = {val_str} ({updated} multileader(s) updated)."
+                            )
+                            .as_ref(),
+                        );
+                    }
+                    Err(why) => app
+                        .command_line
+                        .push_error(crate::tf!("MLEADERSTYLE: {why}").as_ref()),
+                }
+            }
+        }
+        "APPLY" | "A" => {
+            // MLEADERSTYLE APPLY <name> [ALL]
+            // Without ALL the current selection is restyled.
+            let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let all = parts
+                .get(2)
+                .is_some_and(|word| word.eq_ignore_ascii_case("ALL"));
+            let Some(style) =
+                mleader_style_by_name(&app.tabs[i].scene.session.document, &style_name)
+            else {
+                app.command_line.push_error(
+                    crate::tf!("MLEADERSTYLE: '{}' not found.", style_name).as_ref(),
+                );
+                return Some(Task::none());
+            };
+            let handles: Vec<document::Handle> = if all {
+                mleader_handles(&app.tabs[i].scene.session.document)
+            } else {
+                app.tabs[i]
+                    .scene
+                    .selected_entities()
+                    .into_iter()
+                    .map(|(handle, _)| handle)
+                    .filter(|handle| {
+                        matches!(
+                            app.tabs[i].scene.session.document.get_entity(*handle),
+                            Some(document::EntityType::MultiLeader(_))
+                        )
+                    })
+                    .collect()
+            };
+            if handles.is_empty() {
+                app.command_line.push_info(
+                    crate::t!(
+                        "MLEADERSTYLE: select multileaders first, or add ALL to restyle every one."
+                    )
+                    .as_ref(),
+                );
+                return Some(Task::none());
+            }
+            app.push_undo_snapshot(i, "MLEADERSTYLE APPLY");
+            let mut changed_handles = Vec::new();
+            for &handle in &handles {
+                if crate::scene::annotative::apply_mleader_style_to_object(
+                    &mut app.tabs[i].scene.session.document,
+                    handle,
+                    &style,
+                ) {
+                    changed_handles.push(handle);
+                }
+            }
+            let applied = changed_handles.len();
+            app.invalidate_property_targets_or_blocks(i, &changed_handles);
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!(
+                    "MLEADERSTYLE: applied '{}' to {applied} multileader(s).",
+                    style.name
+                )
+                .as_ref(),
+            );
+        }
+        "INFO" | "STATUS" | "READ" => {
+            // MLEADERSTYLE INFO [ALL]
+            let all = parts
+                .get(1)
+                .is_some_and(|word| word.eq_ignore_ascii_case("ALL"));
+            let handles: Vec<document::Handle> = if all {
+                mleader_handles(&app.tabs[i].scene.session.document)
+            } else {
+                app.tabs[i]
+                    .scene
+                    .selected_entities()
+                    .into_iter()
+                    .map(|(handle, _)| handle)
+                    .filter(|handle| {
+                        matches!(
+                            app.tabs[i].scene.session.document.get_entity(*handle),
+                            Some(document::EntityType::MultiLeader(_))
+                        )
+                    })
+                    .collect()
+            };
+            if handles.is_empty() {
+                app.command_line.push_info(
+                    crate::t!(
+                        "MLEADERSTYLE: select multileaders first, or add ALL to read every one."
+                    )
+                    .as_ref(),
+                );
+                return Some(Task::none());
+            }
+            for handle in handles {
+                let style = match app.tabs[i].scene.session.document.get_entity(handle) {
+                    Some(document::EntityType::MultiLeader(leader)) => {
+                        mleader_style_name(
+                            &app.tabs[i].scene.session.document,
+                            leader.style_handle,
+                        )
+                    }
+                    _ => continue,
+                };
+                app.command_line.push_output(
+                    crate::tf!("MLEADER {:x}: {style}", handle.value()).as_ref(),
+                );
+            }
+        }
+        "CURRENT" | "C" | "ACTIVE" => {
+            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            if name.is_empty() {
+                app.command_line.push_output(
+                    crate::tf!(
+                        "Current MLeader style: {}",
+                        app.tabs[i].active_mleader_style
+                    )
+                    .as_ref(),
+                );
+            } else {
+                let exists = name.eq_ignore_ascii_case("Standard")
+                    || mleader_style_by_name(&app.tabs[i].scene.session.document, &name)
+                        .is_some();
+                if exists {
+                    app.tabs[i].active_mleader_style = name.clone();
+                    app.command_line.push_output(
+                        crate::tf!("MLEADERSTYLE: current style set to '{name}'.")
+                            .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("MLEADERSTYLE: '{}' not found.", name).as_ref(),
+                    );
+                }
+            }
+        }
+        _ => {
+            app.command_line.push_info(
+                crate::t!("Usage: MLEADERSTYLE LIST | NEW <name> [prop value …] | SET <name> <prop> <val> | APPLY <name> [ALL] | INFO [ALL] | CURRENT [<name>]").as_ref()
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MLEADERSTYLE"],
+    start: start_mleaderstyle_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "MLEADERSTYLE ",
+    start: start_mleaderstyle_args,
+});
+
+/// Bare UCS → interactive front-end (option then value as steps), so
+/// `UCS Z 90` is typable in the command line and works headlessly.
+/// The front-end delegates back to the inline handler below. (#169)
+fn start_ucs(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::ucs_cmd::UcsCommand;
+    let cmd_obj = UcsCommand::new();
+    app.command_line.push_info(&cmd_obj.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd_obj));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UCS"],
+    start: start_ucs,
+});
+
+fn start_plan(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    let c = KeywordCommand::new(
+        "PLAN",
+        "PLAN  [Current ucs / Ucs / World] <Current>:",
+        vec![
+            ("Current ucs", "CURRENT", None),
+            ("Ucs", "UCS", Some("PLAN UCS  ucs name:")),
+            ("World", "WORLD", None),
+        ],
+    )
+    .with_default("CURRENT");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PLAN"],
+    start: start_plan,
+});
+
+fn start_view_args_3(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    return Some(app.run_dash_view(&cmd["-VIEW >".len()..], i));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-VIEW >",
+    start: start_view_args_3,
+});
+
+fn start_view_args_2(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    return Some(app.run_command_line(cmd));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-VIEW ",
+    start: start_view_args_2,
+});
+
+fn start_view_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    let c = KeywordCommand::new(
+        "VIEW",
+        "VIEW  [List / Save / Restore / Delete]:",
+        vec![
+            ("List", "LIST", None),
+            ("Save", "SAVE", Some("VIEW SAVE  new view name:")),
+            ("Restore", "RESTORE", Some("VIEW RESTORE  view name:")),
+            ("Delete", "DELETE", Some("VIEW DELETE  view name:")),
+        ],
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VIEW"],
+    start: start_view_2,
 });
 
 #[cfg(test)]

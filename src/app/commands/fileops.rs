@@ -54,164 +54,10 @@ impl OpenCADStudio {
             // QNEW starts from the default template (Options > Files); NEW
             // asks which template to start from (#1635).
             "QNEW" => return Some(Task::done(Message::Tab(TabMsg::New))),
-            "NEW" => {
-                self.start_page.start_templates = None;
-                let template_dir = self.template_dir();
-                return Some(Task::perform(
-                    async move {
-                        let dialog = crate::sys::file_dialog();
-                        let dialog = match template_dir {
-                            Some(dir) => dialog.set_directory(dir),
-                            None => dialog,
-                        };
-                        dialog
-                            .set_title(crate::t!("Select Template").as_ref())
-                            .add_filter(
-                                crate::t!("Drawing Template (*.dwt)").as_ref(),
-                                &["dwt", "DWT", "dwg", "DWG", "dxf", "DXF"],
-                            )
-                            .pick_file()
-                            .await
-                            .map(|handle| crate::sys::handle_path(&handle))
-                    },
-                    |v0| Message::DocumentFile(DocumentFileMsg::NewFromTemplate(v0)),
-                ));
-            }
-            // With FILEDIA 0, or while a script runs, OPEN and SAVEAS ask on
-            // the command line instead of showing a file dialog.
-            "OPEN" if self.file_prompts_on_command_line() => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            "OPEN" => return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenFile))),
-            cmd if cmd.starts_with("OPEN ") => {
-                let path = cmd["OPEN ".len()..].trim().trim_matches('"');
-                if path.is_empty() {
-                    return Some(Task::none());
-                }
-                return Some(self.open_from_command_line(std::path::PathBuf::from(path)));
-            }
             "SAVE" | "QSAVE" => return Some(Task::done(Message::Save(SaveMsg::File))),
-            // SAVEALL — write every open drawing that already has a file path.
-            // Tabs without a path (never saved) are skipped with a note.
-            "SAVEALL" => {
-                if self.lifecycle.read_only {
-                    self.command_line.push_error(
-                        crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let mut saved = 0usize;
-                    let mut skipped = 0usize;
-                    for t in 0..self.tabs.len() {
-                        if self.tabs[t].is_start || self.tabs[t].block_test.is_some() {
-                            continue;
-                        }
-                        if let Some(path) = self.tabs[t].current_path.clone() {
-                            if self.file_jobs.active_save_jobs.contains_key(&self.tabs[t].id) {
-                                self.command_line.push_info(
-                                    crate::tf!(
-                                        "SAVEALL: {} already has a save running",
-                                        path.display()
-                                    )
-                                    .as_ref(),
-                                );
-                                skipped += 1;
-                                continue;
-                            }
-                            match self.save_tab_synchronously_protected(t, path.clone(), false) {
-                                Ok(()) => {
-                                    saved += 1;
-                                }
-                                Err(e) => self.command_line.push_error(
-                                    crate::tf!("SAVEALL: {} failed: {e}", path.display()).as_ref(),
-                                ),
-                            }
-                        } else {
-                            skipped += 1;
-                        }
-                    }
-                    self.command_line.push_output(
-                        crate::tf!(
-                            "SAVEALL: saved {saved} drawing(s){}.",
-                            if skipped > 0 {
-                                crate::tf!("; {skipped} need SAVEAS (no file path yet)")
-                                    .into_owned()
-                            } else {
-                                String::new()
-                            }
-                        )
-                        .as_ref(),
-                    );
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    // Web: every dirty saved tab is serialized and downloaded
-                    // in one pass — see `saveall_web` for the flow.
-                    return Some(self.saveall_web());
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                return Some(Task::none());
-            }
-            "SAVEAS" if self.file_prompts_on_command_line() => {
-                if self.lifecycle.read_only {
-                    self.command_line.push_error(
-                        crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let doc = &self.tabs[i].scene.session.document;
-                let is_dxf = crate::io::source_is_dxf(self.tabs[i].current_path.as_deref(), doc);
-                let format = if is_dxf {
-                    "DXF".to_string()
-                } else {
-                    let name = crate::io::format_for_version(doc.version, false);
-                    name.trim_start_matches("DWG ").to_string()
-                };
-                let path = self.tabs[i]
-                    .current_path
-                    .as_ref()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| format!("{}.dwg", self.tabs[i].tab_title));
-                let flow = saveas_flow(format, path);
-                let c = crate::command::ScriptPromptCommand::new("SAVEAS", flow);
-                self.command_line.push_info(&c.prompt());
-                self.command_line.set_step_options(c.options());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            "SAVEAS" => return Some(Task::done(Message::Save(SaveMsg::As))),
             "UNDO" => return Some(Task::done(Message::History(HistoryMsg::Undo))),
-            // MULTIPLE — repeat the next command until it is cancelled.
-            "MULTIPLE" => {
-                let c = crate::command::ValuePromptCommand::new(
-                    "MULTIPLE",
-                    "Enter command name to repeat:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-                return Some(Task::none());
-            }
             "REDO" => return Some(Task::done(Message::History(HistoryMsg::Redo))),
             "CLEAR" | "CLR" => return Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene))),
-            // Visual-style commands. OCS renders either a wireframe or a shaded
-            // view; the named styles map onto the closest of the two and the
-            // chosen style is reported so the mapping is explicit. (`SOLID` is
-            // intentionally NOT a visual-style verb — it is the 2D filled-polygon
-            // draw command; the shaded ribbon button drives `SetWireframe`.)
-            // One interactive picker behind every verb that asks for a style,
-            // offering exactly what the render-mode widget offers. (#621)
-            // VISUALSTYLES opens the manager; VS, VSCURRENT and SHADEMODE ask
-            // for a style at the command line.
-            "VISUALSTYLES" => {
-                self.dialogs.visual_styles_crease = Some(self.theme.model_space.edge_smooth.to_string());
-                self.active_modal = Some(crate::app::ModalKind::VisualStyles);
-                self.modal_frame.modal_resize = iced::Vector::ZERO;
-                return Some(Task::none());
-            }
             // A style by name: `VSCURRENT FLAT`, and what the picker dispatches.
             cmd if cmd.starts_with("VSCURRENT ")
                 || cmd.starts_with("SHADEMODE ")
@@ -245,12 +91,6 @@ impl OpenCADStudio {
                 );
                 self.ask_save_changes("CLOSE", prompt.into_owned());
             }
-            // The close runs as its own message: this arm may be reached from
-            // inside the prompt's own command step, which still indexes the tab.
-            "CLOSE NO" => {
-                self.tabs[i].dirty = false;
-                return Some(Task::done(Message::Tab(TabMsg::Close(self.tabs[i].id))));
-            }
             "CLOSE YES" => return Some(self.save_then(i, false)),
             "CLOSE" => {
                 return Some(match self.tabs.get(self.active_tab) {
@@ -266,18 +106,6 @@ impl OpenCADStudio {
             {
                 return Some(self.exit_from_command_line());
             }
-            "EXIT NO" => {
-                if let Some(d) = self.first_unsaved_drawing() {
-                    self.tabs[d].dirty = false;
-                }
-                return Some(self.exit_from_command_line());
-            }
-            "EXIT YES" => {
-                return Some(match self.first_unsaved_drawing() {
-                    Some(d) => self.save_then(d, true),
-                    None => self.exit_from_command_line(),
-                });
-            }
             "EXIT" | "QUIT" => {
                 // Funnel through the OS close path so the unsaved-changes
                 // dialog runs before `iced::exit()`. Falls back to a hard
@@ -288,26 +116,6 @@ impl OpenCADStudio {
                 return Some(self.exit_app());
             }
 
-            // ── Background color ───────────────────────────────────────────
-            // Usage:  BACKGROUND <r> <g> <b>      (0–255 each)
-            //         BACKGROUND DEFAULT|BLACK|DARKGRAY|GRAY|LIGHTGRAY|WHITE  (preset)
-            //         BACKGROUND DEFAULT          (restore the app default, rgb 33,40,48)
-            // The chosen colour is also stored as the persisted default
-            // (`default_bg_color` / `default_paper_bg_color`) so it survives
-            // restarts and applies to new drawings (#188).
-            // Bare BACKGROUND enters an interactive prompt for the colour, so
-            // the command works both as a one-shot (`BACKGROUND BLACK`) and as a
-            // type-then-choose flow (`BACKGROUND` ⏎, then `BLACK`). The prompt
-            // delegates back to the inline handler below via `Dispatch`.
-            "BACKGROUND" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "BACKGROUND",
-                    "BACKGROUND  colour [Theme/Classic/Default/Black/DarkGray/Gray/LightGray/White] or R G B (0–255):",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             // ORTHO toggles the orthogonal cursor constraint — the standard
             // drafting aid, the same state the status-bar pill drives. Camera
             // projection is a separate concern: PARALLEL / PERSP, driven by the
@@ -315,80 +123,6 @@ impl OpenCADStudio {
             "ORTHO" => return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleOrtho))),
             "PARALLEL" => return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(true)))),
             "PERSP" => return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(false)))),
-            // LAYERS opens the Layer Manager pallet (its close button or
-            // the toggle message close it).
-            "LAYERS" => {
-                self.open_layers_pallet();
-                // Already in a window of its own, perhaps behind the main one.
-                if let Some(raise) = self.raise_pallet_window(crate::ui::dock::PanelId::Layers) {
-                    return Some(Task::batch([raise, self.finish_dispatch(cmd)]));
-                }
-            }
-
-            // SCRIPT <path> — run a command script: each non-comment
-            // line is fed through the same command path the `--script` startup
-            // flag uses. Blank rows submit Enter to the active command.
-            "SCRIPT" | "SCR" => {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    return Some(Task::perform(
-                        async move {
-                            crate::sys::file_dialog()
-                                .add_filter("Script files (*.scr)", &["scr"])
-                                .pick_file()
-                                .await
-                                .map(|h| crate::sys::handle_path(&h))
-                        },
-                        |path| match path {
-                            Some(p) => Message::Command(format!("SCRIPT \"{}\"", p.display())),
-                            None => Message::Noop,
-                        },
-                    ));
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    use crate::command::ValuePromptCommand;
-                    let c = ValuePromptCommand::new("SCRIPT", "SCRIPT  path to the .scr file:");
-                    self.command_line.push_info(&c.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                }
-            }
-            cmd if cmd.starts_with("SCRIPT ") || cmd.starts_with("SCR ") => {
-                let path = cmd.split_once(' ').map(|(_, r)| r.trim().to_string());
-                match path {
-                    Some(p) if !p.is_empty() => {
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            let clean_path = p.trim().trim_matches(|c| c == '"' || c == '\'');
-                            match std::fs::read_to_string(clean_path) {
-                                Ok(text) => return Some(self.run_script(clean_path, &text)),
-                                Err(e) => {
-                                    self.command_line.push_error(
-                                        crate::tf!("SCRIPT: cannot read {clean_path}: {e}")
-                                            .as_ref(),
-                                    );
-                                }
-                            }
-                        }
-                        // Web: nothing is behind a typed path — pick the
-                        // script through the browser and read its bytes at
-                        // pick time (the `pick_and_load_web` pattern); the
-                        // picked text is fed to the same runner.
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            let _ = &p;
-                            return Some(Task::perform(
-                                crate::io::pick_script_web(),
-                                |v0| Message::Script(ScriptMsg::FilePicked(v0)),
-                            ));
-                        }
-                    }
-                    _ => {
-                        self.command_line
-                            .push_info(crate::t!("Usage: SCRIPT <path to .scr file>").as_ref());
-                    }
-                }
-            }
 
             _ => return None,
         }
@@ -1368,6 +1102,376 @@ fn start_background_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BACKGROUND ",
     start: start_background_args,
+});
+
+fn start_open_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = cmd["OPEN ".len()..].trim().trim_matches('"');
+    if path.is_empty() {
+        return Some(Task::none());
+    }
+    return Some(app.open_from_command_line(std::path::PathBuf::from(path)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "OPEN ",
+    start: start_open_args,
+});
+
+fn start_script_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = cmd.split_once(' ').map(|(_, r)| r.trim().to_string());
+    match path {
+        Some(p) if !p.is_empty() => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let clean_path = p.trim().trim_matches(|c| c == '"' || c == '\'');
+                match std::fs::read_to_string(clean_path) {
+                    Ok(text) => return Some(app.run_script(clean_path, &text)),
+                    Err(e) => {
+                        app.command_line.push_error(
+                            crate::tf!("SCRIPT: cannot read {clean_path}: {e}")
+                                .as_ref(),
+                        );
+                    }
+                }
+            }
+            // Web: nothing is behind a typed path — pick the
+            // script through the browser and read its bytes at
+            // pick time (the `pick_and_load_web` pattern); the
+            // picked text is fed to the same runner.
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = &p;
+                return Some(Task::perform(
+                    crate::io::pick_script_web(),
+                    |v0| Message::Script(ScriptMsg::FilePicked(v0)),
+                ));
+            }
+        }
+        _ => {
+            app.command_line
+                .push_info(crate::t!("Usage: SCRIPT <path to .scr file>").as_ref());
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SCRIPT ",
+    start: start_script_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SCR ",
+    start: start_script_args,
+});
+
+/// With FILEDIA 0, or while a script runs, OPEN and SAVEAS ask on
+/// the command line instead of showing a file dialog.
+fn start_open(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.file_prompts_on_command_line() {
+        use crate::command::ValuePromptCommand;
+        let c = ValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    } else {
+        return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenFile)));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["OPEN"],
+    start: start_open,
+});
+
+/// SAVEALL — write every open drawing that already has a file path.
+/// Tabs without a path (never saved) are skipped with a note.
+fn start_saveall(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    if app.lifecycle.read_only {
+        app.command_line.push_error(
+            crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut saved = 0usize;
+        let mut skipped = 0usize;
+        for t in 0..app.tabs.len() {
+            if app.tabs[t].is_start || app.tabs[t].block_test.is_some() {
+                continue;
+            }
+            if let Some(path) = app.tabs[t].current_path.clone() {
+                if app.file_jobs.active_save_jobs.contains_key(&app.tabs[t].id) {
+                    app.command_line.push_info(
+                        crate::tf!(
+                            "SAVEALL: {} already has a save running",
+                            path.display()
+                        )
+                        .as_ref(),
+                    );
+                    skipped += 1;
+                    continue;
+                }
+                match app.save_tab_synchronously_protected(t, path.clone(), false) {
+                    Ok(()) => {
+                        saved += 1;
+                    }
+                    Err(e) => app.command_line.push_error(
+                        crate::tf!("SAVEALL: {} failed: {e}", path.display()).as_ref(),
+                    ),
+                }
+            } else {
+                skipped += 1;
+            }
+        }
+        app.command_line.push_output(
+            crate::tf!(
+                "SAVEALL: saved {saved} drawing(s){}.",
+                if skipped > 0 {
+                    crate::tf!("; {skipped} need SAVEAS (no file path yet)")
+                        .into_owned()
+                } else {
+                    String::new()
+                }
+            )
+            .as_ref(),
+        );
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        // Web: every dirty saved tab is serialized and downloaded
+        // in one pass — see `saveall_web` for the flow.
+        return Some(app.saveall_web());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SAVEALL"],
+    start: start_saveall,
+});
+
+fn start_saveas(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.file_prompts_on_command_line() {
+        if app.lifecycle.read_only {
+            app.command_line.push_error(
+                crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+            );
+            return Some(Task::none());
+        }
+        let doc = &app.tabs[i].scene.session.document;
+        let is_dxf = crate::io::source_is_dxf(app.tabs[i].current_path.as_deref(), doc);
+        let format = if is_dxf {
+            "DXF".to_string()
+        } else {
+            let name = crate::io::format_for_version(doc.version, false);
+            name.trim_start_matches("DWG ").to_string()
+        };
+        let path = app.tabs[i]
+            .current_path
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("{}.dwg", app.tabs[i].tab_title));
+        let flow = saveas_flow(format, path);
+        let c = crate::command::ScriptPromptCommand::new("SAVEAS", flow);
+        app.command_line.push_info(&c.prompt());
+        app.command_line.set_step_options(c.options());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    } else {
+        return Some(Task::done(Message::Save(SaveMsg::As)));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SAVEAS"],
+    start: start_saveas,
+});
+
+/// MULTIPLE — repeat the next command until it is cancelled.
+fn start_multiple(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::command::ValuePromptCommand::new(
+        "MULTIPLE",
+        "Enter command name to repeat:",
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MULTIPLE"],
+    start: start_multiple,
+});
+
+/// Visual-style commands. OCS renders either a wireframe or a shaded
+/// view; the named styles map onto the closest of the two and the
+/// chosen style is reported so the mapping is explicit. (`SOLID` is
+/// intentionally NOT a visual-style verb — it is the 2D filled-polygon
+/// draw command; the shaded ribbon button drives `SetWireframe`.)
+/// One interactive picker behind every verb that asks for a style,
+/// offering exactly what the render-mode widget offers. (#621)
+/// VISUALSTYLES opens the manager; VS, VSCURRENT and SHADEMODE ask
+/// for a style at the command line.
+fn start_visualstyles(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.dialogs.visual_styles_crease = Some(app.theme.model_space.edge_smooth.to_string());
+    app.active_modal = Some(crate::app::ModalKind::VisualStyles);
+    app.modal_frame.modal_resize = iced::Vector::ZERO;
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VISUALSTYLES"],
+    start: start_visualstyles,
+});
+
+/// The close runs as its own message: this arm may be reached from
+/// inside the prompt's own command step, which still indexes the tab.
+fn start_close_no(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].dirty = false;
+    return Some(Task::done(Message::Tab(TabMsg::Close(app.tabs[i].id))));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLOSE NO"],
+    start: start_close_no,
+});
+
+fn start_exit_no(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    if let Some(d) = app.first_unsaved_drawing() {
+        app.tabs[d].dirty = false;
+    }
+    return Some(app.exit_from_command_line());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXIT NO"],
+    start: start_exit_no,
+});
+
+fn start_exit_yes(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(match app.first_unsaved_drawing() {
+        Some(d) => app.save_then(d, true),
+        None => app.exit_from_command_line(),
+    });
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXIT YES"],
+    start: start_exit_yes,
+});
+
+/// LAYERS opens the Layer Manager pallet (its close button or
+/// the toggle message close it).
+fn start_layers(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.open_layers_pallet();
+    // Already in a window of its own, perhaps behind the main one.
+    if let Some(raise) = app.raise_pallet_window(crate::ui::dock::PanelId::Layers) {
+        return Some(Task::batch([raise, app.finish_dispatch(cmd)]));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYERS"],
+    start: start_layers,
+});
+
+/// SCRIPT <path> — run a command script: each non-comment
+/// line is fed through the same command path the `--script` startup
+/// flag uses. Blank rows submit Enter to the active command.
+fn start_script(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (app, command_text, i);
+        return Some(Task::perform(
+            async move {
+                crate::sys::file_dialog()
+                    .add_filter("Script files (*.scr)", &["scr"])
+                    .pick_file()
+                    .await
+                    .map(|h| crate::sys::handle_path(&h))
+            },
+            |path| match path {
+                Some(p) => Message::Command(format!("SCRIPT \"{}\"", p.display())),
+                None => Message::Noop,
+            },
+        ));
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        use crate::command::ValuePromptCommand;
+        let c = ValuePromptCommand::new("SCRIPT", "SCRIPT  path to the .scr file:");
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+        Some(app.finish_dispatch(command_text))
+    }
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SCRIPT", "SCR"],
+    start: start_script,
+});
+
+fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_page.start_templates = None;
+    let template_dir = app.template_dir();
+    return Some(Task::perform(
+        async move {
+            let dialog = crate::sys::file_dialog();
+            let dialog = match template_dir {
+                Some(dir) => dialog.set_directory(dir),
+                None => dialog,
+            };
+            dialog
+                .set_title(crate::t!("Select Template").as_ref())
+                .add_filter(
+                    crate::t!("Drawing Template (*.dwt)").as_ref(),
+                    &["dwt", "DWT", "dwg", "DWG", "dxf", "DXF"],
+                )
+                .pick_file()
+                .await
+                .map(|handle| crate::sys::handle_path(&handle))
+        },
+        |v0| Message::DocumentFile(DocumentFileMsg::NewFromTemplate(v0)),
+    ));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["NEW"],
+    start: start_new,
+});
+
+/// ── Background color ───────────────────────────────────────────
+/// Usage:  BACKGROUND <r> <g> <b>      (0–255 each)
+/// BACKGROUND DEFAULT|BLACK|DARKGRAY|GRAY|LIGHTGRAY|WHITE  (preset)
+/// BACKGROUND DEFAULT          (restore the app default, rgb 33,40,48)
+/// The chosen colour is also stored as the persisted default
+/// (`default_bg_color` / `default_paper_bg_color`) so it survives
+/// restarts and applies to new drawings (#188).
+/// Bare BACKGROUND enters an interactive prompt for the colour, so
+/// the command works both as a one-shot (`BACKGROUND BLACK`) and as a
+/// type-then-choose flow (`BACKGROUND` ⏎, then `BLACK`). The prompt
+/// delegates back to the inline handler below via `Dispatch`.
+fn start_background(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c = ValuePromptCommand::new(
+        "BACKGROUND",
+        "BACKGROUND  colour [Theme/Classic/Default/Black/DarkGray/Gray/LightGray/White] or R G B (0–255):",
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BACKGROUND"],
+    start: start_background,
 });
 
 #[cfg(test)]

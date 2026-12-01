@@ -484,9 +484,8 @@ impl CadCommand for DashBlockCommand {
             BlockStep::Name => CmdResult::ReportError("Invalid block name.".to_string()),
             BlockStep::ListPattern => CmdResult::Measurement(self.table.listing("*")),
             BlockStep::Redefine => CmdResult::Measurement(String::new()),
-            BlockStep::Base => {
-                CmdResult::ReportError("Point or option keyword required.".to_string())
-            }
+            // No base point given: 0,0,0.
+            BlockStep::Base => self.after_base(),
             BlockStep::Annotative | BlockStep::Orient | BlockStep::Mode => {
                 self.on_text_input("").unwrap_or(CmdResult::NeedPoint)
             }
@@ -1227,6 +1226,19 @@ mod tests {
         assert_eq!(options.mode, BlockObjectMode::Retain);
         assert_eq!(options.base_point, DVec3::new(1.0, 2.0, 0.0));
         assert!(options.handles.is_empty());
+    }
+
+    /// Enter at the base point prompt takes 0,0,0.
+    #[test]
+    fn dash_block_without_a_base_point_uses_the_origin() {
+        let mut command = DashBlockCommand::new(plan_table(), UcsXform::identity(), Vec::new(), 4);
+        assert!(matches!(command.on_text_input("PART").unwrap(), CmdResult::NeedPoint));
+        assert!(matches!(command.on_enter(), CmdResult::NeedPoint), "Enter is not an error");
+        assert_eq!(command.prompt(), "Select objects:");
+        let CmdResult::Edit(DocumentEdit::CreateBlockWithOptions { options }) = command.on_enter() else {
+            panic!("Enter finishes the definition");
+        };
+        assert_eq!(options.base_point, DVec3::ZERO);
     }
 
     #[test]

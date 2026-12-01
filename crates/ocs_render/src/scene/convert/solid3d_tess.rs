@@ -249,6 +249,7 @@ pub fn tessellate_volume(
     facet_res: f64,
     chordal_deflection: Option<f64>,
     isolines: usize,
+    edge_smooth: f32,
 ) -> Option<MeshLodSet> {
     match e {
         EntityType::Solid3D(s) => {
@@ -269,7 +270,7 @@ pub fn tessellate_volume(
             crate::entities::solid3d::surface_property_state(s).isolines,
         ),
         EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_) => {
-            crate::scene::convert::mesh_tess::tessellate_shaded_mesh(e, color)
+            crate::scene::convert::mesh_tess::tessellate_shaded_mesh(e, color, edge_smooth)
         }
         _ => None,
     }

@@ -23,7 +23,7 @@ fn a_click_that_closes_the_tab_menu_does_not_leave_a_lasso_running() {
     let mut app = OpenCADStudio::new_for_test();
     let _ = app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    app.pick_auto |= 4; // lasso on
+    app.prefs.pick_auto |= 4; // lasso on
     app.pick_drag_mode = 2; // press-drag selection on
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
     app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(

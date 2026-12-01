@@ -831,9 +831,6 @@ impl ImageModel {
         world_per_pixel: Option<f64>,
         view: Option<[f64; 4]>,
     ) -> Option<(Self, bool)> {
-        if crate::entities::ole2frame::hidden(ole) {
-            return None;
-        }
         let picture = super::ole_pres::picture(&ole.encoded_payload())?;
         // Frame rectangle in WCS. `upper_left`/`lower_right` name the diagonal;
         // normalise to left/right/top/bottom so the bitmap sits upright.

@@ -1520,9 +1520,7 @@ impl CadCommand for TableCellEditCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        use document::entities::table::{
-            CellStateFlags, CellStylePropertyFlags, TableCellContentType,
-        };
+        use document::entities::table::{CellStateFlags, CellStylePropertyFlags};
         // A colour over a whole formula is the cell's text colour: the
         // formula stays a formula instead of becoming coloured text.
         let (text, formula_color) = match crate::entities::table::whole_text_formula_color(text) {
@@ -1546,17 +1544,16 @@ impl CadCommand for TableCellEditCommand {
             .replace("/n", "\\P")
             .replace("\\n", "\\P")
             .replace('\n', "\\P");
-        // Text typed over a field (an edited formula) keeps the format the
-        // field's content had, as text typed over text does.
-        let field_format = cell
-            .contents
-            .first()
-            .filter(|content| content.content_type == TableCellContentType::Field)
-            .cloned();
-        cell.set_text(&formatted);
-        if let (Some(from), Some(to)) = (&field_format, cell.contents.first_mut()) {
-            crate::entities::table::keep_content_format(from, to);
+        // A value typed over a formula replaces the field but keeps the
+        // content's own format (text height, style, color): `set_text` keeps
+        // a Value content's format and starts a bare one for anything else.
+        if let Some(content) = cell.contents.first_mut().filter(|c| {
+            c.content_type == document::entities::table::TableCellContentType::Field
+        }) {
+            content.content_type = document::entities::table::TableCellContentType::Value;
+            content.field_handle = None;
         }
+        cell.set_text(&formatted);
         if let Some(color) = formula_color.filter(|_| {
             !cell
                 .state
@@ -1867,6 +1864,36 @@ mod tabledit_tests {
             };
             assert_eq!(t.cell_text(0, 1).unwrap(), typed);
         }
+    }
+
+    /// A value typed over a formula keeps the content's own format: a
+    /// text height set on the cell must not fall back to the cell style's.
+    #[test]
+    fn typing_over_a_formula_keeps_the_content_text_height() {
+        use document::entities::table::{CellContent, TableCellContentType};
+        let mut table = table_2x2();
+        let mut content = CellContent::text("");
+        content.content_type = TableCellContentType::Field;
+        content.field_handle = Some(document::Handle::new(77));
+        content.text_height = 0.3;
+        content.format_override_flags = 128;
+        table.cell_mut(1, 1).unwrap().contents = vec![content];
+        let handle = document::Handle::new(42);
+        let mut edit_cmd = TableCellEditCommand::new(handle, &table, 1, 1);
+        let Some(CmdResult::Edit(crate::command::result::DocumentEdit::ReplaceMany(repl, _))) =
+            edit_cmd.on_text_input("9.1")
+        else {
+            panic!("expected ReplaceMany");
+        };
+        let document::EntityType::Table(t) = &repl[0].1[0] else {
+            panic!("expected Table entity");
+        };
+        let content = &t.cell(1, 1).unwrap().contents[0];
+        assert_eq!(content.content_type, TableCellContentType::Value);
+        assert_eq!(content.field_handle, None);
+        assert_eq!(content.text_height, 0.3);
+        assert_eq!(content.format_override_flags & 128, 128);
+        assert_eq!(t.cell_text(1, 1).unwrap(), "9.1");
     }
 }
 

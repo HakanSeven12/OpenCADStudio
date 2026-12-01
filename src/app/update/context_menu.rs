@@ -1078,7 +1078,7 @@ impl OpenCADStudio {
         // Selection quad — quick right-click launches, hold displays.
         if self.prefs.quad_command_launch {
             if let QuadTarget::Hovered { handle, type_key } = &target {
-                if held_ms >= self.right_click_hold_ms {
+                if held_ms >= self.prefs.right_click_hold_ms {
                     if self.open_quad(QuadMode::NoSelection, at) {
                         return Some(self.unfocus_widgets());
                     }
@@ -1577,7 +1577,7 @@ mod tests {
         with_stack(|| {
             let mut app = app();
             app.prefs.right_click_mode = RightClickMode::TimeSensitive;
-            app.right_click_hold_ms = 250;
+            app.prefs.right_click_hold_ms = 250;
             start(&mut app, "PLINE", &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]);
             // Held: opens the menu, PLINE keeps running.
             let _ = app.update(Message::Viewport(ViewportMsg::RightPress));

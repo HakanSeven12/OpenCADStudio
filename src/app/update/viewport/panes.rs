@@ -62,8 +62,8 @@ impl OpenCADStudio {
             scope,
             vp_size,
             self.prefs.show_constraint_values,
-            self.constraint_ui.constraint_bar_display,
-            self.constraint_ui.constraint_bar_mode,
+            self.prefs.constraint_bar_display,
+            self.prefs.constraint_bar_mode,
             cursor,
         )?;
         let set = self.tabs[i].scene.parametric_constraint_set(scope)?;
@@ -210,7 +210,7 @@ impl OpenCADStudio {
         edit_cam: &Option<crate::scene::view::camera::Camera>,
     ) -> Option<Handle> {
         let (view, eye, wires) = self.pick_view(i, edit_cam, bounds);
-        let aperture_px = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+        let aperture_px = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
         let world = self.cursor_model_point(i, edit_cam, p, bounds);
         let scene = &self.tabs[i].scene;
         let candidates = scene.interaction_pick_candidates_near(
@@ -241,7 +241,7 @@ impl OpenCADStudio {
     ) -> Option<Handle> {
         let started = crate::perf::enabled().then(Instant::now);
         let (view_rot, eye, wires) = self.pick_view(i, edit_cam, bounds);
-        let aperture = crate::ui::overlay::pick_box_aperture_px(self.pick_box);
+        let aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
         let world = self.cursor_model_point(i, edit_cam, p, bounds);
         let scene = &self.tabs[i].scene;
         let wire_count = wires.len();

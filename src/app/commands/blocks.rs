@@ -86,7 +86,6 @@ impl OpenCADStudio {
                     .push_info(crate::tf!("XREF  Unloaded (skipped): \"{}\"", info.name).as_ref());
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&info.path)) {
             for diagnostic in &info.diagnostics {
                 self.command_line.push_warning(diagnostic);
@@ -316,136 +315,6 @@ impl OpenCADStudio {
 
     pub(super) fn dispatch_blocks(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            // ── BASE — drawing insertion base point ───────────────────────
-            // Bare BASE picks a point interactively; BASE <x> <y> [z] sets it
-            // directly. The base point is stored per active space (model/paper).
-            cmd if cmd == "BASE" || cmd.starts_with("BASE ") => {
-                let rest = cmd.strip_prefix("BASE").unwrap_or("").trim();
-                if rest.is_empty() {
-                    use crate::modules::insert::base_point::BaseCommand;
-                    let c = BaseCommand::new(self.current_insertion_base(i));
-                    self.command_line.push_info(&c.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                } else {
-                    let nums: Vec<f64> = rest
-                        .split([' ', ','])
-                        .filter(|s| !s.is_empty())
-                        .filter_map(|s| s.parse::<f64>().ok())
-                        .collect();
-                    if nums.len() >= 2 {
-                        let z = nums.get(2).copied().unwrap_or(0.0);
-                        let pt = document::types::Vector3::new(nums[0], nums[1], z);
-                        let is_paper = self.tabs[i].scene.session.current_layout != "Model";
-                        self.push_undo_snapshot(i, "BASE");
-                        if is_paper {
-                            self.tabs[i]
-                                .scene
-                                .session.document
-                                .header
-                                .paper_space_insertion_base = pt;
-                            self.tabs[i].scene.session.persist_current_layout_state();
-                        } else {
-                            self.tabs[i]
-                                .scene
-                                .session.document
-                                .header
-                                .model_space_insertion_base = pt;
-                        }
-                        self.tabs[i].dirty = true;
-                        if z != 0.0 {
-                            self.command_line
-                                .push_output("Beware, Z insertion base is not zero.");
-                        }
-                    } else {
-                        self.command_line
-                            .push_error(crate::t!("Usage: BASE <x> <y> [z]").as_ref());
-                    }
-                }
-            }
-
-            // Internal: the base point picked by COPYBASE or CUTBASE — perform
-            // the copy, or the cut.
-            cmd if cmd.starts_with("COPYBASE_AT ") || cmd.starts_with("CUTBASE_AT ") => {
-                let cut = cmd.starts_with("CUTBASE_AT ");
-                let coords: Vec<f64> = cmd
-                    .split_whitespace()
-                    .skip(1)
-                    .filter_map(|s| s.parse::<f64>().ok())
-                    .collect();
-                let handles = self.clipboard_selection(i, cut);
-                if cut && coords.len() == 3 && handles.is_empty() {
-                    // CUTBASE with nothing selected: select the objects, then
-                    // come back here with the same base point.
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let select = SelectObjectsCommand::routed("CUTBASE", cmd);
-                    self.command_line.push_info(&select.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(select));
-                } else if coords.len() == 3 && !handles.is_empty() {
-                    let base = glam::DVec3::new(coords[0], coords[1], coords[2]);
-                    if cut {
-                        let (count, svg) =
-                            self.cut_entities_to_clipboard(i, &handles, base, "CUTBASE");
-                        self.command_line.push_info(
-                            crate::tf!(
-                                "{} object(s) cut to clipboard (base {:.3},{:.3}).",
-                                count,
-                                base.x,
-                                base.y
-                            )
-                            .as_ref(),
-                        );
-                        return Some(svg);
-                    }
-                    let count = self.copy_entities_to_clipboard(i, &handles, base);
-                    self.command_line.push_info(
-                        crate::tf!(
-                            "{} object(s) copied to clipboard (base {:.3},{:.3}).",
-                            count,
-                            base.x,
-                            base.y
-                        )
-                        .as_ref(),
-                    );
-                    return Some(self.copy_svg_to_system_clipboard(i, &handles));
-                }
-            }
-
-            "PASTE" | "PASTECLIP" => {
-                if self.copied.clipboard.is_empty() {
-                    return Some(self.read_system_clipboard_for_paste());
-                } else {
-                    let wires = self.tabs[i].scene.wires_for_entities(&self.copied.clipboard);
-                    let base = self.copied.clipboard_base;
-                    use crate::modules::draw::clipboard::paste::PasteCommand;
-                    // The ghost anchor is a display-only offset; the precise
-                    // paste delta is computed in f64 at commit time.
-                    let cmd = PasteCommand::new(wires, base.as_vec3());
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                }
-            }
-
-            "BLOCK" | "BMAKE" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                let existing_names = self.tabs[i].scene.custom_block_names();
-                let default_unit = self.tabs[i].scene.session.document.header.insertion_units;
-                let precision = self.tabs[i].scene.session.document.header.linear_unit_precision;
-                self.block_dialogs.block_definition = Some(
-                    crate::ui::window::block_definition::BlockDefinitionState::new(
-                        existing_names,
-                        handles,
-                        default_unit,
-                        precision,
-                    ),
-                );
-                self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
-                self.refresh_block_definition_preview();
-            }
 
             // ADCENTER / CONTENTBROWSER — browse another drawing's named
             // content and add it to this one.
@@ -458,26 +327,6 @@ impl OpenCADStudio {
             cmd if self.dispatch_pdf_shx_text(cmd, i) => {}
             #[cfg(not(target_arch = "wasm32"))]
             "DOCXIMPORT" => return Some(self.pick_docx_import()),
-            "_PDFIMPORTFILE" => {
-                return Some(Task::done(Message::Pdf(PdfMsg::ImportPick)));
-            }
-            "PDFCLIP" | "DWFCLIP" | "DGNCLIP" => {
-                use crate::command::CadCommand;
-                let kind = match cmd {
-                    "DWFCLIP" => document::entities::UnderlayType::Dwf,
-                    "DGNCLIP" => document::entities::UnderlayType::Dgn,
-                    _ => document::entities::UnderlayType::Pdf,
-                };
-                let command = crate::modules::insert::pdf_clip::PdfClipCommand::for_kind(kind);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "CLIP" => {
-                use crate::command::CadCommand;
-                let command = crate::modules::insert::xclip::ClipCommand::new();
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
             // PDFATTACH picks the file; -PDFATTACH asks for it on the command
             // line. A path after either names the file at once.
             cmd if matches!(
@@ -1436,81 +1285,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "XRELOAD" => {
-                // Reload all xrefs for the current drawing. Every direct key
-                // leaves the session-unloaded set (reloaded content is live
-                // again) with fresh stat baselines on the next refresh. Web:
-                // xrefs re-read from the in-session bytes registry, so an
-                // unsaved drawing reloads too; native needs the drawing's own
-                // folder for relative xref paths.
-                #[cfg(target_arch = "wasm32")]
-                let base_dir: Option<std::path::PathBuf> = Some(std::path::PathBuf::new());
-                #[cfg(not(target_arch = "wasm32"))]
-                let base_dir: Option<std::path::PathBuf> = self.tabs[i]
-                    .current_path
-                    .as_ref()
-                    .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
-                if let Some(base_dir) = base_dir {
-                    {
-                        let base_dir: &std::path::Path = &base_dir;
-                        let reload_keys: Vec<u64> = crate::io::xref::collect_entries_with_prev(
-                            &self.tabs[i].scene.session.document,
-                            base_dir,
-                            self.tabs[i].xref_unloaded.as_set(),
-                            &self.tabs[i].xref_stat_cache.0,
-                        )
-                        .iter()
-                        .map(|e| e.key)
-                        .collect();
-                        self.push_undo_snapshot(i, "XREF-RELOAD");
-                        for key in &reload_keys {
-                            self.tabs[i].xref_unloaded.remove(key);
-                            self.tabs[i].xref_stat_cache.remove(key);
-                        }
-                        let infos = crate::io::xref::resolve_xrefs(
-                            &mut self.tabs[i].scene.session.document,
-                            base_dir,
-                        );
-                        // `resolve_xrefs` re-merges ALL references — refresh stat
-                        // baselines for every currently-Loaded entry so no row
-                        // reports false Stale.
-                        {
-                            let fresh = crate::io::xref::collect_entries_with_prev(
-                                &self.tabs[i].scene.session.document,
-                                base_dir,
-                                self.tabs[i].xref_unloaded.as_set(),
-                                &self.tabs[i].xref_stat_cache.0,
-                            );
-                            for e in &fresh {
-                                if e.status == crate::io::xref_model::RefStatus::Loaded {
-                                    if let Some(m) = e.modified {
-                                        self.tabs[i].xref_stat_cache.insert(e.key, m);
-                                    }
-                                }
-                            }
-                        }
-                        for info in &infos {
-                            // Web: unresolved references surface once below,
-                            // with the drop hint, instead of a filesystem path
-                            // no browser can open.
-                            #[cfg(target_arch = "wasm32")]
-                            if info.status == crate::io::xref::XrefStatus::NotFound {
-                                continue;
-                            }
-                            self.report_xref_status(info);
-                        }
-                        #[cfg(target_arch = "wasm32")]
-                        self.warn_unresolved_xrefs(&infos);
-                        self.post_ref_op(i);
-                    }
-                } else {
-                    self.command_line.push_error(
-                        crate::t!("XREF  Save the drawing first to resolve relative XREF paths.")
-                            .as_ref(),
-                    );
-                }
-            }
-
             _ => return None,
         }
         Some(self.finish_dispatch(cmd))
@@ -1875,7 +1649,7 @@ fn start_insert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     let cmd = InsertBlockCommand::classic(
         ranked,
         snapshot,
-        app.cliprompt_lines.clamp(0, 50) as u8,
+        app.prefs.cliprompt_lines.clamp(0, 50) as u8,
         app.block_catalog(),
         default_name,
     );
@@ -1903,7 +1677,7 @@ fn start_minsert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         let cmd = MinsertCommand::new_with_usage(
             ranked,
             snapshot,
-            app.cliprompt_lines.clamp(0, 50) as u8,
+            app.prefs.cliprompt_lines.clamp(0, 50) as u8,
         );
         app.command_line.push_info(&cmd.prompt());
         let opts = cmd.options();
@@ -2461,6 +2235,296 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_xopen_pick_args,
 });
 
+/// ── BASE — drawing insertion base point ───────────────────────
+/// Bare BASE picks a point interactively; BASE <x> <y> [z] sets it
+/// directly. The base point is stored per active space (model/paper).
+fn start_base_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.strip_prefix("BASE").unwrap_or("").trim();
+    if rest.is_empty() {
+        use crate::modules::insert::base_point::BaseCommand;
+        let c = BaseCommand::new(app.current_insertion_base(i));
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    } else {
+        let nums: Vec<f64> = rest
+            .split([' ', ','])
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+        if nums.len() >= 2 {
+            let z = nums.get(2).copied().unwrap_or(0.0);
+            let pt = document::types::Vector3::new(nums[0], nums[1], z);
+            let is_paper = app.tabs[i].scene.session.current_layout != "Model";
+            app.push_undo_snapshot(i, "BASE");
+            if is_paper {
+                app.tabs[i]
+                    .scene
+                    .session.document
+                    .header
+                    .paper_space_insertion_base = pt;
+                app.tabs[i].scene.session.persist_current_layout_state();
+            } else {
+                app.tabs[i]
+                    .scene
+                    .session.document
+                    .header
+                    .model_space_insertion_base = pt;
+            }
+            app.tabs[i].dirty = true;
+            if z != 0.0 {
+                app.command_line
+                    .push_output("Beware, Z insertion base is not zero.");
+            }
+        } else {
+            app.command_line
+                .push_error(crate::t!("Usage: BASE <x> <y> [z]").as_ref());
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BASE"],
+    start: start_base_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "BASE ",
+    start: start_base_args,
+});
+
+/// Internal: the base point picked by COPYBASE or CUTBASE — perform
+/// the copy, or the cut.
+fn start_copybase_at_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let cut = cmd.starts_with("CUTBASE_AT ");
+    let coords: Vec<f64> = cmd
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|s| s.parse::<f64>().ok())
+        .collect();
+    let handles = app.clipboard_selection(i, cut);
+    if cut && coords.len() == 3 && handles.is_empty() {
+        // CUTBASE with nothing selected: select the objects, then
+        // come back here with the same base point.
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let select = SelectObjectsCommand::routed("CUTBASE", cmd);
+        app.command_line.push_info(&select.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(select));
+    } else if coords.len() == 3 && !handles.is_empty() {
+        let base = glam::DVec3::new(coords[0], coords[1], coords[2]);
+        if cut {
+            let (count, svg) =
+                app.cut_entities_to_clipboard(i, &handles, base, "CUTBASE");
+            app.command_line.push_info(
+                crate::tf!(
+                    "{} object(s) cut to clipboard (base {:.3},{:.3}).",
+                    count,
+                    base.x,
+                    base.y
+                )
+                .as_ref(),
+            );
+            return Some(svg);
+        }
+        let count = app.copy_entities_to_clipboard(i, &handles, base);
+        app.command_line.push_info(
+            crate::tf!(
+                "{} object(s) copied to clipboard (base {:.3},{:.3}).",
+                count,
+                base.x,
+                base.y
+            )
+            .as_ref(),
+        );
+        return Some(app.copy_svg_to_system_clipboard(i, &handles));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "COPYBASE_AT ",
+    start: start_copybase_at_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CUTBASE_AT ",
+    start: start_copybase_at_args,
+});
+
+fn start_block(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    let existing_names = app.tabs[i].scene.custom_block_names();
+    let default_unit = app.tabs[i].scene.session.document.header.insertion_units;
+    let precision = app.tabs[i].scene.session.document.header.linear_unit_precision;
+    app.block_dialogs.block_definition = Some(
+        crate::ui::window::block_definition::BlockDefinitionState::new(
+            existing_names,
+            handles,
+            default_unit,
+            precision,
+        ),
+    );
+    app.active_modal = Some(crate::app::ModalKind::BlockDefinition);
+    app.refresh_block_definition_preview();
+    // The Name field takes the keyboard when the dialog opens (232).
+    return Some(crate::ui::window::block_definition::focus_name());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BLOCK", "BMAKE"],
+    start: start_block,
+});
+
+fn start_pdfimportfile(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Pdf(PdfMsg::ImportPick)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PDFIMPORTFILE"],
+    start: start_pdfimportfile,
+});
+
+fn start_clip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let command = crate::modules::insert::xclip::ClipCommand::new();
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLIP"],
+    start: start_clip,
+});
+
+fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Reload all xrefs for the current drawing. Every direct key
+    // leaves the session-unloaded set (reloaded content is live
+    // again) with fresh stat baselines on the next refresh. Web:
+    // xrefs re-read from the in-session bytes registry, so an
+    // unsaved drawing reloads too; native needs the drawing's own
+    // folder for relative xref paths.
+    #[cfg(target_arch = "wasm32")]
+    let base_dir: Option<std::path::PathBuf> = Some(std::path::PathBuf::new());
+    #[cfg(not(target_arch = "wasm32"))]
+    let base_dir: Option<std::path::PathBuf> = app.tabs[i]
+        .current_path
+        .as_ref()
+        .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
+    if let Some(base_dir) = base_dir {
+        {
+            let base_dir: &std::path::Path = &base_dir;
+            let reload_keys: Vec<u64> = crate::io::xref::collect_entries_with_prev(
+                &app.tabs[i].scene.session.document,
+                base_dir,
+                app.tabs[i].xref_unloaded.as_set(),
+                &app.tabs[i].xref_stat_cache.0,
+            )
+            .iter()
+            .map(|e| e.key)
+            .collect();
+            app.push_undo_snapshot(i, "XREF-RELOAD");
+            for key in &reload_keys {
+                app.tabs[i].xref_unloaded.remove(key);
+                app.tabs[i].xref_stat_cache.remove(key);
+            }
+            let infos = crate::io::xref::resolve_xrefs(
+                &mut app.tabs[i].scene.session.document,
+                base_dir,
+            );
+            // `resolve_xrefs` re-merges ALL references — refresh stat
+            // baselines for every currently-Loaded entry so no row
+            // reports false Stale.
+            {
+                let fresh = crate::io::xref::collect_entries_with_prev(
+                    &app.tabs[i].scene.session.document,
+                    base_dir,
+                    app.tabs[i].xref_unloaded.as_set(),
+                    &app.tabs[i].xref_stat_cache.0,
+                );
+                for e in &fresh {
+                    if e.status == crate::io::xref_model::RefStatus::Loaded {
+                        if let Some(m) = e.modified {
+                            app.tabs[i].xref_stat_cache.insert(e.key, m);
+                        }
+                    }
+                }
+            }
+            for info in &infos {
+                // Web: unresolved references surface once below,
+                // with the drop hint, instead of a filesystem path
+                // no browser can open.
+                #[cfg(target_arch = "wasm32")]
+                if info.status == crate::io::xref::XrefStatus::NotFound {
+                    continue;
+                }
+                app.report_xref_status(info);
+            }
+            #[cfg(target_arch = "wasm32")]
+            app.warn_unresolved_xrefs(&infos);
+            app.post_ref_op(i);
+        }
+    } else {
+        app.command_line.push_error(
+            crate::t!("XREF  Save the drawing first to resolve relative XREF paths.")
+                .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["XRELOAD"],
+    start: start_xreload,
+});
+
+fn start_paste(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.copied.clipboard.is_empty() {
+        return Some(app.read_system_clipboard_for_paste());
+    } else {
+        let wires = app.tabs[i].scene.wires_for_entities(&app.copied.clipboard);
+        let base = app.copied.clipboard_base;
+        use crate::modules::draw::clipboard::paste::PasteCommand;
+        // The ghost anchor is a display-only offset; the precise
+        // paste delta is computed in f64 at commit time.
+        let cmd = PasteCommand::new(wires, base.as_vec3());
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PASTE", "PASTECLIP"],
+    start: start_paste,
+});
+
+fn start_pdfclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::command::CadCommand;
+    let kind = match cmd {
+        "DWFCLIP" => document::entities::UnderlayType::Dwf,
+        "DGNCLIP" => document::entities::UnderlayType::Dgn,
+        _ => document::entities::UnderlayType::Pdf,
+    };
+    let command = crate::modules::insert::pdf_clip::PdfClipCommand::for_kind(kind);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PDFCLIP", "DWFCLIP", "DGNCLIP"],
+    start: start_pdfclip,
+});
+
 #[cfg(test)]
 mod tests {
     use crate::ui::messages::PanelsMsg;
@@ -2501,6 +2565,16 @@ mod tests {
         assert_eq!(state.base_point_x, "2.50");
         assert_eq!(state.base_point_y, "7.13");
         assert_eq!(state.base_point_z, "0.00");
+    }
+
+    // BLOCK opens its dialog with keyboard focus on the Name field: the command
+    // hands back a focus task instead of nothing (232).
+    #[test]
+    fn block_dialog_asks_for_keyboard_focus_on_the_name_field() {
+        let mut app = fresh_app();
+        let task = app.dispatch_command("BLOCK");
+        assert!(app.block_dialogs.block_definition.is_some());
+        assert!(task.units() > 0, "a focus task runs when the dialog opens");
     }
 
     // The Block dialog prints its base point the same way the drawing does, and

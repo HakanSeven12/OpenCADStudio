@@ -688,6 +688,105 @@ pub fn match_properties_kernel(
     // `&mut Document`; the handler applies them under the same bits.
 }
 
+/// MATCHPROP of a dimension or text onto a multileader: what the leader has
+/// an equivalent for follows the source. Needs the document, to
+/// resolve the dimension's style and to turn style names into handles, so it
+/// runs after [`match_properties_kernel`].
+///
+/// - from a dimension: the text height (DIMTXT), text style (DIMTXSTY), arrow
+///   size (DIMASZ) and arrow block (DIMBLK) of the dimension's style with its
+///   own overrides, each times DIMSCALE;
+/// - from TEXT / MTEXT: its text height and text style.
+///
+/// Heights and sizes are drawing units on the source, so they are divided by
+/// the multileader's scale factor (it draws them times that factor).
+/// Not transferred, having no single equivalent: dimension text and
+/// extension / dimension line colours, DIMGAP, text placement, frame, and the
+/// text's width factor, oblique angle and justification. A classic leader
+/// already takes the dimension style by name in [`match_special_props`].
+/// Returns `None` when nothing changes.
+pub fn match_annotation_onto_mleader(
+    src: &document::EntityType,
+    dst: &document::EntityType,
+    doc: &document::Document,
+    opts: &MatchOpts,
+) -> Option<document::EntityType> {
+    use document::entities::MultiLeaderPropertyOverrideFlags as Flag;
+    use document::EntityType as E;
+    let E::MultiLeader(target) = dst else {
+        return None;
+    };
+    // (height, text style handle, (arrow size, arrow block)) in drawing units.
+    let (height, style, arrow) = match src {
+        E::Dimension(dim) if opts.has(MatchOpts::DIM) => {
+            let source = crate::entities::dimension::dimension_source_style(doc, dim)?;
+            let style = crate::entities::dimension::resolved_dimension_style(source, dim, doc);
+            let scale = if style.dimscale > 0.0 { style.dimscale } else { 1.0 };
+            let text_style = Some(style.dimtxsty_handle)
+                .filter(|handle| !handle.is_null())
+                .or_else(|| {
+                    doc.text_styles
+                        .iter()
+                        .find(|record| record.name.eq_ignore_ascii_case(&style.dimtxsty))
+                        .map(|record| record.handle)
+                });
+            (
+                style.dimtxt * scale,
+                text_style,
+                Some((style.dimasz * scale, style.dimblk)),
+            )
+        }
+        E::Text(_) | E::MText(_) if opts.has(MatchOpts::TEXT) => {
+            let (name, height) = match src {
+                E::Text(t) => (t.style.as_str(), t.height),
+                E::MText(m) => (m.style.as_str(), m.height),
+                _ => return None,
+            };
+            let handle = doc
+                .text_styles
+                .iter()
+                .find(|record| record.name.eq_ignore_ascii_case(name))
+                .map(|record| record.handle);
+            (height, handle, None)
+        }
+        _ => return None,
+    };
+    let mut out = target.clone();
+    let scale = out.context.scale_factor.max(1.0e-12);
+    if height > 0.0 {
+        out.text_height = height / scale;
+        out.context.text_height = height;
+        out.property_override_flags.insert(Flag::TEXT_HEIGHT);
+    }
+    if let Some(handle) = style {
+        out.text_style_handle = Some(handle);
+        out.context.text_style_handle = Some(handle);
+        out.property_override_flags.insert(Flag::TEXT_STYLE);
+    }
+    if let Some((size, block)) = arrow {
+        if size > 0.0 {
+            out.arrowhead_size = size / scale;
+            out.property_override_flags.insert(Flag::ARROWHEAD_SIZE);
+        }
+        // No block is the default closed filled arrow, as for a dimension.
+        out.arrowhead_handle = Some(block).filter(|handle| !handle.is_null());
+        out.property_override_flags.insert(Flag::ARROWHEAD);
+    }
+    let out = E::MultiLeader(out);
+    // Equality of the parts that changed is what matters; a clone compare of
+    // the whole entity is not available, so compare the fields touched.
+    let same = matches!(
+        (&out, dst),
+        (E::MultiLeader(a), E::MultiLeader(b))
+            if a.text_height == b.text_height
+                && a.arrowhead_size == b.arrowhead_size
+                && a.text_style_handle == b.text_style_handle
+                && a.arrowhead_handle == b.arrowhead_handle
+                && a.property_override_flags == b.property_override_flags
+    );
+    (!same).then_some(out)
+}
+
 #[cfg(test)]
 mod match_layer_kernel_tests {
     use super::{match_layer_kernel, MatchLayerError};
@@ -872,5 +971,101 @@ mod match_properties_kernel_tests {
         assert!(line.contains("Display"), "{line}");
         let off = super::active_settings_line(0);
         assert!(!off.contains("Display"), "{off}");
+    }
+}
+
+#[cfg(test)]
+mod match_annotation_onto_mleader_tests {
+    use super::{match_annotation_onto_mleader, MatchOpts};
+    use document::entities::{DimensionLinear, MultiLeader, MultiLeaderPropertyOverrideFlags};
+    use document::tables::{DimStyle, TextStyle};
+    use document::types::Vector3;
+    use document::{Document, EntityType};
+
+    /// A drawing with a text style "NOTES" and a dimension style "Plan" that
+    /// writes 2.5 high text in it, with 1.8 arrows, DIMSCALE 2.
+    fn drawing() -> (Document, document::Handle, document::Handle) {
+        let mut doc = Document::default();
+        let mut notes = TextStyle::new("NOTES");
+        notes.handle = doc.allocate_handle();
+        let notes_handle = notes.handle;
+        doc.text_styles.add(notes).unwrap();
+        let mut plan = DimStyle::new("Plan");
+        plan.dimtxt = 2.5;
+        plan.dimasz = 1.8;
+        plan.dimscale = 2.0;
+        plan.dimtxsty = "NOTES".to_string();
+        plan.dimtxsty_handle = notes_handle;
+        plan.dimblk = document::Handle::new(0x77);
+        doc.dim_styles.add(plan).unwrap();
+        (doc, notes_handle, document::Handle::new(0x77))
+    }
+
+    fn leader() -> EntityType {
+        let mut ml = MultiLeader::new();
+        ml.text_height = 0.18;
+        ml.arrowhead_size = 0.18;
+        EntityType::MultiLeader(Box::new(ml))
+    }
+
+    /// A dimension in style "Plan" gives the multileader its text height,
+    /// text style and arrow.
+    #[test]
+    fn a_dimension_gives_a_multileader_its_text_and_arrow() {
+        let (doc, notes, block) = drawing();
+        let mut d =
+            DimensionLinear::horizontal(Vector3::new(0.0, 0.0, 0.0), Vector3::new(100.0, 0.0, 0.0));
+        d.base.style_name = "Plan".to_string();
+        let src = EntityType::Dimension(Box::new(document::entities::Dimension::Linear(d)));
+        let dst = leader();
+        let out = match_annotation_onto_mleader(&src, &dst, &doc, &MatchOpts::all())
+            .expect("the multileader changes");
+        let EntityType::MultiLeader(ml) = out else {
+            panic!("still a multileader")
+        };
+        assert!((ml.context.text_height - 5.0).abs() < 1e-9, "DIMTXT x DIMSCALE");
+        assert!((ml.arrowhead_size - 3.6).abs() < 1e-9, "DIMASZ x DIMSCALE");
+        assert_eq!(ml.text_style_handle, Some(notes));
+        assert_eq!(ml.arrowhead_handle, Some(block));
+        assert!(ml.property_override_flags.contains(
+            MultiLeaderPropertyOverrideFlags::TEXT_HEIGHT
+                | MultiLeaderPropertyOverrideFlags::TEXT_STYLE
+                | MultiLeaderPropertyOverrideFlags::ARROWHEAD
+                | MultiLeaderPropertyOverrideFlags::ARROWHEAD_SIZE
+        ));
+    }
+
+    /// A text gives the multileader its height and text style, and leaves the
+    /// arrow alone.
+    #[test]
+    fn a_text_gives_a_multileader_its_height_and_style_only() {
+        let (doc, notes, _) = drawing();
+        let mut t = document::entities::Text::new();
+        t.style = "notes".to_string();
+        t.height = 7.0;
+        let dst = leader();
+        let out =
+            match_annotation_onto_mleader(&EntityType::Text(t), &dst, &doc, &MatchOpts::all())
+                .expect("the multileader changes");
+        let (EntityType::MultiLeader(ml), EntityType::MultiLeader(before)) = (&out, &dst) else {
+            panic!("still a multileader")
+        };
+        assert!((ml.context.text_height - 7.0).abs() < 1e-9);
+        assert_eq!(ml.text_style_handle, Some(notes));
+        assert_eq!(ml.arrowhead_size, before.arrowhead_size);
+        assert_eq!(ml.arrowhead_handle, before.arrowhead_handle);
+    }
+
+    /// Other targets and the DIM / TEXT bits keep it out.
+    #[test]
+    fn only_a_multileader_target_and_the_matching_bits_take_part() {
+        let (doc, _, _) = drawing();
+        let mut t = document::entities::Text::new();
+        t.height = 7.0;
+        let text = EntityType::Text(t);
+        let line = EntityType::Line(document::entities::Line::new());
+        assert!(match_annotation_onto_mleader(&text, &line, &doc, &MatchOpts::all()).is_none());
+        let no_text = MatchOpts(MatchOpts::ALL_BITS & !MatchOpts::TEXT);
+        assert!(match_annotation_onto_mleader(&text, &leader(), &doc, &no_text).is_none());
     }
 }

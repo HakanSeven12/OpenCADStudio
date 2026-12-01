@@ -704,79 +704,81 @@ impl OpenCADStudio {
         match verb {
             // Match Cell: the first picked cell's formatting goes to each
             // cell picked next, until Enter.
-            "_TCELLMATCH" if rest.is_empty() => {
-                start(
-                    self,
-                    Box::new(crate::modules::annotate::table_cmd::CellPointsCommand::new(
-                        "_TCELLMATCH",
-                        vec!["Select destination cell:"],
-                    )),
-                );
-            }
             "_TCELLMATCH" => {
-                let point = parse_points(rest).first().copied()?;
-                let target = self.tabs[i]
-                    .scene
-                    .table_cell_pick(point, 0.0)
-                    .filter(|(hit, _)| *hit == table_handle)
-                    .map(|(_, cell)| cell);
-                if let Some((row, column)) = target {
-                    self.edit_picked_table(i, "TABLE MATCH CELL", |table| {
-                        let Some(source) = table.cell(r0, c0).cloned() else {
-                            return false;
-                        };
-                        let Some(target) = table.cell_mut(row, column) else {
-                            return false;
-                        };
-                        if !format_editable(target) {
-                            return false;
-                        }
-                        target.style = source.style.clone();
-                        target.style_id = source.style_id;
-                        true
-                    });
+                if rest.is_empty() {
+                    start(
+                        self,
+                        Box::new(crate::modules::annotate::table_cmd::CellPointsCommand::new(
+                            "_TCELLMATCH",
+                            vec!["Select destination cell:"],
+                        )),
+                    );
+                } else {
+                    let point = parse_points(rest).first().copied()?;
+                    let target = self.tabs[i]
+                        .scene
+                        .table_cell_pick(point, 0.0)
+                        .filter(|(hit, _)| *hit == table_handle)
+                        .map(|(_, cell)| cell);
+                    if let Some((row, column)) = target {
+                        self.edit_picked_table(i, "TABLE MATCH CELL", |table| {
+                            let Some(source) = table.cell(r0, c0).cloned() else {
+                                return false;
+                            };
+                            let Some(target) = table.cell_mut(row, column) else {
+                                return false;
+                            };
+                            if !format_editable(target) {
+                                return false;
+                            }
+                            target.style = source.style.clone();
+                            target.style_id = source.style_id;
+                            true
+                        });
+                    }
+                    start(
+                        self,
+                        Box::new(crate::modules::annotate::table_cmd::CellPointsCommand::new(
+                            "_TCELLMATCH",
+                            vec!["Select destination cell:"],
+                        )),
+                    );
                 }
-                start(
-                    self,
-                    Box::new(crate::modules::annotate::table_cmd::CellPointsCommand::new(
-                        "_TCELLMATCH",
-                        vec!["Select destination cell:"],
-                    )),
-                );
-            }
-            "_TCELLALIGN" if rest.is_empty() => {
-                let command = KeywordCommand::new(
-                    "_TCELLALIGN",
-                    "Enter cell alignment [TL/TC/TR/ML/MC/MR/BL/BC/BR]:",
-                    ALIGNMENTS
-                        .iter()
-                        .map(|(label, keyword, _)| (*label, *keyword, None))
-                        .collect(),
-                );
-                start(self, Box::new(command));
             }
             "_TCELLALIGN" => {
-                let code = ALIGNMENTS
-                    .iter()
-                    .find(|(_, keyword, _)| keyword.eq_ignore_ascii_case(rest))
-                    .map(|(_, _, code)| *code)?;
-                let picked = self.picked_cell_positions(i);
-                self.edit_picked_table(i, "TABLE CELL ALIGNMENT", |table| {
-                    let mut changed = false;
-                    for &(row, column) in &picked {
-                        if let Some(cell) =
-                            table.cell_mut(row, column).filter(|c| format_editable(c))
-                        {
-                            let style = cell.style.get_or_insert_with(Default::default);
-                            style.alignment = code;
-                            style.property_flags.insert(
-                                document::entities::table::CellStylePropertyFlags::ALIGNMENT,
-                            );
-                            changed = true;
+                if rest.is_empty() {
+                    let command = KeywordCommand::new(
+                        "_TCELLALIGN",
+                        "Enter cell alignment [TL/TC/TR/ML/MC/MR/BL/BC/BR]:",
+                        ALIGNMENTS
+                            .iter()
+                            .map(|(label, keyword, _)| (*label, *keyword, None))
+                            .collect(),
+                    );
+                    start(self, Box::new(command));
+                } else {
+                    let code = ALIGNMENTS
+                        .iter()
+                        .find(|(_, keyword, _)| keyword.eq_ignore_ascii_case(rest))
+                        .map(|(_, _, code)| *code)?;
+                    let picked = self.picked_cell_positions(i);
+                    self.edit_picked_table(i, "TABLE CELL ALIGNMENT", |table| {
+                        let mut changed = false;
+                        for &(row, column) in &picked {
+                            if let Some(cell) =
+                                table.cell_mut(row, column).filter(|c| format_editable(c))
+                            {
+                                let style = cell.style.get_or_insert_with(Default::default);
+                                style.alignment = code;
+                                style.property_flags.insert(
+                                    document::entities::table::CellStylePropertyFlags::ALIGNMENT,
+                                );
+                                changed = true;
+                            }
                         }
-                    }
-                    changed
-                });
+                        changed
+                    });
+                }
             }
             // Data Format and Insert Block open their windows; the keyword
             // forms stay for scripts.
@@ -868,123 +870,124 @@ impl OpenCADStudio {
             }
             // Formula: Sum / Average / Count over a picked range of cells,
             // a reference to one cell, or an equation typed in the cell.
-            "_TCELLFORMULA" if rest.is_empty() => {
-                let command = KeywordCommand::new(
-                    "_TCELLFORMULA",
-                    "Enter a formula [Sum/Average/Count/Cell/Equation]:",
-                    vec![
-                        ("Sum", "SUM", None),
-                        ("Average", "AVERAGE", None),
-                        ("Count", "COUNT", None),
-                        ("Cell", "CELL", None),
-                        ("Equation", "EQUATION", None),
-                    ],
-                );
-                start(self, Box::new(command));
-            }
             "_TCELLFORMULA" => {
-                let (function, points) = rest.split_once(' ').unwrap_or((rest, ""));
-                let function = function.to_ascii_uppercase();
-                let points = parse_points(points);
-                let cell_at = |app: &Self, point: glam::DVec3| {
-                    app.tabs[i]
-                        .scene
-                        .table_cell_pick(point, 0.0)
-                        .filter(|(hit, _)| *hit == table_handle)
-                        .map(|(_, cell)| cell)
-                };
-                let label = |(row, column): (usize, usize)| {
-                    format!(
-                        "{}{}",
-                        crate::entities::table::column_label(column),
-                        row + 1
-                    )
-                };
-                let formula = match (function.as_str(), points.as_slice()) {
-                    ("EQUATION", _) => {
-                        self.edit_picked_table(i, "TABLE CELL FORMULA", |table| {
-                            table
-                                .cell_mut(r0, c0)
-                                .filter(|c| content_editable(c))
-                                .map(|cell| cell.set_text("="))
-                                .is_some()
-                        });
-                        let Some(document::EntityType::Table(table)) =
-                            self.tabs[i].scene.session.document.get_entity(table_handle)
-                        else {
+                if rest.is_empty() {
+                    let command = KeywordCommand::new(
+                        "_TCELLFORMULA",
+                        "Enter a formula [Sum/Average/Count/Cell/Equation]:",
+                        vec![
+                            ("Sum", "SUM", None),
+                            ("Average", "AVERAGE", None),
+                            ("Count", "COUNT", None),
+                            ("Cell", "CELL", None),
+                            ("Equation", "EQUATION", None),
+                        ],
+                    );
+                    start(self, Box::new(command));
+                } else {
+                    let (function, points) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let function = function.to_ascii_uppercase();
+                    let points = parse_points(points);
+                    let cell_at = |app: &Self, point: glam::DVec3| {
+                        app.tabs[i]
+                            .scene
+                            .table_cell_pick(point, 0.0)
+                            .filter(|(hit, _)| *hit == table_handle)
+                            .map(|(_, cell)| cell)
+                    };
+                    let label = |(row, column): (usize, usize)| {
+                        format!(
+                            "{}{}",
+                            crate::entities::table::column_label(column),
+                            row + 1
+                        )
+                    };
+                    let formula = match (function.as_str(), points.as_slice()) {
+                        ("EQUATION", _) => {
+                            self.edit_picked_table(i, "TABLE CELL FORMULA", |table| {
+                                table
+                                    .cell_mut(r0, c0)
+                                    .filter(|c| content_editable(c))
+                                    .map(|cell| cell.set_text("="))
+                                    .is_some()
+                            });
+                            let Some(document::EntityType::Table(table)) =
+                                self.tabs[i].scene.session.document.get_entity(table_handle)
+                            else {
+                                return Some(Task::none());
+                            };
+                            let command =
+                                crate::modules::annotate::table_cmd::TableCellEditCommand::new(
+                                    table_handle,
+                                    table,
+                                    r0,
+                                    c0,
+                                );
+                            start(self, Box::new(command));
                             return Some(Task::none());
-                        };
-                        let command =
-                            crate::modules::annotate::table_cmd::TableCellEditCommand::new(
-                                table_handle,
-                                table,
-                                r0,
-                                c0,
+                        }
+                        ("CELL", []) => {
+                            start(
+                                self,
+                                Box::new(crate::modules::annotate::table_cmd::CellPointsCommand::new(
+                                    "_TCELLFORMULA CELL",
+                                    vec!["Select table cell:"],
+                                )),
                             );
-                        start(self, Box::new(command));
-                        return Some(Task::none());
-                    }
-                    ("CELL", []) => {
-                        start(
-                            self,
-                            Box::new(crate::modules::annotate::table_cmd::CellPointsCommand::new(
-                                "_TCELLFORMULA CELL",
-                                vec!["Select table cell:"],
-                            )),
-                        );
-                        return Some(Task::none());
-                    }
-                    ("SUM" | "AVERAGE" | "COUNT", []) => {
-                        let name: &'static str = match function.as_str() {
-                            "SUM" => "_TCELLFORMULA SUM",
-                            "AVERAGE" => "_TCELLFORMULA AVERAGE",
-                            _ => "_TCELLFORMULA COUNT",
-                        };
-                        start(
-                            self,
-                            Box::new(crate::modules::annotate::table_cmd::CellPointsCommand::new(
-                                name,
-                                vec![
-                                    "Select first corner of table cell range:",
-                                    "Select second corner of table cell range:",
-                                ],
-                            )),
-                        );
-                        return Some(Task::none());
-                    }
-                    ("CELL", [point, ..]) => {
-                        let Some(cell) = cell_at(self, *point) else {
-                            self.command_line
-                                .push_error(crate::t!("Invalid cell.").as_ref());
                             return Some(Task::none());
-                        };
-                        format!("={}", label(cell))
-                    }
-                    (_, [first, second, ..]) => {
-                        let (Some(a), Some(b)) = (cell_at(self, *first), cell_at(self, *second))
-                        else {
-                            self.command_line
-                                .push_error(crate::t!("Invalid cell.").as_ref());
+                        }
+                        ("SUM" | "AVERAGE" | "COUNT", []) => {
+                            let name: &'static str = match function.as_str() {
+                                "SUM" => "_TCELLFORMULA SUM",
+                                "AVERAGE" => "_TCELLFORMULA AVERAGE",
+                                _ => "_TCELLFORMULA COUNT",
+                            };
+                            start(
+                                self,
+                                Box::new(crate::modules::annotate::table_cmd::CellPointsCommand::new(
+                                    name,
+                                    vec![
+                                        "Select first corner of table cell range:",
+                                        "Select second corner of table cell range:",
+                                    ],
+                                )),
+                            );
                             return Some(Task::none());
-                        };
-                        let from = (a.0.min(b.0), a.1.min(b.1));
-                        let to = (a.0.max(b.0), a.1.max(b.1));
-                        let name = match function.as_str() {
-                            "SUM" => "Sum",
-                            "AVERAGE" => "Average",
-                            _ => "Count",
-                        };
-                        format!("={name}({}:{})", label(from), label(to))
-                    }
-                    _ => return None,
-                };
-                self.edit_picked_table(i, "TABLE CELL FORMULA", |table| {
-                    table
-                        .cell_mut(r0, c0)
-                        .filter(|c| content_editable(c))
-                        .map(|cell| cell.set_text(&formula))
-                        .is_some()
-                });
+                        }
+                        ("CELL", [point, ..]) => {
+                            let Some(cell) = cell_at(self, *point) else {
+                                self.command_line
+                                    .push_error(crate::t!("Invalid cell.").as_ref());
+                                return Some(Task::none());
+                            };
+                            format!("={}", label(cell))
+                        }
+                        (_, [first, second, ..]) => {
+                            let (Some(a), Some(b)) = (cell_at(self, *first), cell_at(self, *second))
+                            else {
+                                self.command_line
+                                    .push_error(crate::t!("Invalid cell.").as_ref());
+                                return Some(Task::none());
+                            };
+                            let from = (a.0.min(b.0), a.1.min(b.1));
+                            let to = (a.0.max(b.0), a.1.max(b.1));
+                            let name = match function.as_str() {
+                                "SUM" => "Sum",
+                                "AVERAGE" => "Average",
+                                _ => "Count",
+                            };
+                            format!("={name}({}:{})", label(from), label(to))
+                        }
+                        _ => return None,
+                    };
+                    self.edit_picked_table(i, "TABLE CELL FORMULA", |table| {
+                        table
+                            .cell_mut(r0, c0)
+                            .filter(|c| content_editable(c))
+                            .map(|cell| cell.set_text(&formula))
+                            .is_some()
+                    });
+                }
             }
             "_TCELLBORDERS" => self.open_cell_borders(i),
             "_TCELLCONTENTS" => self.open_cell_contents(i, (r0, c0)),

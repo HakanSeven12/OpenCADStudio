@@ -91,7 +91,7 @@ impl OpenCADStudio {
             sheet_pick_tolerance: {
                 let height = scene.view_state.camera.borrow().ortho_size() as f64 * 2.0;
                 let (_, pixels) = scene.selection.borrow().view.vp_size;
-                f64::from(self.pick_box) * height / f64::from(pixels).max(1.0)
+                f64::from(self.prefs.pick_box) * height / f64::from(pixels).max(1.0)
             },
         }
     }

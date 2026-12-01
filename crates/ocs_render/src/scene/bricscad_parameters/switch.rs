@@ -222,7 +222,7 @@ impl Scene {
         if copy_members.len() != master_members.len() {
             return Err(UNSUPPORTED);
         }
-        self.own_copied_xdicts(master_members.clone(), copy_members.clone());
+        self.session.own_copied_xdicts(master_members.clone(), copy_members.clone());
 
         let document = &mut self.session.document;
         // A block BricsCAD never copied has no tag yet; BricsCAD gives it one

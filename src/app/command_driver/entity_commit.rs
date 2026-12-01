@@ -140,6 +140,9 @@ impl OpenCADStudio {
     /// Hand the stored copies of freshly committed entities to the command
     /// that is still running.
     fn notify_entities_committed(&mut self, i: usize, handles: &[document::Handle]) {
+        if self.tabs[i].active_cmd.is_none() {
+            return;
+        }
         let entities: Vec<document::EntityType> = handles
             .iter()
             .filter_map(|handle| self.tabs[i].scene.session.document.get_entity(*handle).cloned())
@@ -647,7 +650,7 @@ impl OpenCADStudio {
         };
         let label = self.history_label_from_active_cmd(i, "SOLID");
         let erase_source = erase_source.filter(|handle| {
-            self.delete_objects != 0 && !self.tabs[i].scene.is_layer_locked(*handle)
+            self.prefs.delete_objects != 0 && !self.tabs[i].scene.is_layer_locked(*handle)
         });
         let pending = self.begin_undo(i, label, 1 + usize::from(erase_source.is_some()), true);
         let handle = self.add_solid_model(entity, *solid, history);

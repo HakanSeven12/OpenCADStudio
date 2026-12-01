@@ -251,15 +251,15 @@ fn scale_table(rows: &[(String, f64, f64)]) -> Vec<String> {
 impl OpenCADStudio {
     /// SELECTIONANNODISPLAY, a profile setting every drawing's scene follows.
     pub(crate) fn set_selection_anno_display(&mut self, value: i16) {
-        self.selection_ui.selection_anno_display = value.clamp(0, 1);
+        self.prefs.selection_anno_display = value.clamp(0, 1);
         for tab in &mut self.tabs {
-            tab.scene.display_settings.selection_anno_display = self.selection_ui.selection_anno_display;
+            tab.scene.display_settings.selection_anno_display = self.prefs.selection_anno_display;
         }
     }
 
     /// PICKLOCKED, a profile setting every drawing's scene follows.
     pub(crate) fn set_pick_locked(&mut self, on: bool) {
-        self.pick_locked = on;
+        self.prefs.pick_locked = on;
         for tab in &mut self.tabs {
             tab.scene.display_settings.pick_locked = on;
         }
@@ -267,7 +267,7 @@ impl OpenCADStudio {
 
     /// LAYOUTCREATEVIEWPORT, a profile setting every drawing's scene follows.
     pub(crate) fn set_layout_create_viewport(&mut self, on: bool) {
-        self.layout_ui.layout_create_viewport = on;
+        self.prefs.layout_create_viewport = on;
         for tab in &mut self.tabs {
             tab.scene.layout_setup.create_viewport = on;
         }
@@ -276,6 +276,7 @@ impl OpenCADStudio {
     /// Gives every drawing's scene the profile's fade ratios. The callers
     /// redraw what the change affects.
     pub(crate) fn sync_display_options(&mut self) {
+        self.display_options.ole_hide = self.prefs.ole_hide;
         for tab in &mut self.tabs {
             tab.scene.display_settings.display_options = self.display_options;
         }
@@ -283,15 +284,15 @@ impl OpenCADStudio {
 
     /// SURFACEASSOCIATIVITY, a profile setting; the ribbon shows it.
     pub(crate) fn set_surface_associativity(&mut self, on: bool) {
-        self.surface_associativity = on;
+        self.prefs.surface_associativity = on;
         self.ribbon.surface_associativity = on;
     }
 
     /// ANNOMONITOR, a profile setting every drawing's scene follows.
     pub(crate) fn set_anno_monitor(&mut self, value: i16) {
-        self.anno_scale.anno_monitor = value.clamp(-2, 2);
+        self.prefs.anno_monitor = value.clamp(-2, 2);
         for tab in &mut self.tabs {
-            tab.scene.display_settings.anno_monitor = self.anno_scale.anno_monitor;
+            tab.scene.display_settings.anno_monitor = self.prefs.anno_monitor;
         }
     }
 
@@ -1240,8 +1241,8 @@ impl OpenCADStudio {
             "ANNOAUTOSCALE" => self.annotation_auto_scale as i16,
             "ANNOALLVISIBLE" => i16::from(self.tabs[i].scene.annotation_all_visible()),
             "MSLTSCALE" => i16::from(self.tabs[i].scene.model_linetype_scaling()),
-            "SELECTIONANNODISPLAY" => self.selection_ui.selection_anno_display,
-            "ANNOMONITOR" => self.anno_scale.anno_monitor,
+            "SELECTIONANNODISPLAY" => self.prefs.selection_anno_display,
+            "ANNOMONITOR" => self.prefs.anno_monitor,
             _ => 0,
         }
     }

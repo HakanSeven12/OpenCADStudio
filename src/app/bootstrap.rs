@@ -19,7 +19,7 @@ pub fn run() -> iced::Result {
     })
     .subscription(OpenCADStudio::subscription)
     .scale_factor(|state: &OpenCADStudio, _| {
-        let scale = f32::from(state.ui_scale_percent) / 100.0;
+        let scale = f32::from(state.prefs.ui_scale_percent) / 100.0;
         // Icons fit their art to the physical pixels iced draws at: the
         // window's scale times this one. Noted where iced reads it, so the
         // two never disagree.

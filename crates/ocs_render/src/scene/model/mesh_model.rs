@@ -72,9 +72,74 @@ impl MeshMetrics {
     }
 }
 
+/// Mesh arrays are shared with block placements and display snapshots.
+#[derive(Clone, Debug)]
+pub enum MeshArray<T> {
+    Owned(Vec<T>),
+    Shared(std::sync::Arc<Vec<T>>),
+}
+
+impl<T> Default for MeshArray<T> {
+    fn default() -> Self {
+        Self::Owned(Vec::new())
+    }
+}
+
+impl<T> From<Vec<T>> for MeshArray<T> {
+    fn from(data: Vec<T>) -> Self {
+        Self::Owned(data)
+    }
+}
+
+impl<T> MeshArray<T> {
+    fn share(&mut self) {
+        if let Self::Owned(data) = self {
+            *self = Self::Shared(std::sync::Arc::new(std::mem::take(data)));
+        }
+    }
+}
+
+impl<T> std::ops::Deref for MeshArray<T> {
+    type Target = Vec<T>;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Owned(data) => data,
+            Self::Shared(data) => data,
+        }
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for MeshArray<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Owned(data) => data,
+            Self::Shared(data) => std::sync::Arc::make_mut(data),
+        }
+    }
+}
+
+impl<'a, T> IntoIterator for &'a MeshArray<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a, T: Clone> IntoIterator for &'a mut MeshArray<T> {
+    type Item = &'a mut T;
+    type IntoIter = std::slice::IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct MeshLodSet {
-    pub lods: Vec<MeshModel>,
+    pub lods: MeshArray<MeshModel>,
     /// Cached triangle BVHs (`parry3d_f64::partitioning::Bvh`) aligned with
     /// `lods` for fast 3D raycast picking and face snapping.
     pub triangle_bvhs: std::sync::Arc<[std::sync::OnceLock<parry3d_f64::partitioning::Bvh>]>,
@@ -101,14 +166,14 @@ pub struct MeshLodSet {
     /// of the double-single. Populated for ACIS solids (the B-rep face-boundary
     /// edges) so their wireframe shows real edges rather than the triangulation.
     /// Empty for plain meshes — those fall back to triangle edges at batch time.
-    pub edge_verts: Vec<[f32; 3]>,
+    pub edge_verts: MeshArray<[f32; 3]>,
     /// Low residual paired with `edge_verts`.
-    pub edge_verts_low: Vec<[f32; 3]>,
+    pub edge_verts_low: MeshArray<[f32; 3]>,
     /// A colour of its own for each of `edge_verts`, where the B-rep edge
     /// carries one; shorter or empty when none do.
     pub edge_vert_colors: Vec<Option<[f32; 4]>>,
     /// Kernel sources for per-frame silhouettes.
-    pub curved_gens: Vec<CurvedGen>,
+    pub curved_gens: MeshArray<CurvedGen>,
     /// Geometry measurements calculated once from the highest available LOD.
     /// Properties can read these without re-parsing or re-tessellating ACIS on
     /// the UI thread.
@@ -161,11 +226,11 @@ pub struct DisplayLod {
 #[derive(Clone, Debug)]
 pub struct MeshInstanceSource {
     pub handle: document::Handle,
-    pub lods: Vec<MeshModel>,
+    pub lods: MeshArray<MeshModel>,
     pub triangle_bvhs: std::sync::Arc<[std::sync::OnceLock<parry3d_f64::partitioning::Bvh>]>,
-    pub edge_verts: Vec<[f32; 3]>,
-    pub edge_verts_low: Vec<[f32; 3]>,
-    pub curved_gens: Vec<CurvedGen>,
+    pub edge_verts: MeshArray<[f32; 3]>,
+    pub edge_verts_low: MeshArray<[f32; 3]>,
+    pub curved_gens: MeshArray<CurvedGen>,
     /// The display LODs of `lods[0]`, shared by every placement of this
     /// geometry (see [`MeshLodSet::display_lods`]).
     pub display_lods: std::sync::Arc<[DisplayLod]>,
@@ -297,17 +362,17 @@ impl MeshLodSet {
         let metrics = compute_mesh_metrics(&lods);
         let triangle_bvhs = new_triangle_bvh_slots(lods.len());
         Self {
-            lods,
+            lods: lods.into(),
             triangle_bvhs,
             effective_layer: None,
             material: None,
             face_materials: rustc_hash::FxHashMap::default(),
             visual_style: None,
             complete: true,
-            edge_verts: Vec::new(),
-            edge_verts_low: Vec::new(),
+            edge_verts: Default::default(),
+            edge_verts_low: Default::default(),
             edge_vert_colors: Vec::new(),
-            curved_gens: Vec::new(),
+            curved_gens: Default::default(),
             metrics,
             world_aabb,
             z_aabb,
@@ -368,6 +433,10 @@ impl MeshLodSet {
         if self.triangle_bvhs.len() != self.lods.len() {
             self.triangle_bvhs = new_triangle_bvh_slots(self.lods.len());
         }
+        self.lods.share();
+        self.edge_verts.share();
+        self.edge_verts_low.share();
+        self.curved_gens.share();
         self.instance_source = Some(std::sync::Arc::new(MeshInstanceSource {
             handle,
             lods: self.lods.clone(),

@@ -1273,7 +1273,7 @@ impl OpenCADStudio {
                     uz,
                     self.prefs.isometric_drafting,
                     self.prefs.iso_plane,
-                    self.snap_ui.snap_angle_deg,
+                    self.prefs.snap_angle_deg,
                 );
                 (o, (ux.as_vec3(), uy.as_vec3(), uz.as_vec3()))
             };
@@ -1309,7 +1309,7 @@ impl OpenCADStudio {
                             axes.2.as_dvec3(),
                             self.prefs.isometric_drafting,
                             self.prefs.iso_plane,
-                            self.snap_ui.snap_angle_deg,
+                            self.prefs.snap_angle_deg,
                         );
                         axes = (ux.as_vec3(), uy.as_vec3(), uz.as_vec3());
                     }
@@ -1317,8 +1317,8 @@ impl OpenCADStudio {
                     // (hardcoded 1.0 base). It now resizes from the DSettings
                     // grid spacing, and honors "Display grid beyond Limits".
                     let (step_x, step_y) = crate::ui::overlay::compute_grid_steps(
-                        self.grid_spacing_x,
-                        self.grid_spacing_y,
+                        self.prefs.grid_spacing_x,
+                        self.prefs.grid_spacing_y,
                         cam.distance,
                         cam.fov_y,
                         bounds,
@@ -1335,7 +1335,7 @@ impl OpenCADStudio {
                         bounds,
                         step_x,
                         step_y,
-                        major_every: self.grid_major_every,
+                        major_every: self.prefs.grid_major_every,
                         origin,
                         axes,
                         limits,
@@ -2046,8 +2046,8 @@ bg={bg_ms:.1}ms n={view_count}"
                     scope,
                     sel_ref.view.vp_size,
                     self.prefs.show_constraint_values,
-                    self.constraint_ui.constraint_bar_display,
-                    self.constraint_ui.constraint_bar_mode,
+                    self.prefs.constraint_bar_display,
+                    self.prefs.constraint_bar_mode,
                 )
             };
             // Selection stays OUTSIDE the cache (applied post-hoc): a selection
@@ -2342,14 +2342,14 @@ bg={bg_ms:.1}ms n={view_count}"
                 hover_locked,
                 crosshair_background(tab, is_paper),
                 crate::ui::overlay::CrosshairOptions {
-                    size_percent: self.cursor_size,
-                    pick_box: self.pick_box,
+                    size_percent: self.prefs.cursor_size,
+                    pick_box: self.prefs.pick_box,
                     cursor_type: self.prefs.cursor_type,
                     point_mode: point_cursor,
                     color: self.prefs.crosshair_color,
                     isometric: self.prefs.isometric_drafting,
                     iso_plane: self.prefs.iso_plane,
-                    snap_angle_deg: self.snap_ui.snap_angle_deg,
+                    snap_angle_deg: self.prefs.snap_angle_deg,
                     pick_pending: self.pending_pick_label().is_some(),
                     matchprop_source_pick: tab
                         .active_cmd

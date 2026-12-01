@@ -873,6 +873,17 @@ impl OpenCADStudio {
 
             #[cfg(target_arch = "wasm32")]
             Message::Web(WebMsg::FileDropped(name, bytes, restore_key, cache_recent)) => {
+                // A dropped IFC supplies or replaces a reference source.
+                // It is not an editable CAD drawing to open in another tab.
+                if crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&name)) {
+                    crate::io::xref::register_source(&name, std::sync::Arc::new(bytes));
+                    self.command_line.push_info(&crate::tr!(
+                        "ifc2plan",
+                        "web-source-registered",
+                        name = name
+                    ));
+                    return Task::none();
+                }
                 // Bytes are already in hand (no picker round-trip), so this is
                 // `on_open_file`'s web branch with the real name and size on
                 // the overlay from the start. An open already in flight must
@@ -3002,8 +3013,13 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Xref(XrefMsg::ManagerReloadAll) => {
-                self.xref_manager_reload_all();
-                Task::none()
+                #[cfg(target_arch = "wasm32")]
+                return self.dispatch_command("XRELOAD");
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.xref_manager_reload_all();
+                    Task::none()
+                }
             }
             Message::Xref(XrefMsg::ManagerToggleExpand(key)) => {
                 self.xref_ui.xref_manager.toggle_expand(key);
@@ -3650,7 +3666,7 @@ impl OpenCADStudio {
                 let open_menu = match self.prefs.right_click_mode {
                     super::super::settings::RightClickMode::ShortcutMenu => true,
                     super::super::settings::RightClickMode::TimeSensitive => {
-                        held_ms >= self.right_click_hold_ms
+                        held_ms >= self.prefs.right_click_hold_ms
                     }
                     super::super::settings::RightClickMode::EnterFirst => {
                         !(has_cmd && !sel.input.right_click_entered)
@@ -3905,6 +3921,8 @@ impl OpenCADStudio {
             Message::Snap(SnapMsg::DwellTick) => self.on_snap_dwell_tick(),
 
             Message::Background(BackgroundMsg::InteractionIndexReady {
+                document_generation,
+                model_space,
                 tab_id,
                 epoch,
                 source,
@@ -3918,11 +3936,15 @@ impl OpenCADStudio {
                 let installed = self
                     .tabs
                     .iter()
-                    .position(|tab| tab.id == tab_id)
+                    .position(|tab| {
+                        tab.id == tab_id && tab.document_generation == document_generation
+                    })
                     .is_some_and(|i| {
                         self.tabs[i]
                             .scene
-                            .install_prepared_interaction_index(epoch, source, wires, index)
+                            .install_prepared_interaction_index_for_space(
+                                epoch, source, wires, index, model_space,
+                            )
                     });
                 if crate::perf::enabled() {
                     crate::perf_record!(
@@ -3941,30 +3963,20 @@ impl OpenCADStudio {
                     let Some(i) = self.tabs.iter().position(|tab| tab.id == queued_tab) else {
                         continue;
                     };
-                    let stale = self.tabs[i].scene.epochs.geometry_epoch != queued_epoch
-                        || std::sync::Arc::as_ptr(&queued_wires) as usize != queued_source;
-                    let (wires, screen_height) = if stale {
-                        (
-                            self.tabs[i].scene.hit_test_wires(),
-                            self.tabs[i].scene.selection.borrow().view.vp_size.1,
-                        )
-                    } else {
-                        (queued_wires, screen_height)
+                    if self.tabs[i].scene.epochs.geometry_epoch != queued_epoch
+                        || queued_wires.as_ptr() as usize != queued_source
+                    {
+                        continue;
+                    }
+                    let Some(wires) = queued_wires.upgrade() else {
+                        continue;
                     };
                     if let Some(task) = self.prepare_interaction_index_task(i, wires, screen_height)
                     {
                         return task;
                     }
                 }
-                if self.interaction_index.active_interaction_index.is_none() && !self.tabs.is_empty() {
-                    let i = self.active_tab.min(self.tabs.len() - 1);
-                    let wires = self.tabs[i].scene.hit_test_wires();
-                    let screen_height = self.tabs[i].scene.selection.borrow().view.vp_size.1;
-                    self.prepare_interaction_index_task(i, wires, screen_height)
-                        .unwrap_or_else(Task::none)
-                } else {
-                    Task::none()
-                }
+                Task::none()
             }
 
             Message::BlockStatePick(BlockStatePickMsg::VisibilityPick(idx)) => {
@@ -6054,7 +6066,7 @@ impl OpenCADStudio {
             Message::SelectionEdit(SelectionEditMsg::SelectSimilar) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.selection.borrow_mut().menu.close();
-                let added = self.tabs[i].scene.select_similar(self.select_similar_mode);
+                let added = self.tabs[i].scene.select_similar(self.prefs.select_similar_mode);
                 self.command_line
                     .push_output(crate::tf!("Select Similar: {} added.", added).as_ref());
                 self.refresh_properties();
@@ -6582,7 +6594,7 @@ impl OpenCADStudio {
 
 
             Message::Grip(GripMsg::ObjectLimitChanged(limit)) => {
-                self.grip_edit.grip_object_limit = limit.clamp(0, 32767);
+                self.prefs.grip_object_limit = limit.clamp(0, 32767);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -6671,7 +6683,7 @@ impl OpenCADStudio {
                 self.snap_ui.snap_angle_input = value;
                 if let Ok(angle) = self.snap_ui.snap_angle_input.trim().parse::<f32>() {
                     if angle.is_finite() {
-                        self.snap_ui.snap_angle_deg = angle.rem_euclid(360.0);
+                        self.prefs.snap_angle_deg = angle.rem_euclid(360.0);
                         self.persist_settings_if_changed();
                     }
                 }
@@ -8191,7 +8203,7 @@ impl OpenCADStudio {
             }
             Message::SelectSimilarSettings(SelectSimilarSettingsMsg::Ok) => {
                 if let Some(mode) = self.dialogs.select_similar_settings {
-                    self.select_similar_mode = mode;
+                    self.prefs.select_similar_mode = mode;
                     self.persist_settings_if_changed();
                 }
                 self.close_active_modal();

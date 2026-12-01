@@ -45,6 +45,39 @@ pub fn reap(value: impl Send + 'static) {
     global().reap(value);
 }
 
+/// Retired wire sets still count against CPU use until the worker drops them.
+pub(super) fn retire_wires(set: super::ResidentWireSet) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let bytes = set.estimated_bytes;
+    let limit = if super::Scene::low_memory_viewing() { 32 } else { 128 } << 20;
+    if PENDING_WIRE_BYTES
+        .fetch_update(Relaxed, Relaxed, |used| {
+            used.checked_add(bytes).filter(|next| *next <= limit)
+        })
+        .is_err()
+    {
+        return;
+    }
+    struct Retired {
+        set: Option<super::ResidentWireSet>,
+        bytes: usize,
+    }
+    impl Drop for Retired {
+        fn drop(&mut self) {
+            drop(self.set.take());
+            PENDING_WIRE_BYTES.fetch_sub(self.bytes, Relaxed);
+        }
+    }
+    reap(Retired { set: Some(set), bytes });
+}
+
+static PENDING_WIRE_BYTES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+pub(super) fn pending_wire_bytes() -> usize {
+    PENDING_WIRE_BYTES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

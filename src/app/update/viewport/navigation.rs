@@ -91,7 +91,12 @@ impl OpenCADStudio {
                 .snapper
                 .snap(raw, p, wires, view_rot, eye, bounds, go, gr, None),
             None => {
-                let all_wires = self.tabs[i].scene.hit_test_wires();
+                let scene = &self.tabs[i].scene;
+                let all_wires = if bounds.contains(p) {
+                    scene.hit_test_wires()
+                } else {
+                    scene.whole_hit_test_wires()
+                };
                 let candidates = self.tabs[i].scene.interaction_candidates_near(
                     all_wires,
                     raw,
@@ -155,7 +160,7 @@ impl OpenCADStudio {
         // Object/grid snap, same path as an entity grip or command drag: the
         // dragged UCS point sticks to endpoints/midpoints/grid under the cursor,
         // and the snap marker is published via `snap_result`.
-        let (dgx, dgy, dadaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.prefs.grid_adaptive);
+        let (dgx, dgy, dadaptive) = (self.prefs.grid_spacing_x, self.prefs.grid_spacing_y, self.prefs.grid_adaptive);
         let dvisible_step = |distance: f32, fov_y: f32| {
             let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                 dgx, dgy, distance, fov_y, bounds, dadaptive,

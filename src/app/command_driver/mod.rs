@@ -1996,6 +1996,11 @@ impl OpenCADStudio {
                 )
             })
             .collect();
+        let all_wires = if screen.iter().all(|point| bounds.contains(*point)) {
+            all_wires
+        } else {
+            self.tabs[i].scene.whole_hit_test_wires()
+        };
         self.tabs[i].scene.path_hit_handles(
             &screen,
             crossing,
@@ -2448,7 +2453,7 @@ impl OpenCADStudio {
 
     fn handle_set_quick_dimension_snap_priority(&mut self, priority: u8) {
         let i = self.active_tab;
-        self.quick_dimension_snap_priority = priority.min(1);
+        self.prefs.quick_dimension_snap_priority = priority.min(1);
         self.persist_settings_if_changed();
         let prompt = self.tabs[i]
             .active_cmd

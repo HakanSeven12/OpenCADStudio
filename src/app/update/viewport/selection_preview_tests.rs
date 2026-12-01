@@ -807,7 +807,7 @@ fn constraint_glyph_tooltip_appears_after_hover_dwell() {
             Vector3::new(-1.0, 0.0, 0.0),
             Vector3::new(1.0, 0.0, 0.0),
         )));
-    app.constraint_ui.constraint_bar_display = 3;
+    app.prefs.constraint_bar_display = 3;
     let _ = app.apply_cmd_result(crate::command::CmdResult::Edit(DocumentEdit::AddParametricConstraint {
         kind: ConstraintKind::Horizontal,
         refs: vec![ParametricRef::whole(handle)],

@@ -98,21 +98,10 @@ impl Default for FrameState {
     }
 }
 
-/// OLEHIDE: 0 every OLE object shows, 1 only those in paper space, 2 only
-/// those in model space, 3 none (a profile setting).
-static OLE_HIDE: std::sync::atomic::AtomicI16 = std::sync::atomic::AtomicI16::new(0);
-
-pub fn hide_mode() -> i16 {
-    OLE_HIDE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_hide_mode(value: i16) {
-    OLE_HIDE.store(value.clamp(0, 3), std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Whether OLEHIDE hides this object.
-pub fn hidden(ole: &Ole2Frame) -> bool {
-    match hide_mode() {
+/// Whether OLEHIDE `mode` hides this object: 0 every OLE object shows, 1
+/// only those in paper space, 2 only those in model space, 3 none.
+pub fn hidden(ole: &Ole2Frame, mode: i16) -> bool {
+    match mode {
         1 => !ole.is_paper_space,
         2 => ole.is_paper_space,
         3 => true,
@@ -311,9 +300,6 @@ fn apply_transform(ole: &mut Ole2Frame, t: &EntityTransform) {
 
 impl RenderConvertible for Ole2Frame {
     fn to_render(&self, document: &document::Document) -> Option<RenderEntity> {
-        if hidden(self) {
-            return None;
-        }
         let mut render = to_render(self);
         // OLEFRAME 0: no frame; the picture inside still selects the object.
         if frame_mode(document) == 0 {

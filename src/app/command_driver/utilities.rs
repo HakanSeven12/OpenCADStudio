@@ -506,7 +506,7 @@ impl OpenCADStudio {
                     view,
                     eye,
                     bounds,
-                    aperture_px: crate::ui::overlay::pick_box_aperture_px(self.pick_box),
+                    aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 })
             } else {
                 None
@@ -2315,7 +2315,7 @@ impl OpenCADStudio {
         let (_, pixels) = self.tabs[i].scene.selection.borrow().view.vp_size;
         let tolerance = (pixels > 0.0).then(|| {
             let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 / f64::from(pixels);
-            f64::from(crate::ui::overlay::pick_box_aperture_px(self.pick_box)) * per_px
+            f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)) * per_px
         });
         let found = self
             .typed_point_in_view(i, wcs)

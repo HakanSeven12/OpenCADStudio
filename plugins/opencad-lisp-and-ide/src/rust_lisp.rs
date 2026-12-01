@@ -3170,6 +3170,29 @@ impl CadBridge for OpenCadRustBridge {
         Ok(())
     }
 
+    fn vp_layer_color(
+        &mut self,
+        layers: &str,
+        color: lisp_cad::bridge::VpColor,
+        layout: Option<&str>,
+        except: &[u64],
+    ) -> Result<(), String> {
+        let color = match color {
+            lisp_cad::bridge::VpColor::Index(i) => ocs_plugin_api::host::codec::types::Color::Index(i),
+            lisp_cad::bridge::VpColor::Rgb([r, g, b]) => ocs_plugin_api::host::codec::types::Color::Rgb { r, g, b },
+        };
+        let operation = ocs_plugin_api::host::TableOperation::LayerViewportColor {
+            layers: layers.to_owned(),
+            layout: layout.map(str::to_owned),
+            viewports: Vec::new(),
+            except: except.iter().map(|h| Handle::new(*h)).collect(),
+            color,
+        };
+        with_host(|h| h.table_operation(operation))
+            .map_err(|e| e.to_string())?
+            .map(|_| ())
+    }
+
     fn reg_app(&mut self, name: &str) -> Result<bool, String> {
         let is_new = self.registered_apps.insert(name.to_ascii_uppercase());
         let _ = with_host(|h| {
@@ -3425,6 +3448,9 @@ impl CadBridge for OpenCadRustBridge {
             return Ok(handle);
         }
 
+        if obj_type.as_deref() == Some("LAYER") {
+            return make_layer_record(elist);
+        }
         if let Some(done) = self.make_sequence_member(elist, obj_type.as_deref())? {
             return Ok(done);
         }
@@ -4846,6 +4872,56 @@ fn aci_to_rgba(aci: i32) -> [f32; 4] {
     }
 }
 
+/// `(entmake '((0 . "LAYER") (2 . name) (70 . flags) (62 . color) (6 . ltype) ...))`:
+/// a new layer table record. 70: 1 frozen, 4 locked; 62 < 0 = off;
+/// 420 true colour; 370 lineweight; 290 plot flag.
+fn make_layer_record(elist: &[(i16, DxfValue)]) -> Result<u64, String> {
+    use ocs_plugin_api::host::codec::types::Color;
+    let int = |code: i16| {
+        elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+            DxfValue::Int(n) => Some(*n),
+            DxfValue::Real(r) => Some(*r as i64),
+            _ => None,
+        })
+    };
+    let name = elist
+        .iter()
+        .find_map(|(c, v)| match (c, v) {
+            (2, DxfValue::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+            _ => None,
+        })
+        .ok_or_else(|| "entmake LAYER needs a name (group 2)".to_string())?;
+    let mut config = ocs_plugin_api::host::LayerConfig { name, ..Default::default() };
+    if let Some(flags) = int(70) {
+        config.frozen = Some(flags & 1 != 0);
+        config.locked = Some(flags & 4 != 0);
+    }
+    if let Some(c) = int(62) {
+        let index = c.unsigned_abs().clamp(1, 255) as u8;
+        config.color = Some(Color::Index(index));
+        config.off = Some(c < 0);
+    }
+    if let Some(rgb) = int(420) {
+        config.color = Some(Color::Rgb {
+            r: ((rgb >> 16) & 0xFF) as u8,
+            g: ((rgb >> 8) & 0xFF) as u8,
+            b: (rgb & 0xFF) as u8,
+        });
+    }
+    if let Some((_, DxfValue::Str(lt))) = elist.iter().find(|(c, _)| *c == 6) {
+        config.linetype = Some(lt.clone());
+    }
+    if let Some(lw) = int(370) {
+        config.lineweight = Some(ocs_plugin_api::host::codec::types::LineWeight::from_value(lw as i16));
+    }
+    if let Some(plot) = int(290) {
+        config.plottable = Some(plot != 0);
+    }
+    with_host(|h| h.table_operation(ocs_plugin_api::host::TableOperation::LayerCreate { config }))
+        .map_err(|e| e.to_string())?
+        .map(|h| h.value())
+}
+
 fn layer_to_dxf(layer: &ocs_plugin_api::host::codec::tables::Layer) -> Vec<(i16, DxfValue)> {
     let col_idx = match layer.color {
         ocs_plugin_api::host::codec::types::Color::Index(idx) => idx as i64,
@@ -5673,13 +5749,18 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
     let _ = get_task_tx().send(task);
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 task(host);
             }
             Ok(WorkerMsg::InteractiveStarted(cmd)) => {
                 host.start_interactive(cmd);
                 return true;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -5694,9 +5775,7 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
                 return false;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return false,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -5740,7 +5819,9 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 if with_host(|h| task(h)).is_err() {
                     task(&mut fallback_host);
@@ -5752,6 +5833,9 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
                 }
                 return Ok(None);
             }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             _ => {}
         }
         match rx.try_recv() {
@@ -5759,9 +5843,7 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 return Err("OpenCAD LISP worker disconnected".to_string());
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -6270,11 +6352,16 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 if with_host(|h| task(h)).is_err() {
                     task(&mut fallback_host);
                 }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -6283,9 +6370,7 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 return Err("OpenCAD LISP worker disconnected".to_string());
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -6404,13 +6489,18 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
     let _ = get_task_tx().send(task);
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 task(host);
             }
             Ok(WorkerMsg::InteractiveStarted(cmd)) => {
                 host.start_interactive(cmd);
                 return true;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -6428,9 +6518,7 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
                 return false;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return false,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }

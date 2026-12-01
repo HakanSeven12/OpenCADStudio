@@ -107,6 +107,9 @@ export_plugin!(OpenCadLispPlugin);
 
 #[cfg(test)]
 mod tests {
+    /// LISP error output goes through process-wide state, so tests that read
+    /// `host.errors` run one at a time or catch each other's messages.
+    static HOST_ERRORS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     use super::*;
     use ocs_plugin_api::host::{CadDocumentReader, CommandStep, Document as CadDocument, DocumentReader, EntityType, Handle, InteractiveCommand};
     use std::any::Any;
@@ -318,6 +321,18 @@ mod tests {
                     self.sysvars.insert("CTAB".to_string(), ocs_plugin_api::host::HostSettingValue::Text(name));
                     Ok(Handle::new(1))
                 }
+                ocs_plugin_api::host::TableOperation::LayerViewportColor { layers, layout, except, color, .. } => {
+                    if layers.starts_with("Nothing") {
+                        return Err(format!("no layer matches {layers:?}"));
+                    }
+                    self.sysvars.insert(
+                        "TEST_VPCOLOR".to_string(),
+                        ocs_plugin_api::host::HostSettingValue::Text(format!(
+                            "{layers}|{layout:?}|{except:?}|{color:?}"
+                        )),
+                    );
+                    Ok(Handle::NULL)
+                }
                 _ => Ok(self.doc.allocate_handle()),
             }
         }
@@ -461,7 +476,55 @@ mod tests {
     }
 
     #[test]
+    fn entmake_layer_creates_a_layer_record() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(entmake '((0 . "LAYER") (100 . "AcDbSymbolTableRecord") (100 . "AcDbLayerTableRecord") (2 . "Run - R07") (70 . 4) (62 . -3) (6 . "Continuous")))"#
+        ));
+        assert!(host.errors.is_empty(), "{:?}", host.errors);
+        let layer = host.doc.layers.get("Run - R07").cloned().expect("layer created");
+        assert!(layer.flags.locked, "70 bit 4 = locked");
+        assert!(layer.flags.off, "negative 62 = off");
+        assert_eq!(layer.color, ocs_plugin_api::host::codec::types::Color::Index(3));
+    }
+
+    #[test]
+    fn ocs_vplayer_color_sends_one_batch_table_operation() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let sent = |host: &MockHost| match host.sysvars.get("TEST_VPCOLOR") {
+            Some(ocs_plugin_api::host::HostSettingValue::Text(t)) => t.clone(),
+            other => panic!("no LayerViewportColor reached the host: {other:?}"),
+        };
+
+        assert!(plugin.dispatch(&mut host, r#"(ocs-vplayer-color "Run - R##,Frame" 8)"#));
+        assert_eq!(sent(&host), "Run - R##,Frame|None|[]|Index(8)");
+
+        assert!(plugin.dispatch(&mut host, r#"(ocs-vplayer-color "Frame" '(128 128 128) "Sheet 01")"#));
+        assert_eq!(
+            sent(&host),
+            "Frame|Some(\"Sheet 01\")|[]|Rgb { r: 128, g: 128, b: 128 }"
+        );
+
+        host.errors.clear();
+        assert!(plugin.dispatch(&mut host, r#"(ocs-vplayer-color "Nothing*" 8)"#));
+        assert!(
+            host.errors.iter().any(|e| e.contains("no layer matches")),
+            "the host's refusal reaches the command line: {:?}",
+            host.errors
+        );
+        host.errors.clear();
+        assert!(plugin.dispatch(&mut host, r#"(ocs-vplayer-color "Frame" 300)"#));
+        assert!(!host.errors.is_empty(), "colour 300 is refused");
+    }
+
+    #[test]
     fn test_opencad_lisp_error_prints_function_and_lsperr() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut host = MockHost::new();
         let plugin = OpenCadLispPlugin;
 
@@ -554,6 +617,7 @@ mod tests {
 
     #[test]
     fn test_vla_undo_mark_groups_entities_and_handles_nesting() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut host = MockHost::new();
 
         // 1. Basic vla-StartUndoMark / vla-EndUndoMark wrapping two entmake calls

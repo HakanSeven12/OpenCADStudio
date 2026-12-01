@@ -97,6 +97,20 @@ pub fn match_special_props(
         E::Tolerance(t) => Some(t.dimension_style_name.clone()),
         _ => None,
     };
+    // Text placement: a source whose text sits where its style puts it
+    // sends the destination's text back to that automatic place (the style
+    // overrides carry DIMTAD / DIMJUST / DIMTMOVE ...). A moved source text
+    // has no portable meaning, so the destination keeps its own point.
+    if let (true, E::Dimension(sd), E::Dimension(dd)) = (opts.has(MatchOpts::DIM), src, dst as &mut E) {
+        if !sd.base().text_user_positioned {
+            let b = dd.base_mut();
+            b.text_middle_point = document::types::Vector3::ZERO;
+            b.insertion_point = document::types::Vector3::ZERO;
+            b.text_user_positioned = false;
+            b.attachment_point = sd.base().attachment_point;
+            b.text_rotation = sd.base().text_rotation;
+        }
+    }
     if let Some(ds) = dim_style {
         match dst {
             E::Dimension(d) => d.base_mut().style_name = ds,
@@ -995,11 +1009,62 @@ mod match_properties_kernel_tests {
 
 #[cfg(test)]
 mod match_annotation_onto_mleader_tests {
-    use super::{match_annotation_onto_mleader, MatchOpts};
+    use super::{match_annotation_onto_mleader, match_special_props, MatchOpts};
     use document::entities::{DimensionLinear, MultiLeader, MultiLeaderPropertyOverrideFlags};
     use document::tables::{DimStyle, TextStyle};
     use document::types::Vector3;
     use document::{Document, EntityType};
+
+    fn linear_dim(user_positioned: bool) -> EntityType {
+        let mut d =
+            DimensionLinear::horizontal(Vector3::new(0.0, 0.0, 0.0), Vector3::new(100.0, 0.0, 0.0));
+        if user_positioned {
+            d.base.text_middle_point = Vector3::new(50.0, 30.0, 0.0);
+            d.base.text_user_positioned = true;
+        }
+        EntityType::Dimension(Box::new(document::entities::Dimension::Linear(d)))
+    }
+
+    fn base_of(e: &EntityType) -> &document::entities::DimensionBase {
+        match e {
+            EntityType::Dimension(d) => d.base(),
+            _ => panic!("not a dimension"),
+        }
+    }
+
+    /// 248: an auto-placed source sends a moved destination text home.
+    #[test]
+    fn a_dimension_with_automatic_text_resets_a_moved_destination_text() {
+        let src = linear_dim(false);
+        let mut dst = linear_dim(true);
+        match_special_props(&src, &mut dst, &MatchOpts::all());
+        let b = base_of(&dst);
+        assert!(!b.text_user_positioned);
+        assert_eq!(b.text_middle_point, Vector3::ZERO);
+    }
+
+    /// A moved source text is not copied as an absolute point.
+    #[test]
+    fn a_moved_source_text_keeps_the_destination_text_point() {
+        let mut src = linear_dim(true);
+        if let EntityType::Dimension(d) = &mut src {
+            d.base_mut().text_middle_point = Vector3::new(7.0, 9.0, 0.0);
+        }
+        let mut dst = linear_dim(true);
+        match_special_props(&src, &mut dst, &MatchOpts::all());
+        let b = base_of(&dst);
+        assert!(b.text_user_positioned);
+        assert_eq!(b.text_middle_point, Vector3::new(50.0, 30.0, 0.0));
+    }
+
+    /// Without the Dim bit the placement stays.
+    #[test]
+    fn the_dim_bit_gates_the_text_placement() {
+        let src = linear_dim(false);
+        let mut dst = linear_dim(true);
+        match_special_props(&src, &mut dst, &MatchOpts(MatchOpts::ALL_BITS & !MatchOpts::DIM));
+        assert!(base_of(&dst).text_user_positioned);
+    }
 
     /// A drawing with a text style "NOTES" and a dimension style "Plan" that
     /// writes 2.5 high text in it, with 1.8 arrows, DIMSCALE 2.

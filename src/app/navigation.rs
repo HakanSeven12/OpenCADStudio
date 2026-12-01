@@ -62,7 +62,7 @@ impl OpenCADStudio {
         scene.session.current_layout != "Model" && scene.session.active_viewport.is_none()
     }
     pub(super) fn spacemouse_label(&self) -> String {
-        if !self.space_mouse.spacemouse_preferences.enabled {
+        if !self.prefs.spacemouse.enabled {
             return crate::t!("Disabled").into_owned();
         }
         if self.space_mouse.spacemouse_paused {
@@ -74,7 +74,7 @@ impl OpenCADStudio {
         if self.spacemouse.status() != crate::input::spacemouse::Status::Ready {
             return crate::t!(self.spacemouse.status().label()).into_owned();
         }
-        let mode = self.space_mouse.spacemouse_preferences.mode;
+        let mode = self.prefs.spacemouse.mode;
         let effective = if self.spacemouse_sheet() && mode.allows_zoom() {
             NavigationMode::PanZoom
         } else if mode == NavigationMode::Auto {
@@ -87,7 +87,7 @@ impl OpenCADStudio {
     pub(super) fn sync_spacemouse(&self) {
         let tab = &self.tabs[self.active_tab];
         let scene = &tab.scene;
-        let available = self.space_mouse.spacemouse_preferences.enabled
+        let available = self.prefs.spacemouse.enabled
             && !tab.is_start
             && self.file_jobs.opening.is_none()
             && self.spacemouse.status() == crate::input::spacemouse::Status::Ready;
@@ -146,18 +146,18 @@ impl OpenCADStudio {
                 pivot,
                 pivot_visible: self.space_mouse.spacemouse_pivot.is_some(),
                 rotate: self
-                    .space_mouse.spacemouse_preferences
+                    .prefs.spacemouse
                     .mode
                     .allows_rotation(self.spacemouse_sheet()),
-                zoom: self.space_mouse.spacemouse_preferences.mode.allows_zoom(),
+                zoom: self.prefs.spacemouse.mode.allows_zoom(),
                 motion_enabled: !self.space_mouse.spacemouse_paused && !scene.session.navigation_locked(),
                 units_to_meters: super::properties::insunits_to_mm(
                     scene.session.document.header.insertion_units,
                 )
                 .unwrap_or(1000.)
                     / 1000.,
-                pan_speed: self.space_mouse.spacemouse_preferences.pan_speed.clamp(10, 300) as f64 / 100.
-                    * if self.space_mouse.spacemouse_preferences.pan_reversed {
+                pan_speed: self.prefs.spacemouse.pan_speed.clamp(10, 300) as f64 / 100.
+                    * if self.prefs.spacemouse.pan_reversed {
                         -1.
                     } else {
                         1.
@@ -170,7 +170,7 @@ impl OpenCADStudio {
         let (view, commands) = self.spacemouse.drain();
         if !self.space_mouse.spacemouse_focused
             || self.active_modal.is_some()
-            || !self.space_mouse.spacemouse_preferences.enabled
+            || !self.prefs.spacemouse.enabled
             || self.tabs[self.active_tab].is_start
         {
             self.space_mouse.spacemouse_was_moving = false;
@@ -469,7 +469,7 @@ mod tests {
     fn spacemouse_settings_dialog_retains_view_metadata_without_accepting_motion() {
         for modal in [false, true] {
             let mut app = app();
-            app.space_mouse.spacemouse_preferences.mode = NavigationMode::Full3D;
+            app.prefs.spacemouse.mode = NavigationMode::Full3D;
             app.sync_spacemouse();
             let before = app.tabs[app.active_tab].scene.navigation_camera();
             if modal {
@@ -539,8 +539,8 @@ mod tests {
                         ([0, 0, 0, 350, 0, 0], glam::Vec2::Y),
                     ] {
                         let mut app = app();
-                        app.space_mouse.spacemouse_preferences.mode = mode;
-                        app.space_mouse.spacemouse_preferences.pan_reversed = reversed;
+                        app.prefs.spacemouse.mode = mode;
+                        app.prefs.spacemouse.pan_reversed = reversed;
                         let i = app.active_tab;
                         {
                             let mut camera = app.tabs[i].scene.view_state.camera.borrow_mut();
@@ -587,7 +587,7 @@ mod tests {
             for mode in [NavigationMode::PanOnly, NavigationMode::PanZoom] {
                 for pressure in [-350, 350] {
                     let mut app = app();
-                    app.space_mouse.spacemouse_preferences.mode = mode;
+                    app.prefs.spacemouse.mode = mode;
                     let i = app.active_tab;
                     {
                         let mut camera = app.tabs[i].scene.view_state.camera.borrow_mut();
@@ -631,17 +631,17 @@ mod tests {
             crate::input::spacemouse::Preferences::default()
         );
         let mut app = app();
-        app.space_mouse.spacemouse_preferences.mode = NavigationMode::PanOnly;
-        app.space_mouse.spacemouse_preferences.pan_speed = 170;
-        app.space_mouse.spacemouse_preferences.pan_reversed = true;
+        app.prefs.spacemouse.mode = NavigationMode::PanOnly;
+        app.prefs.spacemouse.pan_speed = 170;
+        app.prefs.spacemouse.pan_reversed = true;
         let encoded = serde_json::to_string(&app.current_settings()).unwrap();
         let restored: super::super::settings::UserSettings =
             serde_json::from_str(&encoded).unwrap();
-        app.space_mouse.spacemouse_preferences.mode = NavigationMode::Auto;
+        app.prefs.spacemouse.mode = NavigationMode::Auto;
         app.apply_settings(&restored);
-        assert_eq!(app.space_mouse.spacemouse_preferences.mode, NavigationMode::PanOnly);
-        assert_eq!(app.space_mouse.spacemouse_preferences.pan_speed, 170);
-        assert!(app.space_mouse.spacemouse_preferences.pan_reversed);
+        assert_eq!(app.prefs.spacemouse.mode, NavigationMode::PanOnly);
+        assert_eq!(app.prefs.spacemouse.pan_speed, 170);
+        assert!(app.prefs.spacemouse.pan_reversed);
     }
 
     #[test]

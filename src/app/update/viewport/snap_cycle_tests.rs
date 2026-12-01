@@ -40,7 +40,7 @@ fn two_lines_app(modes: &[SnapType]) -> OpenCADStudio {
     app.ortho_mode = false;
     app.prefs.polar = false;
     app.prefs.dynamic_ucs = false;
-    app.dyn_input = true;
+    app.prefs.dyn_input = true;
     let _ = app.run_command_line("ZOOM EXTENTS");
     let _ = app.run_command_line("LINE");
     assert!(app.tabs[i].active_cmd.is_some());

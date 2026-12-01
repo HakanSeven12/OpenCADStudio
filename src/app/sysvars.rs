@@ -302,7 +302,7 @@ fn setvar_dynmode(
         Some(v) => match v.parse::<i16>() {
             Ok(mode) if (-3..=3).contains(&mode) => {
                 app.prefs.dyn_mode = mode;
-                app.dyn_input = mode > 0;
+                app.prefs.dyn_input = mode > 0;
                 Ok((format!("DYNMODE = {mode}"), true))
             }
             _ => Err("SETVAR: integer from -3 to 3 required.".into()),

@@ -140,19 +140,19 @@ impl OpenCADStudio {
                 float
             }
             Message::SpaceMouse(SpaceMouseMsg::Enabled(enabled)) => {
-                self.space_mouse.spacemouse_preferences.enabled = enabled;
+                self.prefs.spacemouse.enabled = enabled;
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::Mode(mode)) => {
-                self.space_mouse.spacemouse_preferences.mode = mode;
+                self.prefs.spacemouse.mode = mode;
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::PanSpeed(speed)) => {
-                self.space_mouse.spacemouse_preferences.pan_speed = speed.clamp(10, 300);
+                self.prefs.spacemouse.pan_speed = speed.clamp(10, 300);
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::PanReversed(reversed)) => {
-                self.space_mouse.spacemouse_preferences.pan_reversed = reversed;
+                self.prefs.spacemouse.pan_reversed = reversed;
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::Pause) => {
@@ -2457,7 +2457,7 @@ impl OpenCADStudio {
                 let live_input = s.clone();
                 self.command_line.input = live_input.clone();
                 let i = self.active_tab;
-                if self.dyn_input
+                if self.prefs.dyn_input
                     && self.tabs[i]
                         .active_grip
                         .as_ref()
@@ -4160,7 +4160,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleDynInput) => {
-                self.set_dyn_input(!self.dyn_input);
+                self.set_dyn_input(!self.prefs.dyn_input);
                 Task::none()
             }
             Message::Panels(PanelsMsg::ToggleViewCube) => {

@@ -1175,9 +1175,9 @@ mod tests {
         cfg.shortcuts.known_defaults.clear();
         app.apply_config(cfg);
 
-        let dyn_before = app.dyn_input;
+        let dyn_before = app.prefs.dyn_input;
         let _ = app.run_shortcut("F12");
-        assert_eq!(app.dyn_input, !dyn_before, "bare F12 toggles dynamic input");
+        assert_eq!(app.prefs.dyn_input, !dyn_before, "bare F12 toggles dynamic input");
         assert!(!app.prefs.quad, "bare F12 must not touch the quad");
 
         let _ = app.run_shortcut("SHIFT+F12");

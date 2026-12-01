@@ -71,7 +71,7 @@ impl OpenCADStudio {
         use crate::app::tab_document::{DynComponent, DynFieldEntry};
         let i = self.active_tab;
 
-        if !self.dyn_input {
+        if !self.prefs.dyn_input {
             self.tabs[i].dyn_fields.clear();
             self.tabs[i].dyn_active = 0;
             self.tabs[i].dyn_anchor = None;
@@ -725,7 +725,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn try_dyn_commit(&mut self) -> Option<Task<Message>> {
         let i = self.active_tab;
-        if !self.dyn_input
+        if !self.prefs.dyn_input
             || self.tabs[i].active_cmd.is_none()
             || self.tabs[i].dyn_fields.is_empty()
             || !self.tabs[i].dyn_fields.iter().any(|f| f.locked())
@@ -1069,7 +1069,7 @@ mod tests {
         ] {
             let mut app = OpenCADStudio::new_for_test();
             let _ = app.automation_op(r#"{"op":"new"}"#);
-            app.dyn_input = true;
+            app.prefs.dyn_input = true;
             let i = app.active_tab;
             let _ = app.run_command_line("LINE");
             let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 10.0, 0.0)));

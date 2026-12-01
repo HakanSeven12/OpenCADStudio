@@ -2762,45 +2762,45 @@ mod tests {
     #[test]
     fn dynmode_direct_and_setvar_toggles_dynamic_input() {
         let mut app = fresh_app();
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 3);
 
         // Turn off via direct command: DYNMODE 0
         let _ = app.run_command_line("DYNMODE 0");
-        assert!(!app.dyn_input);
+        assert!(!app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 0);
 
         // Turn on via direct command: DYNMODE 3
         let _ = app.run_command_line("DYNMODE 3");
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 3);
 
         // Turn off via SETVAR: SETVAR DYNMODE 0
         let _ = app.run_command_line("SETVAR DYNMODE 0");
-        assert!(!app.dyn_input);
+        assert!(!app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 0);
 
         // Turn on via SETVAR: SETVAR DYNMODE 1 (pointer input only)
         let _ = app.run_command_line("SETVAR DYNMODE 1");
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 1);
 
         // Out of range rejected
         let _ = app.run_command_line("DYNMODE 5");
         assert_eq!(app.prefs.dyn_mode, 1);
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
 
         let _ = app.run_command_line("DYNMODE -5");
         assert_eq!(app.prefs.dyn_mode, 1);
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
 
         // F12 turns it off temporarily (negative) and restores the mode.
         let _ = app.update(crate::app::Message::StatusBar(StatusBarMsg::ToggleDynInput));
-        assert!(!app.dyn_input);
+        assert!(!app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, -1);
 
         let _ = app.update(crate::app::Message::StatusBar(StatusBarMsg::ToggleDynInput));
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 1);
     }
 

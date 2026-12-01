@@ -7359,7 +7359,7 @@ DEAD
         use crate::app::Message;
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.dyn_input = true;
+        app.prefs.dyn_input = true;
 
         // Start LINE
         let _ = app.update(Message::CommandInput("LINE".to_string()));

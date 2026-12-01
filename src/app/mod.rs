@@ -764,8 +764,6 @@ pub(super) struct OpenCADStudio {
     crosshair_color_input: String,
     /// Defer the ISOLINES mesh rebuild until the slider is released.
     isolines_awaiting_regen: bool,
-    /// Dynamic input overlay (F12): show coordinate tooltip near cursor.
-    dyn_input: bool,
     /// Saved graphics options (backend, compat renderer); read at launch, so
     /// edits here only take effect after a restart.
     #[cfg(not(target_arch = "wasm32"))]
@@ -2491,7 +2489,6 @@ pub(crate) struct HyperlinkDialog {
 
 /// The 3D mouse: its preferences and the navigation it is driving.
 pub(crate) struct SpaceMouseState {
-    spacemouse_preferences: crate::input::spacemouse::Preferences,
     spacemouse_paused: bool,
     spacemouse_focused: bool,
     spacemouse_details: bool,
@@ -3553,7 +3550,6 @@ impl OpenCADStudio {
                 hyperlink_options: Default::default(),
             },
             space_mouse: SpaceMouseState {
-                spacemouse_preferences: crate::input::spacemouse::Preferences::default(),
                 spacemouse_paused: false,
                 spacemouse_focused: false,
                 spacemouse_details: false,
@@ -3676,7 +3672,6 @@ impl OpenCADStudio {
             interface_settings: Default::default(),
             crosshair_color_input: String::new(),
             isolines_awaiting_regen: false,
-            dyn_input: true,
             #[cfg(not(target_arch = "wasm32"))]
             graphics_prefs: crate::gpu_backend::load_prefs(),
             spacemouse: {

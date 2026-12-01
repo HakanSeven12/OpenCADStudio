@@ -2476,7 +2476,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let plugin_grip_active = tab.active_plugin_grip.is_some();
         #[cfg(target_arch = "wasm32")]
         let plugin_grip_active = false;
-        let dyn_input_overlay: Option<Element<'_, Message>> = if self.dyn_input
+        let dyn_input_overlay: Option<Element<'_, Message>> = if self.prefs.dyn_input
             && tab.scene.drawing_feedback_shown()
             && (tab.active_cmd.is_some() || tab.active_grip.is_some() || plugin_grip_active)
             && (!tab.dyn_fields.is_empty() || dyn_picks_object)
@@ -4047,7 +4047,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             ortho_mode: self.effective_ortho_mode(),
                             polar_mode: self.prefs.polar,
                             polar_increment_deg: self.prefs.polar_increment_deg,
-                            dyn_input: self.dyn_input,
+                            dyn_input: self.prefs.dyn_input,
                             otrack: self.snapper.otrack_enabled,
                             dynamic_ucs: self.prefs.dynamic_ucs,
                             isometric_drafting: self.prefs.isometric_drafting,
@@ -4082,11 +4082,11 @@ bg={bg_ms:.1}ms n={view_count}"
                             .unwrap_or(0),
                         &self.gpu.gpu_status,
                         (self.spacemouse.visible()
-                            || self.space_mouse.spacemouse_preferences.mode
+                            || self.prefs.spacemouse.mode
                                 != crate::input::spacemouse::NavigationMode::Auto)
                             .then(|| {
                                 crate::ui::statusbar::spacemouse::view(
-                                    self.space_mouse.spacemouse_preferences,
+                                    self.prefs.spacemouse,
                                     self.spacemouse.status(),
                                     self.space_mouse.spacemouse_paused,
                                     self.spacemouse_label(),
@@ -6886,7 +6886,7 @@ impl OpenCADStudio {
                     | crate::scene::pick::grip::GripEditMode::MoveParallel
             )
         });
-        (self.dyn_input
+        (self.prefs.dyn_input
             && (tab.active_cmd.is_some() || tab.active_grip.is_some())
             && !tab.dyn_fields.is_empty()
             && !interactive_value_grip)

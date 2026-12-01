@@ -383,7 +383,7 @@ impl OpenCADStudio {
                             quad_hover_delay_ms: self.quad_menu.quad_hover_delay_ms,
                         },
                         crate::ui::window::options::spacemouse::view(
-                            self.space_mouse.spacemouse_preferences,
+                            self.prefs.spacemouse,
                             self.spacemouse.status(),
                             self.space_mouse.spacemouse_paused,
                             self.space_mouse.spacemouse_details,

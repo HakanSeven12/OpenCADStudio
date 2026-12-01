@@ -123,8 +123,6 @@ impl OpenCADStudio {
     /// Snapshot the persisted UI preferences from live state.
     pub(in crate::app) fn current_settings(&self) -> crate::app::settings::UserSettings {
         crate::app::settings::UserSettings {
-            spacemouse: self.space_mouse.spacemouse_preferences,
-            dyn_input: self.dyn_input,
             aperture: self.snapper.osnap_radius_px,
             hatch_start_method: self.hatch_ui.hatch_prefs.method,
             hatch_draw_path: self.hatch_ui.hatch_prefs.path,
@@ -227,7 +225,6 @@ impl OpenCADStudio {
             alignment: s.hatch_path_alignment.min(2),
         };
         crate::ui::window::layers::set_column_layout_names(&s.layer_columns);
-        self.space_mouse.spacemouse_preferences = s.spacemouse;
         // These four drive real features with commands and status-bar pills,
         // but they lived only on the app struct: turning the ViewCube off and
         // restarting brought it straight back.

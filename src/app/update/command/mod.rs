@@ -75,7 +75,7 @@ impl OpenCADStudio {
             // reshaping the field set when going polar → cartesian
             // (Distance → X, Y) or 2-D → 3-D (X, Y → X, Y, Z).
             // See #35.
-            if s == "," && self.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
+            if s == "," && self.prefs.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
                 self.dyn_comma_advance();
                 self.command_line.autocomplete_cursor = None;
                 self.refresh_active_cmd_preview(i);
@@ -90,7 +90,7 @@ impl OpenCADStudio {
             let untyped = self.tabs[i].dyn_fields.iter().all(|f| f.buffer.is_none());
             if (matches!(s.as_str(), "@" | "#") || (s == "*" && untyped))
                 && self.command_line.input.is_empty()
-                && self.dyn_input
+                && self.prefs.dyn_input
                 && self.dyn_has_coordinate_fields(i)
             {
                 self.dyn_set_coordinate_mode(s != "@");
@@ -113,7 +113,7 @@ impl OpenCADStudio {
                 });
             if dyn_field_char
                 && self.command_line.input.is_empty()
-                && self.dyn_input
+                && self.prefs.dyn_input
                 && !self.tabs[i].dyn_fields.is_empty()
             {
                 let a = self.tabs[i]
@@ -135,7 +135,7 @@ impl OpenCADStudio {
                 // entry an option keyword such as `2P` or `3P` (#2312).
                 if s.starts_with(|c: char| c.is_alphabetic())
                     && self.command_line.input.is_empty()
-                    && self.dyn_input
+                    && self.prefs.dyn_input
                     && !self.tabs[i].dyn_fields.is_empty()
                 {
                     let a = self.tabs[i]
@@ -209,7 +209,7 @@ impl OpenCADStudio {
         }
         // Backspace edits the focused dynamic-input field first;
         // emptying it unlocks the field (back to cursor tracking).
-        if self.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
+        if self.prefs.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
             let a = self.tabs[i]
                 .dyn_active
                 .min(self.tabs[i].dyn_fields.len() - 1);
@@ -428,7 +428,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let dyn_locked =
-            self.dyn_input && self.tabs[i].dyn_fields.iter().any(|field| field.locked());
+            self.prefs.dyn_input && self.tabs[i].dyn_fields.iter().any(|field| field.locked());
         let target = if dyn_locked {
             self.dyn_resolve_point()
         } else {
@@ -534,7 +534,7 @@ impl OpenCADStudio {
             return self.settle_plugin_grip_from_enter();
         }
         let grip_dyn_locked = self.tabs[i].active_grip.is_some()
-            && self.dyn_input
+            && self.prefs.dyn_input
             && self.tabs[i].dyn_fields.iter().any(|field| field.locked());
 
         if grip_dyn_locked {

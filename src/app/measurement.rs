@@ -80,7 +80,7 @@ mod measurement_tests {
         app.snapper.otrack_enabled = false;
         app.ortho_mode = false;
         app.prefs.polar = false;
-        app.dyn_input = false;
+        app.prefs.dyn_input = false;
         app
     }
     fn finish_distance(app: &mut OpenCADStudio) {

@@ -639,7 +639,7 @@ mod dynamic_options_tests {
     fn down_lists_the_options_and_enter_picks_one() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
-        app.dyn_input = true;
+        app.prefs.dyn_input = true;
         let _ = app.run_command_line("CIRCLE");
         let _ = app.update(down());
         assert!(app.context_menu_open(), "Down opens the options");
@@ -658,7 +658,7 @@ mod dynamic_options_tests {
     fn down_without_dynamic_input_or_options_does_nothing() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
-        app.dyn_input = false;
+        app.prefs.dyn_input = false;
         let _ = app.run_command_line("CIRCLE");
         let _ = app.update(down());
         assert!(!app.context_menu_open());

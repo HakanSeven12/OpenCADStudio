@@ -71,6 +71,33 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
     )
 }
 
+/// An arrow key for a dialog list: its direction, and whether Shift is held.
+/// A key comes as a frame's `ArrowKeyPressed` or as a shortcut name.
+fn list_arrow(msg: &Message) -> Option<(ArrowKey, bool)> {
+    match msg {
+        Message::ArrowKeyPressed {
+            direction,
+            extend_selection,
+            ..
+        } => Some((*direction, *extend_selection)),
+        Message::Shortcut(ShortcutMsg::Pressed(key)) => {
+            let (shift, name) = match key.strip_prefix("SHIFT+") {
+                Some(name) => (true, name),
+                None => (false, key.as_str()),
+            };
+            let direction = match name {
+                "ARROWUP" => ArrowKey::Up,
+                "ARROWDOWN" => ArrowKey::Down,
+                "ARROWLEFT" => ArrowKey::Left,
+                "ARROWRIGHT" => ArrowKey::Right,
+                _ => return None,
+            };
+            Some((direction, shift))
+        }
+        _ => None,
+    }
+}
+
 fn perf_message_label(msg: &Message) -> &'static str {
     match msg {
         Message::Viewport(ViewportMsg::LeftPressAt(_))
@@ -909,6 +936,22 @@ impl OpenCADStudio {
         }
     }
 
+    /// An arrow key in the list of the open dialog. `None` when the dialog
+    /// has no list keys, or the key is not one of its keys: the key then goes
+    /// on to the modal key filter.
+    fn modal_list_arrow(&mut self, msg: &Message) -> Option<Task<Message>> {
+        let (direction, shift) = list_arrow(msg)?;
+        match (self.active_modal?, direction, shift) {
+            (super::ModalKind::LinetypeManager, ArrowKey::Up, false) => {
+                Some(self.linetype_list_step(false))
+            }
+            (super::ModalKind::LinetypeManager, ArrowKey::Down, false) => {
+                Some(self.linetype_list_step(true))
+            }
+            _ => None,
+        }
+    }
+
     fn update_message(&mut self, msg: Message) -> Task<Message> {
         if let Some(tab) = self.tabs.get(self.active_tab) {
             crate::entities::common::set_unit_context(
@@ -967,25 +1010,8 @@ impl OpenCADStudio {
         // closes it and every other keystroke-derived message is swallowed;
         // the modal's own text fields keep working because they emit their own
         // (non-blocked) messages. (#126)
-        if self.active_modal == Some(super::ModalKind::LinetypeManager) {
-            let step = match &msg {
-                Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ARROWUP" => Some(false),
-                Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ARROWDOWN" => Some(true),
-                Message::ArrowKeyPressed {
-                    direction: ArrowKey::Up,
-                    extend_selection: false,
-                    ..
-                } => Some(false),
-                Message::ArrowKeyPressed {
-                    direction: ArrowKey::Down,
-                    extend_selection: false,
-                    ..
-                } => Some(true),
-                _ => None,
-            };
-            if let Some(down) = step {
-                return self.linetype_list_step(down);
-            }
+        if let Some(task) = self.modal_list_arrow(&msg) {
+            return task;
         }
         if self.active_modal.is_some() {
             if self.active_modal == Some(super::ModalKind::Unsaved) {

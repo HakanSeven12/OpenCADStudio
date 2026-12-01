@@ -10,6 +10,7 @@ pub mod icons;
 pub mod ime_zone;
 pub mod interface_settings;
 pub mod kit;
+pub mod list_keys;
 pub mod live_result;
 pub mod log_file;
 pub mod menu_bar;

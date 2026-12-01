@@ -66,36 +66,8 @@ pub enum LinetypeMsg {
     ReloadLibrary,
 }
 
-/// Where the list is scrolled, as the list last reported it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ListView {
-    pub offset: f32,
-    pub height: f32,
-    pub content: f32,
-}
-
-/// Rows sit one pixel apart.
-const ROW_SPACING: f32 = 1.0;
-
-impl ListView {
-    /// The offset that brings row `index` of `count` fully into view, moving
-    /// as little as possible. `None` when it is already in view.
-    pub fn offset_for_row(self, index: usize, count: usize) -> Option<f32> {
-        if count == 0 {
-            return None;
-        }
-        let pitch = (self.content + ROW_SPACING) / count as f32;
-        let top = pitch * index as f32;
-        let bottom = top + pitch - ROW_SPACING;
-        if top < self.offset {
-            Some(top)
-        } else if bottom > self.offset + self.height {
-            Some(bottom - self.height)
-        } else {
-            None
-        }
-    }
-}
+/// The list's scroll position; shared with the other dialog lists.
+pub use crate::ui::list_keys::ListView;
 
 fn msg(message: LinetypeMsg) -> Message {
     Message::Linetype(message)
@@ -528,11 +500,7 @@ pub fn view_window<'a>(
         read_only: v.locked,
         locked_keeps_actions: true,
         on_list_scroll: Some(|viewport| {
-            msg(LinetypeMsg::ListScrolled(ListView {
-                offset: viewport.absolute_offset().y,
-                height: viewport.bounds().height,
-                content: viewport.content_bounds().height,
-            }))
+            msg(LinetypeMsg::ListScrolled(ListView::from_viewport(viewport)))
         }),
         in_use_filter: Some((v.in_use_only, |on| msg(LinetypeMsg::InUseFilter(on)))),
         apply_blocked: v.apply_blocked,

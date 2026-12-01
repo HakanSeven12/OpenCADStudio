@@ -5669,13 +5669,18 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
     let _ = get_task_tx().send(task);
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 task(host);
             }
             Ok(WorkerMsg::InteractiveStarted(cmd)) => {
                 host.start_interactive(cmd);
                 return true;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -5690,9 +5695,7 @@ pub fn eval_lisp_expr(expr: &str, host: &mut dyn HostApi) -> bool {
                 return false;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return false,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -5736,7 +5739,9 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 if with_host(|h| task(h)).is_err() {
                     task(&mut fallback_host);
@@ -5748,6 +5753,9 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
                 }
                 return Ok(None);
             }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             _ => {}
         }
         match rx.try_recv() {
@@ -5755,9 +5763,7 @@ fn eval_lisp_str_headless_impl(code: &str, unspanned: bool) -> Result<Option<Str
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 return Err("OpenCAD LISP worker disconnected".to_string());
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -6266,11 +6272,16 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 if with_host(|h| task(h)).is_err() {
                     task(&mut fallback_host);
                 }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -6279,9 +6290,7 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 return Err("OpenCAD LISP worker disconnected".to_string());
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }
@@ -6400,13 +6409,18 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
     let _ = get_task_tx().send(task);
 
     loop {
-        match worker_rx.try_recv() {
+        // Block on the worker channel (wakes at once on a host call) instead of polling with sleeps:
+        // each host call used to wait for the next 1 ms poll, which made every entget/entmod cost ~1.5 ms.
+        match worker_rx.recv_timeout(Duration::from_millis(1)) {
             Ok(WorkerMsg::HostCall(mut task)) => {
                 task(host);
             }
             Ok(WorkerMsg::InteractiveStarted(cmd)) => {
                 host.start_interactive(cmd);
                 return true;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
             _ => {}
         }
@@ -6424,9 +6438,7 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
                 return false;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return false,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 }

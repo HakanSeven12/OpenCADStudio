@@ -93,6 +93,8 @@ pub struct SelectionInput {
     pub left_press_pos: Option<Point>,
     pub left_press_time: Option<Instant>,
     pub left_dragging: bool,
+    /// The first press already armed a click-click window.
+    pub click_window_first_press: bool,
     pub area_drag_blocked: bool,
     pub right_down: bool,
     pub right_press_pos: Option<Point>,
@@ -124,6 +126,7 @@ impl SelectionInput {
         self.left_press_pos = None;
         self.left_press_time = None;
         self.left_dragging = false;
+        self.click_window_first_press = false;
         self.area_drag_blocked = false;
     }
 }

@@ -1538,6 +1538,15 @@ impl CadCommand for TableCellEditCommand {
             .replace("/n", "\\P")
             .replace("\\n", "\\P")
             .replace('\n', "\\P");
+        // A value typed over a formula replaces the field but keeps the
+        // content's own format (text height, style, color): `set_text` keeps
+        // a Value content's format and starts a bare one for anything else.
+        if let Some(content) = cell.contents.first_mut().filter(|c| {
+            c.content_type == document::entities::table::TableCellContentType::Field
+        }) {
+            content.content_type = document::entities::table::TableCellContentType::Value;
+            content.field_handle = None;
+        }
         cell.set_text(&formatted);
         self.table.block_record_handle = None;
         Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
@@ -1781,6 +1790,36 @@ mod tabledit_tests {
             }
             _ => panic!("expected ReplaceMany"),
         }
+    }
+
+    /// A value typed over a formula keeps the content's own format: a
+    /// text height set on the cell must not fall back to the cell style's.
+    #[test]
+    fn typing_over_a_formula_keeps_the_content_text_height() {
+        use document::entities::table::{CellContent, TableCellContentType};
+        let mut table = table_2x2();
+        let mut content = CellContent::text("");
+        content.content_type = TableCellContentType::Field;
+        content.field_handle = Some(document::Handle::new(77));
+        content.text_height = 0.3;
+        content.format_override_flags = 128;
+        table.cell_mut(1, 1).unwrap().contents = vec![content];
+        let handle = document::Handle::new(42);
+        let mut edit_cmd = TableCellEditCommand::new(handle, &table, 1, 1);
+        let Some(CmdResult::Edit(crate::command::result::DocumentEdit::ReplaceMany(repl, _))) =
+            edit_cmd.on_text_input("9.1")
+        else {
+            panic!("expected ReplaceMany");
+        };
+        let document::EntityType::Table(t) = &repl[0].1[0] else {
+            panic!("expected Table entity");
+        };
+        let content = &t.cell(1, 1).unwrap().contents[0];
+        assert_eq!(content.content_type, TableCellContentType::Value);
+        assert_eq!(content.field_handle, None);
+        assert_eq!(content.text_height, 0.3);
+        assert_eq!(content.format_override_flags & 128, 128);
+        assert_eq!(t.cell_text(1, 1).unwrap(), "9.1");
     }
 }
 

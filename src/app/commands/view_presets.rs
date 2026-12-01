@@ -297,6 +297,7 @@ impl OpenCADStudio {
                 settings_again = true;
             }
             "UCSVIEW" => {
+                self.prefs.ucs_view = arg == "1";
                 view_cmd::set_ucs_view(arg == "1");
                 self.save_config();
                 settings_again = true;

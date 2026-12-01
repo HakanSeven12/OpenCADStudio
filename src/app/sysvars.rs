@@ -606,7 +606,7 @@ fn setvar_pickadd(
 /// SCALEPICKMODE: 0 = a picked SCALE factor is the distance from the base
 /// point; 1 = that distance over half the larger side of the selection.
 fn setvar_scalepickmode(
-    _app: &mut OpenCADStudio,
+    app: &mut OpenCADStudio,
     _i: usize,
     _name: &String,
     value: &Option<String>,
@@ -614,6 +614,7 @@ fn setvar_scalepickmode(
     match &value {
         Some(v) => match v.trim().parse::<u8>() {
             Ok(mode) if mode <= 1 => {
+                app.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);
                 Ok((format!("SCALEPICKMODE = {mode}"), true))
             }
@@ -2128,6 +2129,7 @@ fn setvar_ucsortho(
                 if name == "UCSORTHO" {
                     app.prefs.ucs_ortho = mode == 1;
                 } else {
+                    app.prefs.ucs_view = mode == 1;
                     view_cmd::set_ucs_view(mode == 1);
                 }
                 app.save_config();
@@ -2565,6 +2567,7 @@ fn setvar_filedia(
     {
         Some(Some(mode)) => {
             if current != mode {
+                app.prefs.file_dia = mode == 1;
                 crate::sys::set_file_dia(mode == 1);
                 app.save_config();
             }

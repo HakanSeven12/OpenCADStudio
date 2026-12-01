@@ -1153,6 +1153,8 @@ pub(crate) struct DialogStates {
     /// The FILTER dialog while it is open.
     filter_dialog: Option<filter_dialog::FilterDialogState>,
     qselect_settings: Option<QSelectSettings>,
+    qselect_live: Option<update::qselect::QSelectLive>,
+    qselect_input_pending: bool,
     /// FIND dialog inputs and current result cursor.
     find_replace: FindReplaceState,
     overkill_dialog: Option<crate::ui::window::overkill::State>,
@@ -2950,6 +2952,8 @@ impl OpenCADStudio {
                 qselect: None,
                 filter_dialog: None,
                 qselect_settings: None,
+                qselect_live: None,
+                qselect_input_pending: false,
                 find_replace: FindReplaceState::default(),
                 overkill_dialog: None,
             }),

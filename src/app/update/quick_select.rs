@@ -105,6 +105,14 @@ impl OpenCADStudio {
                 self.qselect_refresh_live();
                 Task::none()
             }
+            QSelectMsg::InputValue(value) => {
+                if let Some(state) = self.dialogs.qselect.as_mut() {
+                    state.value = value;
+                    state.error = None;
+                    self.dialogs.qselect_input_pending = true;
+                }
+                Task::none()
+            }
             QSelectMsg::SetValue(v) => {
                 if let Some(state) = self.dialogs.qselect.as_mut() {
                     state.value = v;
@@ -273,7 +281,6 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                 }
-                self.qselect_clear_preview();
                 let Some(state) = self.dialogs.qselect.take() else {
                     return Task::none();
                 };
@@ -284,19 +291,12 @@ impl OpenCADStudio {
                 } else {
                     state.conditions.clone()
                 };
+                let matches = self.qselect_cached_matches(state.scope, conditions, state.mode);
+                self.qselect_clear_preview();
                 if to_set {
-                    let matches =
-                        self.tabs[i]
-                            .scene
-                            .qselect_matches(state.scope, &conditions, state.mode);
                     return self.send_matches_to_set(state.result, &state.set_name, &matches);
                 }
-                let matched = self.tabs[i].scene.qselect_conditions(
-                    state.scope,
-                    &conditions,
-                    state.mode,
-                    state.result,
-                );
+                let matched = self.tabs[i].scene.apply_found(std::sync::Arc::unwrap_or_clone(matches), state.result);
                 if self.transparent_select.is_some() {
                     return self.finish_transparent_select(Some(matched));
                 }

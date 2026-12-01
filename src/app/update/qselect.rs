@@ -91,6 +91,23 @@ fn append_unique_conditions(target: &mut Vec<QSelectCondition>, incoming: Vec<QS
     }
 }
 
+#[derive(PartialEq, Eq)]
+struct QSelectQuery {
+    tab: u64,
+    geometry: u64,
+    block: Handle,
+    membership: Option<u64>,
+    scope: QSelectScope,
+    conditions: Vec<QSelectCondition>,
+    mode: QSelectMode,
+}
+
+pub(in crate::app) struct QSelectLive {
+    query: QSelectQuery,
+    handles: std::sync::Arc<Vec<Handle>>,
+    by_type: Vec<(String, usize)>,
+}
+
 impl OpenCADStudio {
     pub(super) fn on_qselect_pick_object(&mut self) -> Task<crate::app::Message> {
         // Finish or cancel a condition edit first. Sampling only appends rows.
@@ -183,38 +200,74 @@ impl OpenCADStudio {
         self.qselect_refresh_live();
     }
 
-    /// Count (and, with Show on, highlight) what the conditions find now.
-    pub(in crate::app) fn qselect_refresh_live(&mut self) {
-        let i = self.active_tab;
-        let Some(state) = self.dialogs.qselect.as_ref() else {
-            self.tabs[i].scene.set_filter_preview_highlights(&[]);
-            return;
+    pub(in crate::app) fn qselect_cached_matches(
+        &mut self,
+        scope: QSelectScope,
+        conditions: Vec<QSelectCondition>,
+        mode: QSelectMode,
+    ) -> std::sync::Arc<Vec<Handle>> {
+        let tab = &self.tabs[self.active_tab];
+        let scene = &tab.scene;
+        let query = QSelectQuery {
+            tab: tab.id,
+            geometry: scene.epochs.geometry_epoch,
+            block: scene.interaction_block_handle(),
+            membership: (scope == QSelectScope::CurrentSelection)
+                .then_some(scene.session.selection_set.membership_generation),
+            scope,
+            conditions,
+            mode,
         };
-        let matches = state
-            .effective_conditions()
-            .map_or_else(Vec::new, |conditions| {
-                self.tabs[i]
-                    .scene
-                    .qselect_matches(state.scope, &conditions, state.mode)
-            });
-        let show = state.show;
-        self.tabs[i]
-            .scene
-            .set_filter_preview_highlights(if show { &matches } else { &[] });
-        let mut by_type = std::collections::BTreeMap::<String, usize>::new();
-        for h in &matches {
-            if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*h) {
-                *by_type
-                    .entry(crate::entities::traits::entity_type_name(entity).to_string())
-                    .or_default() += 1;
+        if let Some(live) = &self.dialogs.qselect_live {
+            if live.query == query {
+                return std::sync::Arc::clone(&live.handles);
             }
         }
-        let mut by_type: Vec<(String, usize)> = by_type.into_iter().collect();
+        let handles = std::sync::Arc::new(scene.qselect_matches(scope, &query.conditions, mode));
+        let mut by_type = std::collections::BTreeMap::<&str, usize>::new();
+        for &handle in handles.iter() {
+            if let Some(entity) = scene.session.document.get_entity(handle) {
+                *by_type.entry(crate::entities::traits::entity_type_name(entity)).or_default() += 1;
+            }
+        }
+        let mut by_type: Vec<_> = by_type.into_iter().map(|(name, count)| (name.to_owned(), count)).collect();
         by_type.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        self.dialogs.qselect_live = Some(QSelectLive {
+            query,
+            handles: std::sync::Arc::clone(&handles),
+            by_type,
+        });
+        handles
+    }
+
+    /// Count (and, with Show on, highlight) what the conditions find now.
+    pub(in crate::app) fn qselect_refresh_live(&mut self) {
+        self.dialogs.qselect_input_pending = false;
+        let i = self.active_tab;
+        let Some(state) = self.dialogs.qselect.as_ref() else {
+            self.qselect_clear_preview();
+            return;
+        };
+        let (scope, mode, show) = (state.scope, state.mode, state.show);
+        let (matches, by_type) = if let Some(conditions) = state.effective_conditions() {
+            let matches = self.qselect_cached_matches(scope, conditions, mode);
+            let by_type = self.dialogs.qselect_live.as_ref().map_or_else(Vec::new, |live| live.by_type.clone());
+            (matches, by_type)
+        } else {
+            (std::sync::Arc::new(Vec::new()), Vec::new())
+        };
+        self.tabs[i].scene.set_filter_preview_highlights(if show { matches.as_slice() } else { &[] });
         if let Some(state) = self.dialogs.qselect.as_mut() {
             state.live_count = matches.len();
             state.live_by_type = by_type;
         }
+    }
+
+    pub(in crate::app) fn on_qselect_input_tick(&mut self) -> Task<crate::app::Message> {
+        if self.dialogs.qselect_input_pending {
+            self.qselect_refresh_live();
+        }
+        Task::none()
     }
 
     /// The values the chosen property takes in the scope, for the value list
@@ -240,6 +293,8 @@ impl OpenCADStudio {
 
     /// The dialog goes away: its highlight goes with it.
     pub(in crate::app) fn qselect_clear_preview(&mut self) {
+        self.dialogs.qselect_input_pending = false;
+        self.dialogs.qselect_live = None;
         let i = self.active_tab;
         self.tabs[i].scene.set_filter_preview_highlights(&[]);
     }

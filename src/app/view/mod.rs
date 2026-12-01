@@ -116,14 +116,14 @@ fn test_block_widgets_panel<'a>(
         col = col.push(test_block_widget_picker(
             widget,
             "test-block-visibility",
-            Message::TestVisibilityPick,
+            |v0| Message::BlockStatePick(BlockStatePickMsg::TestVisibilityPick(v0)),
         ));
     }
     if let Some(widget) = &widgets.lookup {
         col = col.push(test_block_widget_picker(
             widget,
             "test-block-lookup",
-            Message::TestLookupPick,
+            |v0| Message::BlockStatePick(BlockStatePickMsg::TestLookupPick(v0)),
         ));
     }
     container(col)
@@ -353,6 +353,8 @@ use crate::ui::messages::FramePulseMsg;
 use crate::ui::messages::ColorWindowMsg;
 use crate::ui::messages::BackgroundMsg;
 use crate::ui::messages::PlatformMsg;
+use crate::ui::messages::WindowMsg;
+use crate::ui::messages::BlockStatePickMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -568,7 +570,7 @@ pub(crate) fn window_event_with_context(
             None
         }
         iced::Event::Window(window::Event::CloseRequested) => {
-            Some(Message::WindowCloseRequested(win_id))
+            Some(Message::Window(WindowMsg::CloseRequested(win_id)))
         }
         iced::Event::Window(window::Event::Closed) => Some(Message::OsWindow(OsWindowMsg::Closed(win_id))),
         #[cfg(not(target_arch = "wasm32"))]
@@ -630,7 +632,7 @@ pub(crate) fn window_event_with_context(
         #[cfg(not(target_arch = "wasm32"))]
         iced::Event::Keyboard(keyboard::Event::KeyReleased { .. }) if !is_main => None,
         iced::Event::Window(window::Event::Resized(sz)) => {
-            Some(Message::WindowResized(sz.width, sz.height))
+            Some(Message::Window(WindowMsg::Resized(sz.width, sz.height)))
         }
         #[cfg(not(target_arch = "wasm32"))]
         iced::Event::Window(window::Event::Opened { scale_factor, .. }) if !is_main => {
@@ -645,7 +647,7 @@ pub(crate) fn window_event_with_context(
             scale_factor, size, ..
         }) => {
             crate::ui::icons::set_scale_factor(scale_factor);
-            Some(Message::WindowOpened(win_id, size.width, size.height))
+            Some(Message::Window(WindowMsg::Opened(win_id, size.width, size.height)))
         }
         iced::Event::Window(window::Event::Rescaled(scale_factor)) => {
             crate::ui::icons::set_scale_factor(scale_factor);
@@ -951,7 +953,7 @@ fn failed_window_view(window_id: window::Id) -> Element<'static, Message> {
     let actions = row![
         button(text(t!("Save As"))).on_press(Message::Save(SaveMsg::As)),
         button(text(t!("Save All"))).on_press(Message::DocTab(DocTabMsg::SaveAll)),
-        button(text(t!("Try again"))).on_press(Message::RetryWindowView(window_id)),
+        button(text(t!("Try again"))).on_press(Message::Window(WindowMsg::RetryWindowView(window_id))),
     ]
     .spacing(8);
     let message = text(t!(
@@ -3159,7 +3161,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 .spacing(2)
                                 .align_y(iced::Center),
                         )
-                        .on_press(Message::VisibilityPick(idx))
+                        .on_press(Message::BlockStatePick(BlockStatePickMsg::VisibilityPick(idx)))
                         .padding([3, 10])
                         .width(Fill)
                         .style(move |theme: &Theme, status| {
@@ -6295,7 +6297,7 @@ pub(super) fn recent_files_panel<'a>(
         let active = view == mode;
         iced::widget::tooltip(
             button(crate::ui::icons::themed(icon, 13.0))
-                .on_press(Message::SetRecentView(mode))
+                .on_press(Message::StartPage(StartPageMsg::View(mode)))
                 .padding([3, 5])
                 .style(move |theme: &Theme, status| {
                     let background = if active {
@@ -6488,7 +6490,7 @@ pub(super) fn recent_files_panel<'a>(
     let shown = limit_input.parse::<usize>().unwrap_or(limit);
     let count_box = iced::widget::text_input("", limit_input)
         .on_input(|v0| Message::Recent(RecentMsg::LimitInput(v0)))
-        .on_submit(Message::SetRecentLimit(shown))
+        .on_submit(Message::StartPage(StartPageMsg::Limit(shown)))
         .size(crate::ui::style::text::UI_TITLE)
         .padding(crate::ui::style::start_metrics::CHIP_PAD)
         .width(iced::Length::Fixed(
@@ -6500,12 +6502,12 @@ pub(super) fn recent_files_panel<'a>(
             .style(start_muted_style)
             .width(Fill),
         button(crate::ui::icons::themed(crate::ui::icons::MINUS, 11.0))
-            .on_press(Message::SetRecentLimit(shown.saturating_sub(STEP)))
+            .on_press(Message::StartPage(StartPageMsg::Limit(shown.saturating_sub(STEP))))
             .padding(crate::ui::style::start_metrics::BADGE_PAD)
             .style(step_style),
         count_box,
         button(crate::ui::icons::themed(crate::ui::icons::PLUS, 11.0))
-            .on_press(Message::SetRecentLimit(shown.saturating_add(STEP)))
+            .on_press(Message::StartPage(StartPageMsg::Limit(shown.saturating_add(STEP))))
             .padding(crate::ui::style::start_metrics::BADGE_PAD)
             .style(step_style),
         text(format!("/ {}", super::recent::RECENT_MAX))

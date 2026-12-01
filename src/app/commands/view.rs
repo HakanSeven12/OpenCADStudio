@@ -4223,7 +4223,7 @@ mod viewport_highlight_tests {
         );
 
         two(&mut app);
-        let _ = app.update(Message::WindowResized(700.0, 500.0));
+        let _ = app.update(Message::Window(crate::ui::messages::WindowMsg::Resized(700.0, 500.0)));
         assert!(
             app.model_viewport_outline(&app.tabs[i]).is_none(),
             "a resize ends the hover"

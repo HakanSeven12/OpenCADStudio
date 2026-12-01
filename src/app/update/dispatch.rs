@@ -84,6 +84,8 @@ use crate::ui::messages::FileImportMsg;
 use crate::ui::messages::BackgroundMsg;
 use crate::ui::messages::PlatformMsg;
 use crate::ui::messages::ShortcutsPanelMsg;
+use crate::ui::messages::WindowMsg;
+use crate::ui::messages::BlockStatePickMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -761,14 +763,14 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SetRecentLimit(limit) => {
+            Message::StartPage(StartPageMsg::Limit(limit)) => {
                 self.set_recent_limit(limit);
                 // Resync the input box to the clamped, applied value.
                 self.recent.recent_limit_input = self.recent.recent_limit.to_string();
                 Task::none()
             }
 
-            Message::SetRecentView(view) => {
+            Message::StartPage(StartPageMsg::View(view)) => {
                 self.recent.recent_view = view;
                 self.save_config();
                 Task::none()
@@ -1978,142 +1980,8 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PanelSurfacePointer {
-                owner,
-                panel,
-                pointer,
-                element,
-                pos,
-            } => {
-                // The router owns the semantics (click vs drag, coalescing,
-                // settle/cancel). Delivery is owner-targeted and
-                // best-effort — the same law as every v4 notification.
-                // Desktop-only: the web runtime has no plugin host, so its
-                // routed events simply die here (honest no-op — the paired
-                // stub convention; no scene surface can exist on web).
-                let routed =
-                    self.panel_event_router
-                        .on_pointer(&panel, pointer, element, pos);
-                #[cfg(not(target_arch = "wasm32"))]
-                for ev in routed {
-                    crate::plugin::v4_support::publish_surface_event_to_plugin(
-                        &owner, ev.panel_id, ev.sequence, ev.event,
-                    );
-                }
-                #[cfg(target_arch = "wasm32")]
-                let _ = (owner, routed);
-                Task::none()
-            }
 
-            Message::PanelWidgetNodeActivated {
-                owner,
-                panel,
-                node,
-            } => {
-                // Activation is the one widget gesture the plugin needs:
-                // best-effort, owner-targeted, sequence-identified.
-                let routed = self.panel_event_router.on_node_activated(&panel, node);
-                #[cfg(not(target_arch = "wasm32"))]
-                crate::plugin::v4_support::publish_surface_event_to_plugin(
-                    &owner, routed.panel_id, routed.sequence, routed.event,
-                );
-                #[cfg(target_arch = "wasm32")]
-                let _ = (owner, routed);
-                Task::none()
-            }
-            Message::PanelWidgetExpandToggled {
-                owner,
-                panel,
-                node,
-            } => {
-                // Host-local toggle; ONLY expanding an `Unloaded` row
-                // notifies the plugin — it is the data source for those
-                // children (lazy expansion, finding F4).
-                let children = self
-                    .panel_surfaces
-                    .widget(&owner, &panel)
-                    .and_then(|surface| surface.rows.get(&node))
-                    .map(|row| row.children.clone());
-                let ui = self.panel_widget_ui.entry(panel.clone()).or_default();
-                let notify = match children.as_ref() {
-                    Some(children) => ui.toggle_expanded(node, children),
-                    None => false,
-                };
-                if notify {
-                    let routed = self.panel_event_router.on_node_expanded(&panel, node);
-                    #[cfg(not(target_arch = "wasm32"))]
-                    crate::plugin::v4_support::publish_surface_event_to_plugin(
-                        &owner, routed.panel_id, routed.sequence, routed.event,
-                    );
-                    #[cfg(target_arch = "wasm32")]
-                    let _ = routed;
-                }
-                Task::none()
-            }
 
-            Message::PanelTableCellDraft {
-                owner,
-                panel,
-                row,
-                column,
-                text,
-            } => {
-                // Host-local draft state; the stored table is untouched.
-                self.panel_table_ui
-                    .entry(panel.clone())
-                    .or_default()
-                    .set_draft(row, column, text);
-                let _ = owner;
-                Task::none()
-            }
-            Message::PanelTableCellSelected { owner, panel, row, column } => {
-                self.panel_table_ui
-                    .entry(panel.clone())
-                    .or_default()
-                    .select((row, column));
-                let _ = owner;
-                Task::none()
-            }
-            Message::PanelTableCellCommitted {
-                owner,
-                panel,
-                row,
-                column,
-            } => {
-                // Typed-commit rule: the edited value takes the existing
-                // cell's type; a failed parse keeps the draft. A commit
-                // notifies the plugin (best-effort, owner-targeted) — the
-                // plugin stays the data authority and canonicalizes with
-                // its own table patch.
-                let stored = self
-                    .panel_surfaces
-                    .table(&owner, &panel)
-                    .and_then(|surface| {
-                        let index = surface.columns.iter().position(|c| c.id == column)?;
-                        surface
-                            .rows
-                            .get(&row)
-                            .and_then(|cells| cells.get(index))
-                            .cloned()
-                    });
-                let value = self
-                    .panel_table_ui
-                    .entry(panel.clone())
-                    .or_default()
-                    .commit_draft(row, column, stored.as_ref());
-                if let Ok(value) = value {
-                    let routed = self
-                        .panel_event_router
-                        .on_cell_edited(&panel, row, column, value);
-                    #[cfg(not(target_arch = "wasm32"))]
-                    crate::plugin::v4_support::publish_surface_event_to_plugin(
-                        &owner, routed.panel_id, routed.sequence, routed.event,
-                    );
-                    #[cfg(target_arch = "wasm32")]
-                    let _ = routed;
-                }
-                Task::none()
-            }
             Message::PluginDialog(msg) => self.update_plugin_dialog(msg),
             Message::PluginPanel(msg) => self.update_plugin_panel(msg),
 
@@ -2390,7 +2258,7 @@ impl OpenCADStudio {
             }
 
             Message::DocTab(DocTabMsg::SaveAll) => self.dispatch_command("SAVEALL"),
-            Message::RetryWindowView(window_id) => {
+            Message::Window(WindowMsg::RetryWindowView(window_id)) => {
                 self.failed_views
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -3385,7 +3253,7 @@ impl OpenCADStudio {
                 task
             }
 
-            Message::WindowCloseRequested(id) => {
+            Message::Window(WindowMsg::CloseRequested(id)) => {
                 if self.main_window == Some(id) {
                     // A plain quit after a cancelled Restart quits only.
                     #[cfg(not(target_arch = "wasm32"))]
@@ -3421,7 +3289,7 @@ impl OpenCADStudio {
             // typed, as Enter would.
 
             // ── Cursor / viewport messages ─────────────────────────────────
-            Message::CursorMoved(p, viewport) => self.on_cursor_moved(p, viewport),
+            Message::ViewCube(ViewCubeMsg::CursorMoved(p, viewport)) => self.on_cursor_moved(p, viewport),
 
             // A multi-finger gesture owns the pointer while it runs.
             Message::Viewport(ViewportMsg::Move(_))
@@ -3833,9 +3701,9 @@ impl OpenCADStudio {
 
             // The ribbon knows the window's width from the start, not only
             // after the first resize.
-            Message::WindowOpened(id, w, h) => {
+            Message::Window(WindowMsg::Opened(id, w, h)) => {
                 if Some(id) == self.main_window {
-                    let resized = self.update(Message::WindowResized(w, h));
+                    let resized = self.update(Message::Window(WindowMsg::Resized(w, h)));
                     // The drawn maximize button answers as the system's own,
                     // for the Snap Layouts flyout.
                     #[cfg(target_os = "windows")]
@@ -3859,7 +3727,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::WindowResized(w, h) => {
+            Message::Window(WindowMsg::Resized(w, h)) => {
                 self.vp_size = ((w - 440.0).max(200.0), h);
                 self.win_size = (w, h);
                 self.ribbon.set_window_size((w, h));
@@ -3943,7 +3811,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SetViewcubeUcs(name) => {
+            Message::ViewCube(ViewCubeMsg::SetViewcubeUcs(name)) => {
                 let i = self.active_tab;
                 let mut changed = false;
                 if name.is_empty() || name == "WCS" {
@@ -4065,7 +3933,7 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::VisibilityPick(idx) => {
+            Message::BlockStatePick(BlockStatePickMsg::VisibilityPick(idx)) => {
                 if let Some(popup) = self.visibility_popup.take() {
                     self.apply_visibility_state(popup.insert_handle, idx);
                 }
@@ -4077,7 +3945,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TestVisibilityPick(idx) => {
+            Message::BlockStatePick(BlockStatePickMsg::TestVisibilityPick(idx)) => {
                 let i = self.active_tab;
                 if let Some(insert) = self.tabs[i].block_test.as_ref().map(|test| test.insert) {
                     self.apply_visibility_state(insert, idx);
@@ -4086,7 +3954,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TestLookupPick(idx) => {
+            Message::BlockStatePick(BlockStatePickMsg::TestLookupPick(idx)) => {
                 let i = self.active_tab;
                 let Some((insert, baseline)) = self.tabs[i]
                     .block_test

@@ -68,9 +68,6 @@ pub enum Message {
     ScrollLayoutTabs(f32),
     /// The recent drawings list on the Start page.
     Recent(crate::ui::messages::RecentMsg),
-    /// Set how many recent documents to keep (persisted).
-    SetRecentLimit(usize),
-    SetRecentView(RecentView),
     FileOpened(
         u64,
         Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
@@ -136,54 +133,6 @@ pub enum Message {
     KeyTip(crate::ui::ribbon::KeyTipInput),
     /// Plugin dialogs.
     PluginDialog(crate::ui::window::plugin_dialog::PluginDialogMsg),
-    /// Raw pointer transition on a plugin scene surface (api v29): the
-    /// canvas resolved the scene-space position and the topmost element;
-    /// the app's `PanelEventRouter` owns the semantics (click vs drag,
-    /// coalescing, settle/cancel) and delivery to the owning plugin.
-    PanelSurfacePointer {
-        owner: String,
-        panel: String,
-        pointer: crate::ui::panel_events::Pointer,
-        element: Option<ocs_plugin_api::scene::StableId>,
-        pos: ocs_plugin_api::scene::Vec2,
-    },
-    /// A widget row was ACTIVATED on a plugin widget surface (api v29).
-    PanelWidgetNodeActivated {
-        owner: String,
-        panel: String,
-        node: ocs_plugin_api::scene::StableId,
-    },
-    /// An expand affordance was toggled on a plugin widget surface; the
-    /// dispatch decides host-local toggle vs `NodeExpanded` notification
-    /// (only expanding an `Unloaded` row needs the plugin).
-    PanelWidgetExpandToggled {
-        owner: String,
-        panel: String,
-        node: ocs_plugin_api::scene::StableId,
-    },
-    /// A keystroke in a table cell editor: host-local draft state only.
-    PanelTableCellDraft {
-        owner: String,
-        panel: String,
-        row: ocs_plugin_api::scene::StableId,
-        column: ocs_plugin_api::scene::StableId,
-        text: String,
-    },
-    /// A table cell editor was submitted: the typed-commit rule runs and
-    /// a successful commit notifies `SurfaceEvent::CellEdited`.
-    PanelTableCellCommitted {
-        owner: String,
-        panel: String,
-        row: ocs_plugin_api::scene::StableId,
-        column: ocs_plugin_api::scene::StableId,
-    },
-    /// A table cell editor gained focus: host-local selection.
-    PanelTableCellSelected {
-        owner: String,
-        panel: String,
-        row: ocs_plugin_api::scene::StableId,
-        column: ocs_plugin_api::scene::StableId,
-    },
     /// Plugin panels.
     PluginPanel(crate::ui::window::plugin_panel::PluginPanelMsg),
     /// The drawing tabs: new, switch, reorder and close.
@@ -193,8 +142,8 @@ pub enum Message {
     /// Run the drawing tabs across the window above the palettes (`true`)
     /// or between the palettes, over the drawing.
     DocTabsAboveDocks(bool),
-    /// Draw again a window whose view panicked.
-    RetryWindowView(window::Id),
+    /// The application's windows: opened, resized, asked to close, drawn again.
+    Window(crate::ui::messages::WindowMsg),
     /// The unsaved-changes dialog.
     UnsavedDialog(crate::ui::messages::UnsavedDialogMsg),
     /// The block editor: switching blocks, its picker, its settings and leaving it.
@@ -261,34 +210,20 @@ pub enum Message {
     StyleRename(crate::ui::messages::StyleRenameMsg),
     /// The Layer States Manager.
     LayerState(crate::ui::window::layer_state_manager::LayerStateMsg),
-    /// ViewCube-local cursor movement, tagged with the floating viewport that
-    /// owned the overlay when the event was produced (`None` = Model layout).
-    CursorMoved(Point, Option<document::Handle>),
     /// The drawing viewport's pointer events and highlight options.
     Viewport(crate::ui::messages::ViewportMsg),
     /// The split panes' pointer events, resizing and moves.
     Pane(crate::ui::messages::PaneMsg),
     /// The ViewCube's snaps and nudges.
     ViewCube(crate::ui::messages::ViewCubeMsg),
-    /// WCS/UCS selector under the cube — empty string = World.
-    SetViewcubeUcs(String),
-    /// User picked a dynamic-block visibility state — index into the
-    /// visibility dropdown's items.
-    VisibilityPick(usize),
+    /// Picking a dynamic block's visibility state or lookup entry.
+    BlockStatePick(crate::ui::messages::BlockStatePickMsg),
     /// Tables: row picks, the cell editor, table styles and the insert dialog.
     Table(crate::ui::messages::TableMsg),
-    /// The Test Block window's visibility widget picked a state.
-    TestVisibilityPick(usize),
-    /// The Test Block window's lookup widget picked a table entry.
-    TestLookupPick(usize),
     /// The layout tabs: switching, ordering, creating, renaming and plotting layouts.
     Layout(crate::ui::messages::LayoutMsg),
     /// Frame and timer pulses while deferred pointer, hover and Properties work is owed.
     FramePulse(crate::ui::messages::FramePulseMsg),
-    WindowResized(f32, f32),
-    /// A window opened at this size; the main window's sets the layout as
-    /// a resize does.
-    WindowOpened(window::Id, f32, f32),
     /// Reset SNAPANG and return the active drafting coordinate system to World.
     ResetDraftingRotation,
     /// The polar picker's custom angle.
@@ -417,8 +352,6 @@ pub enum Message {
     QSelect(crate::ui::messages::QSelectMsg),
     /// The FILTER dialog.
     FilterDialog(crate::ui::messages::FilterMsg),
-    /// The user clicked the title-bar ✕ (fires before the window closes).
-    WindowCloseRequested(window::Id),
     /// The app's own title bar over the ribbon (see `ui::title_bar`).
     TitleBar(crate::ui::title_bar::TitleBarMsg),
     /// The operating-system windows tool dialogs open in.

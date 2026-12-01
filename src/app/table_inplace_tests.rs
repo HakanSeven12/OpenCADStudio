@@ -12,6 +12,7 @@ use crate::ui::messages::TableMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::ViewCubeMsg;
 
 pub(super) fn fixture(raw: &str) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -488,7 +489,7 @@ fn cursor_hover_keeps_the_draft_open_and_an_outside_viewport_click_commits() {
     let (mut app, handle) = fixture("draft");
     start(&mut app, handle);
     app.mtext_type("!");
-    let _ = app.update(Message::CursorMoved(iced::Point::new(2.0, 2.0), None));
+    let _ = app.update(Message::ViewCube(ViewCubeMsg::CursorMoved(iced::Point::new(2.0, 2.0), None)));
     assert!(
         app.table_cell_editor.is_some(),
         "hover must not commit a draft"

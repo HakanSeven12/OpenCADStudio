@@ -26,6 +26,8 @@ use crate::ui::messages::UnsavedDialogMsg;
 use crate::ui::messages::FramePulseMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::BackgroundMsg;
+use crate::ui::messages::WindowMsg;
+use crate::ui::messages::ViewCubeMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -697,7 +699,7 @@ impl OpenCADStudio {
         // not for every mouse packet in a dense scene.
         let pointer_motion = matches!(
             &msg,
-            Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) | Message::CursorMoved(..)
+            Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) | Message::ViewCube(ViewCubeMsg::CursorMoved(..))
         );
         // A click in the drawing or typing a command hands the keys back
         // from the Layer manager's table.
@@ -728,7 +730,7 @@ impl OpenCADStudio {
             (
                 matches!(
                     &msg,
-                    Message::WindowResized(..) | Message::OsWindow(OsWindowMsg::Resized(..))
+                    Message::Window(WindowMsg::Resized(..)) | Message::OsWindow(OsWindowMsg::Resized(..))
                 ),
                 self.outline_switch_key(),
             )

@@ -20,6 +20,7 @@ use iced::{Element, Length};
 use ocs_plugin_api::scene::StableId;
 use ocs_plugin_api::widget::{WidgetChildren, WidgetSurface};
 use std::collections::HashSet;
+use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 /// Hard cap on render recursion depth (a validated surface can still be
 /// deep; the view builder refuses to follow deeper chains).
@@ -106,11 +107,11 @@ fn render_level<'a>(
         let row_id = *id;
         let expand_btn: Element<'a, Message> = if has_children {
             button(text(marker_text).size(12))
-                .on_press(Message::PanelWidgetExpandToggled {
+                .on_press(Message::PluginPanel(PluginPanelMsg::WidgetExpandToggled {
                     owner: owner.to_owned(),
                     panel: panel.to_owned(),
                     node: row_id,
-                })
+                }))
                 .into()
         } else {
             text(" ").size(12).into()
@@ -118,11 +119,11 @@ fn render_level<'a>(
         let label = row.label.clone();
         let is_action = row.action.is_some();
         let activate_btn = button(row![text(label).size(13)].spacing(4))
-            .on_press(Message::PanelWidgetNodeActivated {
+            .on_press(Message::PluginPanel(PluginPanelMsg::WidgetNodeActivated {
                 owner: owner.to_owned(),
                 panel: panel.to_owned(),
                 node: row_id,
-            })
+            }))
             .style(move |_, status| {
                 // A button row has a border.
                 let mut style = iced::widget::button::Style::default();

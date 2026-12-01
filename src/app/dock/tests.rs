@@ -470,7 +470,7 @@ fn dock_and_window_changes_set_the_viewport_size_before_layout() {
     // A window resize changes it by as much as the window (no pan there).
     let (w2, h2) = vp(&app);
     let target = app.tabs[i].scene.view_state.camera.borrow().target;
-    let _ = app.update(Message::WindowResized(1500.0, 850.0));
+    let _ = app.update(Message::Window(WindowMsg::Resized(1500.0, 850.0)));
     assert_eq!(vp(&app), (w2 - 100.0, h2 - 50.0));
     assert_eq!(app.tabs[i].scene.view_state.camera.borrow().target, target);
 }
@@ -3284,6 +3284,7 @@ use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::WindowMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical

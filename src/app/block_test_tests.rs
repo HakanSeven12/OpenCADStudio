@@ -9,6 +9,7 @@ use crate::ui::messages::DocTabMsg;
 use crate::ui::messages::SaveMsg;
 use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::BlockStatePickMsg;
 
 fn fixture() -> (OpenCADStudio, usize, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -800,7 +801,7 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
     assert_eq!(lookup_widget.items, ["Small", "Large"]);
     assert_eq!(lookup_widget.current, Some(0));
 
-    let _ = app.update(Message::TestVisibilityPick(hidden));
+    let _ = app.update(Message::BlockStatePick(BlockStatePickMsg::TestVisibilityPick(hidden)));
     assert_eq!(
         app.test_block_widgets(test)
             .unwrap()
@@ -811,7 +812,7 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
     );
     assert_eq!(app.tabs[source].scene.session.document, original);
 
-    let _ = app.update(Message::TestLookupPick(1));
+    let _ = app.update(Message::BlockStatePick(BlockStatePickMsg::TestLookupPick(1)));
     assert_eq!(
         app.test_block_widgets(test)
             .unwrap()
@@ -852,8 +853,8 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
     // source drawing or the Test Block window.
     let test_before = app.tabs[test].scene.session.document.clone();
     app.active_tab = source;
-    let _ = app.update(Message::TestVisibilityPick(0));
-    let _ = app.update(Message::TestLookupPick(0));
+    let _ = app.update(Message::BlockStatePick(BlockStatePickMsg::TestVisibilityPick(0)));
+    let _ = app.update(Message::BlockStatePick(BlockStatePickMsg::TestLookupPick(0)));
     assert_eq!(app.tabs[test].scene.session.document, test_before);
     assert_eq!(app.tabs[source].scene.session.document, original);
     app.active_tab = test;
@@ -893,8 +894,8 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
 fn widget_picks_on_a_drawing_tab_do_nothing() {
     let (mut app, source, _) = fixture();
     let before = app.tabs[source].scene.session.document.clone();
-    let _ = app.update(Message::TestVisibilityPick(0));
-    let _ = app.update(Message::TestLookupPick(0));
+    let _ = app.update(Message::BlockStatePick(BlockStatePickMsg::TestVisibilityPick(0)));
+    let _ = app.update(Message::BlockStatePick(BlockStatePickMsg::TestLookupPick(0)));
     assert_eq!(app.tabs[source].scene.session.document, before);
     assert!(app.tabs[source].block_test.is_none());
 }

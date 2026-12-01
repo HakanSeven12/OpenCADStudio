@@ -9,6 +9,7 @@ use iced::{Color, Element, Length, Point, Rectangle, Size, Theme, mouse};
 use ocs_plugin_api::scene::{PanelScene, SceneColor, SceneElement, ThemeColor};
 use std::cell::RefCell;
 use std::sync::Arc;
+use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 thread_local! {
     /// Retained projection cache (api v29, S03): the projected prim list
@@ -295,13 +296,13 @@ impl canvas::Program<Message> for SceneCanvas {
         };
         let message_for = |pointer: Pointer| {
             Some(iced::widget::Action::publish(
-                Message::PanelSurfacePointer {
+                Message::PluginPanel(PluginPanelMsg::SurfacePointer {
                     owner: self.owner.clone(),
                     panel: self.panel.clone(),
                     pointer,
                     element: hit_test(self.prims.as_slice(), (point.x, point.y)),
                     pos: ocs_plugin_api::scene::Vec2([point.x as f64, point.y as f64]),
-                },
+                }),
             ))
         };
         match event {

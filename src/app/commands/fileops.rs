@@ -6,6 +6,7 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::WindowMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -376,7 +377,7 @@ impl OpenCADStudio {
                 // dialog runs before `iced::exit()`. Falls back to a hard
                 // exit if there's no main window registered yet.
                 if let Some(id) = self.main_window {
-                    return Some(Task::done(Message::WindowCloseRequested(id)));
+                    return Some(Task::done(Message::Window(WindowMsg::CloseRequested(id))));
                 }
                 return Some(self.exit_app());
             }

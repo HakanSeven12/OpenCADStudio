@@ -283,6 +283,140 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
+            PluginPanelMsg::SurfacePointer {
+                owner,
+                panel,
+                pointer,
+                element,
+                pos,
+            } => {
+                // The router owns the semantics (click vs drag, coalescing,
+                // settle/cancel). Delivery is owner-targeted and
+                // best-effort — the same law as every v4 notification.
+                // Desktop-only: the web runtime has no plugin host, so its
+                // routed events simply die here (honest no-op — the paired
+                // stub convention; no scene surface can exist on web).
+                let routed =
+                    self.panel_event_router
+                        .on_pointer(&panel, pointer, element, pos);
+                #[cfg(not(target_arch = "wasm32"))]
+                for ev in routed {
+                    crate::plugin::v4_support::publish_surface_event_to_plugin(
+                        &owner, ev.panel_id, ev.sequence, ev.event,
+                    );
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (owner, routed);
+                Task::none()
+            }
+            PluginPanelMsg::WidgetNodeActivated {
+                owner,
+                panel,
+                node,
+            } => {
+                // Activation is the one widget gesture the plugin needs:
+                // best-effort, owner-targeted, sequence-identified.
+                let routed = self.panel_event_router.on_node_activated(&panel, node);
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::plugin::v4_support::publish_surface_event_to_plugin(
+                    &owner, routed.panel_id, routed.sequence, routed.event,
+                );
+                #[cfg(target_arch = "wasm32")]
+                let _ = (owner, routed);
+                Task::none()
+            }
+            PluginPanelMsg::WidgetExpandToggled {
+                owner,
+                panel,
+                node,
+            } => {
+                // Host-local toggle; ONLY expanding an `Unloaded` row
+                // notifies the plugin — it is the data source for those
+                // children (lazy expansion, finding F4).
+                let children = self
+                    .panel_surfaces
+                    .widget(&owner, &panel)
+                    .and_then(|surface| surface.rows.get(&node))
+                    .map(|row| row.children.clone());
+                let ui = self.panel_widget_ui.entry(panel.clone()).or_default();
+                let notify = match children.as_ref() {
+                    Some(children) => ui.toggle_expanded(node, children),
+                    None => false,
+                };
+                if notify {
+                    let routed = self.panel_event_router.on_node_expanded(&panel, node);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    crate::plugin::v4_support::publish_surface_event_to_plugin(
+                        &owner, routed.panel_id, routed.sequence, routed.event,
+                    );
+                    #[cfg(target_arch = "wasm32")]
+                    let _ = routed;
+                }
+                Task::none()
+            }
+            PluginPanelMsg::TableCellDraft {
+                owner,
+                panel,
+                row,
+                column,
+                text,
+            } => {
+                // Host-local draft state; the stored table is untouched.
+                self.panel_table_ui
+                    .entry(panel.clone())
+                    .or_default()
+                    .set_draft(row, column, text);
+                let _ = owner;
+                Task::none()
+            }
+            PluginPanelMsg::TableCellSelected { owner, panel, row, column } => {
+                self.panel_table_ui
+                    .entry(panel.clone())
+                    .or_default()
+                    .select((row, column));
+                let _ = owner;
+                Task::none()
+            }
+            PluginPanelMsg::TableCellCommitted {
+                owner,
+                panel,
+                row,
+                column,
+            } => {
+                // Typed-commit rule: the edited value takes the existing
+                // cell's type; a failed parse keeps the draft. A commit
+                // notifies the plugin (best-effort, owner-targeted) — the
+                // plugin stays the data authority and canonicalizes with
+                // its own table patch.
+                let stored = self
+                    .panel_surfaces
+                    .table(&owner, &panel)
+                    .and_then(|surface| {
+                        let index = surface.columns.iter().position(|c| c.id == column)?;
+                        surface
+                            .rows
+                            .get(&row)
+                            .and_then(|cells| cells.get(index))
+                            .cloned()
+                    });
+                let value = self
+                    .panel_table_ui
+                    .entry(panel.clone())
+                    .or_default()
+                    .commit_draft(row, column, stored.as_ref());
+                if let Ok(value) = value {
+                    let routed = self
+                        .panel_event_router
+                        .on_cell_edited(&panel, row, column, value);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    crate::plugin::v4_support::publish_surface_event_to_plugin(
+                        &owner, routed.panel_id, routed.sequence, routed.event,
+                    );
+                    #[cfg(target_arch = "wasm32")]
+                    let _ = routed;
+                }
+                Task::none()
+            }
         }
     }
 }

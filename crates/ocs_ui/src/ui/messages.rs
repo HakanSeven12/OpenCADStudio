@@ -1251,6 +1251,11 @@ pub enum ViewCubeMsg {
     Roll(bool),
     /// ViewCube nudge triangle → tip / spin the view 90°.
     Nudge(crate::scene::NudgeDir),
+    /// ViewCube-local cursor movement, tagged with the floating viewport that
+    /// owned the overlay when the event was produced (`None` = Model layout).
+    CursorMoved(iced::Point, Option<document::Handle>),
+    /// WCS/UCS selector under the cube — empty string = World.
+    SetViewcubeUcs(String),
 }
 
 /// The automation bridge: requests, steps, captures and its setup: the messages it sends the application.
@@ -2016,6 +2021,9 @@ pub enum StartPageMsg {
     VideosFetched(Result<Vec<VideoEntry>, String>),
     /// GitHub Discussions fetched at boot for the Start page.
     DiscussionsFetched(Result<Vec<DiscussionEntry>, String>),
+    /// Set how many recent documents to keep (persisted).
+    Limit(usize),
+    View(RecentView),
 }
 
 /// Pasting: the Ctrl+V routing and the system clipboard reads PASTECLIP, PASTESPEC and PASTEASHYPERLINK start: the messages it sends the application.
@@ -2307,4 +2315,29 @@ pub enum ShortcutsPanelMsg {
     /// The file the export goes to (none when the picker was cancelled),
     /// with the rows to write.
     KeyListExportTo(Option<std::path::PathBuf>, Vec<Vec<String>>),
+}
+
+/// The application's windows: opened, resized, asked to close, drawn again: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum WindowMsg {
+    /// Draw again a window whose view panicked.
+    RetryWindowView(window::Id),
+    Resized(f32, f32),
+    /// A window opened at this size; the main window's sets the layout as
+    /// a resize does.
+    Opened(window::Id, f32, f32),
+    /// The user clicked the title-bar ✕ (fires before the window closes).
+    CloseRequested(window::Id),
+}
+
+/// Picking a dynamic block's visibility state or lookup entry: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockStatePickMsg {
+    /// User picked a dynamic-block visibility state — index into the
+    /// visibility dropdown's items.
+    VisibilityPick(usize),
+    /// The Test Block window's visibility widget picked a state.
+    TestVisibilityPick(usize),
+    /// The Test Block window's lookup widget picked a table entry.
+    TestLookupPick(usize),
 }

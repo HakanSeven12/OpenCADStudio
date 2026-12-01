@@ -81,7 +81,7 @@ pub(super) fn viewcube_nav_controls<'a>(
             .width(iced::Length::Fixed(r))
             .height(iced::Length::Fixed(r)),
     )
-    .on_move(move |point| Message::CursorMoved(point, viewport))
+    .on_move(move |point| Message::ViewCube(ViewCubeMsg::CursorMoved(point, viewport)))
     .on_press(Message::Viewport(ViewportMsg::Click(viewport)));
 
     let controls = stack![
@@ -171,7 +171,7 @@ pub(super) fn viewcube_ucs_picker<'a>(
         current
     };
     crate::ui::dropdown_list::pick_list(Some(selected), options, |value| value.to_string())
-        .on_select(Message::SetViewcubeUcs)
+        .on_select(|v0| Message::ViewCube(ViewCubeMsg::SetViewcubeUcs(v0)))
         .text_size(11)
         .padding([2, 6])
         // Fixed width so the caller can centre it under the cube centre with a

@@ -1946,7 +1946,7 @@ pub(in crate::app) mod tests {
             .first()
             .copied()
             .expect("its own window again");
-        let _ = app.update_root(Message::WindowCloseRequested(window.id));
+        let _ = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(window.id)));
         assert!(app.os_windows.is_empty());
         assert!(!app.tool_open(ModalKind::About));
         // Moved onto a second monitor (right of a 1920 px one) and resized,
@@ -1957,7 +1957,7 @@ pub(in crate::app) mod tests {
         let window = app.os_windows[0];
         let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window.id, Point::new(2400.0, 120.0))));
         let _ = app.update_root(Message::OsWindow(OsWindowMsg::Resized(window.id, 700.0, 500.0)));
-        let _ = app.update_root(Message::WindowCloseRequested(window.id));
+        let _ = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(window.id)));
         app.active_modal = Some(ModalKind::About);
         let _ = app.update_root(Message::Noop);
         let _ = app.update_root(measured);
@@ -2095,7 +2095,7 @@ pub(in crate::app) mod tests {
                 ))
             },
             |app, id| app.update_root(Message::OsWindow(OsWindowMsg::Key(id, "ESCAPE".into()))),
-            |app, id| app.update_root(Message::WindowCloseRequested(id)),
+            |app, id| app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(id))),
         ];
         for close in closes {
             let (mut app, manager) = app_with_layer_manager_window();
@@ -2209,8 +2209,8 @@ pub(in crate::app) mod tests {
         let (mut app, manager) = app_with_layer_manager_window();
         let _ = open_layer_states_from_manager(&mut app);
         let dialog = dialog_window(&mut app, ModalKind::LayerStateManager);
-        let _ = app.update_root(Message::WindowCloseRequested(manager));
-        let closed = app.update_root(Message::WindowCloseRequested(dialog.id));
+        let _ = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(manager)));
+        let closed = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(dialog.id)));
         assert!(focus_targets(closed).is_empty());
         // The user moved on to the main window.
         let (mut app, _) = app_with_layer_manager_window();
@@ -2219,7 +2219,7 @@ pub(in crate::app) mod tests {
         let main = app.main_window.expect("main window");
         let _ = app.update_root(Message::SpaceMouse(SpaceMouseMsg::Focus(dialog.id, false)));
         focus(&mut app, main);
-        let closed = app.update_root(Message::WindowCloseRequested(dialog.id));
+        let closed = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(dialog.id)));
         assert!(focus_targets(closed).is_empty());
     }
 
@@ -2240,7 +2240,7 @@ pub(in crate::app) mod tests {
         let _ = open_layer_states_from_manager(&mut app);
         let dialog = dialog_window(&mut app, ModalKind::LayerStateManager);
         assert_eq!(dialog.opener, None);
-        let closed = app.update_root(Message::WindowCloseRequested(dialog.id));
+        let closed = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(dialog.id)));
         assert!(focus_targets(closed).is_empty());
         let _ = app.update_root(Message::Panels(PanelsMsg::ToggleLayers));
         assert!(!app.show_layers);
@@ -2271,7 +2271,7 @@ pub(in crate::app) mod tests {
         let _ = app.update_root(Message::Noop);
         assert!(in_window(&app));
         let id = app.os_windows[0].id;
-        let _ = app.update_root(Message::WindowCloseRequested(id));
+        let _ = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(id)));
         assert!(!app.dock_panel_wanted(PanelId::Layers));
         let _ = app.update_root(Message::Dock(DockMsg::EdgeMenuToggle(
             DockSide::Right,
@@ -2354,7 +2354,7 @@ pub(in crate::app) mod tests {
         let window = app.os_windows.first().copied().expect("its own window");
         assert_eq!(window.content, Detached::Panel(PanelId::QuickCalc));
         // Closed from the window manager it hides, and stays a window.
-        let _ = app.update_root(Message::WindowCloseRequested(window.id));
+        let _ = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(window.id)));
         assert!(app.os_windows.is_empty() && !app.dock_panel_wanted(PanelId::QuickCalc));
         assert!(app.dock.is_separate(PanelId::QuickCalc));
         // Opened again (QUICKCALC), it comes back in its own window.

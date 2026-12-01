@@ -2760,11 +2760,11 @@ mod tests {
         // activation (button row = the user pressed the button). Drain the
         // log first: setup dispatches (new drawing etc.) must not count.
         let _ = plugin_dispatch_log();
-        let _ = app.update(crate::app::Message::PanelWidgetNodeActivated {
+        let _ = app.update(crate::app::Message::PluginPanel(crate::ui::window::plugin_panel::PluginPanelMsg::WidgetNodeActivated {
             owner: "acme.widgetpack".into(),
             panel: "acme:tree".into(),
             node: ocs_plugin_api::scene::StableId(7),
-        });
+        }));
         let gui_log = plugin_dispatch_log();
         assert_eq!(
             gui_log.len(),

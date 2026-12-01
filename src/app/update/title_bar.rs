@@ -5,6 +5,7 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::title_bar::{DoubleClick, TitleBarMsg};
+use crate::ui::messages::WindowMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_title_bar(&mut self, msg: TitleBarMsg) -> Task<Message> {
@@ -42,7 +43,7 @@ impl OpenCADStudio {
             }
             TitleBarMsg::Minimize => iced::window::minimize(id, true),
             // As the system's ✕: unsaved drawings are asked about first.
-            TitleBarMsg::Close => self.update(Message::WindowCloseRequested(id)),
+            TitleBarMsg::Close => self.update(Message::Window(WindowMsg::CloseRequested(id))),
             TitleBarMsg::Resize(direction) => iced::window::drag_resize(id, direction),
             TitleBarMsg::Maximized(maximized) => {
                 self.main_maximized = maximized;

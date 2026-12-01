@@ -20,6 +20,7 @@ use iced::{Element, Length};
 use ocs_plugin_api::scene::StableId;
 use ocs_plugin_api::tables::{CellValue, TableSurface};
 use std::collections::BTreeMap;
+use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 /// Hard cap on render recursion (tables are flat; this bounds the row
 /// walk defensively).
@@ -144,19 +145,19 @@ pub fn table_view<'a>(
             let cell = text_input("", display.as_str())
                 .size(12)
                 .width(Length::Fill)
-                .on_input(move |text| Message::PanelTableCellDraft {
+                .on_input(move |text| Message::PluginPanel(PluginPanelMsg::TableCellDraft {
                     owner: owner_in.clone(),
                     panel: panel_in.clone(),
                     row: r,
                     column: c,
                     text,
-                })
-                .on_submit(Message::PanelTableCellCommitted {
+                }))
+                .on_submit(Message::PluginPanel(PluginPanelMsg::TableCellCommitted {
                     owner: owner_sub,
                     panel: panel_sub,
                     row: r,
                     column: c,
-                });
+                }));
             row_widget = row_widget.push(container(cell).width(Length::Fill));
         }
         grid = grid.push(row_widget);

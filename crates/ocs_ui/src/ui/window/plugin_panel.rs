@@ -1263,6 +1263,54 @@ pub enum PluginPanelMsg {
     TableAddRow(String, String),
     TableRemoveRow(String, String, usize),
     SectionToggle(String, String),
+    /// Raw pointer transition on a plugin scene surface (api v29): the
+    /// canvas resolved the scene-space position and the topmost element;
+    /// the app's `PanelEventRouter` owns the semantics (click vs drag,
+    /// coalescing, settle/cancel) and delivery to the owning plugin.
+    SurfacePointer {
+        owner: String,
+        panel: String,
+        pointer: crate::ui::panel_events::Pointer,
+        element: Option<ocs_plugin_api::scene::StableId>,
+        pos: ocs_plugin_api::scene::Vec2,
+    },
+    /// A widget row was ACTIVATED on a plugin widget surface (api v29).
+    WidgetNodeActivated {
+        owner: String,
+        panel: String,
+        node: ocs_plugin_api::scene::StableId,
+    },
+    /// An expand affordance was toggled on a plugin widget surface; the
+    /// dispatch decides host-local toggle vs `NodeExpanded` notification
+    /// (only expanding an `Unloaded` row needs the plugin).
+    WidgetExpandToggled {
+        owner: String,
+        panel: String,
+        node: ocs_plugin_api::scene::StableId,
+    },
+    /// A keystroke in a table cell editor: host-local draft state only.
+    TableCellDraft {
+        owner: String,
+        panel: String,
+        row: ocs_plugin_api::scene::StableId,
+        column: ocs_plugin_api::scene::StableId,
+        text: String,
+    },
+    /// A table cell editor was submitted: the typed-commit rule runs and
+    /// a successful commit notifies `SurfaceEvent::CellEdited`.
+    TableCellCommitted {
+        owner: String,
+        panel: String,
+        row: ocs_plugin_api::scene::StableId,
+        column: ocs_plugin_api::scene::StableId,
+    },
+    /// A table cell editor gained focus: host-local selection.
+    TableCellSelected {
+        owner: String,
+        panel: String,
+        row: ocs_plugin_api::scene::StableId,
+        column: ocs_plugin_api::scene::StableId,
+    },
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@
 
 use super::TEST_VIEW_PANIC;
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::messages::WindowMsg;
 
 fn last_error(app: &OpenCADStudio) -> String {
     app.command_line
@@ -31,7 +32,7 @@ fn a_panic_in_a_view_shows_the_fallback_and_the_command_line_says_so() {
         app.window_view_failed(window),
         "the window shows the fallback"
     );
-    let _ = app.update_root(Message::RetryWindowView(window));
+    let _ = app.update_root(Message::Window(WindowMsg::RetryWindowView(window)));
     assert!(!app.window_view_failed(window), "Try again draws the view");
     let error = last_error(&app);
     assert!(
@@ -54,7 +55,7 @@ fn a_failed_view_is_not_built_again_until_the_user_tries_again() {
         TEST_VIEW_PANIC.with(|panic| panic.get()),
         "the fallback did not build the view again"
     );
-    let _ = app.update_root(Message::RetryWindowView(window));
+    let _ = app.update_root(Message::Window(WindowMsg::RetryWindowView(window)));
     let _ = app.view(window);
     assert!(
         !TEST_VIEW_PANIC.with(|panic| panic.get()),

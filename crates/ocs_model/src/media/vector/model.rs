@@ -598,6 +598,9 @@ pub struct DgnElement {
     pub filled: bool,
     /// Its class is construction (V7).
     pub construction: bool,
+    /// The element is invisible (V8: bit 0x80 of the word at 0x28): it
+    /// comes in, kept but not drawn.
+    pub invisible: bool,
 }
 
 /// A point of a DGN element (z 0 in a 2D file).

@@ -1715,6 +1715,7 @@ impl<'a> Converter<'a> {
                     By::Cell => common.linetype = "ByBlock".to_string(),
                     By::Level => {}
                 }
+                common.invisible = element.invisible;
                 if copy.active {
                     common.line_weight = LineWeight::ByBlock;
                     if copy.color_by_block {
@@ -1871,6 +1872,7 @@ pub fn convert(import: &DgnImport, sub_units: bool, explode_text_nodes: bool) ->
                 geom: DgnGeom::Points(Vec::new()),
                 filled: false,
                 construction: false,
+                invisible: false,
             };
             c.layer(&element, false);
         }
@@ -2499,6 +2501,7 @@ mod cell_sharing_tests {
             geom: DgnGeom::Line(from, to),
             filled: false,
             construction: false,
+            invisible: false,
         }
     }
 
@@ -2520,6 +2523,7 @@ mod cell_sharing_tests {
             },
             filled: false,
             construction: false,
+            invisible: false,
         }
     }
 
@@ -2746,6 +2750,7 @@ mod cell_color_tests {
             geom,
             filled: false,
             construction: false,
+            invisible: false,
         }
     }
 

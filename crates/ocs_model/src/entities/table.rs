@@ -6163,6 +6163,27 @@ mod tests {
         );
     }
 
+    /// A colour picked in a cell's editor wraps the value as `{\C1;2}`; the
+    /// data type check reads the value `2`, not the formatting codes.
+    #[test]
+    fn the_data_type_check_ignores_formatting_codes() {
+        use document::entities::table::{CellStyle, CellStylePropertyFlags as P};
+        let document = document::Document::new();
+        let mut table = sample_table();
+        let mut style = CellStyle::default();
+        style.property_flags.insert(P::DATA_TYPE);
+        style.value_data_type = 2;
+        table.cell_mut(0, 0).unwrap().style = Some(style);
+        assert!(typed_text_fits(&document, &table, 0, 0, "2"));
+        assert!(typed_text_fits(&document, &table, 0, 0, "{\\C1;2}"));
+        assert!(typed_text_fits(&document, &table, 0, 0, "\\H0.3;\\C3;4.5"));
+        assert!(!typed_text_fits(&document, &table, 0, 0, "{\\C1;word}"));
+        assert_eq!(strip_inline_format_codes("{\\C1;2}"), "2");
+        assert_eq!(strip_inline_format_codes("a\\\\b\\{c"), "a\\b{c");
+        // The value typed into a General cell is typed by its plain text.
+        assert_eq!(entered_value_type("{\\C1;2}"), entered_value_type("2"));
+    }
+
     /// Delimiters located independently (`find('(')` forward, `rfind(')')`
     /// backward) must not produce a reversed slice: `=)(` used to build
     /// `&body[2..0]` — `slice index starts at 2 but ends at 0` — killing the
@@ -7693,9 +7714,46 @@ fn parse_cell_point(text: &str) -> Option<[f64; 3]> {
     }
 }
 
+/// The plain value of text typed into a cell's editor: the formatting codes
+/// of the rich text (`{\C1;2}` for a colour, `\H0.3;`, `\L`, braces) are not
+/// part of the value, so a data type check reads `2`. The cell keeps the
+/// original text, formatting included.
+pub fn strip_inline_format_codes(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '{' | '}' => {}
+            '\\' => match chars.next() {
+                // Codes with an argument up to `;`: colour, height, width,
+                // tracking, oblique angle, font, alignment.
+                Some('C' | 'c' | 'H' | 'W' | 'T' | 'Q' | 'F' | 'f' | 'A') => {
+                    for next in chars.by_ref() {
+                        if next == ';' {
+                            break;
+                        }
+                    }
+                }
+                // Switches without an argument: underline, overline, strike.
+                Some('L' | 'l' | 'O' | 'o' | 'K' | 'k') => {}
+                Some('~') => plain.push(' '),
+                Some(escaped @ ('\\' | '{' | '}')) => plain.push(escaped),
+                Some(other) => {
+                    plain.push('\\');
+                    plain.push(other);
+                }
+                None => plain.push('\\'),
+            },
+            _ => plain.push(c),
+        }
+    }
+    plain
+}
+
 /// Whether text typed into a cell reads as the cell's data type: any text
 /// fits a cell without one (General, Text); otherwise the text has to read
-/// as the type, as the cell's editor checks it before it is put in.
+/// as the type, as the cell's editor checks it before it is put in. The
+/// formatting codes of rich text are not part of the value.
 pub fn typed_text_fits(
     document: &document::Document,
     table: &Table,
@@ -7703,6 +7761,8 @@ pub fn typed_text_fits(
     column: usize,
     text: &str,
 ) -> bool {
+    let text = strip_inline_format_codes(text);
+    let text = text.as_str();
     let Some((kind, picture)) = cell_data_kind(table, row, column) else {
         return true;
     };
@@ -7743,6 +7803,7 @@ fn unit_sign(text: &str) -> (&str, i32, &'static str) {
 /// Decimal `%lu2%pr2%ps[,%]`), two or three numbers apart by commas a 3D
 /// point, a date Date, else Text.
 pub fn entered_value_type(text: &str) -> (i32, i32, String) {
+    let text = strip_inline_format_codes(text);
     let text = text.trim();
     let number = |part: &str| {
         let part = part.trim();
@@ -7789,6 +7850,8 @@ pub fn typed_entry_type(
     column: usize,
     text: &str,
 ) -> Option<(i32, i32, String)> {
+    let text = strip_inline_format_codes(text);
+    let text = text.as_str();
     if text.trim().is_empty() {
         return None;
     }

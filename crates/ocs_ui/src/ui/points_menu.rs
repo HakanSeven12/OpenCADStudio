@@ -333,7 +333,7 @@ fn framed_style(theme: &Theme, status: button::Status) -> button::Style {
 /// The foot of the pallet: the gear (Point Creation Settings) and the point
 /// tools, each its icon over its name.
 fn tools_bar() -> Element<'static, Message> {
-    const TOOL_H: f32 = 64.0;
+    const TOOL_H: f32 = 84.0;
     let gear = kit::tooltip(
         button(container(crate::ui::icons::tinted(crate::ui::icons::GEAR, km::ROW_ICON, chrome::text)).center(Length::Fill))
             .on_press(msg(PointsMenuMsg::Settings))
@@ -349,7 +349,7 @@ fn tools_bar() -> Element<'static, Message> {
         let tool = button(
             column![
                 crate::ui::icons::semantic(entry.icon, km::ROW_ICON),
-                text(label(entry.label)).size(10).center().width(Length::Fill),
+                text(label(entry.label)).size(9.5).center().width(Length::Fill),
             ]
             .spacing(3)
             .align_x(iced::Center),
@@ -357,7 +357,7 @@ fn tools_bar() -> Element<'static, Message> {
         .on_press(run(entry.command))
         .width(Length::FillPortion(1))
         .height(Length::Fixed(TOOL_H))
-        .padding([4, 2])
+        .padding([4, 1])
         .style(kit::flat_button_style(false));
         bar = bar.push(kit::tooltip(tool, label(entry.label), kit::TipPosition::Top));
     }

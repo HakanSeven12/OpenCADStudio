@@ -76,7 +76,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `query`, `text_search`, `entities_create`, `entities_set`, `entities_transform`,
 /// `set_properties`, and `embed_image` gained optional `layout` targeting.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "c0f029e4a0ef29c66147bc82390f7fa9057134699613b471bcd3f1b2cbd5ceac";
+const TOOL_SCHEMA_DIGEST: &str = "a3c5d4d9c6fe3af545c0e4c1c3e9dfc6a1c354d106adaffa9b3da1f47f9faa3a";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

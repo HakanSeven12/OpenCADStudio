@@ -114,6 +114,8 @@ pub struct PointGroupWindow {
     /// (`_All Points`, or a query the window cannot read): its styles,
     /// overrides and lock still change (measured on `_All Points`).
     pub fixed: bool,
+    /// The group's stored members, which a fixed group lists.
+    pub stored: Vec<u32>,
 }
 
 impl PointGroupWindow {
@@ -124,6 +126,15 @@ impl PointGroupWindow {
 
     /// The query the window describes, with the groups picked on Point
     /// Groups taken in.
+    /// The points the window lists: a fixed group's stored members,
+    /// otherwise its query's.
+    pub fn members(&self) -> Vec<u32> {
+        if self.fixed {
+            return self.stored.clone();
+        }
+        self.query().ok().and_then(|q| q.members(&self.points).ok()).unwrap_or_default()
+    }
+
     pub fn query(&self) -> Result<Query, (Attr, crate::modules::civil::point_group_query::Bad)> {
         use crate::modules::civil::point_group_query::rules_terms;
         Ok(Query {
@@ -631,7 +642,7 @@ fn point_list<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
     use crate::ui::kit::{column as list_column, column_header, list_row, number_cell, search_field, text_cell};
     use crate::ui::window::pdf_dialogs::chip;
     let view = &state.list;
-    let members = state.query().ok().and_then(|q| q.members(&state.points).ok()).unwrap_or_default();
+    let members = state.members();
     let rows = view.rows(&state.points, &members);
     let cols = view.columns();
     let switch = |s: ListSwitch| msg(PointGroupMsg::ListSwitch(s));
@@ -705,7 +716,7 @@ fn point_list<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
 
 fn summary<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
     let query = state.query().ok();
-    let count = query.as_ref().and_then(|q| q.members(&state.points).ok()).map_or(0, |m| m.len());
+    let count = state.members().len();
     let style = state.point_styles.get(state.point_style).map(|s| s.0.clone()).unwrap_or_default();
     let label = state.label_styles.get(state.label_style).map(|s| s.0.clone()).unwrap_or_default();
     let yes = |b: bool| if b { t!("True") } else { t!("False") }.into_owned();

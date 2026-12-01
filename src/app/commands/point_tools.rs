@@ -308,6 +308,7 @@ impl OpenCADStudio {
             applied,
             unit,
             fixed: false,
+            stored: Vec::new(),
         });
         if let (Some((h, row, loaded, overrides)), Some(w)) = (edited, self.point_ui.point_tools.point_group.as_mut()) {
             w.description = row.1.clone();
@@ -315,6 +316,7 @@ impl OpenCADStudio {
             w.label_style = index(&w.label_styles, Some(row.4));
             w.written = Some(h);
             w.applied = (row.0, row.1);
+            w.stored = row.2.clone();
             // _All Points and a query this window cannot read keep their
             // query: only the styles change.
             match loaded {
@@ -573,7 +575,7 @@ impl OpenCADStudio {
                 let numbers: Vec<u32> = match n.or(state.list.picked) {
                     Some(n) => vec![n],
                     None => {
-                        let members = state.query().ok().and_then(|q| q.members(&state.points).ok()).unwrap_or_default();
+                        let members = state.members();
                         state.list.rows(&state.points, &members).iter().map(|p| p.number).collect()
                     }
                 };

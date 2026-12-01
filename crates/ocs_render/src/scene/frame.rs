@@ -56,7 +56,15 @@ fn root_entry(document: &Document, name: &str) -> Option<Handle> {
             .map(|(_, handle)| *handle),
         _ => None,
     };
-    from_dictionary(document.header.named_objects_dict_handle).or_else(|| {
+    let named = document.header.named_objects_dict_handle;
+    // The header names a real root, the one entries are written to
+    // (`root_named_dict_handle`): a name it lacks is absent. Walking every
+    // object for other ownerless dictionaries is only for a stale header
+    // pointer; the frame dropdown asked on every message (#3992).
+    if matches!(document.objects.get(&named), Some(ObjectType::Dictionary(_))) {
+        return from_dictionary(named);
+    }
+    from_dictionary(named).or_else(|| {
         document.objects.values().find_map(|object| match object {
             ObjectType::Dictionary(dictionary) if dictionary.owner.is_null() => {
                 from_dictionary(dictionary.handle)

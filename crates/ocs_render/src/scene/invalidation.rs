@@ -515,6 +515,20 @@ impl Scene {
     }
 
     /// Fast check for whether any Underlay entities exist in the document.
+    /// `point_cloud::any_definition`, remembered until the geometry epoch
+    /// or the object count changes.
+    pub(crate) fn has_point_cloud_definition(&self) -> bool {
+        let key = (self.epochs.geometry_epoch, self.session.document.objects.len());
+        if let Some((epoch, len, any)) = self.content_hints.point_cloud_definition.get() {
+            if (epoch, len) == key {
+                return any;
+            }
+        }
+        let any = crate::scene::model::point_cloud::any_definition(&self.session.document);
+        self.content_hints.point_cloud_definition.set(Some((key.0, key.1, any)));
+        any
+    }
+
     pub fn has_underlays(&self) -> bool {
         if let Some(known) = self.content_hints.has_underlays.get() {
             return known;

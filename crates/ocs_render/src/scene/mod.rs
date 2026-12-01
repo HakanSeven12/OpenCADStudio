@@ -2674,6 +2674,12 @@ pub struct RasterRefresh {
     /// Rasters `apply_reseed` just took: the bump it makes does not draw them
     /// again.
     fresh_images: HashSet<Handle>,
+    /// Handles of the OLE frames and underlays, in `entities()` order, for
+    /// the `geometry_epoch` they were found at (`raster_source_handles`).
+    raster_sources: std::cell::RefCell<Option<(u64, Vec<Handle>)>>,
+    /// Shared copies of OLE frames handed to raster workers, each with the
+    /// `geometry_epoch` it was taken at (`shared_ole`).
+    ole_shares: std::cell::RefCell<HashMap<Handle, (u64, Arc<document::entities::Ole2Frame>)>>,
 }
 
 impl RasterRefresh {
@@ -2683,6 +2689,8 @@ impl RasterRefresh {
             ole_scale: raster_scale::RasterScale::default(),
             pending_reseed: None,
             fresh_images: HashSet::default(),
+            raster_sources: std::cell::RefCell::new(None),
+            ole_shares: std::cell::RefCell::new(HashMap::default()),
         }
     }
 }
@@ -2712,6 +2720,10 @@ pub struct ContentHints {
     /// Conservative hint for whether any table exists in the document. The
     /// table-cell pick runs on every click.
     has_tables: std::cell::Cell<Option<bool>>,
+    /// Whether the drawing holds a point cloud definition, for the
+    /// (`geometry_epoch`, object count) it was found at: the answer walks
+    /// every object and the point cloud passes ask on every frame (#3992).
+    point_cloud_definition: std::cell::Cell<Option<(u64, usize, bool)>>,
 }
 
 impl ContentHints {
@@ -2724,6 +2736,7 @@ impl ContentHints {
             has_face3d: std::cell::Cell::new(None),
             has_section_objects: std::cell::Cell::new(None),
             has_tables: std::cell::Cell::new(None),
+            point_cloud_definition: std::cell::Cell::new(None),
         }
     }
 }
@@ -3948,10 +3961,7 @@ impl Scene {
             if self
                 .raster_refresh.underlay_scale
                 .settle(wpp, view, &layout, generation, now)
-                && self
-                    .session.document
-                    .entities()
-                    .any(|e| matches!(e, EntityType::Underlay(_)))
+                && self.has_underlays()
             {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -8383,7 +8393,7 @@ impl Scene {
                 return Arc::clone(arc);
             }
         }
-        let arc = if point_cloud::any_definition(&self.session.document) {
+        let arc = if self.has_point_cloud_definition() {
             let depths = rustc_hash::FxHashMap::default();
             let visibility_reveal = self.visibility_reveal_handles();
             let graph = render_graph::RenderSceneGraph::new(
@@ -8456,7 +8466,7 @@ impl Scene {
     // drawings with many clouds make it show.
     pub fn point_cloud_2d_wires(&self) -> Vec<WireModel> {
         use crate::scene::model::point_cloud::{resolve_source, setting, setting_value};
-        if !crate::scene::model::point_cloud::any_definition(&self.session.document)
+        if !self.has_point_cloud_definition()
             || setting("POINTCLOUD2DVSDISPLAY")
                 .is_some_and(|s| setting_value(&self.session.document, s) == 1)
         {

@@ -17,7 +17,9 @@ use super::*;
 #[derive(Clone, Debug, PartialEq)]
 pub enum RasterInput {
     Ole {
-        ole: Box<document::entities::Ole2Frame>,
+        /// Shared, not copied: a frame carries its whole OLE payload, and a
+        /// zoom step used to copy every frame's (`Scene::shared_ole`).
+        ole: Arc<document::entities::Ole2Frame>,
         world_per_pixel: Option<f64>,
         view: Option<[f64; 4]>,
     },
@@ -101,17 +103,9 @@ impl Scene {
     pub fn raster_input_for(&self, entity: &EntityType) -> Option<RasterInput> {
         match entity {
             EntityType::Ole2Frame(ole) => {
-                // Pictures of the layout in view follow its scale; others
-                // keep the size used when the view is unknown.
-                let in_view = ole.common.owner_handle == self.current_layout_block_handle();
-                let scale = &self.raster_refresh.ole_scale;
-                let (world_per_pixel, view) = if in_view {
-                    (scale.world_per_pixel, scale.view)
-                } else {
-                    (None, None)
-                };
+                let (world_per_pixel, view) = self.ole_raster_scale(ole);
                 Some(RasterInput::Ole {
-                    ole: ole.clone(),
+                    ole: self.shared_ole(ole),
                     world_per_pixel,
                     view,
                 })
@@ -205,13 +199,90 @@ impl Scene {
         }
     }
 
+    /// The scale and view an OLE picture is drawn for: pictures of the
+    /// layout in view follow its scale; others keep the size used when the
+    /// view is unknown.
+    fn ole_raster_scale(
+        &self,
+        ole: &document::entities::Ole2Frame,
+    ) -> (Option<f64>, Option<[f64; 4]>) {
+        if ole.common.owner_handle == self.current_layout_block_handle() {
+            let scale = &self.raster_refresh.ole_scale;
+            (scale.world_per_pixel, scale.view)
+        } else {
+            (None, None)
+        }
+    }
+
+    /// A shared copy of `ole` for a raster worker. The copy taken at this
+    /// `geometry_epoch` is reused only while it still equals the frame;
+    /// otherwise a fresh one is taken. A zoom step copies no payload while
+    /// the drawing is unchanged, and never hands out a stale one.
+    fn shared_ole(&self, ole: &document::entities::Ole2Frame) -> Arc<document::entities::Ole2Frame> {
+        let handle = ole.common.handle;
+        let epoch = self.epochs.geometry_epoch;
+        let mut shares = self.raster_refresh.ole_shares.borrow_mut();
+        if let Some((at, shared)) = shares.get(&handle) {
+            if *at == epoch && **shared == *ole {
+                return Arc::clone(shared);
+            }
+        }
+        // Copies of an older drawing state go together.
+        shares.retain(|_, (at, _)| *at == epoch);
+        let shared = Arc::new(ole.clone());
+        shares.insert(handle, (epoch, Arc::clone(&shared)));
+        shared
+    }
+
+    /// Whether `input` is what [`Self::raster_input_for`] would make for
+    /// `entity` now, compared in place: no copy of the OLE payload.
+    fn raster_input_current(&self, entity: &EntityType, input: &RasterInput) -> bool {
+        match (entity, input) {
+            (
+                EntityType::Ole2Frame(ole),
+                RasterInput::Ole {
+                    ole: drawn,
+                    world_per_pixel,
+                    view,
+                },
+            ) => (*world_per_pixel, *view) == self.ole_raster_scale(ole) && **drawn == **ole,
+            (EntityType::Ole2Frame(_), _) => false,
+            _ => self.raster_input_for(entity).as_ref() == Some(input),
+        }
+    }
+
+    /// Handles of the OLE frames and underlays in `entities()` order, found
+    /// once per `geometry_epoch` instead of walking every entity at each
+    /// zoom step (#3992).
+    fn raster_source_handles(&self) -> Vec<Handle> {
+        let epoch = self.epochs.geometry_epoch;
+        if let Some((at, handles)) = self.raster_refresh.raster_sources.borrow().as_ref() {
+            if *at == epoch {
+                return handles.clone();
+            }
+        }
+        let handles: Vec<Handle> = self
+            .session
+            .document
+            .entities()
+            .filter(|e| matches!(e, EntityType::Ole2Frame(_) | EntityType::Underlay(_)))
+            .map(|e| e.common().handle)
+            .collect();
+        *self.raster_refresh.raster_sources.borrow_mut() = Some((epoch, handles.clone()));
+        handles
+    }
+
     /// Adds the rasters of the objects `matches` picks to the job that waits
     /// for a worker; an object already in it takes its new input.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn queue_reseed(&mut self, matches: impl Fn(&EntityType) -> bool) {
+        // Only OLE frames and underlays have rasters (`raster_input_for`), so
+        // their handles pick the same objects, in the same order, as walking
+        // every entity did.
         let items: Vec<(Handle, RasterInput)> = self
-            .session.document
-            .entities()
+            .raster_source_handles()
+            .into_iter()
+            .filter_map(|handle| self.session.document.get_entity(handle))
             .filter(|entity| matches(entity))
             .filter_map(|entity| Some((entity.common().handle, self.raster_input_for(entity)?)))
             .collect();
@@ -234,10 +305,11 @@ impl Scene {
         let mut changes = Vec::new();
         for (handle, input, raster) in done.items {
             let current = self
-                .session.document
+                .session
+                .document
                 .get_entity(handle)
-                .and_then(|entity| self.raster_input_for(entity));
-            if current.as_ref() != Some(&input) {
+                .is_some_and(|entity| self.raster_input_current(entity, &input));
+            if !current {
                 continue;
             }
             self.models.images.remove(&handle);

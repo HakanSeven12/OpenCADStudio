@@ -30,27 +30,12 @@ impl Session {
     /// files key the entries by an internal identifier (`*A1`, `A0`, …) that
     /// bears no relation to the scale name.
     pub fn scale_object_handle(&self, name: &str) -> Option<Handle> {
-        use document::objects::ObjectType;
-        self.document.objects.iter().find_map(|(h, o)| match o {
-            ObjectType::Scale(s) if !s.is_temporary && s.name.eq_ignore_ascii_case(name) => {
-                Some(*h)
-            }
-            _ => None,
-        })
+        ocs_model::entities::annotative::scale_handle_by_name(&self.document, name)
     }
 
     pub fn current_layout_object_handle(&self) -> Option<Handle> {
-        self.document
-            .objects
-            .iter()
-            .find_map(|(handle, object)| match object {
-                ObjectType::Layout(layout)
-                    if layout.name.eq_ignore_ascii_case(&self.current_layout) =>
-                {
-                    Some(*handle)
-                }
-                _ => None,
-            })
+        self.find_layout(|name| name.eq_ignore_ascii_case(&self.current_layout))
+            .map(|(handle, _)| handle)
     }
 
     /// The (paper_units, drawing_units) of a named scale, for the editor.

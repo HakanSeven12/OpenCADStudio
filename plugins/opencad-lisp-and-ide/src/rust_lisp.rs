@@ -8268,6 +8268,83 @@ TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
         }
     }
 
+    #[test]
+    fn test_negated_type_filter_keeps_picked_insert_before_base_point() {
+        // A command that reads a number, picks objects with a negated type filter and then asks
+        // for a base point. The picked INSERT must survive "~VIEWPORT", so the command reaches
+        // its base-point prompt instead of ending silently on an empty selection.
+        use ocs_plugin_api::host::{CommandStep, Handle, InteractiveInputKind};
+
+        let mut mock_host = crate::context::DebugHost::new(None);
+        let ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        let ins_h = mock_host.add_entity(EntityType::Insert(ins)).value();
+        assert_ne!(ins_h, 0);
+
+        let code = r#"
+            (defun c:negfilt (/ r ss p)
+              (setq r (getreal "
+Increment: "))
+              (setq ss (ssget "_:L" '((0 . "~VIEWPORT"))))
+              (if ss
+                (progn
+                  (setq p (getpoint "
+Specify base point: "))
+                  (princ (strcat "
+NEGF=" (itoa (sslength ss)) "|" (if p "pt" "nil"))))
+                (princ "
+NEGF=empty"))
+              (princ)
+            )
+        "#;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (worker_tx, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::Eval {
+            code: code.to_string(),
+            resp: tx,
+            worker_tx,
+        });
+        assert!(rx.recv().unwrap().is_ok());
+
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::ExecuteCommand {
+            lisp_call: "(c:negfilt)".to_string(),
+            worker_tx,
+            done: done_tx,
+        });
+        let mut cmd = loop {
+            match worker_rx.recv().unwrap() {
+                WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::InteractiveStarted(c) => break c,
+                WorkerMsg::Finished(r) => panic!("Unexpected early finish: {:?}", r),
+            }
+        };
+        let step = cmd.on_text_input("2");
+        assert!(matches!(step, CommandStep::NeedPoint), "text step: {}", step_name(&step));
+        assert!(cmd.is_selection_gathering());
+        let step = cmd.on_selection_complete(vec![Handle::new(ins_h)]);
+        assert!(matches!(step, CommandStep::NeedPoint), "sel complete: {}", step_name(&step));
+        let step = cmd.on_enter();
+        assert!(matches!(step, CommandStep::NeedPoint), "sel enter: {}", step_name(&step));
+        // The command must now ask for the base point; before the fix it had ended with an empty set.
+        assert!(!cmd.is_selection_gathering());
+        assert_eq!(cmd.input_kind(), InteractiveInputKind::Point);
+        let step = cmd.on_point([1.0, 1.0, 0.0]);
+        match step {
+            CommandStep::Dispatch(d) => {
+                let ticket = d.strip_prefix(FLUSH_OUTPUT_COMMAND).expect("flush").trim().to_string();
+                flush_pending_command_output(&mut mock_host, &ticket);
+            }
+            CommandStep::Done => {}
+            other => panic!("final: {}", step_name(&other)),
+        }
+        done_rx.recv().unwrap();
+        let out = mock_host.captured_output.lock().unwrap().clone();
+        if !out.is_empty() {
+            assert!(out.iter().any(|l| l.contains("NEGF=1|pt")), "output: {:?}", out);
+        }
+    }
+
     fn step_name(s: &ocs_plugin_api::host::CommandStep) -> &'static str {
         use ocs_plugin_api::host::CommandStep as C;
         match s {

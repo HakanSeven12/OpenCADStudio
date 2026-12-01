@@ -216,6 +216,7 @@ pub fn dxf_wildcard_match(actual: &str, pattern: &str) -> bool {
     if pattern == "*" {
         return true;
     }
+    let mut has_positive = false;
     for sub_pat in pattern.split(',') {
         let sub = sub_pat.trim();
         if sub.is_empty() {
@@ -231,11 +232,15 @@ pub fn dxf_wildcard_match(actual: &str, pattern: &str) -> bool {
             if matched {
                 return false;
             }
-        } else if matched {
-            return true;
+        } else {
+            has_positive = true;
+            if matched {
+                return true;
+            }
         }
     }
-    false
+    // A pattern made only of negations accepts everything it does not exclude.
+    !has_positive
 }
 
 fn glob_match(actual: &str, pattern: &str) -> bool {
@@ -576,6 +581,16 @@ pub fn check_spatial(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_negated_only_pattern_matches_everything_else() {
+        assert!(dxf_wildcard_match("INSERT", "~VIEWPORT"));
+        assert!(!dxf_wildcard_match("VIEWPORT", "~VIEWPORT"));
+        assert!(dxf_wildcard_match("LINE", "~VIEWPORT,~TEXT"));
+        assert!(!dxf_wildcard_match("TEXT", "~VIEWPORT,~TEXT"));
+        assert!(dxf_wildcard_match("LINE", "LINE,~TEXT"));
+        assert!(!dxf_wildcard_match("CIRCLE", "LINE,~TEXT"));
+    }
 
     #[test]
     fn test_dxf_roundtrip() {

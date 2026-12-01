@@ -16,6 +16,7 @@ use crate::ui::messages::StatusBarMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::ClipboardMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::SpaceMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -538,7 +539,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         self.viewport_switch_keeps_command = true;
-        Task::done(Message::EnterViewport(next))
+        Task::done(Message::Space(SpaceMsg::EnterViewport(next)))
     }
 
     /// The layout tab after (`forward`) or before the current one, in tab

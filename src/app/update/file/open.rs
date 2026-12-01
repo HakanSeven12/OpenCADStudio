@@ -2,6 +2,7 @@ use super::super::util::*;
 use super::*;
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::SpaceMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_open_file(&mut self) -> Task<Message> {
@@ -916,7 +917,7 @@ impl OpenCADStudio {
             .scene
             .saved_entered_viewport()
             .map_or_else(Task::none, |handle| {
-                Task::done(Message::EnterViewport(handle))
+                Task::done(Message::Space(SpaceMsg::EnterViewport(handle)))
             });
 
         // The tab may have been reused for the newly opened file. Any Plot

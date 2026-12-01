@@ -86,6 +86,7 @@ use crate::ui::messages::PlatformMsg;
 use crate::ui::messages::ShortcutsPanelMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::messages::BlockStatePickMsg;
+use crate::ui::messages::SpaceMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -2463,14 +2464,14 @@ impl OpenCADStudio {
 
 
 
-            Message::SplitModelViewport(horizontal) => {
+            Message::Space(SpaceMsg::SplitModelViewport(horizontal)) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.split_active_pane(horizontal);
                 self.tabs[i].scene.epochs.camera_generation += 1;
                 Task::none()
             }
 
-            Message::CloseModelViewport => {
+            Message::Space(SpaceMsg::CloseModelViewport) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.close_active_pane();
                 self.tabs[i].scene.epochs.camera_generation += 1;
@@ -7892,7 +7893,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::EnterViewport(handle) => {
+            Message::Space(SpaceMsg::EnterViewport(handle)) => {
                 let i = self.active_tab;
                 let context_changed = self.tabs[i].scene.session.active_viewport != Some(handle);
                 // Ctrl+R and CHSPACE's target choice move within the command.
@@ -7951,7 +7952,7 @@ impl OpenCADStudio {
                 cancel_task
             }
 
-            Message::ExitViewport => {
+            Message::Space(SpaceMsg::ExitViewport) => {
                 let i = self.active_tab;
                 let context_changed = self.tabs[i].scene.session.active_viewport.is_some();
                 let keep_command = std::mem::take(&mut self.viewport_switch_keeps_command);
@@ -7980,7 +7981,7 @@ impl OpenCADStudio {
                 cancel_task
             }
 
-            Message::MspaceCommand => {
+            Message::Space(SpaceMsg::MspaceCommand) => {
                 let i = self.active_tab;
                 if self.tabs[i].scene.session.current_layout == "Model" {
                     self.command_line.push_error(
@@ -7993,7 +7994,7 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 match self.tabs[i].scene.first_user_viewport() {
-                    Some(handle) => Task::done(Message::EnterViewport(handle)),
+                    Some(handle) => Task::done(Message::Space(SpaceMsg::EnterViewport(handle))),
                     None => {
                         self.command_line
                             .push_error(crate::t!("No viewport found in this layout.").as_ref());
@@ -8002,7 +8003,7 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::PspaceCommand => Task::done(Message::ExitViewport),
+            Message::Space(SpaceMsg::PspaceCommand) => Task::done(Message::Space(SpaceMsg::ExitViewport)),
 
             Message::History(HistoryMsg::Undo) => {
                 if self.table_edit_ui.table_cell_editor.is_some() {

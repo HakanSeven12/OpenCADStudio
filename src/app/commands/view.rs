@@ -8,6 +8,7 @@ use crate::ui::messages::PluginMsg;
 use crate::ui::messages::UpdateMsg;
 use crate::ui::window::about::AboutMsg;
 use crate::ui::messages::ShortcutsPanelMsg;
+use crate::ui::messages::SpaceMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -949,7 +950,7 @@ impl OpenCADStudio {
                 self.alignspace_pending = Some((viewport, Vec::new()));
                 if self.tabs[i].scene.session.active_viewport != Some(viewport) {
                     self.viewport_switch_keeps_command = true;
-                    return Some(Task::done(Message::EnterViewport(viewport)));
+                    return Some(Task::done(Message::Space(SpaceMsg::EnterViewport(viewport))));
                 }
             }
             cmd if cmd.starts_with("ALIGNSPACE_MODEL ") || cmd.starts_with("ALIGNSPACE_PAPER ") => {
@@ -970,7 +971,7 @@ impl OpenCADStudio {
                     self.tabs[i].active_cmd = Some(Box::new(command));
                     self.alignspace_pending = Some((viewport, points));
                     self.viewport_switch_keeps_command = true;
-                    return Some(Task::done(Message::ExitViewport));
+                    return Some(Task::done(Message::Space(SpaceMsg::ExitViewport)));
                 }
                 if self.tabs[i]
                     .scene
@@ -989,10 +990,10 @@ impl OpenCADStudio {
 
             // ── MSPACE / PSPACE ───────────────────────────────────────────
             "MSPACE" => {
-                return Some(Task::done(Message::MspaceCommand));
+                return Some(Task::done(Message::Space(SpaceMsg::MspaceCommand)));
             }
             "PSPACE" => {
-                return Some(Task::done(Message::PspaceCommand));
+                return Some(Task::done(Message::Space(SpaceMsg::PspaceCommand)));
             }
 
             // ── CHSPACE — move objects between model and paper space through

@@ -185,12 +185,8 @@ pub enum Message {
     ScriptFilePicked(Option<(String, String)>),
     /// The Data Link Manager.
     DataLink(crate::ui::window::annotation_data::DataLinkMsg),
-    /// Split the active Model viewport in two. `true` → horizontal divider
-    /// (top / bottom); `false` → vertical divider (left / right).
-    SplitModelViewport(bool),
-    /// Close the active Model viewport, merging it into a neighbour.
-    /// Only meaningful when more than one model tile exists.
-    CloseModelViewport,
+    /// Paper and model space in viewports, and splitting or closing a Model viewport.
+    Space(crate::ui::messages::SpaceMsg),
     /// The command line's history.
     CommandHistory(crate::ui::command_line::CommandHistoryMsg),
     /// An unconsumed arrow key; the active editor gets first choice, otherwise
@@ -271,14 +267,6 @@ pub enum Message {
     History(crate::ui::messages::HistoryMsg),
 
 
-    /// Enter the model-space editing mode inside the given viewport (MSPACE).
-    EnterViewport(document::Handle),
-    /// Exit MSPACE and return to paper-space editing (PSPACE).
-    ExitViewport,
-    /// MS command: enter MSPACE for the first available viewport.
-    MspaceCommand,
-    /// PS command: exit MSPACE (PSPACE).
-    PspaceCommand,
     /// The Layout Manager.
     LayoutManager(crate::ui::window::layout_manager::LayoutManagerMsg),
     /// Switch the UI color scheme.

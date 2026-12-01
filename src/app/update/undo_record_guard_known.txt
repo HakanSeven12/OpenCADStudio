@@ -38,7 +38,7 @@ CommandLine(Escape) during BACTION
 
 # By design: view state. A viewport's stale saved view is corrected when
 # the viewport becomes active.
-EnterViewport(Handle) during ALIGNSPACE
+Space(EnterViewport) during ALIGNSPACE
 
 # No undo step when the guard was added, and known then: a layout becomes
 # current (the first use of a layout also adds its viewport).

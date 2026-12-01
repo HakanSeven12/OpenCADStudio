@@ -9,6 +9,7 @@ use document::objects::ObjectType;
 use document::types::{Handle, Vector3};
 use iced::Task;
 use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::SpaceMsg;
 
 /// The xrecord in a view's extension dictionary holding its category and
 /// layer snapshot, as the reference keeps them.
@@ -200,7 +201,7 @@ impl OpenCADStudio {
                 };
                 // The reference enters the selected viewport and restores the
                 // view in it.
-                let task = self.update(Message::EnterViewport(handle));
+                let task = self.update(Message::Space(SpaceMsg::EnterViewport(handle)));
                 self.restore_view_in_active_viewport(i, &view);
                 return task;
             }

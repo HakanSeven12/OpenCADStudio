@@ -34,6 +34,7 @@ use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::window::block_editor_settings::BlockEditorSettingsMsg;
 use crate::ui::window::about::AboutMsg;
+use crate::ui::messages::SpaceMsg;
 
 /// Height of one status-bar row. Matches the drawing-tab strip above it so the
 /// three horizontal strips — tabs, status bar, command line — line up, and it
@@ -1287,9 +1288,9 @@ fn space_mode_btn(current_layout: &str, in_mspace: bool) -> Element<'static, Mes
     let (label, active, on_press) = if is_model_tab {
         (t!("MODEL"), false, None::<Message>)
     } else if in_mspace {
-        (t!("MODEL"), true, Some(Message::ExitViewport))
+        (t!("MODEL"), true, Some(Message::Space(SpaceMsg::ExitViewport)))
     } else {
-        (t!("PAPER"), false, Some(Message::MspaceCommand))
+        (t!("PAPER"), false, Some(Message::Space(SpaceMsg::MspaceCommand)))
     };
 
     let clickable = on_press.is_some();

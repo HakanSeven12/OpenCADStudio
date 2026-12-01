@@ -1,6 +1,7 @@
 use super::*;
 use super::super::util::*;
 use crate::command::result::DocumentEdit;
+use crate::ui::messages::SpaceMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_viewport_left_press(&mut self) -> Task<Message> {
@@ -2704,10 +2705,10 @@ properties={:.1}ms picked={}",
                 let hit_vp = wire_in_visible.or(screen_hit);
 
                 if let Some(handle) = hit_vp {
-                    return Task::done(Message::EnterViewport(handle));
+                    return Task::done(Message::Space(SpaceMsg::EnterViewport(handle)));
                 } else if self.tabs[i].scene.session.active_viewport.is_some() {
                     // Double-clicked outside all viewports while in MSPACE → exit.
-                    return Task::done(Message::ExitViewport);
+                    return Task::done(Message::Space(SpaceMsg::ExitViewport));
                 }
             }
         }

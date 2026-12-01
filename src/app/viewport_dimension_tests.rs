@@ -8,6 +8,7 @@ use document::entities::{Circle, Dimension, Line, Viewport};
 use document::types::{Handle, Vector3};
 use document::{Document, EntityType};
 use glam::DVec3;
+use crate::ui::messages::SpaceMsg;
 
 fn fixture() -> (OpenCADStudio, Handle, ViewportFrame) {
     let mut app = OpenCADStudio::new_for_test();
@@ -65,7 +66,7 @@ fn moving_intersection_uses_the_entered_viewport_camera_and_model_point() {
         DVec3::new(110.0, 110.0, 0.0),
         1.0,
     );
-    let _ = app.update(Message::EnterViewport(frame.viewport));
+    let _ = app.update(Message::Space(SpaceMsg::EnterViewport(frame.viewport)));
     assert_eq!(app.tabs[i].scene.session.active_viewport, Some(frame.viewport));
     app.snapper.snap_enabled = true;
     app.snapper.snap3d_enabled = false;
@@ -141,7 +142,7 @@ fn entered_viewport_ranks_the_visible_intersection_at_a_curved_clip_edge() {
         1.0,
     );
 
-    let _ = app.update(Message::EnterViewport(frame.viewport));
+    let _ = app.update(Message::Space(SpaceMsg::EnterViewport(frame.viewport)));
     app.snapper.snap_enabled = true;
     app.snapper.snap3d_enabled = false;
     app.snapper.grid_snap_on = false;
@@ -1707,11 +1708,11 @@ fn alignspace_command_picks_model_then_paper_points() {
     let i = app.active_tab;
     let _ = app.update(Message::Command("ALIGNSPACE".into()));
     // The command asks for the viewport switch; the runtime would deliver it.
-    let _ = app.update(Message::EnterViewport(initial.viewport));
+    let _ = app.update(Message::Space(SpaceMsg::EnterViewport(initial.viewport)));
     assert_eq!(app.tabs[i].scene.session.active_viewport, Some(initial.viewport));
     let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 20.0, 0.0)));
     let _ = app.feed_command(StepInput::Point(DVec3::new(110.0, 20.0, 0.0)));
-    let _ = app.update(Message::ExitViewport);
+    let _ = app.update(Message::Space(SpaceMsg::ExitViewport));
     assert_eq!(app.tabs[i].scene.session.active_viewport, None);
     assert!(app.tabs[i].active_cmd.is_some(), "the paper half survives the switch");
     let _ = app.feed_command(StepInput::Point(DVec3::new(40.0, 50.0, 0.0)));

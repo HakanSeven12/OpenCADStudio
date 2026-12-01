@@ -2341,3 +2341,22 @@ pub enum BlockStatePickMsg {
     /// The Test Block window's lookup widget picked a table entry.
     TestLookupPick(usize),
 }
+
+/// Paper and model space in viewports, and splitting or closing a Model viewport: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SpaceMsg {
+    /// Split the active Model viewport in two. `true` → horizontal divider
+    /// (top / bottom); `false` → vertical divider (left / right).
+    SplitModelViewport(bool),
+    /// Close the active Model viewport, merging it into a neighbour.
+    /// Only meaningful when more than one model tile exists.
+    CloseModelViewport,
+    /// Enter the model-space editing mode inside the given viewport (MSPACE).
+    EnterViewport(document::Handle),
+    /// Exit MSPACE and return to paper-space editing (PSPACE).
+    ExitViewport,
+    /// MS command: enter MSPACE for the first available viewport.
+    MspaceCommand,
+    /// PS command: exit MSPACE (PSPACE).
+    PspaceCommand,
+}

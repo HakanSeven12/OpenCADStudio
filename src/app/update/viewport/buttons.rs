@@ -44,7 +44,7 @@ impl OpenCADStudio {
         }
         // Outside-click dismiss for the visibility-state dropdown
         // (its buttons sit above this mouse_area).
-        if self.visibility_popup.take().is_some() {
+        if self.block_dialogs.visibility_popup.take().is_some() {
             return Task::none();
         }
         if self.table_edit_ui.table_popup.take().is_some() {

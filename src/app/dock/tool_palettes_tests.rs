@@ -149,12 +149,12 @@ fn toolpalettes_panel_lifecycle_and_cleanscreen() {
     let _ = app.on_dock(crate::ui::dock::DockMsg::AutoCollapseToggle(
         PanelId::ToolPalettes,
     ));
-    assert!(app.dock.auto_hides(PanelId::ToolPalettes));
+    assert!(app.dock_ui.dock.auto_hides(PanelId::ToolPalettes));
 
     let _ = app.on_dock(crate::ui::dock::DockMsg::AutoCollapseToggle(
         PanelId::ToolPalettes,
     ));
-    assert!(!app.dock.auto_hides(PanelId::ToolPalettes));
+    assert!(!app.dock_ui.dock.auto_hides(PanelId::ToolPalettes));
 
     // Close through DockMsg::Close
     let _ = app.on_dock(crate::ui::dock::DockMsg::Close(PanelId::ToolPalettes));

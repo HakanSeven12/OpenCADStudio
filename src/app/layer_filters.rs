@@ -605,7 +605,7 @@ impl LayerRefreshBenchHarness {
     fn new_app() -> OpenCADStudio {
         let mut app = OpenCADStudio::new();
         app.apply_config(crate::app::config::AppConfig::default());
-        app.last_saved_config = Some(app.current_config());
+        app.lifecycle.last_saved_config = Some(app.current_config());
         app
     }
 
@@ -652,7 +652,7 @@ impl LayerRefreshBenchHarness {
         app.layer_manager.layer_filters = built;
         app.persist_layer_filters(i, "BENCH FILTERS");
         app.panels_shown.show_layers = true;
-        app.dock.float(crate::ui::dock::FloatPanel::new(
+        app.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(
             crate::ui::dock::PanelId::Layers,
             50.0,
             50.0,

@@ -3154,7 +3154,7 @@ bg={bg_ms:.1}ms n={view_count}"
             }
 
             // Dynamic-block visibility-state dropdown.
-            if let Some(popup) = self.visibility_popup.as_ref() {
+            if let Some(popup) = self.block_dialogs.visibility_popup.as_ref() {
                 if !tab.is_start {
                     let max_len = popup
                         .items
@@ -3760,7 +3760,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // Ribbon panels docked as toolbars sit between the pallets and the
         // drawing, which gives them their room.
         let docked_toolbar = |edge| {
-            (!self.clean_screen && !tab.is_start)
+            (!self.clean_screen_saved.clean_screen && !tab.is_start)
                 .then(|| self.ribbon.docked_toolbars(edge))
                 .flatten()
         };
@@ -3791,7 +3791,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let command_line = self.command_line.view(
             allow_autocomplete,
             dyn_capturing,
-            &self.history_content,
+            &self.command_line_ui.history_content,
             self.win_size.1,
             self.control.enabled,
             self.control_busy(),
@@ -3872,7 +3872,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let menus_in_title = self.prefs.show_menu_bar
                 && self.prefs.menu_bar_position == crate::app::settings::MenuBarPosition::TitleBar
                 && self.ribbon.menus_fit_title_bar(
-                    self.prefs.ribbon_closed || self.clean_screen,
+                    self.prefs.ribbon_closed || self.clean_screen_saved.clean_screen,
                     self.tabs[self.active_tab].is_start,
                 );
             // The app's own title bar heads the window, also on a clean
@@ -3881,7 +3881,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 let tab = &self.tabs[self.active_tab];
                 col = col.push(crate::ui::title_bar::view(
                     self.ribbon.title_bar_start(
-                        self.prefs.ribbon_closed || self.clean_screen,
+                        self.prefs.ribbon_closed || self.clean_screen_saved.clean_screen,
                         tab.is_start,
                         tab.history.undo_stack.len(),
                         tab.history.redo_stack.len(),
@@ -3897,7 +3897,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.windows.title_bar_pressed,
                 ));
             }
-            if self.clean_screen {
+            if self.clean_screen_saved.clean_screen {
                 // Clean screen keeps the menu row, led by the compact logo;
                 // under the app's title bar, which holds both, it is alone.
                 if menus_in_title {
@@ -4028,7 +4028,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             annotation_scale: tab.scene.display_settings.annotation_scale,
                             scale_pill_enabled,
                             annotation_all_visible: tab.scene.annotation_all_visible(),
-                            annotation_auto_add: self.annotation_auto_scale > 0,
+                            annotation_auto_add: self.anno_scale.annotation_auto_scale > 0,
                             viewport_scale_synced: tab.scene.viewport_annotation_scale_synced(),
                             viewport_locked: tab.scene.viewports_display_locked(),
                             lineweight_display: tab.scene.session.document.header.lineweight_display,
@@ -4052,7 +4052,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             dynamic_ucs: self.prefs.dynamic_ucs,
                             isometric_drafting: self.prefs.isometric_drafting,
                             iso_plane: self.prefs.iso_plane,
-                            clean_screen: self.clean_screen,
+                            clean_screen: self.clean_screen_saved.clean_screen,
                             linear_format: tab.scene.session.document.header.linear_unit_format,
                             isolation_active: tab.scene.has_hidden_objects(),
                             transparency_display: tab.scene.display_settings.transparency_display,
@@ -4081,13 +4081,13 @@ bg={bg_ms:.1}ms n={view_count}"
                             .map(|s| s.conflicts.len())
                             .unwrap_or(0),
                         &self.gpu.gpu_status,
-                        (self.spacemouse.visible()
+                        (self.space_mouse.spacemouse.visible()
                             || self.prefs.spacemouse.mode
                                 != crate::input::spacemouse::NavigationMode::Auto)
                             .then(|| {
                                 crate::ui::statusbar::spacemouse::view(
                                     self.prefs.spacemouse,
-                                    self.spacemouse.status(),
+                                    self.space_mouse.spacemouse.status(),
                                     self.space_mouse.spacemouse_paused,
                                     self.spacemouse_label(),
                                     self.spacemouse_sheet(),
@@ -4182,7 +4182,7 @@ bg={bg_ms:.1}ms n={view_count}"
         };
 
         // A minimized ribbon's popup lies over the drawing, under dropdowns.
-        let ribbon_popup_layer: Element<'_, Message> = if self.clean_screen || self.prefs.ribbon_closed {
+        let ribbon_popup_layer: Element<'_, Message> = if self.clean_screen_saved.clean_screen || self.prefs.ribbon_closed {
             None
         } else {
             self.ribbon.minimized_popup(
@@ -4199,7 +4199,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // the ribbon's popups and menus. With the ribbon closed they stay:
         // they are the classic toolbars then.
         let floating_layer: Element<'_, Message> =
-            if self.clean_screen || self.tabs[self.active_tab].is_start {
+            if self.clean_screen_saved.clean_screen || self.tabs[self.active_tab].is_start {
                 None
             } else {
                 self.ribbon.floating_layer(self.panels_shown.show_block_palette)
@@ -4207,7 +4207,7 @@ bg={bg_ms:.1}ms n={view_count}"
             .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into());
 
         // Pinned slide-outs hang under their panels, over the drawing.
-        let pinned_layer: Element<'_, Message> = if self.clean_screen || self.prefs.ribbon_closed {
+        let pinned_layer: Element<'_, Message> = if self.clean_screen_saved.clean_screen || self.prefs.ribbon_closed {
             None
         } else {
             self.ribbon
@@ -4415,7 +4415,7 @@ bg={bg_ms:.1}ms n={view_count}"
         self.ribbon.open_dropdown.is_some()
             || self.ribbon.menu_open()
             || self
-                .dock
+                .dock_ui.dock
                 .floating
                 .iter()
                 .any(|f| f.x < right && f.x + f.w > left && f.y < bottom)
@@ -4751,12 +4751,12 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         let point_cloud_reads = Subscription::none();
         iced::Subscription::batch([
-            if self.spacemouse.moving() && self.space_mouse.spacemouse_focused && !self.space_mouse.spacemouse_paused {
+            if self.space_mouse.spacemouse.moving() && self.space_mouse.spacemouse_focused && !self.space_mouse.spacemouse_paused {
                 crate::app::tool_windows::main_window_frames().map(|v0| Message::SpaceMouse(SpaceMouseMsg::Frame(v0)))
             } else {
                 Subscription::none()
             },
-            self.spacemouse
+            self.space_mouse.spacemouse
                 .subscription()
                 .map(|_| Message::SpaceMouse(SpaceMouseMsg::Wake)),
             crate::input::trackpad::subscription().map(|v0| Message::Gesture(GestureMsg::TrackpadPinch(v0))),
@@ -6715,7 +6715,7 @@ mod tests {
 
         let mut app = crate::app::OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
-        app.visibility_popup = Some(crate::app::visibility::VisibilityPopup {
+        app.block_dialogs.visibility_popup = Some(crate::app::visibility::VisibilityPopup {
             insert_handle: document::Handle::new(1),
             anchor: iced::Point::new(400.0, 300.0),
             items: vec!["VisibilityState0".into(), "WindowHidden".into()],

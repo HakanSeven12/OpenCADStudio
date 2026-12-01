@@ -369,14 +369,14 @@ fn block_test_unsaved_visibility_states_work_without_changing_the_editor() {
     };
     assert_eq!(line.start.y, 23.0);
     assert_eq!(app.tabs[source].scene.session.document, original);
-    app.visibility_popup = Some(super::visibility::VisibilityPopup {
+    app.block_dialogs.visibility_popup = Some(super::visibility::VisibilityPopup {
         insert_handle: reference,
         anchor: iced::Point::ORIGIN,
         items: vec!["Alternative".into()],
         current: Some(1),
     });
     let _ = app.close_block_test(test);
-    assert!(app.visibility_popup.is_none());
+    assert!(app.block_dialogs.visibility_popup.is_none());
     assert_eq!(app.tabs[source].scene.session.document, original);
 }
 
@@ -1179,7 +1179,7 @@ fn a_collapsed_auto_hiding_edge_does_not_swallow_escape() {
     let (mut app, test) = lookup_choice_tab();
     open_lookup_list(&mut app, test);
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
-    assert!(app.dock.edge_auto_hide(DockSide::Left));
+    assert!(app.dock_ui.dock.edge_auto_hide(DockSide::Left));
     assert_eq!(app.dock_ui.dock_peek, None);
     assert!(!app.dock_edge_expanded(DockSide::Left));
     assert!(
@@ -1219,8 +1219,8 @@ fn a_list_behind_another_group_tab_does_not_swallow_escape() {
     let (mut app, test) = lookup_choice_tab();
     open_lookup_list(&mut app, test);
     app.panels_shown.show_block_palette = true;
-    app.dock.left.push(DockGroup::single(PanelId::BlockPalette));
-    assert!(app.dock.show_group(DockSide::Left, 1));
+    app.dock_ui.dock.left.push(DockGroup::single(PanelId::BlockPalette));
+    assert!(app.dock_ui.dock.show_group(DockSide::Left, 1));
     assert!(app.dock_panel_visible(PanelId::Properties));
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 
@@ -1236,7 +1236,7 @@ fn a_collapsed_floating_properties_pallet_does_not_swallow_escape() {
 
     let (mut app, test) = lookup_choice_tab();
     open_lookup_list(&mut app, test);
-    assert!(app.dock.float(FloatPanel::new(
+    assert!(app.dock_ui.dock.float(FloatPanel::new(
         PanelId::Properties,
         40.0,
         40.0,
@@ -1244,7 +1244,7 @@ fn a_collapsed_floating_properties_pallet_does_not_swallow_escape() {
         400.0
     )));
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
-    assert!(app.dock.auto_collapse(PanelId::Properties));
+    assert!(app.dock_ui.dock.auto_collapse(PanelId::Properties));
     assert_eq!(app.dock_ui.dock_peek, None);
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 

@@ -1748,7 +1748,7 @@ fn closing_the_manager_in_clean_screen_applies_its_open_cell() {
     )));
     let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("20".to_owned())));
     let _ = app.dispatch_command("PARAMETERSCLOSE");
-    assert!(app.clean_screen);
+    assert!(app.clean_screen_saved.clean_screen);
     assert!(!app.dock_panel_visible(PanelId::ParametersManager));
     assert!(app.tabs[tab].parameters_panel.editing.is_none());
     assert!(app.tabs[tab].parameters_panel.edit_buf.is_empty());

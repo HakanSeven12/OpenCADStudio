@@ -713,7 +713,7 @@ impl OpenCADStudio {
         if self.table_edit_ui.table_popup.take().is_some() {
             return Task::none();
         }
-        if self.visibility_popup.take().is_some() {
+        if self.block_dialogs.visibility_popup.take().is_some() {
             self.table_edit_ui.table_popup = None;
             return Task::none();
         }

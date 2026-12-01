@@ -62,7 +62,7 @@ impl OpenCADStudio {
         if closing_was_active {
             self.cancel_active_grip_edit();
             self.grip_edit.grip_pending = None;
-            self.visibility_popup = None;
+            self.block_dialogs.visibility_popup = None;
             self.grip_edit.grip_popup = None;
             self.grip_edit.grip_hover = None;
             if self.mtext_editor.is_some() {
@@ -170,7 +170,7 @@ impl OpenCADStudio {
             if idx == self.active_tab {
                 self.cancel_active_grip_edit();
                 self.grip_edit.grip_pending = None;
-                self.visibility_popup = None;
+                self.block_dialogs.visibility_popup = None;
                 self.table_edit_ui.table_popup = None;
                 self.grip_edit.grip_popup = None;
                 self.grip_edit.grip_hover = None;

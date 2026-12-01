@@ -150,7 +150,7 @@ impl OpenCADStudio {
             || tab.active_cmd.is_some()
             || tab.active_grip.is_some()
             || self.grip_edit.grip_popup.is_some()
-            || self.visibility_popup.is_some()
+            || self.block_dialogs.visibility_popup.is_some()
             || !tab
                 .selected_grips
                 .iter()

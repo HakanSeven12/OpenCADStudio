@@ -1687,25 +1687,25 @@ mod tests {
         use crate::ui::dock::PanelId;
         let mut app = OpenCADStudio::new_for_test();
         app.apply_config(crate::app::config::AppConfig::default());
-        assert_eq!(app.dock.location(PanelId::GraphicAttributes), None);
+        assert_eq!(app.dock_ui.dock.location(PanelId::GraphicAttributes), None);
 
         let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
         let properties = app
-            .dock
+            .dock_ui.dock
             .location(PanelId::Properties)
             .expect("properties docked");
         assert_eq!(
-            app.dock.location(PanelId::GraphicAttributes),
+            app.dock_ui.dock.location(PanelId::GraphicAttributes),
             Some(properties)
         );
 
         // A place the user chose is kept when the palette is shown again.
-        app.dock
+        app.dock_ui.dock
             .dock(PanelId::GraphicAttributes, DockSide::Right, 0);
         let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
         let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
         assert_eq!(
-            app.dock.location(PanelId::GraphicAttributes),
+            app.dock_ui.dock.location(PanelId::GraphicAttributes),
             Some((DockSide::Right, 0))
         );
     }

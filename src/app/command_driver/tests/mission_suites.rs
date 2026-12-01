@@ -31,7 +31,7 @@ mod mission_m025_tests {
         assert!(all_output(&app).contains("ANNOALLVISIBLE <1>"));
 
         let _ = app.run_command_line("SETVAR ANNOAUTOSCALE 2");
-        assert_eq!(app.annotation_auto_scale, 2);
+        assert_eq!(app.anno_scale.annotation_auto_scale, 2);
         let _ = app.run_command_line("SETVAR ANNOAUTOSCALE");
         assert!(all_output(&app).contains("ANNOAUTOSCALE <2>"));
 
@@ -45,7 +45,7 @@ mod mission_m025_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
 
         let _ = app.run_command_line("SETVAR ANNOAUTOSCALE 9");
-        assert_eq!(app.annotation_auto_scale, -4);
+        assert_eq!(app.anno_scale.annotation_auto_scale, -4);
         assert!(all_output(&app).contains("Requires an integer between -4 and 4."));
 
         let _ = app.run_command_line("SETVAR ANNOALLVISIBLE 2");

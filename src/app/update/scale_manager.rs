@@ -245,11 +245,11 @@ impl OpenCADStudio {
                 let sel = self.scale_list.scale_manager_selected.clone();
                 let previous = self.tabs[i].scene.displayed_annotation_scale_handle();
                 if let Some(scale) = self.tabs[i].scene.set_annotation_scale_named(&sel) {
-                    if self.annotation_auto_scale > 0 {
+                    if self.anno_scale.annotation_auto_scale > 0 {
                         self.tabs[i].scene.add_annotation_scale_to_objects(
                             scale,
                             previous,
-                            self.annotation_auto_scale as u8,
+                            self.anno_scale.annotation_auto_scale as u8,
                         );
                     }
                     self.tabs[i].dirty = true;

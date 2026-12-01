@@ -782,7 +782,7 @@ impl OpenCADStudio {
     pub(super) fn open_visibility_popup(&mut self, anchor: iced::Point) {
         let i = self.active_tab;
         if let Some(vg) = &self.tabs[i].visibility_grip {
-            self.visibility_popup = Some(VisibilityPopup {
+            self.block_dialogs.visibility_popup = Some(VisibilityPopup {
                 insert_handle: vg.insert_handle,
                 anchor,
                 items: vg.state_names.clone(),
@@ -796,7 +796,7 @@ impl OpenCADStudio {
     pub(super) fn apply_visibility_state(&mut self, insert_handle: Handle, state_idx: usize) {
         let i = self.active_tab;
         if self.reject_locked_edit(i, insert_handle) {
-            self.visibility_popup = None;
+            self.block_dialogs.visibility_popup = None;
             return;
         }
 
@@ -823,7 +823,7 @@ impl OpenCADStudio {
         let Some(mapping) = mapping else {
             // Nothing was applied, so do not leave the list the operator
             // picked from hanging over the drawing.
-            self.visibility_popup = None;
+            self.block_dialogs.visibility_popup = None;
             return;
         };
 
@@ -857,7 +857,7 @@ impl OpenCADStudio {
             }
         }
 
-        self.visibility_popup = None;
+        self.block_dialogs.visibility_popup = None;
         if let Some(anon_name) = resolved_anon_name {
             self.tabs[i]
                 .scene

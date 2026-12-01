@@ -222,7 +222,7 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.run_command_line("FILESPALETTE");
         assert!(app.palettes.files_palette.show);
-        assert!(app.dock.is_placed(PanelId::Files));
+        assert!(app.dock_ui.dock.is_placed(PanelId::Files));
         let _ = app.run_command_line("FILESPALETTECLOSE");
         assert!(!app.palettes.files_palette.show);
     }

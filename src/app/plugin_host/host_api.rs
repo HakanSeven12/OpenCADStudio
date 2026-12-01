@@ -324,15 +324,15 @@ impl HostApi for HostSession<'_> {
         };
 
         let panel_enum = crate::ui::dock::PanelId::Plugin(num);
-        if self.app.dock.location(panel_enum).is_none() {
+        if self.app.dock_ui.dock.location(panel_enum).is_none() {
             self.app
-                .dock
+                .dock_ui.dock
                 .dock(panel_enum, crate::app::config::DockSide::Right, usize::MAX);
         }
         if let Some(w) = panel.width {
-            let mut panel_settings = self.app.dock.settings(panel_enum);
+            let mut panel_settings = self.app.dock_ui.dock.settings(panel_enum);
             panel_settings.width = w;
-            self.app.dock.panels.insert(panel_enum, panel_settings);
+            self.app.dock_ui.dock.panels.insert(panel_enum, panel_settings);
         }
 
         // A panel registered again (new labels, a plugin started again in
@@ -425,8 +425,8 @@ impl HostApi for HostSession<'_> {
                 }
 
                 if new_visible {
-                    if self.app.dock.location(panel_enum).is_none() {
-                        self.app.dock.dock(
+                    if self.app.dock_ui.dock.location(panel_enum).is_none() {
+                        self.app.dock_ui.dock.dock(
                             panel_enum,
                             crate::app::config::DockSide::Right,
                             usize::MAX,

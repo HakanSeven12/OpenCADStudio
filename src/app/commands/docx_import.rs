@@ -47,7 +47,7 @@ impl OpenCADStudio {
             || self.dialog_open(ModalKind::DocxDrop)
             || self.dialog_open(ModalKind::PdfImportFile)
             || self.dialog_open(ModalKind::PdfPassword)
-            || self.dialogs.import_dialogs.docx_drop_read == Some(self.import_window_read)
+            || self.dialogs.import_dialogs.docx_drop_read == Some(self.file_jobs.import_window_read)
         {
             return false;
         }
@@ -84,7 +84,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
             let task = self.start_docx_import(path);
-            self.dialogs.import_dialogs.docx_drop_read = Some(self.import_window_read);
+            self.dialogs.import_dialogs.docx_drop_read = Some(self.file_jobs.import_window_read);
             return task;
         }
         let mut ticket = self.start_window_read(ModalKind::DocxDrop);

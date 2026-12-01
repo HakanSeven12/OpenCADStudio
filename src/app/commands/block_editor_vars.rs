@@ -330,7 +330,7 @@ mod tests {
             "the palettes are open, so the variable says so"
         );
         let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
-        assert!(app.clean_screen, "the viewport is cleared of panels");
+        assert!(app.clean_screen_saved.clean_screen, "the viewport is cleared of panels");
         assert!(
             app.panels_shown.show_authoring_palettes,
             "while the flag the toggle command sets stays set"

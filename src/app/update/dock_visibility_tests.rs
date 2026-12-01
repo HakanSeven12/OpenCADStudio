@@ -31,7 +31,7 @@
         for id in ALL {
             assert!(app.dock_panel_visible(id), "{id:?} must be visible");
         }
-        app.clean_screen = true;
+        app.clean_screen_saved.clean_screen = true;
         for id in ALL {
             assert!(
                 !app.dock_panel_visible(id),

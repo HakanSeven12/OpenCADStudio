@@ -1844,7 +1844,7 @@ fn start_annoautoscale_args(app: &mut OpenCADStudio, command_text: &str, _i: usi
     let cmd = command_text;
     let value = cmd.split_whitespace().nth(1).unwrap_or("");
     match value.parse::<i8>() {
-        Ok(mode @ -4..=4) => app.annotation_auto_scale = mode,
+        Ok(mode @ -4..=4) => app.anno_scale.annotation_auto_scale = mode,
         _ => app.command_line.push_error(
             crate::t!("ANNOAUTOSCALE: enter an integer from -4 through 4.").as_ref(),
         ),
@@ -2076,11 +2076,11 @@ fn start_annoscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     let previous = app.tabs[i].scene.displayed_annotation_scale_handle();
     match app.tabs[i].scene.set_annotation_scale_named(&arg) {
         Some(handle) => {
-            if app.annotation_auto_scale > 0 {
+            if app.anno_scale.annotation_auto_scale > 0 {
                 app.tabs[i].scene.add_annotation_scale_to_objects(
                     handle,
                     previous,
-                    app.annotation_auto_scale as u8,
+                    app.anno_scale.annotation_auto_scale as u8,
                 );
             }
             app.tabs[i].dirty = true;
@@ -3382,9 +3382,9 @@ fn start_cleanscreen(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> 
     let want = match cmd {
         "CLEANSCREENON" => true,
         "CLEANSCREENOFF" => false,
-        _ => !app.clean_screen,
+        _ => !app.clean_screen_saved.clean_screen,
     };
-    if app.clean_screen != want {
+    if app.clean_screen_saved.clean_screen != want {
         return Some(Task::done(Message::Panels(PanelsMsg::ToggleCleanScreen)));
     }
     Some(Task::none())

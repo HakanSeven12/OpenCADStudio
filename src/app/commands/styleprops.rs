@@ -402,10 +402,10 @@ impl OpenCADStudio {
                 Some(_) => self.command_line.push_error("SETVAR: 0 or 1 required."),
             },
             "ANNOAUTOSCALE" => {
-                let current = self.annotation_auto_scale;
+                let current = self.anno_scale.annotation_auto_scale;
                 match value.and_then(|v| v.trim().parse::<i8>().ok()) {
                     Some(mode) if (-4..=4).contains(&mode) => {
-                        self.annotation_auto_scale = mode;
+                        self.anno_scale.annotation_auto_scale = mode;
                         self.command_line
                             .push_output(crate::tf!("ANNOAUTOSCALE = {mode}").as_ref());
                     }

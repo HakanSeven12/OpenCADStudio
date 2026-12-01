@@ -748,12 +748,12 @@ fn the_palette_hides_on_clean_screen_and_on_the_start_tab() {
     use crate::ui::dock::PanelId;
     let (mut app, _) = with_sets();
     assert!(app.dock_panel_visible(PanelId::NamedSelections));
-    app.clean_screen = true;
+    app.clean_screen_saved.clean_screen = true;
     assert!(
         !app.dock_panel_visible(PanelId::NamedSelections),
         "clean screen"
     );
-    app.clean_screen = false;
+    app.clean_screen_saved.clean_screen = false;
 
     let mut start = OpenCADStudio::new_for_test();
     assert!(start.tabs[start.active_tab].is_start);

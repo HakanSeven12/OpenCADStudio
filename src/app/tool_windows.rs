@@ -537,7 +537,7 @@ impl OpenCADStudio {
     /// of the drawing, as a dialog would. A window of its own is the user's
     /// choice: a drag past the main window's edge.
     pub(crate) fn float_on_first_open(&mut self, id: crate::ui::dock::PanelId) {
-        if self.dock_panel_wanted(id) || self.dock.is_placed(id) || self.dock.is_separate(id) {
+        if self.dock_panel_wanted(id) || self.dock_ui.dock.is_placed(id) || self.dock_ui.dock.is_separate(id) {
             return;
         }
         self.float_pallet_centred(id);
@@ -566,15 +566,15 @@ impl OpenCADStudio {
     /// Float pallet `id` over the middle of the drawing (where it floated
     /// last, when it did), out of the dock.
     pub(crate) fn float_pallet_centred(&mut self, id: crate::ui::dock::PanelId) {
-        if self.dock.float_rect(id).is_none() {
+        if self.dock_ui.dock.float_rect(id).is_none() {
             let (ww, wh) = self.dock_workspace_size();
             let (w, h) = self.dock_float_size(id);
             let (x, y) = (((ww - w) * 0.5).max(0.0), ((wh - h) * 0.5).max(0.0));
-            self.dock
+            self.dock_ui.dock
                 .float(crate::ui::dock::FloatPanel::new(id, x, y, w, h));
             self.save_config();
         }
-        self.dock.raise_float(id);
+        self.dock_ui.dock.raise_float(id);
     }
 
     /// Whether dialog `kind` is up, the active modal or an open tool.
@@ -806,19 +806,19 @@ impl OpenCADStudio {
         // A pallet floating short in the main window still opens a window
         // tall enough to work in.
         let (w, h) = self
-            .dock
+            .dock_ui.dock
             .float_rect(id)
             .map(|f| (f.w, f.h))
             .unwrap_or_else(|| self.dock_float_size(id));
         let h = h.max(PALLET_WINDOW_MIN_H);
         let placement = self
-            .dock
+            .dock_ui.dock
             .detached
             .get(&id)
             .copied()
             .filter(WindowPlacement::is_usable)
             .or_else(|| {
-                self.dock
+                self.dock_ui.dock
                     .tool_windows
                     .get(&pallet_key(id))
                     .copied()
@@ -830,7 +830,7 @@ impl OpenCADStudio {
                 w: w + crate::ui::dock::DOCK_FLOAT_BAR_W,
                 h,
             });
-        self.dock.separate(id, placement);
+        self.dock_ui.dock.separate(id, placement);
         self.dock_ui.dock_float_menu = None;
         self.save_config();
         Task::none()
@@ -842,7 +842,7 @@ impl OpenCADStudio {
     /// window gets the focus once it is released.
     pub(crate) fn detach_panel_at(&mut self, id: crate::ui::dock::PanelId, at: Point) {
         let _ = self.detach_panel(id);
-        if let Some(placement) = self.dock.detached.get_mut(&id) {
+        if let Some(placement) = self.dock_ui.dock.detached.get_mut(&id) {
             placement.x = at.x;
             placement.y = at.y;
         }
@@ -862,15 +862,15 @@ impl OpenCADStudio {
         let Detached::Panel(panel) = window.content else {
             return Task::none();
         };
-        self.dock.detached.remove(&panel);
+        self.dock_ui.dock.detached.remove(&panel);
         self.dock_ui.dock_drag = None;
         self.dock_ui.dock_window_menu = None;
         let (ww, wh) = self.dock_workspace_size();
         let (w, h) = pallet_size_in_main(window.placement);
         let (x, y) = (((ww - w) * 0.5).max(0.0), ((wh - h) * 0.5).max(0.0));
-        self.dock
+        self.dock_ui.dock
             .float(crate::ui::dock::FloatPanel::new(panel, x, y, w, h));
-        self.dock.raise_float(panel);
+        self.dock_ui.dock.raise_float(panel);
         self.windows.os_windows.retain(|window| window.id != id);
         self.save_config();
         Task::batch([iced::window::close(id), self.focus_main_window()])
@@ -1028,13 +1028,13 @@ impl OpenCADStudio {
         }
         match content {
             Some(Detached::Tool(kind)) => {
-                self.dock.tool_windows.insert(tool_key(kind), placement);
+                self.dock_ui.dock.tool_windows.insert(tool_key(kind), placement);
             }
             Some(Detached::Panel(panel)) => {
-                self.dock.detached.insert(panel, placement);
+                self.dock_ui.dock.detached.insert(panel, placement);
                 // Kept after it comes back, for the next time it is called
                 // up as a window.
-                self.dock.tool_windows.insert(pallet_key(panel), placement);
+                self.dock_ui.dock.tool_windows.insert(pallet_key(panel), placement);
             }
             None => {}
         }
@@ -1055,7 +1055,7 @@ impl OpenCADStudio {
                     .iter()
                     .any(|tool| tool.kind == kind && tool.wants_window),
                 Detached::Panel(panel) => {
-                    !self.dock.detached.contains_key(&panel) || !self.dock_panel_wanted(panel)
+                    !self.dock_ui.dock.detached.contains_key(&panel) || !self.dock_panel_wanted(panel)
                 }
             })
             .map(|window| window.id)
@@ -1104,7 +1104,7 @@ impl OpenCADStudio {
             let natural_w = size.width.ceil() + 2.0 * WINDOW_PAD + WINDOW_SLACK;
             let natural_h = size.height.ceil() + 2.0 * WINDOW_PAD + WINDOW_SLACK;
             let placement = self
-                .dock
+                .dock_ui.dock
                 .tool_windows
                 .get(&tool_key(kind))
                 .copied()
@@ -1174,7 +1174,7 @@ impl OpenCADStudio {
             tasks.push(open.chain(own_window(id, self.windows.main_window)));
         }
         let panels: Vec<(crate::ui::dock::PanelId, WindowPlacement)> = self
-            .dock
+            .dock_ui.dock
             .detached
             .iter()
             .filter(|(panel, _)| {
@@ -2165,19 +2165,19 @@ pub(in crate::app) mod tests {
         use crate::ui::dock::{DockMsg, PanelId};
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        app.dock.dock(PanelId::Layers, DockSide::Right, usize::MAX);
+        app.dock_ui.dock.dock(PanelId::Layers, DockSide::Right, usize::MAX);
         app.float_pallet_centred(PanelId::Layers);
-        assert!(app.dock.float_rect(PanelId::Layers).is_some());
-        assert!(app.dock.location(PanelId::Layers).is_none());
+        assert!(app.dock_ui.dock.float_rect(PanelId::Layers).is_some());
+        assert!(app.dock_ui.dock.location(PanelId::Layers).is_none());
         let _ = app.update_root(Message::Dock(DockMsg::EdgeMenuToggle(
             DockSide::Left,
             PanelId::Layers,
         )));
         assert_eq!(
-            app.dock.location(PanelId::Layers).map(|(side, _)| side),
+            app.dock_ui.dock.location(PanelId::Layers).map(|(side, _)| side),
             Some(DockSide::Left)
         );
-        assert!(app.dock.float_rect(PanelId::Layers).is_none());
+        assert!(app.dock_ui.dock.float_rect(PanelId::Layers).is_none());
     }
 
     /// The windows `task` gives the focus to, and the messages it answers.
@@ -2443,8 +2443,8 @@ pub(in crate::app) mod tests {
         // its own (a pallet can be moved out of the main window by hand).
         let _ = app.dispatch_command("LAYERS");
         let _ = app.update_root(Message::Noop);
-        assert!(!app.dock.is_separate(PanelId::Layers) && !in_window(&app));
-        assert!(app.dock.float_rect(PanelId::Layers).is_some());
+        assert!(!app.dock_ui.dock.is_separate(PanelId::Layers) && !in_window(&app));
+        assert!(app.dock_ui.dock.float_rect(PanelId::Layers).is_some());
         // Moved into a window of its own, closed there, then opened from the
         // dock's pallet menu: a pallet.
         let _ = app.detach_panel(PanelId::Layers);
@@ -2457,16 +2457,16 @@ pub(in crate::app) mod tests {
             DockSide::Right,
             PanelId::Layers,
         )));
-        assert!(!app.dock.is_separate(PanelId::Layers) && !in_window(&app));
+        assert!(!app.dock_ui.dock.is_separate(PanelId::Layers) && !in_window(&app));
         assert_eq!(
-            app.dock.location(PanelId::Layers).map(|(side, _)| side),
+            app.dock_ui.dock.location(PanelId::Layers).map(|(side, _)| side),
             Some(DockSide::Right)
         );
         assert!(app.dock_panel_wanted(PanelId::Layers));
         // Its command while it shows as a pallet leaves it there.
         let _ = app.dispatch_command("LAYERS");
         let _ = app.update_root(Message::Noop);
-        assert!(!app.dock.is_separate(PanelId::Layers) && !in_window(&app));
+        assert!(!app.dock_ui.dock.is_separate(PanelId::Layers) && !in_window(&app));
     }
 
     /// A manager pallet called up as a dialog (QUICKCALC here, as LAYERS,
@@ -2485,8 +2485,8 @@ pub(in crate::app) mod tests {
         let _ = app.dispatch_command("QUICKCALC");
         let _ = app.update_root(Message::Noop);
         assert!(app.dock_panel_wanted(id));
-        assert!(app.dock.float_rect(id).is_some(), "floats the first time");
-        assert!(!app.dock.is_separate(id) && app.windows.os_windows.is_empty());
+        assert!(app.dock_ui.dock.float_rect(id).is_some(), "floats the first time");
+        assert!(!app.dock_ui.dock.is_separate(id) && app.windows.os_windows.is_empty());
         // Docked, closed, called again: docked where it was.
         let _ = app.update_root(Message::Dock(DockMsg::DockTo(id, DockSide::Left)));
         let _ = app.dispatch_command("QUICKCALC");
@@ -2494,7 +2494,7 @@ pub(in crate::app) mod tests {
         let _ = app.dispatch_command("QUICKCALC");
         let _ = app.update_root(Message::Noop);
         assert_eq!(
-            app.dock.location(id).map(|(side, _)| side),
+            app.dock_ui.dock.location(id).map(|(side, _)| side),
             Some(DockSide::Left)
         );
         assert!(app.windows.os_windows.is_empty());
@@ -2524,19 +2524,19 @@ pub(in crate::app) mod tests {
         for msg in sent {
             let _ = app.update_root(msg);
         }
-        assert!(app.dock.float_rect(PanelId::QuickCalc).is_some());
+        assert!(app.dock_ui.dock.float_rect(PanelId::QuickCalc).is_some());
         // Into a window of its own.
         let _ = app.detach_panel(PanelId::QuickCalc);
         let _ = app.update_root(Message::Noop);
         assert!(
-            app.dock.is_separate(PanelId::QuickCalc) && !app.dock.is_placed(PanelId::QuickCalc)
+            app.dock_ui.dock.is_separate(PanelId::QuickCalc) && !app.dock_ui.dock.is_placed(PanelId::QuickCalc)
         );
         let window = app.windows.os_windows.first().copied().expect("its own window");
         assert_eq!(window.content, Detached::Panel(PanelId::QuickCalc));
         // Closed from the window manager it hides, and stays a window.
         let _ = app.update_root(Message::Window(crate::ui::messages::WindowMsg::CloseRequested(window.id)));
         assert!(app.windows.os_windows.is_empty() && !app.dock_panel_wanted(PanelId::QuickCalc));
-        assert!(app.dock.is_separate(PanelId::QuickCalc));
+        assert!(app.dock_ui.dock.is_separate(PanelId::QuickCalc));
         // Opened again (QUICKCALC), it comes back in its own window.
         let _ = app.update_root(Message::Dock(DockMsg::Close(PanelId::QuickCalc)));
         let _ = app.dock_set_open(PanelId::QuickCalc, true);
@@ -2549,8 +2549,8 @@ pub(in crate::app) mod tests {
         // Back into the main window, floating.
         let _ = app.update_root(Message::OsWindow(OsWindowMsg::Return(window.id)));
         assert!(app.windows.os_windows.is_empty());
-        assert!(!app.dock.is_separate(PanelId::QuickCalc));
-        assert!(app.dock.float_rect(PanelId::QuickCalc).is_some());
+        assert!(!app.dock_ui.dock.is_separate(PanelId::QuickCalc));
+        assert!(app.dock_ui.dock.float_rect(PanelId::QuickCalc).is_some());
     }
 
     #[test]

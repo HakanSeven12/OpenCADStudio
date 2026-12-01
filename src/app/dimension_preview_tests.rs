@@ -264,7 +264,7 @@ fn annotative_dimension_text_follows_the_scale_once() {
         DVec3::new(50.0, 20.0, 0.0),
     );
     let at_one = rendered_text_height(&app, dimension);
-    app.annotation_auto_scale = 4;
+    app.anno_scale.annotation_auto_scale = 4;
     let _ = app.dispatch_command("CANNOSCALE 1:2");
     let scales: Vec<_> =
         crate::scene::annotative::object_scale_memberships(&app.tabs[i].scene.session.document, dimension)

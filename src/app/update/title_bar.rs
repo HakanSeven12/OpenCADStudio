@@ -85,7 +85,7 @@ mod tests {
         app.ribbon.set_layout(layout);
         std::hint::black_box(app.view_main());
         // A clean screen with the menu bar keeps the title bar on top.
-        app.clean_screen = true;
+        app.clean_screen_saved.clean_screen = true;
         app.prefs.show_menu_bar = true;
         std::hint::black_box(app.view_main());
     }

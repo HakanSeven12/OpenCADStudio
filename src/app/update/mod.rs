@@ -270,8 +270,8 @@ impl OpenCADStudio {
     /// expanded command line does).
     pub(in crate::app) fn sync_command_history_panel(&mut self) {
         let latest = self.command_line.history_plain_text();
-        if self.history_content.text() != latest {
-            self.history_content = iced::widget::text_editor::Content::with_text(&latest);
+        if self.command_line_ui.history_content.text() != latest {
+            self.command_line_ui.history_content = iced::widget::text_editor::Content::with_text(&latest);
         }
     }
 
@@ -280,10 +280,10 @@ impl OpenCADStudio {
             return;
         }
         let latest = self.command_line.history_plain_text();
-        if self.history_content.text() == latest {
+        if self.command_line_ui.history_content.text() == latest {
             return;
         }
-        self.history_content = iced::widget::text_editor::Content::with_text(&latest);
+        self.command_line_ui.history_content = iced::widget::text_editor::Content::with_text(&latest);
         // The outer scrollable is anchored to the newest lines. Leaving the
         // editor cursor at its initial position also keeps horizontal scroll at
         // zero, so the first glyph of each line cannot be clipped.

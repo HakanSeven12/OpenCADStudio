@@ -1192,11 +1192,11 @@ impl OpenCADStudio {
                     let previous = self.tabs[i].scene.displayed_annotation_scale_handle();
                     match self.tabs[i].scene.set_annotation_scale_named(value) {
                         Some(handle) => {
-                            if self.annotation_auto_scale > 0 {
+                            if self.anno_scale.annotation_auto_scale > 0 {
                                 self.tabs[i].scene.add_annotation_scale_to_objects(
                                     handle,
                                     previous,
-                                    self.annotation_auto_scale as u8,
+                                    self.anno_scale.annotation_auto_scale as u8,
                                 );
                             }
                             self.tabs[i].dirty = true;
@@ -1244,7 +1244,7 @@ impl OpenCADStudio {
 
     fn anno_ranged_value(&self, i: usize, name: &str) -> i16 {
         match name {
-            "ANNOAUTOSCALE" => self.annotation_auto_scale as i16,
+            "ANNOAUTOSCALE" => self.anno_scale.annotation_auto_scale as i16,
             "ANNOALLVISIBLE" => i16::from(self.tabs[i].scene.annotation_all_visible()),
             "MSLTSCALE" => i16::from(self.tabs[i].scene.model_linetype_scaling()),
             "SELECTIONANNODISPLAY" => self.prefs.selection_anno_display,
@@ -1256,7 +1256,7 @@ impl OpenCADStudio {
     fn anno_set_ranged(&mut self, i: usize, name: &str, value: i16) {
         match name {
             "ANNOAUTOSCALE" => {
-                self.annotation_auto_scale = value as i8;
+                self.anno_scale.annotation_auto_scale = value as i8;
                 self.save_config();
             }
             "ANNOALLVISIBLE" => {

@@ -671,7 +671,6 @@ pub(super) struct OpenCADStudio {
     pub(crate) dock_ui: DockInteraction,
     /// The plugin host (`PluginHost`).
     pub(crate) plugins: Box<PluginHost>,
-    start: Instant,
     control: control::State,
     tabs: Vec<DocumentTab>,
     active_tab: usize,
@@ -687,27 +686,18 @@ pub(super) struct OpenCADStudio {
     /// rather than an individual document tab, so the same view preference is
     /// used by every currently open drawing/project.
     collapsed_property_sections: rustc_hash::FxHashSet<String>,
-    /// Read-only editor buffer backing the command-line history dropdown, so
-    /// the log can be drag-selected across lines and copied (issue #232).
-    /// Rebuilt from the history each time the dropdown is opened.
-    history_content: iced::widget::text_editor::Content,
     status_bar: StatusBar,
     cursor_pos: Point,
     vp_size: (f32, f32),
     /// Full window size (w, h); used to anchor status-bar popups to their pill.
     win_size: (f32, f32),
     snapper: Snapper,
-    /// Clean-screen mode: hide ribbon and side panels for a full canvas.
-    clean_screen: bool,
     /// Canvas-space cursor position where Quick Properties was last opened.
     quick_properties_anchor: Point,
     quick_properties_pos: Point,
     /// The reader of the files that node graph nodes read; a test gives
     /// one that panics.
     graph_file_reader: crate::app::node_graph::files::Reader,
-    /// The number of the newest read of an import window (3D Studio
-    /// Import, DGN Import, Import PDF); see `ReadTicket`.
-    import_window_read: u64,
     /// The surface list a Create Points > Surface command opened.
     surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
     /// PICKDRAG: 0 = two clicks, 1 = drag, 2 = either.
@@ -715,21 +705,11 @@ pub(super) struct OpenCADStudio {
     /// LAYLOCKFADECTL, XDWGFADECTL and XFADECTL, profile settings each
     /// drawing's scene gets a copy of (`sync_display_options`).
     display_options: crate::scene::cache::block_cache::DisplayOptions,
-    /// Add selected scales to existing annotative objects.
-    annotation_auto_scale: i8,
-    /// Last persisted user preferences (DYN/OSNAP/OTRACK/POLAR/…). Compared
-    /// after each message so a change is written to disk exactly once.
-    last_saved_config: Option<config::AppConfig>,
     /// The pointer is on the viewport chip's outline switch: the active
     /// viewport keeps its outline there, so a wheel step shows at once.
     outline_switch_hover: bool,
     /// The Interface Settings popover's own state (its open list).
     interface_settings: crate::ui::interface_settings::State,
-    /// Saved graphics options (backend, compat renderer); read at launch, so
-    /// edits here only take effect after a restart.
-    #[cfg(not(target_arch = "wasm32"))]
-    graphics_prefs: crate::gpu_backend::GraphicsPrefs,
-    spacemouse: crate::input::spacemouse::Service,
     spell: Option<crate::ui::window::spell_dialog::SpellState>,
     /// How many `apply_cmd_result` frames are on the stack. A handler that
     /// applies a follow-up result must not clear or drain the report its
@@ -739,15 +719,11 @@ pub(super) struct OpenCADStudio {
     pub(in crate::app) script_command_rejected: Option<String>,
     /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
     step_schema: crate::io::step::Schema,
-    /// Open dynamic-block visibility-state dropdown.
-    visibility_popup: Option<visibility::VisibilityPopup>,
     /// Entity the Properties handlers act on instead of the selection, set
     /// only for the duration of a node-graph property write.
     pub(crate) property_target_override: Option<document::Handle>,
     /// A node-graph evaluation is recording; its writes join that one undo step.
     pub(crate) graph_undo_open: bool,
-    /// General edge-stack dock layout for the side panels.
-    pub(crate) dock: crate::ui::dock::DockState,
     /// Hides drawing UI overlays for one thumbnail capture frame.
     thumbnail_capture_clean: bool,
     /// Recently committed real colours, newest first.
@@ -826,6 +802,10 @@ pub(crate) struct Lifecycle {
     /// SIGTERM arrived: leave once the recovery copies are written.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) terminating: bool,
+    start: Instant,
+    /// Last persisted user preferences (DYN/OSNAP/OTRACK/POLAR/…). Compared
+    /// after each message so a change is written to disk exactly once.
+    last_saved_config: Option<config::AppConfig>,
 }
 
 
@@ -880,6 +860,10 @@ pub(crate) struct GpuState {
     gpu_status: crate::scene::pipeline::GpuStatus,
     /// The pipeline's status generation this app has already looked at.
     gpu_status_generation: u64,
+    /// Saved graphics options (backend, compat renderer); read at launch, so
+    /// edits here only take effect after a restart.
+    #[cfg(not(target_arch = "wasm32"))]
+    graphics_prefs: crate::gpu_backend::GraphicsPrefs,
 }
 
 
@@ -1247,6 +1231,9 @@ pub(crate) struct FileJobs {
     /// tab id. It starts when the autosave ends.
     #[cfg(not(target_arch = "wasm32"))]
     saves_after_autosave: std::collections::HashMap<u64, PendingNativeThumbnailSave>,
+    /// The number of the newest read of an import window (3D Studio
+    /// Import, DGN Import, Import PDF); see `ReadTicket`.
+    import_window_read: u64,
 }
 
 
@@ -1605,6 +1592,10 @@ pub(crate) struct CommandLineUi {
     command_text_color_input: String,
     /// Return rich text to a suspended drawing command.
     command_mtext_input: bool,
+    /// Read-only editor buffer backing the command-line history dropdown, so
+    /// the log can be drag-selected across lines and copied (issue #232).
+    /// Rebuilt from the history each time the dropdown is opened.
+    history_content: iced::widget::text_editor::Content,
 }
 
 
@@ -1654,6 +1645,8 @@ pub(crate) struct BlockDialogs {
     block_usage_last_persist: Option<std::time::Instant>,
     /// Docked Insert Block panel state (search, preview size, cached thumbnails).
     pub(crate) block_palette: crate::ui::window::block_palette::BlockPalette,
+    /// Open dynamic-block visibility-state dropdown.
+    visibility_popup: Option<visibility::VisibilityPopup>,
 }
 
 
@@ -1898,6 +1891,8 @@ pub(crate) struct CleanScreenSaved {
     clean_screen_parameters_manager: bool,
     clean_screen_authoring_palettes: bool,
     clean_screen_tool_palettes: bool,
+    /// Clean-screen mode: hide ribbon and side panels for a full canvas.
+    clean_screen: bool,
 }
 
 
@@ -1936,6 +1931,8 @@ pub(crate) struct AnnotationScaleUi {
     anno_object_scale_extra: Vec<document::types::Handle>,
     /// The Annotation Object Scale window's staged edits.
     anno_object_scale: crate::ui::style::anno_object_scale::State,
+    /// Add selected scales to existing annotative objects.
+    annotation_auto_scale: i8,
 }
 
 
@@ -2495,6 +2492,7 @@ pub(crate) struct SpaceMouseState {
     spacemouse_was_moving: bool,
     spacemouse_pivot: Option<(crate::input::spacemouse::Target, glam::DVec3)>,
     spacemouse_selection: navigation::SelectionCache,
+    spacemouse: crate::input::spacemouse::Service,
 }
 
 
@@ -2582,6 +2580,8 @@ pub(crate) struct DockInteraction {
     pub(crate) dock_grip_lit: Option<(crate::app::config::DockSide, usize)>,
     /// Counts grip hovers, so only the latest hover's timer lights a grip.
     pub(crate) dock_grip_gen: u32,
+    /// General edge-stack dock layout for the side panels.
+    pub(crate) dock: crate::ui::dock::DockState,
 }
 
 
@@ -2836,6 +2836,8 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 caught_panics: 0,
                 failed_views: Default::default(),
+                start: Instant::now(),
+                last_saved_config: None,
             },
             extraction: ExtractionState {
                 extraction_outdated: None,
@@ -2854,6 +2856,8 @@ impl OpenCADStudio {
             gpu: GpuState {
                 gpu_status: crate::scene::pipeline::GpuStatus::Unknown,
                 gpu_status_generation: 0,
+                #[cfg(not(target_arch = "wasm32"))]
+                graphics_prefs: crate::gpu_backend::load_prefs(),
             },
             colors: ColorPickerState {
                 color_picker: None,
@@ -3021,6 +3025,7 @@ impl OpenCADStudio {
                 autosave_jobs: std::collections::HashSet::new(),
                 #[cfg(not(target_arch = "wasm32"))]
                 saves_after_autosave: std::collections::HashMap::new(),
+                import_window_read: 0,
             }),
             theme: ThemeState {
                 default_bg_color: None,
@@ -3169,6 +3174,7 @@ impl OpenCADStudio {
                 command_line_moving: false,
                 command_text_color_input: String::new(),
                 command_mtext_input: false,
+                history_content: iced::widget::text_editor::Content::new(),
             },
             mtext_ui: MtextUi {
                 mtext_dialog: None,
@@ -3194,6 +3200,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 block_usage_last_persist: None,
                 block_palette: Default::default(),
+                visibility_popup: None,
             }),
             panels_shown: PanelsShown {
                 show_grid: false,
@@ -3310,6 +3317,7 @@ impl OpenCADStudio {
                 clean_screen_parameters_manager: false,
                 clean_screen_authoring_palettes: false,
                 clean_screen_tool_palettes: false,
+                clean_screen: false,
             },
             layout_ui: LayoutUi {
                 layout_list_open: false,
@@ -3328,6 +3336,7 @@ impl OpenCADStudio {
                 anno_object_scale_target: None,
                 anno_object_scale_extra: Vec::new(),
                 anno_object_scale: Default::default(),
+                annotation_auto_scale: -4,
             },
             snap_ui: SnapUi {
                 snap_popup_open: false,
@@ -3579,6 +3588,11 @@ impl OpenCADStudio {
                 spacemouse_was_moving: false,
                 spacemouse_pivot: None,
                 spacemouse_selection: navigation::SelectionCache::default(),
+                spacemouse: {
+                    let service = crate::input::spacemouse::Service::default();
+                    service.set_actions(navigation::actions());
+                    service
+                },
             },
             quad_menu: QuadMenu {
                 quad_width: crate::ui::popup::quad_menu::QUAD_WIDTH_DEFAULT,
@@ -3614,6 +3628,7 @@ impl OpenCADStudio {
                 dock_grip_lit: None,
                 dock_grip_gen: 0,
                 dock_icon_hover: None,
+                dock: Default::default(),
             },
             plugins: Box::new(PluginHost {
                 plugin_request_active: false,
@@ -3655,7 +3670,6 @@ impl OpenCADStudio {
                 plugin_serving: false,
             }),
             control: control::State::new(),
-            start: Instant::now(),
             tabs: vec![start_tab],
             active_tab: 0,
             tab_counter: 0,
@@ -3663,39 +3677,25 @@ impl OpenCADStudio {
             recent_thumbs: std::collections::HashMap::new(),
             command_line: CommandLine::new(),
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
-            history_content: iced::widget::text_editor::Content::new(),
             status_bar: StatusBar::new(),
             cursor_pos: Point::ORIGIN,
             vp_size: (1280.0, 720.0),
             win_size: (1280.0, 720.0),
             snapper: Snapper::default(),
-            annotation_auto_scale: -4,
-            last_saved_config: None,
-            clean_screen: false,
             quick_properties_anchor: Point::new(12.0, 12.0),
             quick_properties_pos: Point::new(40.0, 40.0),
             graph_file_reader: crate::app::node_graph::files::read_file,
-            import_window_read: 0,
             surface_list: None,
             pick_drag_mode: 2,
             display_options: Default::default(),
             outline_switch_hover: false,
             interface_settings: Default::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            graphics_prefs: crate::gpu_backend::load_prefs(),
-            spacemouse: {
-                let service = crate::input::spacemouse::Service::default();
-                service.set_actions(navigation::actions());
-                service
-            },
             spell: None,
             result_depth: 0,
             script_command_rejected: None,
             step_schema: crate::io::step::Schema::Ap214,
-            visibility_popup: None,
             property_target_override: None,
             graph_undo_open: false,
-            dock: Default::default(),
             thumbnail_capture_clean: false,
             active_modal: None,
             plugin_panels: std::collections::BTreeMap::new(),
@@ -3762,7 +3762,7 @@ impl OpenCADStudio {
             app.rebuild_ribbon_modules();
         }
         crate::sys::startup_times::mark("App::new: done");
-        app.last_saved_config = Some(app.current_config());
+        app.lifecycle.last_saved_config = Some(app.current_config());
         app.sync_ribbon_layers();
         app
     }
@@ -3777,7 +3777,7 @@ impl OpenCADStudio {
         // where it expected the default, and the number of persisted settings
         // only grows.
         app.apply_config(crate::app::config::AppConfig::default());
-        app.last_saved_config = Some(app.current_config());
+        app.lifecycle.last_saved_config = Some(app.current_config());
         app
     }
 

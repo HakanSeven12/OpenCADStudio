@@ -28,7 +28,7 @@ fn app_with_layer_panel() -> OpenCADStudio {
         app.tabs[i].scene.add_entity(entity);
     }
     app.panels_shown.show_layers = true;
-    app.dock.float(crate::ui::dock::FloatPanel::new(
+    app.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(
         crate::ui::dock::PanelId::Layers,
         50.0,
         50.0,

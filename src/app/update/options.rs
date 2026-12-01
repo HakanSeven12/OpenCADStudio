@@ -83,20 +83,20 @@ impl OpenCADStudio {
             }
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::GraphicsBackendChanged(choice) => {
-                self.graphics_prefs.backend = choice;
-                crate::gpu_backend::save_prefs(self.graphics_prefs);
+                self.gpu.graphics_prefs.backend = choice;
+                crate::gpu_backend::save_prefs(self.gpu.graphics_prefs);
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::GraphicsCompatToggled(on) => {
-                self.graphics_prefs.compat_renderer = on;
-                crate::gpu_backend::save_prefs(self.graphics_prefs);
+                self.gpu.graphics_prefs.compat_renderer = on;
+                crate::gpu_backend::save_prefs(self.gpu.graphics_prefs);
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::GraphicsLegacyGlToggled(on) => {
-                self.graphics_prefs.legacy_gl = on;
-                crate::gpu_backend::save_prefs(self.graphics_prefs);
+                self.gpu.graphics_prefs.legacy_gl = on;
+                crate::gpu_backend::save_prefs(self.gpu.graphics_prefs);
                 Task::none()
             }
             OptionsMsg::CursorSizeChanged(value) => {
@@ -399,8 +399,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::AnnoAutoScaleChanged(mode) => {
-                self.annotation_auto_scale = if mode == 0 {
-                    -self.annotation_auto_scale.abs().max(1)
+                self.anno_scale.annotation_auto_scale = if mode == 0 {
+                    -self.anno_scale.annotation_auto_scale.abs().max(1)
                 } else {
                     mode.clamp(1, 4)
                 };

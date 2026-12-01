@@ -9,7 +9,7 @@ fn the_magnet_checkbox_is_saved_and_restored() {
     let _ = app.update_root(Message::Options(OptionsMsg::AutoSnapMagnetChanged(false)));
     assert!(!app.prefs.autosnap_magnet);
     let saved = app
-        .last_saved_config
+        .lifecycle.last_saved_config
         .clone()
         .expect("the change is saved")
         .settings;

@@ -28,16 +28,16 @@ impl OpenCADStudio {
                 // group it shows folds it (on release, if it was no drag).
                 let mut changed = false;
                 self.dock_ui.dock_fold_on_release = None;
-                if let Some((side, gi)) = self.dock.location(id) {
-                    if !self.dock.edge_auto_hide(side) {
-                        if self.dock.folded(side) {
-                            changed = self.dock.set_folded(side, false);
+                if let Some((side, gi)) = self.dock_ui.dock.location(id) {
+                    if !self.dock_ui.dock.edge_auto_hide(side) {
+                        if self.dock_ui.dock.folded(side) {
+                            changed = self.dock_ui.dock.set_folded(side, false);
                         } else if self.dock_shown_group(side) == Some(gi) {
                             self.dock_ui.dock_fold_on_release = Some(side);
                         }
                     }
                 }
-                if self.dock.show_group_of(id) || changed {
+                if self.dock_ui.dock.show_group_of(id) || changed {
                     self.save_config();
                 }
                 self.dock_begin(DockDrag::moving(id, None), Some(id));
@@ -64,8 +64,8 @@ impl OpenCADStudio {
                 None,
             ),
             DockMsg::FloatResizeGrab(panel, edge) => {
-                if let Some(f) = self.dock.float_rect(panel) {
-                    self.dock.raise_float(panel);
+                if let Some(f) = self.dock_ui.dock.float_rect(panel) {
+                    self.dock_ui.dock.raise_float(panel);
                     self.dock_begin(
                         DockDrag::FloatSize {
                             panel,
@@ -78,13 +78,13 @@ impl OpenCADStudio {
                 }
             }
             DockMsg::SplitReset(side, gi) => {
-                self.dock.reset_splits(side, gi);
+                self.dock_ui.dock.reset_splits(side, gi);
                 self.save_config();
             }
             DockMsg::WidthReset(id) => {
                 // Only docked pallets have the divider that sends this.
-                if let Some((side, gi)) = self.dock.location(id) {
-                    self.dock.reset_group_width(side, gi);
+                if let Some((side, gi)) = self.dock_ui.dock.location(id) {
+                    self.dock_ui.dock.reset_group_width(side, gi);
                     self.save_config();
                 }
             }
@@ -114,14 +114,14 @@ impl OpenCADStudio {
                     self.dock_ui.dock_grip_lit = Some((side, gi));
                 }
             }
-            DockMsg::FloatRaise(id) => self.dock.raise_float(id),
+            DockMsg::FloatRaise(id) => self.dock_ui.dock.raise_float(id),
             DockMsg::FloatOut(id) => {
                 // Float beside the edge it was docked on, near the top, with
                 // its title bar on that side.
                 let (ww, _) = self.dock_workspace_size();
                 let (w, h) = self.dock_float_size(id);
                 let strip = crate::ui::dock::DOCK_STRIP_W;
-                let bar = self.dock.location(id).map_or(DockSide::Left, |(s, _)| s);
+                let bar = self.dock_ui.dock.location(id).map_or(DockSide::Left, |(s, _)| s);
                 let x = match bar {
                     DockSide::Right => {
                         ww - strip - self.dock_column_width(DockSide::Right) - w - 60.0
@@ -133,7 +133,7 @@ impl OpenCADStudio {
                     bar,
                     ..FloatPanel::new(id, x.max(0.0), 40.0, w, h)
                 };
-                if self.dock.float(rect) {
+                if self.dock_ui.dock.float(rect) {
                     self.save_config();
                 }
             }
@@ -143,8 +143,8 @@ impl OpenCADStudio {
                 self.dock_clear_hover();
                 // From a pallet window's menu: the window closes as the
                 // update settles, and the main window gets the focus.
-                let separate = self.dock.detached.remove(&id).is_some();
-                if self.dock.dock(id, side, usize::MAX) {
+                let separate = self.dock_ui.dock.detached.remove(&id).is_some();
+                if self.dock_ui.dock.dock(id, side, usize::MAX) {
                     self.save_config();
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -160,7 +160,7 @@ impl OpenCADStudio {
                 self.dock_ui.dock_float_menu = id;
                 self.dock_ui.dock_float_menu_at = self.dock_ui.dock_float_pointer;
                 if let Some(id) = id {
-                    self.dock.raise_float(id);
+                    self.dock_ui.dock.raise_float(id);
                 }
             }
             DockMsg::FloatBarPointer(p) => self.dock_ui.dock_float_pointer = p,
@@ -176,7 +176,7 @@ impl OpenCADStudio {
                 {
                     self.dock_ui.dock_window_menu = None;
                 }
-                self.dock.toggle_docking(id);
+                self.dock_ui.dock.toggle_docking(id);
                 self.save_config();
             }
             DockMsg::EdgeMenu(side) => {
@@ -190,7 +190,7 @@ impl OpenCADStudio {
             DockMsg::StripPointer(p) => self.dock_ui.dock_strip_pointer_y = p.y,
             DockMsg::StripNames(names) => {
                 self.dock_ui.dock_edge_menu = None;
-                self.dock.strip_names = names;
+                self.dock_ui.dock.strip_names = names;
                 self.save_config();
             }
             DockMsg::EdgeMenuToggle(side, id) => {
@@ -200,10 +200,10 @@ impl OpenCADStudio {
                 // as a new group; adding a pallet ends the menu's job.
                 // Called from the dock, a pallet in a window of its own comes
                 // back as a pallet.
-                self.dock.detached.remove(&id);
-                let here = self.dock.location(id).map(|(s, _)| s) == Some(side);
+                self.dock_ui.dock.detached.remove(&id);
+                let here = self.dock_ui.dock.location(id).map(|(s, _)| s) == Some(side);
                 if !here {
-                    self.dock.dock(id, side, usize::MAX);
+                    self.dock_ui.dock.dock(id, side, usize::MAX);
                 } else if self.dock_panel_visible(id) {
                     let task = self.dock_set_open(id, false);
                     self.save_config();
@@ -216,7 +216,7 @@ impl OpenCADStudio {
             }
             DockMsg::AutoCollapseToggle(id) => {
                 // Docked: auto-hide for the whole edge; floating: this pallet.
-                let on = self.dock.toggle_auto_hide(id);
+                let on = self.dock_ui.dock.toggle_auto_hide(id);
                 if on {
                     self.dock_ui.dock_peek = None;
                 }
@@ -293,7 +293,7 @@ impl OpenCADStudio {
                 // hover: after a short rest it reveals the hovered pallet's
                 // group. Otherwise groups switch on click. Ignored mid-drag,
                 // when the pointer is over the preview rather than the strip.
-                if self.dock_ui.dock_drag.is_none() && self.dock.auto_hides(id) {
+                if self.dock_ui.dock_drag.is_none() && self.dock_ui.dock.auto_hides(id) {
                     if self.dock_ui.dock_peek == Some(id) {
                         self.dock_hover_cancel();
                     } else {
@@ -308,7 +308,7 @@ impl OpenCADStudio {
             }
             DockMsg::HoverExit => {
                 if self.dock_ui.dock_drag.is_none()
-                    && self.dock_ui.dock_peek.is_some_and(|id| self.dock.auto_hides(id))
+                    && self.dock_ui.dock_peek.is_some_and(|id| self.dock_ui.dock.auto_hides(id))
                 {
                     return self.dock_hover_arm(HoverPending::Hide);
                 }
@@ -323,11 +323,11 @@ impl OpenCADStudio {
             DockMsg::HoverSettled(gen) => {
                 if gen == self.dock_ui.dock_hover_gen && self.dock_ui.dock_drag.is_none() {
                     match self.dock_ui.dock_hover_pending.take() {
-                        Some(HoverPending::Reveal(id)) if self.dock.auto_hides(id) => {
+                        Some(HoverPending::Reveal(id)) if self.dock_ui.dock.auto_hides(id) => {
                             self.dock_reveal(id)
                         }
                         Some(HoverPending::Hide)
-                            if self.dock_ui.dock_peek.is_some_and(|id| self.dock.auto_hides(id)) =>
+                            if self.dock_ui.dock_peek.is_some_and(|id| self.dock_ui.dock.auto_hides(id)) =>
                         {
                             // The edge's hover zone keeps a dropdown inside
                             // it from reading as a leave; a colour popup can
@@ -386,7 +386,7 @@ impl OpenCADStudio {
         // edge.
         if let Some(side) = self.dock_ui.dock_fold_on_release.take() {
             if !dragged && matches!(self.dock_ui.dock_drag, Some(DockDrag::Move { group: None, .. })) {
-                changed |= self.dock.set_folded(side, true);
+                changed |= self.dock_ui.dock.set_folded(side, true);
             }
         }
         match self.dock_ui.dock_drag.take() {
@@ -394,7 +394,7 @@ impl OpenCADStudio {
                 group: Some((side, gi)),
                 target: Some(DropTarget::Edge { side: to, index }),
                 ..
-            }) => changed = self.dock.move_group(side, gi, to, index),
+            }) => changed = self.dock_ui.dock.move_group(side, gi, to, index),
             Some(DockDrag::Move {
                 panel,
                 group: None,
@@ -402,13 +402,13 @@ impl OpenCADStudio {
                 ..
             }) => {
                 changed = match target {
-                    DropTarget::Edge { side, index } => self.dock.dock(panel, side, index),
+                    DropTarget::Edge { side, index } => self.dock_ui.dock.dock(panel, side, index),
                     DropTarget::Join { side, group, index } => {
-                        self.dock.join_group(panel, side, group, index)
+                        self.dock_ui.dock.join_group(panel, side, group, index)
                     }
                     DropTarget::Float { x, y, bar } => {
                         let (w, h) = self.dock_float_size(panel);
-                        self.dock.float(FloatPanel {
+                        self.dock_ui.dock.float(FloatPanel {
                             bar,
                             ..FloatPanel::new(panel, x, y, w, h)
                         })
@@ -469,14 +469,14 @@ impl OpenCADStudio {
                     // The title bar under the pointer stops counting as
                     // hovered: its buttons must not ride along.
                     self.dock_ui.dock_title_hover = None;
-                    match self.dock.float_rect(panel) {
+                    match self.dock_ui.dock.float_rect(panel) {
                         Some(f) => (iced::Vector::new(origin.x - f.x, origin.y - f.y), f.bar),
                         None => (
                             iced::Vector::new(
-                                (self.dock.width(panel, self.win_size.0) * 0.5).min(120.0),
+                                (self.dock_ui.dock.width(panel, self.win_size.0) * 0.5).min(120.0),
                                 14.0,
                             ),
-                            self.dock.location(panel).map_or(DockSide::Left, |(s, _)| s),
+                            self.dock_ui.dock.location(panel).map_or(DockSide::Left, |(s, _)| s),
                         ),
                     }
                 } else {
@@ -486,7 +486,7 @@ impl OpenCADStudio {
                     // A floating panel that may not dock only floats.
                     // Ctrl held, or docking off for the pallet: it only
                     // floats.
-                    let found = if self.dock.docking(panel) && !self.keys.ctrl_down {
+                    let found = if self.dock_ui.dock.docking(panel) && !self.keys.ctrl_down {
                         self.dock_drop_target(panel, point, grab, bar)
                     } else {
                         self.dock_float_target(panel, point, grab, bar)
@@ -527,7 +527,7 @@ impl OpenCADStudio {
                 lower,
             } => {
                 let Some(last) = last else { return };
-                let Some(weights) = self.dock.groups(side).get(group).map(|g| &g.weights) else {
+                let Some(weights) = self.dock_ui.dock.groups(side).get(group).map(|g| &g.weights) else {
                     return;
                 };
                 let (_, avail) = self.dock_workspace_size();
@@ -538,7 +538,7 @@ impl OpenCADStudio {
                     .sum();
                 if avail > 0.0 && total > 0.0 {
                     let per_px = total / avail;
-                    self.dock.shift_split(
+                    self.dock_ui.dock.shift_split(
                         side,
                         group,
                         upper,
@@ -561,7 +561,7 @@ impl OpenCADStudio {
                     start,
                     origin: Some(origin),
                 });
-                self.dock
+                self.dock_ui.dock
                     .resize_float(panel, edge, start, point.x - origin.x, point.y - origin.y);
             }
             DockDrag::QuickProperties => {
@@ -595,11 +595,11 @@ impl OpenCADStudio {
             DockDrag::Width(id) => {
                 let Some(last) = last else { return };
                 // The divider sizes the docked pallet's group.
-                if let Some((side, gi)) = self.dock.location(id) {
+                if let Some((side, gi)) = self.dock_ui.dock.location(id) {
                     let dx = point.x - last.x;
                     let delta = if side == DockSide::Left { dx } else { -dx };
                     let cur = self.dock_group_width(side, gi) + delta;
-                    self.dock.set_group_width(side, gi, cur);
+                    self.dock_ui.dock.set_group_width(side, gi, cur);
                 }
             }
         }
@@ -613,7 +613,7 @@ impl OpenCADStudio {
         peek: Option<crate::ui::dock::PanelId>,
     ) {
         if let crate::ui::dock::DockDrag::Move { panel, .. } = drag {
-            self.dock.raise_float(panel);
+            self.dock_ui.dock.raise_float(panel);
         }
         self.dock_ui.dock_drag = Some(drag);
         self.dock_ui.dock_drag_last = None;
@@ -666,10 +666,10 @@ impl OpenCADStudio {
     /// Bring `id` into view: show its group on its edge and, where it
     /// auto-hides, keep it revealed until the pointer leaves.
     pub(crate) fn dock_reveal(&mut self, id: crate::ui::dock::PanelId) {
-        self.dock.show_group_of(id);
+        self.dock_ui.dock.show_group_of(id);
         self.dock_ui.dock_peek = Some(id);
-        if let Some((side, _)) = self.dock.location(id) {
-            if self.dock.set_folded(side, false) {
+        if let Some((side, _)) = self.dock_ui.dock.location(id) {
+            if self.dock_ui.dock.set_folded(side, false) {
                 self.save_config();
             }
         }
@@ -783,7 +783,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            if self.clean_screen {
+            if self.clean_screen_saved.clean_screen {
                 match id {
                     PanelId::ParametersManager => self.clean_screen_saved.clean_screen_parameters_manager = true,
                     PanelId::AuthoringPalettes => self.clean_screen_saved.clean_screen_authoring_palettes = true,
@@ -921,8 +921,8 @@ impl OpenCADStudio {
     }
 
     fn dock_open_at(&mut self, id: crate::ui::dock::PanelId, index: usize) {
-        if !self.dock.is_placed(id) {
-            self.dock
+        if !self.dock_ui.dock.is_placed(id) {
+            self.dock_ui.dock
                 .dock(id, crate::app::config::DockSide::Right, index);
         }
         self.dock_reveal(id);
@@ -935,8 +935,8 @@ impl OpenCADStudio {
         use crate::ui::dock::PanelId;
         self.sync_ribbon_layers();
         self.panels_shown.show_layers = true;
-        if self.dock.is_placed(PanelId::Layers) {
-            self.dock.raise_float(PanelId::Layers);
+        if self.dock_ui.dock.is_placed(PanelId::Layers) {
+            self.dock_ui.dock.raise_float(PanelId::Layers);
         } else {
             self.float_pallet_centred(PanelId::Layers);
         }
@@ -959,7 +959,7 @@ impl OpenCADStudio {
         if self.tabs[self.active_tab].is_start {
             return false;
         }
-        if self.clean_screen {
+        if self.clean_screen_saved.clean_screen {
             let reopened = match id {
                 PanelId::Properties => self.clean_screen_saved.clean_screen_properties,
                 PanelId::ParametersManager => self.clean_screen_saved.clean_screen_parameters_manager,
@@ -1074,7 +1074,7 @@ impl OpenCADStudio {
     ) -> Vec<crate::ui::dock::PanelId> {
         // A stale index (a message from before the layout changed) reads as
         // an empty group rather than a crash.
-        self.dock
+        self.dock_ui.dock
             .groups(side)
             .get(gi)
             .into_iter()
@@ -1086,7 +1086,7 @@ impl OpenCADStudio {
     /// Indices of the groups on `side` with an open pallet (listed in the
     /// icon strip).
     pub(crate) fn dock_visible_groups(&self, side: crate::app::config::DockSide) -> Vec<usize> {
-        (0..self.dock.groups(side).len())
+        (0..self.dock_ui.dock.groups(side).len())
             .filter(|gi| !self.dock_group_visible(side, *gi).is_empty())
             .collect()
     }
@@ -1094,12 +1094,12 @@ impl OpenCADStudio {
     /// Whether open pallet `id` is drawn: in a window of its own, floating
     /// unless it collapsed itself, or in the shown group of an expanded edge.
     pub(crate) fn dock_panel_on_screen(&self, id: crate::ui::dock::PanelId) -> bool {
-        match self.dock.location(id) {
+        match self.dock_ui.dock.location(id) {
             Some((side, group)) => {
                 self.dock_shown_group(side) == Some(group) && self.dock_edge_expanded(side)
             }
-            None if self.dock.is_separate(id) => true,
-            None => !self.dock.auto_collapse(id) || self.dock_ui.dock_peek == Some(id),
+            None if self.dock_ui.dock.is_separate(id) => true,
+            None => !self.dock_ui.dock.auto_collapse(id) || self.dock_ui.dock_peek == Some(id),
         }
     }
 
@@ -1107,7 +1107,7 @@ impl OpenCADStudio {
     /// pallet when that one has none.
     pub(crate) fn dock_shown_group(&self, side: crate::app::config::DockSide) -> Option<usize> {
         let visible = self.dock_visible_groups(side);
-        let shown = self.dock.shown(side);
+        let shown = self.dock_ui.dock.shown(side);
         if visible.contains(&shown) {
             Some(shown)
         } else {
@@ -1122,8 +1122,8 @@ impl OpenCADStudio {
         let Some(gi) = self.dock_shown_group(side) else {
             return false;
         };
-        if !self.dock.edge_auto_hide(side) {
-            return !self.dock.folded(side);
+        if !self.dock_ui.dock.edge_auto_hide(side) {
+            return !self.dock_ui.dock.folded(side);
         }
         self.dock_ui.dock_peek
             .is_some_and(|e| self.dock_group_visible(side, gi).contains(&e))
@@ -1131,7 +1131,7 @@ impl OpenCADStudio {
 
     /// On-screen width of group `gi` on `side`.
     pub(crate) fn dock_group_width(&self, side: crate::app::config::DockSide, gi: usize) -> f32 {
-        self.dock.group_width_px(side, gi, self.win_size.0)
+        self.dock_ui.dock.group_width_px(side, gi, self.win_size.0)
     }
 
     /// Width of the pallet column beside `side`'s icon strip: the shown
@@ -1149,7 +1149,7 @@ impl OpenCADStudio {
         &self,
         side: crate::app::config::DockSide,
     ) -> (Vec<crate::ui::dock::StripGroup>, f32) {
-        let names = self.dock.strip_names;
+        let names = self.dock_ui.dock.strip_names;
         let groups: Vec<(usize, Vec<f32>)> = self
             .dock_visible_groups(side)
             .into_iter()
@@ -1176,7 +1176,7 @@ impl OpenCADStudio {
         side: crate::app::config::DockSide,
     ) -> Vec<(usize, f32, f32)> {
         match self.dock_shown_group(side) {
-            Some(gi) => self.dock_open_spans(&self.dock.groups(side)[gi], None),
+            Some(gi) => self.dock_open_spans(&self.dock_ui.dock.groups(side)[gi], None),
             None => Vec::new(),
         }
     }
@@ -1212,7 +1212,7 @@ impl OpenCADStudio {
         // edge that doesn't auto-hide always shows it.
         let inset = |side: DockSide| match self.dock_shown_group(side) {
             None => 0.0,
-            Some(_) if self.dock.edge_auto_hide(side) => crate::ui::dock::DOCK_STRIP_W,
+            Some(_) if self.dock_ui.dock.edge_auto_hide(side) => crate::ui::dock::DOCK_STRIP_W,
             // The grab band lies over the drawing: it takes no room.
             Some(gi) => crate::ui::dock::DOCK_STRIP_W + self.dock_group_width(side, gi),
         };
@@ -1276,7 +1276,7 @@ impl OpenCADStudio {
     /// Size a panel takes when floated: its current floating size, or its
     /// docked width by a comfortable share of the workspace height.
     pub(crate) fn dock_float_size(&self, id: crate::ui::dock::PanelId) -> (f32, f32) {
-        if let Some(f) = self.dock.float_rect(id) {
+        if let Some(f) = self.dock_ui.dock.float_rect(id) {
             return (f.w, f.h);
         }
         // In a window of its own: that window less its title bar, the size
@@ -1295,7 +1295,7 @@ impl OpenCADStudio {
         if id == crate::ui::dock::PanelId::QuickCalc {
             h = h.max(crate::ui::window::quick_calc::float_height().min(avail));
         }
-        (self.dock.width(id, self.win_size.0), h)
+        (self.dock_ui.dock.width(id, self.win_size.0), h)
     }
 
     /// Where a dragged pallet lands if released at workspace point `p`:
@@ -1324,7 +1324,7 @@ impl OpenCADStudio {
                 if from_edge <= DOCK_EDGE_ZONE {
                     return DropTarget::Edge {
                         side,
-                        index: self.dock.groups(side).len(),
+                        index: self.dock_ui.dock.groups(side).len(),
                     };
                 }
                 continue;
@@ -1335,13 +1335,13 @@ impl OpenCADStudio {
                 return match crate::ui::dock::strip_hit(p.y, &layout) {
                     StripHit::NewGroup(at) => DropTarget::Edge {
                         side,
-                        index: at.unwrap_or(self.dock.groups(side).len()),
+                        index: at.unwrap_or(self.dock_ui.dock.groups(side).len()),
                     },
                     StripHit::Join { group, index } => {
                         // Map the gap among open pallets to a position among
                         // all of the group's pallets.
                         let open = self.dock_group_visible(side, group);
-                        let all = &self.dock.groups(side)[group].panels;
+                        let all = &self.dock_ui.dock.groups(side)[group].panels;
                         let index = open
                             .get(index)
                             .and_then(|t| all.iter().position(|a| a == t))
@@ -1394,7 +1394,7 @@ impl OpenCADStudio {
         let y = (p.y - grab.y).clamp(0.0, (wh - 30.0).max(0.0));
         let (w, _) = self.dock_float_size(panel);
         let right = x + w + crate::ui::dock::DOCK_FLOAT_BAR_W;
-        let docking = self.dock.docking(panel) && !self.keys.ctrl_down;
+        let docking = self.dock_ui.dock.docking(panel) && !self.keys.ctrl_down;
         // How far in from the workspace edge `side` the frame has to come to
         // touch it: the docked pallets there, else the edge itself.
         let reach = |side: DockSide| -> f32 {
@@ -1448,7 +1448,7 @@ mod ui_state_tests {
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.update(Message::Panels(PanelsMsg::ToggleXrefManager));
         assert!(app.dock_panel_visible(PanelId::ExternalReferences));
-        let place = app.dock.location(PanelId::ExternalReferences);
+        let place = app.dock_ui.dock.location(PanelId::ExternalReferences);
         let saved = app.current_config();
         assert!(saved.show_external_references);
 
@@ -1456,7 +1456,7 @@ mod ui_state_tests {
         again.apply_config(saved);
         again.automation_op(r#"{"op":"new"}"#);
         assert!(again.panels_shown.show_external_references);
-        assert_eq!(again.dock.location(PanelId::ExternalReferences), place);
+        assert_eq!(again.dock_ui.dock.location(PanelId::ExternalReferences), place);
         assert!(again.dock_panel_visible(PanelId::ExternalReferences));
     }
 }

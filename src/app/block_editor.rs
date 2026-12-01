@@ -668,7 +668,7 @@ impl OpenCADStudio {
         self.tabs[i].active_grip = None;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
-        self.visibility_popup = None;
+        self.block_dialogs.visibility_popup = None;
         self.table_edit_ui.table_popup = None;
         for &(handle, _) in &save_changes {
             self.tabs[i].scene.reseed_derived_caches(handle);

@@ -8,7 +8,7 @@ use crate::ui::messages::BackgroundMsg;
 impl OpenCADStudio {
     pub(in crate::app) fn on_tick(&mut self, t: Instant) -> Task<Message> {
         let i = self.active_tab;
-        self.tabs[i].scene.update(t - self.start);
+        self.tabs[i].scene.update(t - self.lifecycle.start);
         // Dynamic dimensions keep their screen size across zoom bands. The
         // rewrite edits entities (a full geometry bump), so it waits until
         // the view settles; `is_settling` keeps ticks coming until then.

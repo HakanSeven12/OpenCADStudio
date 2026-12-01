@@ -150,7 +150,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.grip_edit.grip_pending = None;
-        self.visibility_popup = None;
+        self.block_dialogs.visibility_popup = None;
         self.table_edit_ui.table_popup = None;
         self.pointer_pulses.hover_dwell = None;
         self.ucs_icon_ui.ucs_grip_drag = None;

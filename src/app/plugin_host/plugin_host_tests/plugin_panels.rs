@@ -245,7 +245,7 @@ fn api17_explicit_plugin_panel_reopens_in_clean_screen_without_document_writes()
 
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
-    app.clean_screen = true;
+    app.clean_screen_saved.clean_screen = true;
     let mut host = HostSession::new(&mut app, 0);
     for id in ["cvifc.ifc_h_properties", "cvifc.ifc_v_properties"] {
         let panel = PanelDef::new(id, "IFC Alignment Segment")
@@ -282,7 +282,7 @@ fn api17_explicit_plugin_panel_reopens_in_clean_screen_without_document_writes()
     assert!(host.app.dock_panel_visible(panel_id));
     assert!(
         matches!(
-            host.app.dock.location(panel_id),
+            host.app.dock_ui.dock.location(panel_id),
             Some((crate::app::config::DockSide::Right, _))
         ),
         "an explicit show places a new panel into the default dock"
@@ -299,7 +299,7 @@ fn api17_explicit_plugin_panel_reopens_in_clean_screen_without_document_writes()
 fn plugin_panels_toggle_like_graphic_attributes_including_clean_screen() {
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
-    app.clean_screen = true;
+    app.clean_screen_saved.clean_screen = true;
     let graphic_id = crate::ui::dock::PanelId::GraphicAttributes;
     assert!(!app.dock_panel_visible(graphic_id));
     let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleGraphicAttributes));
@@ -317,7 +317,7 @@ fn plugin_panels_toggle_like_graphic_attributes_including_clean_screen() {
     assert!(host.register_panel_for_plugin("opencad.civil_ifc", api16_text_panel()));
     // Like Graphic Attributes, the panel stays hidden in Clean Screen;
     // opening it still binds its values without a document edit.
-    app.clean_screen = false;
+    app.clean_screen_saved.clean_screen = false;
     let mut host = HostSession::new(&mut app, 0);
     assert!(!host.app.dock_panel_visible(panel_id));
     assert!(host.toggle_panel_for_plugin("opencad.civil_ifc", "panel", None));

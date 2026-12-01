@@ -163,7 +163,7 @@ impl OpenCADStudio {
             && self.draws_title_bar()
             && !self
                 .ribbon
-                .menus_fit_title_bar(self.prefs.ribbon_closed || self.clean_screen, is_start);
+                .menus_fit_title_bar(self.prefs.ribbon_closed || self.clean_screen_saved.clean_screen, is_start);
         // The panels of the tab picked above them (Home at first).
         let toolbar_tabs = self.ribbon.toolbar_tabs();
         let toolbar_tab = self

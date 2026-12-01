@@ -363,7 +363,7 @@ impl OpenCADStudio {
                             texteditmode: self.prefs.texteditmode,
                             dimension_continue_mode: self.prefs.dimension_continue_mode,
                             qdim_snap_priority: self.prefs.quick_dimension_snap_priority,
-                            annotation_auto_scale: self.annotation_auto_scale,
+                            annotation_auto_scale: self.anno_scale.annotation_auto_scale,
                             polar_increment_deg: self.prefs.polar_increment_deg,
                             autosnap_magnet: self.prefs.autosnap_magnet,
                             show_viewcube: self.prefs.show_viewcube,
@@ -385,14 +385,14 @@ impl OpenCADStudio {
                         },
                         crate::ui::window::options::spacemouse::view(
                             self.prefs.spacemouse,
-                            self.spacemouse.status(),
+                            self.space_mouse.spacemouse.status(),
                             self.space_mouse.spacemouse_paused,
                             self.space_mouse.spacemouse_details,
                         ),
                         {
                             #[cfg(not(target_arch = "wasm32"))]
                             let page = crate::ui::window::options::graphics::view(
-                                self.graphics_prefs,
+                                self.gpu.graphics_prefs,
                                 crate::gpu_backend::active_gpu(),
                             );
                             #[cfg(target_arch = "wasm32")]

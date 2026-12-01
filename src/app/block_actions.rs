@@ -1318,7 +1318,7 @@ impl BlockBenchHarness {
     fn new_app() -> OpenCADStudio {
         let mut app = OpenCADStudio::new();
         app.apply_config(crate::app::config::AppConfig::default());
-        app.last_saved_config = Some(app.current_config());
+        app.lifecycle.last_saved_config = Some(app.current_config());
         let _ = app.update(Message::Tab(TabMsg::New));
         app
     }

@@ -541,9 +541,9 @@ impl OpenCADStudio {
         &mut self,
         kind: crate::app::ModalKind,
     ) -> crate::ui::window::import_dialogs::ReadTicket {
-        self.import_window_read += 1;
+        self.file_jobs.import_window_read += 1;
         crate::ui::window::import_dialogs::ReadTicket {
-            id: self.import_window_read,
+            id: self.file_jobs.import_window_read,
             from_window: self.dialog_open(kind),
         }
     }
@@ -557,7 +557,7 @@ impl OpenCADStudio {
         ticket: crate::ui::window::import_dialogs::ReadTicket,
         kind: crate::app::ModalKind,
     ) -> bool {
-        ticket.id == self.import_window_read && (!ticket.from_window || self.dialog_open(kind))
+        ticket.id == self.file_jobs.import_window_read && (!ticket.from_window || self.dialog_open(kind))
     }
 
     /// The 3D Studio Import window for a file read off the UI thread; an
@@ -1292,7 +1292,7 @@ impl ModelImportBenchHarness {
     fn new_app() -> OpenCADStudio {
         let mut app = OpenCADStudio::new();
         app.apply_config(crate::app::config::AppConfig::default());
-        app.last_saved_config = Some(app.current_config());
+        app.lifecycle.last_saved_config = Some(app.current_config());
         app
     }
 

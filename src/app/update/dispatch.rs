@@ -107,8 +107,8 @@ impl OpenCADStudio {
             Message::Gesture(GestureMsg::TrackpadPinch(magnification)) => self.on_pinch_zoom(magnification),
             Message::Gesture(GestureMsg::Touch(event)) => self.on_touch(event),
             Message::SpaceMouse(SpaceMouseMsg::Frame(time)) => {
-                self.spacemouse
-                    .frame(time.saturating_duration_since(self.start).as_secs_f64() * 1000.);
+                self.space_mouse.spacemouse
+                    .frame(time.saturating_duration_since(self.lifecycle.start).as_secs_f64() * 1000.);
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::Focus(id, focused)) => {
@@ -1349,7 +1349,7 @@ impl OpenCADStudio {
                     Ok((path, bytes)) => {
                         let task = self.update(Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes)))));
                         if from_drop {
-                            self.dialogs.import_dialogs.docx_drop_read = Some(self.import_window_read);
+                            self.dialogs.import_dialogs.docx_drop_read = Some(self.file_jobs.import_window_read);
                         }
                         task
                     }
@@ -2740,7 +2740,7 @@ impl OpenCADStudio {
 
             Message::CommandHistory(CommandHistoryMsg::Clear) => {
                 self.command_line.clear_history();
-                self.history_content = iced::widget::text_editor::Content::new();
+                self.command_line_ui.history_content = iced::widget::text_editor::Content::new();
                 Task::none()
             }
 
@@ -2773,7 +2773,7 @@ impl OpenCADStudio {
                     )
                 } else {
                     if !action.is_edit() {
-                        self.history_content.perform(action);
+                        self.command_line_ui.history_content.perform(action);
                     }
                     Task::none()
                 }
@@ -4003,7 +4003,7 @@ impl OpenCADStudio {
             }
 
             Message::BlockStatePick(BlockStatePickMsg::VisibilityPick(idx)) => {
-                if let Some(popup) = self.visibility_popup.take() {
+                if let Some(popup) = self.block_dialogs.visibility_popup.take() {
                     self.apply_visibility_state(popup.insert_handle, idx);
                 }
                 Task::none()
@@ -4189,7 +4189,7 @@ impl OpenCADStudio {
                 // would keep the keyboard guard swallowing keys.
                 self.tabs[self.active_tab].properties.open_block_picker = None;
                 self.tabs[self.active_tab].properties.open_choice = None;
-                if self.clean_screen {
+                if self.clean_screen_saved.clean_screen {
                     // Shown over clean screen without changing the panel's
                     // normal state.
                     self.clean_screen_saved.clean_screen_properties = open;
@@ -4203,7 +4203,7 @@ impl OpenCADStudio {
                 let id = crate::ui::dock::PanelId::GraphicAttributes;
                 let open = !self.panels_shown.show_graphic_attributes;
                 if open {
-                    self.dock.dock_below_properties(id);
+                    self.dock_ui.dock.dock_below_properties(id);
                 }
                 self.dock_set_open(id, open)
             }
@@ -4265,7 +4265,7 @@ impl OpenCADStudio {
             }
             Message::StatusBar(StatusBarMsg::SetAnnotationScale(scale)) => {
                 self.scale_list.scale_popup_open = false;
-                let auto_scale = self.annotation_auto_scale;
+                let auto_scale = self.anno_scale.annotation_auto_scale;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     let previous = tab.scene.displayed_annotation_scale_handle();
                     if let Some(handle) = tab.scene.set_annotation_scale_named(&scale) {
@@ -4283,7 +4283,7 @@ impl OpenCADStudio {
             }
             Message::StatusBar(StatusBarMsg::SetViewportScale(scale)) => {
                 self.scale_list.scale_popup_open = false;
-                let auto_scale = self.annotation_auto_scale;
+                let auto_scale = self.anno_scale.annotation_auto_scale;
                 // Say why nothing changed instead of leaving the list silent
                 // (#2626).
                 if let Some(tab) = self.tabs.get(self.active_tab) {
@@ -4331,7 +4331,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleAnnotationAutoAdd) => {
-                self.annotation_auto_scale = match self.annotation_auto_scale {
+                self.anno_scale.annotation_auto_scale = match self.anno_scale.annotation_auto_scale {
                     0 => 4,
                     value => -value,
                 };
@@ -4509,12 +4509,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Panels(PanelsMsg::ToggleCleanScreen) => {
-                self.clean_screen ^= true;
+                self.clean_screen_saved.clean_screen ^= true;
                 self.clean_screen_saved.clean_screen_properties = false;
                 self.clean_screen_saved.clean_screen_parameters_manager = false;
                 self.clean_screen_saved.clean_screen_authoring_palettes = false;
                 self.clean_screen_saved.clean_screen_tool_palettes = false;
-                if self.clean_screen {
+                if self.clean_screen_saved.clean_screen {
                     // The panel goes with the chrome; its list cannot stay open.
                     self.tabs[self.active_tab].properties.open_block_picker = None;
                     self.tabs[self.active_tab].properties.open_choice = None;

@@ -448,7 +448,7 @@ impl OpenCADStudio {
         }
         // The icon that follows the pointer over a strip.
         self.dock_ui.dock_drag_last = Some(p);
-        Some(if self.dock.docking(panel) && !self.keys.ctrl_down {
+        Some(if self.dock_ui.dock.docking(panel) && !self.keys.ctrl_down {
             self.dock_drop_target(panel, p, grab, bar)
         } else {
             self.dock_float_target(panel, p, grab, bar)
@@ -504,7 +504,7 @@ impl OpenCADStudio {
         // it was (its window closes as the update settles).
         if cancelled && torn_out {
             if let Some(undo) = undo {
-                self.dock = *undo;
+                self.dock_ui.dock = *undo;
                 return self.focus_main_window();
             }
         }
@@ -520,21 +520,21 @@ impl OpenCADStudio {
                 Task::none()
             };
         };
-        self.dock.detached.remove(&panel);
+        self.dock_ui.dock.detached.remove(&panel);
         match target {
             DropTarget::Edge { side, index } => {
-                self.dock.dock(panel, side, index);
+                self.dock_ui.dock.dock(panel, side, index);
             }
             DropTarget::Join { side, group, index } => {
-                self.dock.join_group(panel, side, group, index);
+                self.dock_ui.dock.join_group(panel, side, group, index);
             }
             DropTarget::Float { x, y, bar } => {
                 let (w, h) = crate::app::tool_windows::pallet_size_in_main(os.placement);
-                self.dock.float(crate::ui::dock::FloatPanel {
+                self.dock_ui.dock.float(crate::ui::dock::FloatPanel {
                     bar,
                     ..crate::ui::dock::FloatPanel::new(panel, x, y, w, h)
                 });
-                self.dock.raise_float(panel);
+                self.dock_ui.dock.raise_float(panel);
             }
         }
         self.dock_ui.dock_icon_hover = None;
@@ -671,7 +671,7 @@ impl OpenCADStudio {
         let Some((panel, _)) = self.pallet_window(window) else {
             return Task::none();
         };
-        let auto_hides = self.dock.auto_collapse(panel);
+        let auto_hides = self.dock_ui.dock.auto_collapse(panel);
         let Some(os) = self.windows.os_windows.iter_mut().find(|w| w.id == window) else {
             return Task::none();
         };
@@ -702,7 +702,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if fold {
-            if !self.dock.auto_collapse(panel) || self.dock_ui.dock_drag.is_some() {
+            if !self.dock_ui.dock.auto_collapse(panel) || self.dock_ui.dock_drag.is_some() {
                 return Task::none();
             }
             // Its menu, or a popup of the pallet, keeps it open until it
@@ -848,7 +848,7 @@ impl OpenCADStudio {
             // Not past the drag threshold yet: nothing to tear out.
             return Task::none();
         };
-        let undo = Box::new(self.dock.clone());
+        let undo = Box::new(self.dock_ui.dock.clone());
         let at = window_place_for_pointer(p, grab, main_at, main_scale);
         self.detach_panel_at(panel, at);
         let opened = self.reconcile_os_windows();
@@ -859,7 +859,7 @@ impl OpenCADStudio {
             .map(|w| w.id)
         else {
             // No window could open (no main window): leave it as it was.
-            self.dock = *undo;
+            self.dock_ui.dock = *undo;
             return opened;
         };
         self.dock_ui.dock_tear_undo = Some(undo);
@@ -930,7 +930,7 @@ impl OpenCADStudio {
                 self.dock_ui.dock_drag_last = None;
                 if let Some(undo) = self.dock_ui.dock_tear_undo.take() {
                     // Its window closes as the update settles.
-                    self.dock = *undo;
+                    self.dock_ui.dock = *undo;
                 }
                 self.focus_main_window()
             }

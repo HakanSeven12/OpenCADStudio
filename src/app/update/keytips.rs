@@ -17,7 +17,7 @@ impl OpenCADStudio {
                 // Access Toolbar, so no key tips either.
                 if self.tabs[i].is_start
                     || self.active_modal.is_some()
-                    || self.clean_screen
+                    || self.clean_screen_saved.clean_screen
                     || self.prefs.ribbon_closed
                     || self.tabs[i].active_cmd.is_some()
                     || self.tabs[i].suspended_cmd.is_some()

@@ -65,7 +65,7 @@ impl OpenCADStudio {
         self.tabs[i].active_grip = None;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
-        self.visibility_popup = None;
+        self.block_dialogs.visibility_popup = None;
         self.table_edit_ui.table_popup = None;
         self.tabs[i].refresh_active_ucs();
         self.tabs[i].scene.bump_geometry_no_blocks();

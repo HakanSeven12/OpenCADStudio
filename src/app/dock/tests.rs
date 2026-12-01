@@ -25,9 +25,9 @@ fn blockpalette_pin_toggles_autocollapse_and_close_hides() {
     app.panels_shown.show_block_palette = true;
     let id = crate::ui::dock::PanelId::BlockPalette;
     let _ = app.on_dock(crate::ui::dock::DockMsg::AutoCollapseToggle(id));
-    assert!(app.dock.auto_hides(id), "pin enables auto-hide");
+    assert!(app.dock_ui.dock.auto_hides(id), "pin enables auto-hide");
     let _ = app.on_dock(crate::ui::dock::DockMsg::AutoCollapseToggle(id));
-    assert!(!app.dock.auto_hides(id), "second pin disables auto-hide");
+    assert!(!app.dock_ui.dock.auto_hides(id), "second pin disables auto-hide");
     let _ = app.on_dock(crate::ui::dock::DockMsg::Close(id));
     assert!(!app.panels_shown.show_block_palette, "close dismisses the sidebar");
 }
@@ -51,8 +51,8 @@ fn dock_app() -> OpenCADStudio {
     let mut app = fresh();
     // Tests load the user's persisted config; reset the dock to a known
     // state so this stays hermetic.
-    app.dock = Default::default();
-    app.dock.ensure_settings();
+    app.dock_ui.dock = Default::default();
+    app.dock_ui.dock.ensure_settings();
     app.panels_shown.show_properties = true;
     app.panels_shown.show_block_palette = true;
     let i = app.active_tab;
@@ -94,7 +94,7 @@ fn dropping_on_a_pallets_top_or_bottom_half_stacks_above_or_below_it() {
     use crate::ui::dock::{DropTarget, PanelId};
     let mut app = dock_app();
     let id = PanelId::BlockPalette;
-    assert_eq!(app.dock.location(id), Some((DockSide::Right, 0)));
+    assert_eq!(app.dock_ui.dock.location(id), Some((DockSide::Right, 0)));
     let target = drag_panel(
         &mut app,
         id,
@@ -110,10 +110,10 @@ fn dropping_on_a_pallets_top_or_bottom_half_stacks_above_or_below_it() {
         })
     );
     assert_eq!(
-        app.dock.left[0].panels,
+        app.dock_ui.dock.left[0].panels,
         vec![PanelId::BlockPalette, PanelId::Properties]
     );
-    assert!(app.dock.right.is_empty());
+    assert!(app.dock_ui.dock.right.is_empty());
     // The bottom half of a pallet stacks below it.
     let target = drag_panel(
         &mut app,
@@ -130,7 +130,7 @@ fn dropping_on_a_pallets_top_or_bottom_half_stacks_above_or_below_it() {
         })
     );
     assert_eq!(
-        app.dock.left[0].panels,
+        app.dock_ui.dock.left[0].panels,
         vec![PanelId::Properties, PanelId::BlockPalette]
     );
 }
@@ -140,7 +140,7 @@ fn dock_dragging_a_lone_pallet_over_its_own_group_is_a_no_op() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DropTarget, PanelId};
     let mut app = dock_app();
-    let before = app.dock.clone();
+    let before = app.dock_ui.dock.clone();
     // The right edge's only group holds just the block palette; drag it
     // around over itself.
     let target = drag_panel(
@@ -157,18 +157,18 @@ fn dock_dragging_a_lone_pallet_over_its_own_group_is_a_no_op() {
             index: 1
         })
     );
-    assert_eq!(app.dock, before);
+    assert_eq!(app.dock_ui.dock, before);
 }
 
 #[test]
 fn dock_click_without_drag_changes_nothing() {
     let mut app = dock_app();
-    let before = app.dock.clone();
+    let before = app.dock_ui.dock.clone();
     let id = crate::ui::dock::PanelId::BlockPalette;
     let p = iced::Point::new(1500.0, 10.0);
     let target = drag_panel(&mut app, id, p, iced::Point::new(1502.0, 11.0));
     assert_eq!(target, None, "movement under the threshold is a click");
-    assert_eq!(app.dock, before);
+    assert_eq!(app.dock_ui.dock, before);
 }
 
 #[test]
@@ -190,8 +190,8 @@ fn dock_drop_below_the_strip_groups_starts_a_new_shown_group() {
             index: 1
         })
     );
-    assert_eq!(app.dock.left.len(), 2);
-    assert_eq!(app.dock.left[1].panels, vec![PanelId::BlockPalette]);
+    assert_eq!(app.dock_ui.dock.left.len(), 2);
+    assert_eq!(app.dock_ui.dock.left[1].panels, vec![PanelId::BlockPalette]);
     // The new group is the one shown: the column holds only the palette.
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(1));
     assert_eq!(app.dock_slot_spans(DockSide::Left), vec![(0, 0.0, 900.0)]);
@@ -203,11 +203,11 @@ fn dock_icon_press_switches_the_shown_group() {
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
     app.panels_shown.show_browser = true;
-    app.dock.left = vec![
+    app.dock_ui.dock.left = vec![
         DockGroup::stack(vec![PanelId::Properties, PanelId::BlockPalette]),
         DockGroup::single(PanelId::Browser),
     ];
-    app.dock.right.clear();
+    app.dock_ui.dock.right.clear();
     // Group 0 shows both stacked pallets.
     assert_eq!(app.dock_slot_spans(DockSide::Left).len(), 2);
     let _ = app.on_dock(DockMsg::IconPress(PanelId::Browser));
@@ -215,7 +215,7 @@ fn dock_icon_press_switches_the_shown_group() {
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(1));
     assert_eq!(app.dock_slot_spans(DockSide::Left), vec![(0, 0.0, 900.0)]);
     // Each group keeps its own width.
-    app.dock.set_group_width(DockSide::Left, 1, 400.0);
+    app.dock_ui.dock.set_group_width(DockSide::Left, 1, 400.0);
     assert_eq!(app.dock_column_width(DockSide::Left), 400.0);
     let _ = app.on_dock(DockMsg::IconPress(PanelId::BlockPalette));
     let _ = app.on_dock(DockMsg::DragRelease);
@@ -233,9 +233,9 @@ fn dock_drop_over_the_viewport_floats_the_panel() {
         iced::Point::new(800.0, 400.0),
     );
     assert!(matches!(target, Some(DropTarget::Float { .. })));
-    assert!(app.dock.right.is_empty());
+    assert!(app.dock_ui.dock.right.is_empty());
     let f = app
-        .dock
+        .dock_ui.dock
         .float_rect(PanelId::BlockPalette)
         .expect("floating");
     assert!(f.x > 600.0 && f.x < 800.0 && f.y > 350.0 && f.y < 400.0);
@@ -255,7 +255,7 @@ fn dock_drop_over_the_viewport_floats_the_panel() {
         })
     );
     // Opening a floating panel must not re-dock it.
-    assert!(app.dock.is_placed(PanelId::BlockPalette));
+    assert!(app.dock_ui.dock.is_placed(PanelId::BlockPalette));
 }
 
 #[test]
@@ -264,11 +264,11 @@ fn dock_grip_drag_moves_a_whole_group() {
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
     app.panels_shown.show_browser = true;
-    app.dock.left = vec![
+    app.dock_ui.dock.left = vec![
         DockGroup::stack(vec![PanelId::Properties, PanelId::Browser]),
         DockGroup::single(PanelId::BlockPalette),
     ];
-    app.dock.right.clear();
+    app.dock_ui.dock.right.clear();
     let (layout, plus_top) = app.dock_strip_layout(DockSide::Left);
     let _ = app.on_dock(DockMsg::GroupGrab(DockSide::Left, 0));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(
@@ -277,19 +277,19 @@ fn dock_grip_drag_moves_a_whole_group() {
     )));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(18.0, plus_top + 10.0)));
     let _ = app.on_dock(DockMsg::DragRelease);
-    assert_eq!(app.dock.left[0].panels, vec![PanelId::BlockPalette]);
+    assert_eq!(app.dock_ui.dock.left[0].panels, vec![PanelId::BlockPalette]);
     assert_eq!(
-        app.dock.left[1].panels,
+        app.dock_ui.dock.left[1].panels,
         vec![PanelId::Properties, PanelId::Browser]
     );
     // A group dropped over the viewport does not float or split up.
-    let before = app.dock.clone();
+    let before = app.dock_ui.dock.clone();
     let _ = app.on_dock(DockMsg::GroupGrab(DockSide::Left, 1));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(18.0, 300.0)));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(800.0, 400.0)));
     assert_eq!(drag_target(&app), None);
     let _ = app.on_dock(DockMsg::DragRelease);
-    assert_eq!(app.dock, before);
+    assert_eq!(app.dock_ui.dock, before);
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn dock_closed_pallets_take_no_room_and_empty_groups_hide() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockGroup, PanelId};
     let mut app = dock_app();
-    app.dock.left = vec![
+    app.dock_ui.dock.left = vec![
         DockGroup::stack(vec![PanelId::BlockPalette, PanelId::Properties]),
         DockGroup::single(PanelId::Browser),
     ];
@@ -307,7 +307,7 @@ fn dock_closed_pallets_take_no_room_and_empty_groups_hide() {
     assert_eq!(app.dock_visible_groups(DockSide::Left), vec![0]);
     assert_eq!(app.dock_slot_spans(DockSide::Left), vec![(1, 0.0, 900.0)]);
     // A shown group with nothing open falls back to one that has.
-    app.dock.show_group(DockSide::Left, 1);
+    app.dock_ui.dock.show_group(DockSide::Left, 1);
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(0));
 }
 
@@ -316,20 +316,20 @@ fn dock_splitter_drag_changes_pallet_heights() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
-    app.dock.left = vec![DockGroup::stack(vec![
+    app.dock_ui.dock.left = vec![DockGroup::stack(vec![
         PanelId::BlockPalette,
         PanelId::Properties,
     ])];
-    app.dock.right.clear();
+    app.dock_ui.dock.right.clear();
     let _ = app.on_dock(DockMsg::SplitGrab(DockSide::Left, 0, 0, 1));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(100.0, 450.0)));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(100.0, 675.0)));
     let _ = app.on_dock(DockMsg::DragRelease);
     // 225 px of a 900 px edge holding 2 weight units = 0.5 units.
-    let w = &app.dock.left[0].weights;
+    let w = &app.dock_ui.dock.left[0].weights;
     assert!((w[0] - 1.5).abs() < 1e-4 && (w[1] - 0.5).abs() < 1e-4);
     let _ = app.on_dock(DockMsg::SplitReset(DockSide::Left, 0));
-    assert_eq!(app.dock.left[0].weights, vec![1.0, 1.0]);
+    assert_eq!(app.dock_ui.dock.left[0].weights, vec![1.0, 1.0]);
 }
 
 #[test]
@@ -338,11 +338,11 @@ fn dock_hover_reveals_groups_only_on_an_auto_hiding_edge() {
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
     app.panels_shown.show_browser = true;
-    app.dock.left.push(DockGroup::single(PanelId::Browser));
+    app.dock_ui.dock.left.push(DockGroup::single(PanelId::Browser));
     // The pin on any docked pallet turns auto-hide on for its edge.
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
-    assert!(app.dock.edge_auto_hide(DockSide::Left));
-    assert!(!app.dock.edge_auto_hide(DockSide::Right));
+    assert!(app.dock_ui.dock.edge_auto_hide(DockSide::Left));
+    assert!(!app.dock_ui.dock.edge_auto_hide(DockSide::Right));
     assert!(!app.dock_edge_expanded(DockSide::Left));
     // Hovering an icon flies its group out.
     let _ = app.on_dock(DockMsg::Hover(PanelId::Browser));
@@ -371,7 +371,7 @@ fn dock_hover_reveals_groups_only_on_an_auto_hiding_edge() {
 fn dock_auto_hide_waits_for_an_open_layer_color_dropdown() {
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
-    app.dock.left.push(DockGroup::single(PanelId::Layers));
+    app.dock_ui.dock.left.push(DockGroup::single(PanelId::Layers));
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Layers));
     let _ = app.on_dock(DockMsg::Hover(PanelId::Layers));
     let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
@@ -395,7 +395,7 @@ fn dock_auto_hide_waits_for_an_open_layer_color_dropdown() {
 fn dock_float_resize_grows_the_panel() {
     use crate::ui::dock::{DockMsg, FloatEdge, FloatPanel, PanelId};
     let mut app = dock_app();
-    app.dock.float(FloatPanel::new(
+    app.dock_ui.dock.float(FloatPanel::new(
         PanelId::BlockPalette,
         100.0,
         100.0,
@@ -407,7 +407,7 @@ fn dock_float_resize_grows_the_panel() {
         let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(from.0, from.1)));
         let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(to.0, to.1)));
         let _ = app.on_dock(DockMsg::DragRelease);
-        app.dock.float_rect(PanelId::BlockPalette).unwrap()
+        app.dock_ui.dock.float_rect(PanelId::BlockPalette).unwrap()
     };
     let f = resize(&mut app, FloatEdge::SE, (360.0, 400.0), (400.0, 450.0));
     assert_eq!((f.x, f.y, f.w, f.h), (100.0, 100.0, 300.0, 350.0));
@@ -430,7 +430,7 @@ fn dock_float_resize_grows_the_panel() {
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(100.0, 200.0)));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(398.0, 200.0)));
     let _ = app.on_dock(DockMsg::DragRelease);
-    let f = app.dock.float_rect(PanelId::BlockPalette).unwrap();
+    let f = app.dock_ui.dock.float_rect(PanelId::BlockPalette).unwrap();
     assert_eq!(f.w, 310.0);
 }
 
@@ -465,7 +465,7 @@ fn dock_and_window_changes_set_the_viewport_size_before_layout() {
     let _ = app.update(Message::Dock(DockMsg::AutoCollapseToggle(
         PanelId::Properties,
     )));
-    assert!(app.dock.edge_auto_hide(DockSide::Left));
+    assert!(app.dock_ui.dock.edge_auto_hide(DockSide::Left));
     assert_eq!(vp(&app), (w1 + room1 - room(&app), h0));
     // A window resize changes it by as much as the window (no pan there).
     let (w2, h2) = vp(&app);
@@ -484,12 +484,12 @@ fn floating_title_bar_only_flips_against_docked_pallets() {
     // left, the block palette's on the right.
     let _ = app.on_dock(DockMsg::FloatOut(PanelId::Properties));
     assert_eq!(
-        app.dock.float_rect(PanelId::Properties).unwrap().bar,
+        app.dock_ui.dock.float_rect(PanelId::Properties).unwrap().bar,
         DockSide::Left
     );
     let _ = app.on_dock(DockMsg::DockTo(PanelId::Properties, DockSide::Left));
     let _ = app.on_dock(DockMsg::FloatOut(PanelId::BlockPalette));
-    let f = app.dock.float_rect(PanelId::BlockPalette).unwrap();
+    let f = app.dock_ui.dock.float_rect(PanelId::BlockPalette).unwrap();
     assert_eq!(f.bar, DockSide::Right);
     // Across the middle of the screen it keeps its side.
     let grab = iced::Point::new(f.x + 100.0, f.y + 10.0);
@@ -499,7 +499,7 @@ fn floating_title_bar_only_flips_against_docked_pallets() {
         grab,
         iced::Point::new(500.0, 300.0),
     );
-    let f = app.dock.float_rect(PanelId::BlockPalette).unwrap();
+    let f = app.dock_ui.dock.float_rect(PanelId::BlockPalette).unwrap();
     assert!(f.x + f.w < 800.0, "moved left of the middle");
     assert_eq!(f.bar, DockSide::Right);
     // Against the docked Properties column (strip + 250 px) it flips.
@@ -510,7 +510,7 @@ fn floating_title_bar_only_flips_against_docked_pallets() {
         grab,
         iced::Point::new(380.0, 300.0),
     );
-    let f = app.dock.float_rect(PanelId::BlockPalette).unwrap();
+    let f = app.dock_ui.dock.float_rect(PanelId::BlockPalette).unwrap();
     assert!(f.x <= 290.0, "frame touches the docked column: {}", f.x);
     assert_eq!(f.bar, DockSide::Left);
     // Back in the open it stays on the left.
@@ -522,7 +522,7 @@ fn floating_title_bar_only_flips_against_docked_pallets() {
         iced::Point::new(1000.0, 300.0),
     );
     assert_eq!(
-        app.dock.float_rect(PanelId::BlockPalette).unwrap().bar,
+        app.dock_ui.dock.float_rect(PanelId::BlockPalette).unwrap().bar,
         DockSide::Left
     );
 }
@@ -535,7 +535,7 @@ fn floating_title_bar_without_docked_pallets_flips_at_the_screen_edge() {
     let _ = app.on_dock(DockMsg::FloatOut(PanelId::Properties));
     // Nothing is docked on the left any more.
     assert!(app.dock_shown_group(DockSide::Left).is_none());
-    app.dock.float(FloatPanel {
+    app.dock_ui.dock.float(FloatPanel {
         bar: DockSide::Right,
         ..FloatPanel::new(PanelId::Properties, 400.0, 100.0, 250.0, 300.0)
     });
@@ -579,7 +579,7 @@ fn floating_title_bar_without_docked_pallets_flips_at_the_screen_edge() {
         ),
         "{target:?}"
     );
-    app.dock.float(FloatPanel {
+    app.dock_ui.dock.float(FloatPanel {
         bar: DockSide::Right,
         ..FloatPanel::new(PanelId::Properties, 0.0, 100.0, 250.0, 300.0)
     });
@@ -605,7 +605,7 @@ fn floating_title_bar_without_docked_pallets_flips_at_the_screen_edge() {
     ));
     let _ = app.on_dock(DockMsg::DragRelease);
     assert_eq!(
-        app.dock.float_rect(PanelId::Properties).unwrap().bar,
+        app.dock_ui.dock.float_rect(PanelId::Properties).unwrap().bar,
         DockSide::Left
     );
 }
@@ -615,8 +615,8 @@ fn floating_title_bar_without_docking_flips_at_the_screen_edge() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{FloatPanel, PanelId};
     let mut app = dock_app();
-    app.dock.set_docking(PanelId::Count, false);
-    app.dock
+    app.dock_ui.dock.set_docking(PanelId::Count, false);
+    app.dock_ui.dock
         .float(FloatPanel::new(PanelId::Count, 600.0, 100.0, 280.0, 300.0));
     app.palettes.count_palette.show = true;
     // Against the docked Properties column it does not flip...
@@ -626,7 +626,7 @@ fn floating_title_bar_without_docking_flips_at_the_screen_edge() {
         iced::Point::new(700.0, 110.0),
         iced::Point::new(350.0, 110.0),
     );
-    let f = app.dock.float_rect(PanelId::Count).unwrap();
+    let f = app.dock_ui.dock.float_rect(PanelId::Count).unwrap();
     assert!(f.x > 0.0 && f.x < 290.0);
     assert_eq!(f.bar, DockSide::Left);
     // ...nor at the right docked column; only at the screen edge.
@@ -636,7 +636,7 @@ fn floating_title_bar_without_docking_flips_at_the_screen_edge() {
         iced::Point::new(f.x + 100.0, 110.0),
         iced::Point::new(1300.0, 110.0),
     );
-    let f = app.dock.float_rect(PanelId::Count).unwrap();
+    let f = app.dock_ui.dock.float_rect(PanelId::Count).unwrap();
     assert!(f.x + f.w + crate::ui::dock::DOCK_FLOAT_BAR_W < 1600.0);
     assert_eq!(f.bar, DockSide::Left);
     drag_panel(
@@ -646,7 +646,7 @@ fn floating_title_bar_without_docking_flips_at_the_screen_edge() {
         iced::Point::new(1590.0, 110.0),
     );
     assert_eq!(
-        app.dock.float_rect(PanelId::Count).unwrap().bar,
+        app.dock_ui.dock.float_rect(PanelId::Count).unwrap().bar,
         DockSide::Right
     );
 }
@@ -679,7 +679,7 @@ fn docking_or_auto_hiding_keeps_the_drawing_in_place() {
     let _ = app.update(Message::Dock(DockMsg::AutoCollapseToggle(
         PanelId::Properties,
     )));
-    assert!(app.dock.edge_auto_hide(DockSide::Left));
+    assert!(app.dock_ui.dock.edge_auto_hide(DockSide::Left));
     assert_ne!(app.dock_edge_insets(), before);
     assert!(close(target_screen_x(&app, probe), at));
     // Revealing the auto-hidden group draws over the drawing: no change.
@@ -720,8 +720,8 @@ fn dock_edge_menu_adds_and_hides_pallets() {
     // Checking a closed pallet opens it as a new, shown group here.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
     assert!(app.panels_shown.show_browser);
-    assert_eq!(app.dock.left.len(), 2);
-    assert_eq!(app.dock.left[1].panels, vec![PanelId::Browser]);
+    assert_eq!(app.dock_ui.dock.left.len(), 2);
+    assert_eq!(app.dock_ui.dock.left[1].panels, vec![PanelId::Browser]);
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(1));
     assert_eq!(app.dock_ui.dock_edge_menu, None, "the menu closes after adding");
     let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
@@ -729,12 +729,12 @@ fn dock_edge_menu_adds_and_hides_pallets() {
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
     assert!(!app.panels_shown.show_browser);
     assert_eq!(
-        app.dock.location(PanelId::Browser),
+        app.dock_ui.dock.location(PanelId::Browser),
         Some((DockSide::Left, 1))
     );
     // Opening it again from the same edge reuses that place.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
-    assert_eq!(app.dock.left.len(), 2);
+    assert_eq!(app.dock_ui.dock.left.len(), 2);
     // A pallet open on the other edge is not checked here: picking it
     // moves it over instead of hiding it.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(
@@ -742,9 +742,9 @@ fn dock_edge_menu_adds_and_hides_pallets() {
         PanelId::BlockPalette,
     ));
     assert!(app.panels_shown.show_block_palette);
-    assert!(app.dock.right.is_empty());
+    assert!(app.dock_ui.dock.right.is_empty());
     assert_eq!(
-        app.dock.location(PanelId::BlockPalette),
+        app.dock_ui.dock.location(PanelId::BlockPalette),
         Some((DockSide::Left, 2))
     );
 }
@@ -795,7 +795,7 @@ fn edge_menu_lists_and_toggles_registered_plugin_panels() {
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Right, PanelId::Plugin(num)));
     assert!(app.plugin_panels["epl_panel"].visible);
     assert!(matches!(
-        app.dock.location(PanelId::Plugin(num)),
+        app.dock_ui.dock.location(PanelId::Plugin(num)),
         Some((DockSide::Right, _))
     ));
     let entries = app.pallet_menu_entries(DockSide::Right, &app.tabs[app.active_tab]);
@@ -804,7 +804,7 @@ fn edge_menu_lists_and_toggles_registered_plugin_panels() {
     // Unchecking hides it but keeps its docked place for the next show.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Right, PanelId::Plugin(num)));
     assert!(!app.plugin_panels["epl_panel"].visible);
-    assert!(app.dock.location(PanelId::Plugin(num)).is_some());
+    assert!(app.dock_ui.dock.location(PanelId::Plugin(num)).is_some());
 }
 
 #[test]
@@ -812,11 +812,11 @@ fn dock_divider_resizes_only_its_group() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockGroup, DockMsg, PanelId};
     let mut app = dock_app();
-    app.dock.left = vec![
+    app.dock_ui.dock.left = vec![
         DockGroup::stack(vec![PanelId::Properties, PanelId::BlockPalette]),
         DockGroup::single(PanelId::Count),
     ];
-    app.dock.right.clear();
+    app.dock_ui.dock.right.clear();
     let _ = app.on_dock(DockMsg::ResizeGrab(PanelId::Properties));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(300.0, 100.0)));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(330.0, 100.0)));
@@ -825,7 +825,7 @@ fn dock_divider_resizes_only_its_group() {
     // the other group and the pallets' own widths are untouched.
     assert_eq!(app.dock_group_width(DockSide::Left, 0), 290.0);
     assert_eq!(app.dock_group_width(DockSide::Left, 1), 280.0);
-    assert_eq!(app.dock.settings(PanelId::Properties).width, 250.0);
+    assert_eq!(app.dock_ui.dock.settings(PanelId::Properties).width, 250.0);
 }
 
 #[test]
@@ -836,14 +836,14 @@ fn layers_command_opens_a_floating_pallet_and_toggles_it_closed() {
     assert!(app.panels_shown.show_layers);
     assert!(app.active_modal.is_none(), "no modal backdrop");
     let f = app
-        .dock
+        .dock_ui.dock
         .float_rect(PanelId::Layers)
         .expect("floats on first use");
     assert!(f.x > 0.0 && f.y >= 0.0);
     let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
     assert!(!app.panels_shown.show_layers);
     // Its place is kept for next time.
-    assert!(app.dock.float_rect(PanelId::Layers).is_some());
+    assert!(app.dock_ui.dock.float_rect(PanelId::Layers).is_some());
 }
 
 /// A headless renderer for driving the real view.
@@ -1086,7 +1086,7 @@ fn docked_title_bar_double_click_floats_the_pallet_in_the_real_view() {
             &[press.clone(), release.clone(), press, release],
         );
         assert!(
-            app.dock.float_rect(PanelId::BlockPalette).is_some(),
+            app.dock_ui.dock.float_rect(PanelId::BlockPalette).is_some(),
             "a double-click on a docked title bar floats the pallet"
         );
     });
@@ -1099,14 +1099,14 @@ fn dragging_a_floating_pallet_moves_the_real_window_in_the_real_view() {
         use crate::app::config::DockSide;
         use crate::ui::dock::{DockMsg, DropTarget, FloatPanel, PanelId};
         let mut app = dock_app();
-        app.dock.float(FloatPanel::new(
+        app.dock_ui.dock.float(FloatPanel::new(
             PanelId::BlockPalette,
             500.0,
             200.0,
             260.0,
             400.0,
         ));
-        let saved = app.dock.float_rect(PanelId::BlockPalette).unwrap();
+        let saved = app.dock_ui.dock.float_rect(PanelId::BlockPalette).unwrap();
         // Some text inside the pallet marks where its window is drawn.
         let label = "Current Drawing";
         let before = find_in_view(&app, label);
@@ -1129,7 +1129,7 @@ fn dragging_a_floating_pallet_moves_the_real_window_in_the_real_view() {
             "no drop ghost for a pallet that already floats"
         );
         // The layout only changes on release.
-        assert_eq!(app.dock.float_rect(PanelId::BlockPalette), Some(saved));
+        assert_eq!(app.dock_ui.dock.float_rect(PanelId::BlockPalette), Some(saved));
         // Over a dock zone the window hides and the column preview shows.
         let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(20.0, 300.0)));
         assert!(matches!(
@@ -1154,7 +1154,7 @@ fn dragging_a_floating_pallet_moves_the_real_window_in_the_real_view() {
         let during = find_in_view(&app, label);
         let _ = app.on_dock(DockMsg::DragRelease);
         assert_eq!(find_in_view(&app, label), during);
-        let f = app.dock.float_rect(PanelId::BlockPalette).unwrap();
+        let f = app.dock_ui.dock.float_rect(PanelId::BlockPalette).unwrap();
         assert_eq!((f.x, f.y), (600.0, 250.0));
     });
 }
@@ -1215,13 +1215,13 @@ fn dock_double_clicks_float_and_dock_panels() {
     use crate::ui::dock::{DockMsg, PanelId};
     let mut app = dock_app();
     let _ = app.on_dock(DockMsg::FloatOut(PanelId::Properties));
-    assert!(app.dock.left.is_empty());
-    let f = app.dock.float_rect(PanelId::Properties).expect("floating");
+    assert!(app.dock_ui.dock.left.is_empty());
+    let f = app.dock_ui.dock.float_rect(PanelId::Properties).expect("floating");
     assert!(f.x > 0.0, "floats clear of the left edge");
     let _ = app.on_dock(DockMsg::DockTo(PanelId::Properties, DockSide::Right));
-    assert!(app.dock.floating.is_empty());
+    assert!(app.dock_ui.dock.floating.is_empty());
     assert_eq!(
-        app.dock.location(PanelId::Properties),
+        app.dock_ui.dock.location(PanelId::Properties),
         Some((DockSide::Right, 1))
     );
 }
@@ -1231,9 +1231,9 @@ fn blockpalette_width_reset() {
     use crate::app::config::DockSide;
     let mut app = dock_app();
     let id = crate::ui::dock::PanelId::BlockPalette;
-    app.dock.set_group_width(DockSide::Right, 0, 500.0);
+    app.dock_ui.dock.set_group_width(DockSide::Right, 0, 500.0);
     let _ = app.on_dock(crate::ui::dock::DockMsg::WidthReset(id));
-    assert_eq!(app.dock.group_width(DockSide::Right, 0), 260.0);
+    assert_eq!(app.dock_ui.dock.group_width(DockSide::Right, 0), 260.0);
 }
 
 #[test]
@@ -1247,18 +1247,18 @@ fn floating_menu_docks_and_allow_docking_keeps_a_drag_floating() {
     let _ = app.on_dock(DockMsg::FloatMenu(Some(PanelId::BlockPalette)));
     let _ = app.on_dock(DockMsg::FloatDockingToggle(PanelId::BlockPalette));
     assert_eq!(app.dock_ui.dock_float_menu, None);
-    assert!(!app.dock.docking(PanelId::BlockPalette));
+    assert!(!app.dock_ui.dock.docking(PanelId::BlockPalette));
     let _ = app.on_dock(DockMsg::DockGrab(PanelId::BlockPalette));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(500.0, 300.0)));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(10.0, 60.0)));
     assert!(matches!(drag_target(&app), Some(DropTarget::Float { .. })));
     let _ = app.on_dock(DockMsg::DragRelease);
     assert!(
-        app.dock.float_rect(PanelId::BlockPalette).is_some(),
+        app.dock_ui.dock.float_rect(PanelId::BlockPalette).is_some(),
         "still floating"
     );
     assert!(
-        !app.dock.docking(PanelId::BlockPalette),
+        !app.dock_ui.dock.docking(PanelId::BlockPalette),
         "moving it keeps the choice"
     );
     // The menu's Dock left still docks it.
@@ -1266,7 +1266,7 @@ fn floating_menu_docks_and_allow_docking_keeps_a_drag_floating() {
     let _ = app.on_dock(DockMsg::DockTo(PanelId::BlockPalette, DockSide::Left));
     assert_eq!(app.dock_ui.dock_float_menu, None);
     assert_eq!(
-        app.dock.location(PanelId::BlockPalette).map(|(s, _)| s),
+        app.dock_ui.dock.location(PanelId::BlockPalette).map(|(s, _)| s),
         Some(DockSide::Left)
     );
 }
@@ -2118,7 +2118,7 @@ fn authoring_palettes_ribbon_toggle_and_dock_close_leave_document_and_history_un
     let _ = app.update(click());
     assert!(app.dock_panel_visible(PanelId::AuthoringPalettes));
     assert!(app.ribbon.show_authoring_palettes);
-    assert!(app.dock.is_placed(PanelId::AuthoringPalettes));
+    assert!(app.dock_ui.dock.is_placed(PanelId::AuthoringPalettes));
     let _ = app.update(click());
     assert!(!app.dock_panel_visible(PanelId::AuthoringPalettes));
     assert!(!app.ribbon.show_authoring_palettes);
@@ -2166,7 +2166,7 @@ fn authoring_palettes_follow_editor_context_and_keep_the_docked_placement() {
     let mut app = authoring_app();
     let _ = app.dispatch_command("BAUTHORPALETTE");
     let _ = app.on_dock(DockMsg::DockTo(PanelId::AuthoringPalettes, DockSide::Left));
-    let placement = app.dock.location(PanelId::AuthoringPalettes);
+    let placement = app.dock_ui.dock.location(PanelId::AuthoringPalettes);
     let _ = app.dispatch_command("BTESTBLOCK");
     assert!(!app.dock_panel_visible(PanelId::AuthoringPalettes));
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
@@ -2180,7 +2180,7 @@ fn authoring_palettes_follow_editor_context_and_keep_the_docked_placement() {
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
     let _ = app.dispatch_command("BAUTHORPALETTE");
     assert!(app.dock_panel_visible(PanelId::AuthoringPalettes));
-    assert_eq!(app.dock.location(PanelId::AuthoringPalettes), placement);
+    assert_eq!(app.dock_ui.dock.location(PanelId::AuthoringPalettes), placement);
     let _ = app.dispatch_command("BEDIT_DISCARD");
     assert!(!app.dock_panel_visible(PanelId::AuthoringPalettes));
     let _ = app.dispatch_command("BAUTHORPALETTECLOSE");
@@ -2519,11 +2519,11 @@ fn the_parameters_manager_docks_above_the_authoring_palettes() {
     let _ = app.dispatch_command("BAUTHORPALETTE");
     let _ = app.dispatch_command("PARAMETERS");
     let palettes = app
-        .dock
+        .dock_ui.dock
         .location(crate::ui::dock::PanelId::AuthoringPalettes)
         .expect("the palettes are placed");
     let manager = app
-        .dock
+        .dock_ui.dock
         .location(crate::ui::dock::PanelId::ParametersManager)
         .expect("the manager is placed");
     assert!(app.panels_shown.show_authoring_palettes && app.panels_shown.show_parameters_manager);
@@ -2588,10 +2588,10 @@ fn authoring_clean_screen(open: &str, close: &str, manager: bool) {
             let _ = app.dispatch_command(open);
             let _ = app.on_dock(DockMsg::DockTo(id, DockSide::Left));
         }
-        let placement = app.dock.location(id);
+        let placement = app.dock_ui.dock.location(id);
         assert!(try_find_in_view(&app, "Parametric").is_some());
         let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
-        assert!(app.clean_screen);
+        assert!(app.clean_screen_saved.clean_screen);
         assert!(try_find_in_view(&app, "Parametric").is_none());
         assert!(!app.dock_panel_visible(id));
         assert!(!app.dock_panel_visible(other));
@@ -2603,14 +2603,14 @@ fn authoring_clean_screen(open: &str, close: &str, manager: bool) {
             "{open} reopens its pane in clean screen (initially open: {initially_open})"
         );
         assert!(try_find_in_view(&app, label).is_some());
-        assert!(app.clean_screen, "opening a pane keeps clean screen active");
+        assert!(app.clean_screen_saved.clean_screen, "opening a pane keeps clean screen active");
         assert!(try_find_in_view(&app, "Parametric").is_none());
         assert!(!app.dock_panel_visible(other));
         assert!(!app.dock_panel_visible(PanelId::Properties));
         if initially_open {
-            assert_eq!(app.dock.location(id), placement);
+            assert_eq!(app.dock_ui.dock.location(id), placement);
         } else {
-            assert!(app.dock.is_placed(id));
+            assert!(app.dock_ui.dock.is_placed(id));
         }
         authoring_capture(&app, &format!("cleanscreen-{open}-{initially_open}"));
 
@@ -2631,7 +2631,7 @@ fn authoring_clean_screen(open: &str, close: &str, manager: bool) {
         );
 
         let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
-        assert!(!app.clean_screen);
+        assert!(!app.clean_screen_saved.clean_screen);
         assert!(try_find_in_view(&app, "Parametric").is_some());
         assert!(
             !app.dock_panel_visible(id),
@@ -2664,7 +2664,7 @@ fn layer_tree_node_menu_items_act() {
     let _ = app.run_command_line("-LAYER N ZULU ");
     let _ = app.run_command_line("LAYERGROUP NEW GRP ZULU");
     app.panels_shown.show_layers = true;
-    app.dock
+    app.dock_ui.dock
         .float(FloatPanel::new(PanelId::Layers, 50.0, 50.0, 1300.0, 700.0));
     app.refresh_layer_counts();
     let mut renderer = headless_renderer();
@@ -2919,8 +2919,8 @@ fn strip_drops_hit_the_same_cells_on_both_sides() {
             DockGroup::single(PanelId::Layers),
         ];
         let (here, there) = match side {
-            DockSide::Left => (&mut app.dock.left, &mut app.dock.right),
-            DockSide::Right => (&mut app.dock.right, &mut app.dock.left),
+            DockSide::Left => (&mut app.dock_ui.dock.left, &mut app.dock_ui.dock.right),
+            DockSide::Right => (&mut app.dock_ui.dock.right, &mut app.dock_ui.dock.left),
         };
         *here = groups;
         *there = vec![DockGroup::single(PanelId::BlockPalette)];
@@ -2960,7 +2960,7 @@ fn strip_drops_hit_the_same_cells_on_both_sides() {
         )));
         let _ = app.on_dock(DockMsg::DragRelease);
         assert_eq!(
-            app.dock.groups(side)[0].panels,
+            app.dock_ui.dock.groups(side)[0].panels,
             vec![PanelId::Properties, PanelId::BlockPalette, PanelId::Browser],
             "{side:?}"
         );
@@ -2968,7 +2968,7 @@ fn strip_drops_hit_the_same_cells_on_both_sides() {
             DockSide::Left => DockSide::Right,
             DockSide::Right => DockSide::Left,
         };
-        assert!(app.dock.groups(other).is_empty(), "{side:?}");
+        assert!(app.dock_ui.dock.groups(other).is_empty(), "{side:?}");
     }
 }
 
@@ -3048,15 +3048,15 @@ fn docking_by_drag_leaves_no_strip_cell_lit() {
     let _ = app.on_dock(DockMsg::DragRelease);
     assert_eq!(app.dock_ui.dock_icon_hover, None, "a drag");
     assert_eq!(
-        app.dock.location(PanelId::Properties).map(|(s, _)| s),
+        app.dock_ui.dock.location(PanelId::Properties).map(|(s, _)| s),
         Some(crate::app::config::DockSide::Right)
     );
-    assert!(!app.dock.folded(crate::app::config::DockSide::Left));
-    assert!(!app.dock.folded(crate::app::config::DockSide::Right));
+    assert!(!app.dock_ui.dock.folded(crate::app::config::DockSide::Left));
+    assert!(!app.dock_ui.dock.folded(crate::app::config::DockSide::Right));
     assert!(app.dock_panel_on_screen(PanelId::Properties));
 
     // A drag ended with Esc changes nothing and leaves no cell lit either.
-    let before = app.dock.clone();
+    let before = app.dock_ui.dock.clone();
     let _ = app.on_dock(DockMsg::Hover(PanelId::Properties));
     let _ = app.on_dock(DockMsg::IconPress(PanelId::Properties));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(1580.0, 100.0)));
@@ -3067,7 +3067,7 @@ fn docking_by_drag_leaves_no_strip_cell_lit() {
         let _ = app.on_dock(DockMsg::DragCancel);
         assert!(app.dock_ui.dock_drag.is_none());
         assert_eq!(app.dock_ui.dock_icon_hover, None, "a drag ended with Esc");
-        assert_eq!(app.dock, before, "nothing moved");
+        assert_eq!(app.dock_ui.dock, before, "nothing moved");
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (app.on_dock(DockMsg::DragRelease), before);
@@ -3126,7 +3126,7 @@ fn a_click_on_the_shown_icon_folds_the_edge() {
     use crate::ui::dock::{DockGroup, PanelId};
     let mut app = dock_app();
     app.panels_shown.show_browser = true;
-    app.dock.left = vec![
+    app.dock_ui.dock.left = vec![
         DockGroup::single(PanelId::Properties),
         DockGroup::single(PanelId::Browser),
     ];
@@ -3134,7 +3134,7 @@ fn a_click_on_the_shown_icon_folds_the_edge() {
     assert!(wide > 0.0);
 
     click_icon(&mut app, PanelId::Properties);
-    assert!(app.dock.folded(DockSide::Left));
+    assert!(app.dock_ui.dock.folded(DockSide::Left));
     assert!(!app.dock_edge_expanded(DockSide::Left));
     assert_eq!(app.dock_column_width(DockSide::Left), 0.0);
     assert!(app.dock_panel_visible(PanelId::Properties), "still open");
@@ -3145,7 +3145,7 @@ fn a_click_on_the_shown_icon_folds_the_edge() {
     );
 
     click_icon(&mut app, PanelId::Properties);
-    assert!(!app.dock.folded(DockSide::Left));
+    assert!(!app.dock_ui.dock.folded(DockSide::Left));
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(0));
     assert_eq!(app.dock_column_width(DockSide::Left), wide);
 
@@ -3169,14 +3169,14 @@ fn opening_or_docking_a_pallet_unfolds_its_edge() {
     use crate::ui::dock::PanelId;
     let mut app = dock_app();
     click_icon(&mut app, PanelId::Properties);
-    assert!(app.dock.folded(DockSide::Left));
+    assert!(app.dock_ui.dock.folded(DockSide::Left));
     let _ = app.dock_set_open(PanelId::Properties, true);
-    assert!(!app.dock.folded(DockSide::Left));
+    assert!(!app.dock_ui.dock.folded(DockSide::Left));
     assert!(app.dock_panel_on_screen(PanelId::Properties));
 
     click_icon(&mut app, PanelId::Properties);
-    assert!(app.dock.dock(PanelId::BlockPalette, DockSide::Left, 1));
-    assert!(!app.dock.folded(DockSide::Left));
+    assert!(app.dock_ui.dock.dock(PanelId::BlockPalette, DockSide::Left, 1));
+    assert!(!app.dock_ui.dock.folded(DockSide::Left));
     assert!(app.dock_panel_on_screen(PanelId::BlockPalette));
 }
 
@@ -3186,16 +3186,16 @@ fn an_auto_hiding_edge_does_not_fold() {
     use crate::app::config::DockSide;
     use crate::ui::dock::{DockMsg, PanelId};
     let mut app = dock_app();
-    app.dock.auto_hide.0 = true;
+    app.dock_ui.dock.auto_hide.0 = true;
     click_icon(&mut app, PanelId::Properties);
-    assert!(!app.dock.folded(DockSide::Left));
+    assert!(!app.dock_ui.dock.folded(DockSide::Left));
 
-    app.dock.auto_hide.0 = false;
+    app.dock_ui.dock.auto_hide.0 = false;
     click_icon(&mut app, PanelId::Properties);
-    assert!(app.dock.folded(DockSide::Left));
+    assert!(app.dock_ui.dock.folded(DockSide::Left));
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
-    assert!(!app.dock.folded(DockSide::Left));
+    assert!(!app.dock_ui.dock.folded(DockSide::Left));
     assert!(app.dock_edge_expanded(DockSide::Left));
 }
 
@@ -3207,7 +3207,7 @@ fn the_fold_is_kept_with_the_layout() {
     use crate::ui::dock::{DockState, PanelId};
     let mut app = dock_app();
     click_icon(&mut app, PanelId::Properties);
-    let saved = serde_json::to_value(&app.dock).unwrap();
+    let saved = serde_json::to_value(&app.dock_ui.dock).unwrap();
     let back: DockState = serde_json::from_value(saved.clone()).unwrap();
     assert!(back.folded(DockSide::Left));
     assert!(!back.folded(DockSide::Right));
@@ -3249,10 +3249,10 @@ fn a_click_on_the_shown_icon_folds_the_edge_in_the_real_view() {
         };
         click(&mut app);
         assert!(app.dock_ui.dock_drag.is_none(), "no drag left behind");
-        assert!(app.dock.folded(DockSide::Left));
+        assert!(app.dock_ui.dock.folded(DockSide::Left));
         click(&mut app);
         assert!(app.dock_ui.dock_drag.is_none());
-        assert!(!app.dock.folded(DockSide::Left));
+        assert!(!app.dock_ui.dock.folded(DockSide::Left));
     });
 }
 
@@ -3493,9 +3493,9 @@ fn a_pallet_window_lands_where_it_is_dropped() {
         match lands {
             Lands::Window => {
                 assert!(focus.is_empty(), "{case}");
-                assert!(app.dock.is_separate(PanelId::QuickCalc) && has_window(&app, window));
+                assert!(app.dock_ui.dock.is_separate(PanelId::QuickCalc) && has_window(&app, window));
                 // Where it was dropped, held where its bar was pressed.
-                let kept = app.dock.detached[&PanelId::QuickCalc];
+                let kept = app.dock_ui.dock.detached[&PanelId::QuickCalc];
                 let s = PALLET_WINDOW_SCALE;
                 assert_eq!(
                     (kept.x, kept.y),
@@ -3508,17 +3508,17 @@ fn a_pallet_window_lands_where_it_is_dropped() {
                 continue;
             }
             Lands::Left => assert_eq!(
-                app.dock.location(PanelId::QuickCalc).map(|(s, _)| s),
+                app.dock_ui.dock.location(PanelId::QuickCalc).map(|(s, _)| s),
                 Some(DockSide::Left),
                 "{case}"
             ),
             Lands::IntoBlocksGroup => assert_eq!(
-                app.dock.location(PanelId::QuickCalc),
-                app.dock.location(PanelId::BlockPalette),
+                app.dock_ui.dock.location(PanelId::QuickCalc),
+                app.dock_ui.dock.location(PanelId::BlockPalette),
                 "{case}"
             ),
             Lands::Floating => {
-                let f = app.dock.float_rect(PanelId::QuickCalc).expect("floats");
+                let f = app.dock_ui.dock.float_rect(PanelId::QuickCalc).expect("floats");
                 let size = crate::app::tool_windows::pallet_size_in_main(placement);
                 assert_eq!((f.w, f.h), size, "{case}");
                 assert_eq!(preview, size, "{case}: the preview's size");
@@ -3528,7 +3528,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
             }
         }
         assert_eq!(focus, vec![app.windows.main_window.unwrap()], "{case}");
-        assert!(!app.dock.is_separate(PanelId::QuickCalc), "{case}");
+        assert!(!app.dock_ui.dock.is_separate(PanelId::QuickCalc), "{case}");
         assert!(!has_window(&app, window), "{case}: its window closed");
     }
     // Over the drawing, held where its bar was pressed.
@@ -3548,7 +3548,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
     let press = iced::Point::new(BAR_GRAB.x, BAR_GRAB.y);
     let _ = app.update_root(Message::Dock(DockMsg::WindowPointer(window, press)));
     let _ = release_window(&mut app, window);
-    assert!(app.dock.is_separate(PanelId::QuickCalc) && app.dock_ui.dock_drag.is_none());
+    assert!(app.dock_ui.dock.is_separate(PanelId::QuickCalc) && app.dock_ui.dock_drag.is_none());
     assert_eq!(
         (
             os_window(&app, window).placement.x,
@@ -3583,7 +3583,7 @@ fn esc_puts_a_dragged_pallet_window_back() {
     let back = os_window(&app, window).placement;
     assert_eq!((back.x, back.y), (PALLET_WINDOW_AT.x, PALLET_WINDOW_AT.y));
     let _ = release_window(&mut app, window);
-    assert!(app.dock.is_separate(PanelId::QuickCalc) && has_window(&app, window));
+    assert!(app.dock_ui.dock.is_separate(PanelId::QuickCalc) && has_window(&app, window));
 }
 
 /// Where the window manager moves the window (native Wayland), the first
@@ -3638,7 +3638,7 @@ fn a_pallet_windows_bar_floats_or_docks_it() {
     let _ = app.update_root(Message::Dock(DockMsg::WindowBarPress(window)));
     let _ = app.update_root(Message::Dock(DockMsg::WindowBarDoubleClick(window)));
     assert!(app.dock_ui.dock_drag.is_none());
-    assert!(app.dock.float_rect(PanelId::QuickCalc).is_some());
+    assert!(app.dock_ui.dock.float_rect(PanelId::QuickCalc).is_some());
     assert!(!has_window(&app, window));
 
     let (mut app, window) = app_with_pallet_window();
@@ -3649,10 +3649,10 @@ fn a_pallet_windows_bar_floats_or_docks_it() {
     )));
     assert_eq!(focus_targets(focus), vec![app.windows.main_window.unwrap()]);
     assert_eq!(
-        app.dock.location(PanelId::QuickCalc).map(|(s, _)| s),
+        app.dock_ui.dock.location(PanelId::QuickCalc).map(|(s, _)| s),
         Some(DockSide::Left)
     );
-    assert!(!app.dock.is_separate(PanelId::QuickCalc) && !has_window(&app, window));
+    assert!(!app.dock_ui.dock.is_separate(PanelId::QuickCalc) && !has_window(&app, window));
     assert_eq!(app.dock_ui.dock_window_menu, None);
 }
 
@@ -3684,7 +3684,7 @@ fn an_auto_hiding_pallet_window_folds_to_its_title_bar() {
     assert!(!folded(&app));
     let pin = Message::Dock(DockMsg::AutoCollapseToggle(PanelId::QuickCalc));
     let _ = app.update_root(pin.clone());
-    assert!(app.dock.auto_collapse(PanelId::QuickCalc));
+    assert!(app.dock_ui.dock.auto_collapse(PanelId::QuickCalc));
     // Back before the delay ran out: it stays open.
     let _ = app.update_root(Message::Dock(DockMsg::WindowHover(window, false)));
     let gen = os_window(&app, window).fold_gen;
@@ -3710,7 +3710,7 @@ fn an_auto_hiding_pallet_window_folds_to_its_title_bar() {
     assert_eq!(widths, vec![crate::ui::dock::DOCK_FLOAT_BAR_W + outline]);
     // The system reports the folded size: the window keeps its own.
     let _ = app.update_root(Message::OsWindow(OsWindowMsg::Resized(window, widths[0], full.h)));
-    let kept = app.dock.detached[&PanelId::QuickCalc];
+    let kept = app.dock_ui.dock.detached[&PanelId::QuickCalc];
     assert_eq!((kept.w, kept.h), (full.w, full.h));
     // The pointer back: open.
     let _ = hover_settled(&mut app, window, true);
@@ -3857,10 +3857,10 @@ fn a_pallet_dragged_past_the_main_windows_edge_tears_out_at_once() {
     let grab = drag_to_the_edge(&mut app);
     // Just past the edge, within the margin: still in the main window.
     let _ = app.update_root(pointer(main, 1605.0, 300.0));
-    assert!(!app.dock.is_separate(PanelId::Properties));
+    assert!(!app.dock_ui.dock.is_separate(PanelId::Properties));
     // Past the margin: torn out, its window open under the pointer.
     let _ = app.update_root(pointer(main, 1700.0, 300.0));
-    assert!(app.dock.is_separate(PanelId::Properties));
+    assert!(app.dock_ui.dock.is_separate(PanelId::Properties));
     let window = torn_window(&app).expect("its window opened at once");
     assert_eq!(app.dock_ui.dock_drag.and_then(|d| d.own_window()), Some(window));
     assert_eq!(
@@ -3886,7 +3886,7 @@ fn a_pallet_dragged_past_the_main_windows_edge_tears_out_at_once() {
     let focus = app.update_root(Message::Dock(DockMsg::WindowRelease(main)));
     assert_eq!(focus_targets(focus), vec![window]);
     assert!(app.dock_ui.dock_drag.is_none() && app.dock_ui.dock_tear_undo.is_none());
-    assert!(app.dock.is_separate(PanelId::Properties) && has_window(&app, window));
+    assert!(app.dock_ui.dock.is_separate(PanelId::Properties) && has_window(&app, window));
 }
 
 /// Torn out and brought back over the left strip before the release: it
@@ -3905,9 +3905,9 @@ fn a_torn_out_pallet_brought_back_docks() {
     let _ = app.update_root(pointer(main, 10.0, 400.0));
     assert!(docks_left(drag_target(&app)), "{:?}", drag_target(&app));
     let _ = app.update_root(Message::Dock(DockMsg::WindowRelease(main)));
-    assert!(!app.dock.is_separate(PanelId::Properties));
+    assert!(!app.dock_ui.dock.is_separate(PanelId::Properties));
     assert_eq!(
-        app.dock.location(PanelId::Properties).map(|(s, _)| s),
+        app.dock_ui.dock.location(PanelId::Properties).map(|(s, _)| s),
         Some(DockSide::Left)
     );
     assert!(!has_window(&app, window));
@@ -3924,7 +3924,7 @@ fn esc_puts_a_torn_out_pallet_back() {
         return;
     }
     for in_torn_window in [false, true] {
-        let before = app_for_tear_out().0.dock.location(PanelId::Properties);
+        let before = app_for_tear_out().0.dock_ui.dock.location(PanelId::Properties);
         let (mut app, _, window, _) = torn_out();
         let esc = if in_torn_window {
             Message::OsWindow(OsWindowMsg::Key(window, "ESCAPE".into()))
@@ -3933,8 +3933,8 @@ fn esc_puts_a_torn_out_pallet_back() {
         };
         let _ = app.update_root(esc);
         assert!(app.dock_ui.dock_drag.is_none() && app.dock_ui.dock_tear_undo.is_none());
-        assert_eq!(app.dock.location(PanelId::Properties), before);
-        assert!(!app.dock.is_separate(PanelId::Properties) && !has_window(&app, window));
+        assert_eq!(app.dock_ui.dock.location(PanelId::Properties), before);
+        assert!(!app.dock_ui.dock.is_separate(PanelId::Properties) && !has_window(&app, window));
     }
 }
 
@@ -3962,9 +3962,9 @@ fn a_group_or_an_unplaced_main_window_never_drags_out() {
         let _ = app.update_root(Message::Dock(DockMsg::DragMove(iced::Point::new(10.0, y))));
     }
     let _ = app.update_root(pointer(main, -200.0, 300.0));
-    assert!(!app.dock.is_separate(PanelId::Properties), "not torn out");
+    assert!(!app.dock_ui.dock.is_separate(PanelId::Properties), "not torn out");
     let _ = app.update_root(Message::Dock(DockMsg::WindowRelease(main)));
-    assert!(!app.dock.is_separate(PanelId::Properties));
+    assert!(!app.dock_ui.dock.is_separate(PanelId::Properties));
 }
 
 /// Ctrl held: a drag in the main window does not dock, it only floats (a
@@ -3985,7 +3985,7 @@ fn ctrl_keeps_a_drag_in_the_main_window_from_docking() {
         matches!(target, Some(DropTarget::Float { .. })),
         "{target:?}"
     );
-    assert!(app.dock.float_rect(PanelId::BlockPalette).is_some());
+    assert!(app.dock_ui.dock.float_rect(PanelId::BlockPalette).is_some());
 }
 
 /// A tear-out whose drag ends without a release (its pallet closed) leaves
@@ -4005,7 +4005,7 @@ fn a_tear_out_that_never_released_leaves_nothing_behind() {
     let _ = app.on_dock(DockMsg::ResizeGrab(PanelId::BlockPalette));
     let _ = app.on_dock(DockMsg::DragRelease);
     assert!(app.dock_ui.dock_drag.is_none(), "the width drag ended");
-    assert!(!app.dock.is_separate(PanelId::BlockPalette));
+    assert!(!app.dock_ui.dock.is_separate(PanelId::BlockPalette));
 }
 
 // ── The system's move loop (Windows) ────────────────────────────────────────
@@ -4072,10 +4072,10 @@ fn a_pallet_window_moved_by_the_system_docks_unless_cancelled() {
         }
         let _ = release_window(&mut app, window);
         if cancelled {
-            assert!(app.dock.is_separate(PanelId::QuickCalc) && has_window(&app, window));
+            assert!(app.dock_ui.dock.is_separate(PanelId::QuickCalc) && has_window(&app, window));
         } else {
             assert_eq!(
-                app.dock.location(PanelId::QuickCalc).map(|(s, _)| s),
+                app.dock_ui.dock.location(PanelId::QuickCalc).map(|(s, _)| s),
                 Some(DockSide::Left)
             );
             assert!(!has_window(&app, window));
@@ -4113,10 +4113,10 @@ fn a_torn_out_pallet_handed_to_the_system_still_docks() {
     assert!(docks_left(drag_target(&app)), "{:?}", drag_target(&app));
     let _ = release_window(&mut app, window);
     assert_eq!(
-        app.dock.location(PanelId::Properties).map(|(s, _)| s),
+        app.dock_ui.dock.location(PanelId::Properties).map(|(s, _)| s),
         Some(DockSide::Left)
     );
-    assert!(!app.dock.is_separate(PanelId::Properties) && !has_window(&app, window));
+    assert!(!app.dock_ui.dock.is_separate(PanelId::Properties) && !has_window(&app, window));
 }
 
 /// Windows: the torn-out window followed the pointer for a moment before the
@@ -4130,7 +4130,7 @@ fn esc_after_a_moved_hand_over_still_puts_the_pallet_back() {
     if !crate::app::tool_windows::can_drag_dock() {
         return;
     }
-    let before = app_for_tear_out().0.dock.location(PanelId::Properties);
+    let before = app_for_tear_out().0.dock_ui.dock.location(PanelId::Properties);
     let (mut app, main, window, grab) = torn_out();
     // It follows the pointer until the system takes it over.
     let _ = app.update_root(pointer(main, 1760.0, 330.0));
@@ -4142,8 +4142,8 @@ fn esc_after_a_moved_hand_over_still_puts_the_pallet_back() {
     let handed_at = iced::Point::new(100.0 + 1760.0 - grab.x, 50.0 + 330.0 - grab.y);
     let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window, handed_at)));
     let _ = release_window(&mut app, window);
-    assert_eq!(app.dock.location(PanelId::Properties), before);
-    assert!(!app.dock.is_separate(PanelId::Properties) && !has_window(&app, window));
+    assert_eq!(app.dock_ui.dock.location(PanelId::Properties), before);
+    assert!(!app.dock_ui.dock.is_separate(PanelId::Properties) && !has_window(&app, window));
 }
 
 /// The floating menu's Open in its own window (offered where no drag can
@@ -4158,10 +4158,10 @@ fn open_in_its_own_window_moves_a_floating_pallet_out() {
     let id = PanelId::QuickCalc;
     let _ = app.dock_set_open(id, true);
     let _ = app.update_root(Message::Dock(DockMsg::FloatOut(id)));
-    assert!(app.dock.float_rect(id).is_some());
+    assert!(app.dock_ui.dock.float_rect(id).is_some());
     let _ = app.update_root(Message::Dock(DockMsg::Detach(id)));
     let _ = app.update_root(Message::Noop);
-    assert!(app.dock.is_separate(id) && !app.dock.is_placed(id));
+    assert!(app.dock_ui.dock.is_separate(id) && !app.dock_ui.dock.is_placed(id));
     assert!(app
         .windows.os_windows
         .iter()

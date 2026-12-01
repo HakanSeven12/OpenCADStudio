@@ -27,10 +27,13 @@ Built with Rust and [Iced](https://github.com/iced-rs/iced), this plugin enables
 - **Top-Level CAD Command Registration**:
   - Functions defined with `(defun c:NAME () ...)` are immediately registered and executable from the CAD command bar without any special prefix.
 - **CAD Canvas Integration**:
-  - Interactive point picking (`(getpoint)` / `(getdist)` / `(getangle)`) with real-time rubber-band feedback.
-  - Entity creation (`(entmake)`), inspection (`(entget)`), and updating (`(entmod)`).
-  - Selection set handling (`(ssget)`, `(sslength)`, `(ssname)`).
-  - Symbol table access (`(tblsearch)` and `(tblnext)` for layers, line types, text styles, blocks, views, etc.).
+  - Interactive point picking (`(getpoint)` / `(getdist)` / `(getangle)`) with real-time rubber-band feedback, plus transient graphics (`(grdraw)`, `(grvecs)`, `(grread)`, `(grclear)`, `(grtext)`, `(redraw)`) and analytic snapping (`(osnap)`).
+  - Entity creation (`(entmake)`, `(entmakex)`), inspection (`(entget)` with standard radian angles and per-vertex `LWPOLYLINE` bulges), iteration (`(entnext)`), and updating (`(entmod)`).
+  - Selection set handling (`(ssget)`, `(sslength)`, `(ssname)`, `(ssnamex)`, `(sssetfirst)`, `(ssgetfirst)`).
+  - Symbol tables & dictionaries (`(tblsearch)`, `(tblnext)`, `(tblobjname)`, `(namedobjdict)`, `(dictsearch)`, `(dictadd)`, `(dictnext)`, `(dictremove)`, `(dictrename)`, plus `DICTIONARY`/`XRECORD` objects).
+  - Coordinate transforms, units, & text measurement (`(trans)` WCS/UCS/OCS, `(cvunit)`, `(textbox)`, `(menucmd)` DIESEL `edtime`).
+  - ActiveX object model & analytic curves (`(vlax-get-acad-object)`, `Document`/`ModelSpace`/`Layers`/`Blocks`/`Layouts`, `(vlax-for)`, `vla-*` methods including `vla-transformby` + `(vlax-tmatrix)`, lifecycle predicates, and analytic `vlax-curve-*` on `LINE`/`ARC`/`CIRCLE`/bulged `LWPOLYLINE`).
+  - Cross-platform emulated registry (`(vl-registry-read)`, `(vl-registry-write)`, `(vl-registry-delete)`, `(vl-registry-descendents)`) persisted to portable JSON without touching the OS registry, plus file/string utilities (`(getfiled)`, `(vl-mkdir)`, `(vl-file-directory-p)`, `(vl-filename-mktemp)`, `(vl-string-position)`, `(vl-string-elt)`, `(vl-string-mismatch)`, `(snvalid)`, `(acad_strlsort)`, `(vl-list*)`, `(vl-list-length)`).
 - **Dynamic GUI Panels & Dialogs**:
   - Custom sidebar panels via `(oc-panel-register ...)` and `(oc-panel-get ...)`.
   - DCL and native dialog prompts (`(oc-dialog ...)`).

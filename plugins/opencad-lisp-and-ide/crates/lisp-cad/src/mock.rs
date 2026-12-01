@@ -29,6 +29,18 @@ pub struct MockCadBridge {
     pub table_cursors: HashMap<String, usize>,
     pub undo_marks: usize,
     pub init_dia_flag: bool,
+    pub pickfirst_selection: Vec<u64>,
+    pub gr_vectors: Vec<([f64; 3], [f64; 3], i32, i32)>,
+    pub redraw_count: usize,
+    pub mock_getfiled: Option<String>,
+    pub registry: crate::registry::RegistryStore,
+    pub table_obj_handles: HashMap<(String, String), u64>,
+    pub table_obj_lookup: HashMap<u64, (String, String)>,
+    pub next_table_obj_seq: u64,
+    pub dict_objects: HashMap<u64, Vec<(i16, DxfValue)>>,
+    pub dictionaries: HashMap<u64, Vec<(String, u64)>>,
+    pub dict_cursors: HashMap<u64, usize>,
+    pub next_dict_obj_seq: u64,
 }
 
 impl MockCadBridge {
@@ -36,8 +48,11 @@ impl MockCadBridge {
         let mut bridge = Self {
             next_handle: 1,
             next_ss_handle: 1,
+            next_table_obj_seq: 1,
+            next_dict_obj_seq: 1,
             ..Default::default()
         };
+        bridge.dictionaries.insert(crate::activex::DICT_ROOT_HANDLE, Vec::new());
         // Standard default system variables
         bridge.system_variables.insert("CLAYER".into(), DxfValue::Str("0".into()));
         bridge.system_variables.insert("CIRCLERAD".into(), DxfValue::Real(10.0));
@@ -215,6 +230,44 @@ impl CadBridge for MockCadBridge {
     }
 
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String> {
+        if handle == crate::activex::DICT_ROOT_HANDLE || self.dictionaries.contains_key(&handle) {
+            let mut out = vec![
+                (-1, DxfValue::Handle(handle)),
+                (0, DxfValue::Str("DICTIONARY".into())),
+                (5, DxfValue::Handle(handle)),
+            ];
+            if let Some(meta) = self.dict_objects.get(&handle) {
+                if let Some((_, owner)) = meta.iter().find(|(c, _)| *c == 330) {
+                    out.push((330, owner.clone()));
+                }
+            }
+            out.push((100, DxfValue::Str("AcDbDictionary".into())));
+            if let Some(entries) = self.dictionaries.get(&handle) {
+                for (k, v) in entries {
+                    out.push((3, DxfValue::Str(k.clone())));
+                    out.push((350, DxfValue::Handle(*v)));
+                }
+            }
+            return Ok(out);
+        }
+
+        if let Some((tbl, sym)) = self.table_obj_lookup.get(&handle) {
+            let mut rec = self
+                .tbl_search(tbl, sym)
+                .ok_or_else(|| format!("Table object handle {:X} not found", handle))?;
+            if !rec.iter().any(|(c, _)| *c == -1) {
+                rec.insert(0, (-1, DxfValue::Handle(handle)));
+            }
+            if !rec.iter().any(|(c, _)| *c == 5) {
+                rec.push((5, DxfValue::Handle(handle)));
+            }
+            return Ok(rec);
+        }
+
+        if let Some(obj) = self.dict_objects.get(&handle) {
+            return Ok(obj.clone());
+        }
+
         let elist = self
             .entities
             .get(&handle)
@@ -268,6 +321,18 @@ impl CadBridge for MockCadBridge {
             })
             .ok_or_else(|| "No entity handle specified in entmod list".to_string())?;
 
+        if self.dict_objects.contains_key(&handle) {
+            let mut updated = elist.to_vec();
+            if !updated.iter().any(|(c, _)| *c == -1) {
+                updated.insert(0, (-1, DxfValue::Handle(handle)));
+            }
+            if !updated.iter().any(|(c, _)| *c == 5) {
+                updated.push((5, DxfValue::Handle(handle)));
+            }
+            self.dict_objects.insert(handle, updated);
+            return Ok(());
+        }
+
         if self.entities.contains_key(&handle) {
             self.entities.insert(handle, elist.to_vec());
             Ok(())
@@ -277,6 +342,31 @@ impl CadBridge for MockCadBridge {
     }
 
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String> {
+        let obj_type = elist
+            .iter()
+            .find(|(c, _)| *c == 0)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.to_ascii_uppercase()),
+                _ => None,
+            });
+        if matches!(obj_type.as_deref(), Some("DICTIONARY") | Some("XRECORD")) {
+            let handle = crate::activex::DICT_OBJ_PREFIX | self.next_dict_obj_seq;
+            self.next_dict_obj_seq += 1;
+            let mut record = Vec::with_capacity(elist.len() + 2);
+            record.push((-1, DxfValue::Handle(handle)));
+            for (c, v) in elist {
+                if *c != -1 && *c != 5 {
+                    record.push((*c, v.clone()));
+                }
+            }
+            record.push((5, DxfValue::Handle(handle)));
+            self.dict_objects.insert(handle, record);
+            if obj_type.as_deref() == Some("DICTIONARY") {
+                self.dictionaries.entry(handle).or_default();
+            }
+            return Ok(handle);
+        }
+
         let handle = self.next_handle;
         self.next_handle += 1;
 
@@ -289,6 +379,13 @@ impl CadBridge for MockCadBridge {
     }
 
     fn ent_del(&mut self, handle: u64) -> Result<(), String> {
+        if self.dict_objects.remove(&handle).is_some() {
+            self.dictionaries.remove(&handle);
+            for entries in self.dictionaries.values_mut() {
+                entries.retain(|(_, h)| *h != handle);
+            }
+            return Ok(());
+        }
         self.entities.remove(&handle);
         self.entity_order.retain(|&h| h != handle);
         Ok(())
@@ -577,6 +674,252 @@ impl CadBridge for MockCadBridge {
     fn end_undo_mark(&mut self) -> Result<(), String> {
         self.undo_marks = self.undo_marks.saturating_sub(1);
         Ok(())
+    }
+
+    fn ss_set_first(&mut self, handles: &[u64]) -> Result<(), String> {
+        self.pickfirst_selection = handles.to_vec();
+        Ok(())
+    }
+
+    fn ss_get_first(&mut self) -> Result<Option<u64>, String> {
+        if self.pickfirst_selection.is_empty() {
+            return Ok(None);
+        }
+        let id = self.next_ss_handle;
+        self.next_ss_handle += 1;
+        self.selection_sets.insert(id, self.pickfirst_selection.clone());
+        Ok(Some(id))
+    }
+
+    fn add_layer_entry(&mut self, name: &str) -> Result<(), String> {
+        let layers = self.tables.entry("LAYER".into()).or_default();
+        let exists = layers.iter().any(|rec| {
+            rec.iter().any(|(c, v)| {
+                *c == 2 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case(name))
+            })
+        });
+        if !exists {
+            layers.push(vec![
+                (0, DxfValue::Str("LAYER".into())),
+                (2, DxfValue::Str(name.to_string())),
+                (70, DxfValue::Int(0)),
+                (62, DxfValue::Int(7)),
+                (6, DxfValue::Str("CONTINUOUS".into())),
+            ]);
+        }
+        Ok(())
+    }
+
+    fn modify_layer_entry(
+        &mut self,
+        name: &str,
+        color: Option<i16>,
+        frozen: Option<bool>,
+        locked: Option<bool>,
+        off: Option<bool>,
+    ) -> Result<(), String> {
+        let layers = self.tables.entry("LAYER".into()).or_default();
+        if let Some(rec) = layers.iter_mut().find(|r| {
+            r.iter().any(|(c, v)| {
+                *c == 2 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case(name))
+            })
+        }) {
+            if let Some(col) = color {
+                if let Some(slot) = rec.iter_mut().find(|(c, _)| *c == 62) {
+                    let sign = match slot.1 {
+                        DxfValue::Int(n) if n < 0 => -1,
+                        _ => 1,
+                    };
+                    slot.1 = DxfValue::Int(sign * (col.abs() as i64));
+                }
+            }
+            if let Some(is_off) = off {
+                if let Some(slot) = rec.iter_mut().find(|(c, _)| *c == 62) {
+                    let mag = match slot.1 {
+                        DxfValue::Int(n) => n.abs(),
+                        _ => 7,
+                    };
+                    slot.1 = DxfValue::Int(if is_off { -mag } else { mag });
+                }
+            }
+            if frozen.is_some() || locked.is_some() {
+                if let Some(slot) = rec.iter_mut().find(|(c, _)| *c == 70) {
+                    let mut flags = match slot.1 {
+                        DxfValue::Int(n) => n,
+                        _ => 0,
+                    };
+                    if let Some(f) = frozen {
+                        if f { flags |= 1; } else { flags &= !1; }
+                    }
+                    if let Some(l) = locked {
+                        if l { flags |= 4; } else { flags &= !4; }
+                    }
+                    slot.1 = DxfValue::Int(flags);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn redraw(&mut self, ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
+        self.redraw_count += 1;
+        if ename.is_none() {
+            self.gr_vectors.clear();
+        }
+        Ok(())
+    }
+
+    fn gr_draw(&mut self, from: [f64; 3], to: [f64; 3], color: i32, highlight: i32) -> Result<(), String> {
+        self.gr_vectors.push((from, to, color, highlight));
+        Ok(())
+    }
+
+    fn get_filed(
+        &mut self,
+        _title: &str,
+        _default: &str,
+        _ext: &str,
+        _flags: i32,
+    ) -> Result<Option<String>, String> {
+        Ok(self.mock_getfiled.clone())
+    }
+
+    fn registry_read(&self, key: &str, val_name: Option<&str>) -> Option<DxfValue> {
+        self.registry.read(key, val_name)
+    }
+
+    fn registry_write(
+        &mut self,
+        key: &str,
+        val_name: Option<&str>,
+        val_data: Option<DxfValue>,
+    ) -> Result<(), String> {
+        self.registry.write(key, val_name, val_data)
+    }
+
+    fn registry_delete(&mut self, key: &str, val_name: Option<&str>) -> bool {
+        self.registry.delete(key, val_name)
+    }
+
+    fn registry_descendents(&self, key: &str, list_values: bool) -> Option<Vec<String>> {
+        self.registry.descendents(key, list_values)
+    }
+
+    fn tbl_obj_name(&mut self, table: &str, symbol: &str) -> Option<u64> {
+        self.tbl_search(table, symbol)?;
+        let key = (table.to_ascii_uppercase(), symbol.to_ascii_uppercase());
+        if let Some(&h) = self.table_obj_handles.get(&key) {
+            return Some(h);
+        }
+        let h = crate::activex::TABLE_OBJ_PREFIX | self.next_table_obj_seq;
+        self.next_table_obj_seq += 1;
+        self.table_obj_handles.insert(key.clone(), h);
+        self.table_obj_lookup.insert(h, key);
+        Some(h)
+    }
+
+    fn dict_search(
+        &mut self,
+        dict_handle: u64,
+        key: &str,
+        set_next: bool,
+    ) -> Option<Vec<(i16, DxfValue)>> {
+        let found = self.dictionaries.get(&dict_handle).and_then(|entries| {
+            entries
+                .iter()
+                .enumerate()
+                .find(|(_, (k, _))| k.eq_ignore_ascii_case(key))
+                .map(|(idx, (_, obj_h))| (idx, *obj_h))
+        });
+        let (idx, obj_h) = found?;
+        if set_next {
+            self.dict_cursors.insert(dict_handle, idx + 1);
+        }
+        self.ent_get(obj_h, None).ok()
+    }
+
+    fn dict_add(
+        &mut self,
+        dict_handle: u64,
+        key: &str,
+        new_obj: u64,
+    ) -> Result<Option<u64>, String> {
+        if dict_handle != crate::activex::DICT_ROOT_HANDLE
+            && !self.dictionaries.contains_key(&dict_handle)
+        {
+            return Err(format!("Handle {:X} is not a dictionary", dict_handle));
+        }
+        if !self.dict_objects.contains_key(&new_obj) && !self.dictionaries.contains_key(&new_obj) {
+            return Err(format!("Object handle {:X} not found", new_obj));
+        }
+        let entries = self.dictionaries.entry(dict_handle).or_default();
+        if entries.iter().any(|(k, _)| k.eq_ignore_ascii_case(key)) {
+            return Ok(None);
+        }
+        entries.push((key.to_string(), new_obj));
+        if let Some(obj_recs) = self.dict_objects.get_mut(&new_obj) {
+            if let Some(slot) = obj_recs.iter_mut().find(|(c, _)| *c == 330) {
+                slot.1 = DxfValue::Handle(dict_handle);
+            } else {
+                obj_recs.push((330, DxfValue::Handle(dict_handle)));
+            }
+        }
+        Ok(Some(new_obj))
+    }
+
+    fn dict_next(
+        &mut self,
+        dict_handle: u64,
+        rewind: bool,
+    ) -> Option<Vec<(i16, DxfValue)>> {
+        let cursor = self.dict_cursors.entry(dict_handle).or_insert(0);
+        if rewind {
+            *cursor = 0;
+        }
+        let next_obj = self
+            .dictionaries
+            .get(&dict_handle)
+            .and_then(|entries| entries.get(*cursor).map(|(_, h)| *h));
+        if let Some(obj_h) = next_obj {
+            *cursor += 1;
+            self.ent_get(obj_h, None).ok()
+        } else {
+            None
+        }
+    }
+
+    fn dict_remove(&mut self, dict_handle: u64, key: &str) -> Option<u64> {
+        let entries = self.dictionaries.get_mut(&dict_handle)?;
+        let idx = entries
+            .iter()
+            .position(|(k, _)| k.eq_ignore_ascii_case(key))?;
+        let (_, removed_h) = entries.remove(idx);
+        if let Some(recs) = self.dict_objects.get_mut(&removed_h) {
+            recs.retain(|(c, _)| *c != 330);
+        }
+        Some(removed_h)
+    }
+
+    fn dict_rename(
+        &mut self,
+        dict_handle: u64,
+        old_key: &str,
+        new_key: &str,
+    ) -> Option<String> {
+        let entries = self.dictionaries.get_mut(&dict_handle)?;
+        let idx = entries
+            .iter()
+            .position(|(k, _)| k.eq_ignore_ascii_case(old_key))?;
+        // Refuse collision with a different existing key.
+        if entries
+            .iter()
+            .enumerate()
+            .any(|(i, (k, _))| i != idx && k.eq_ignore_ascii_case(new_key))
+        {
+            return None;
+        }
+        entries[idx].0 = new_key.to_string();
+        Some(new_key.to_string())
     }
 }
 

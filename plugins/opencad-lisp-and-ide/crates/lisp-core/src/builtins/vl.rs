@@ -19,24 +19,264 @@ pub fn register(env: &mut Env) {
             Value::Str(s) => s,
             other => return Err(LispError::TypeError { expected: "target string", actual: other.to_string() }),
         };
-        let start_pos = if args.len() == 3 {
-            match &args[2] {
-                Value::Int(n) => *n.max(&0) as usize,
-                other => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
-            }
-        } else {
-            0
+        let start_pos = match args.get(2) {
+            None | Some(Value::Nil) => 0usize,
+            Some(Value::Int(n)) => *n.max(&0) as usize,
+            Some(other) => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
         };
 
-        if start_pos >= string.len() {
-            return Ok(Value::Nil);
-        }
+        let start_byte = match string.char_indices().nth(start_pos) {
+            Some((b, _)) => b,
+            None => {
+                return if pattern.is_empty() && start_pos == string.chars().count() {
+                    Ok(Value::Int(start_pos as i64))
+                } else {
+                    Ok(Value::Nil)
+                };
+            }
+        };
 
-        if let Some(pos) = string[start_pos..].find(pattern) {
-            Ok(Value::Int((start_pos + pos) as i64))
+        if let Some(rel_byte) = string[start_byte..].find(pattern.as_str()) {
+            let char_idx = string[..start_byte + rel_byte].chars().count();
+            Ok(Value::Int(char_idx as i64))
         } else {
             Ok(Value::Nil)
         }
+    });
+
+    env.def_subr("VL-STRING-POSITION", |args, _| {
+        if args.len() < 2 || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 to 4 (char-code str [start-pos [from-end-p]])",
+                actual: args.len(),
+            });
+        }
+        let target_code = match &args[0] {
+            Value::Int(n) => *n,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "integer character code",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let target_ch = u32::try_from(target_code).ok().and_then(char::from_u32);
+        let string = match &args[1] {
+            Value::Str(s) => s,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let chars: Vec<char> = string.chars().collect();
+        let from_end = args.get(3).is_some_and(|v| v.is_truthy());
+        let Some(ch) = target_ch else {
+            return Ok(Value::Nil);
+        };
+        let start = match args.get(2) {
+            None | Some(Value::Nil) => 0usize,
+            Some(Value::Int(n)) if *n >= 0 => *n as usize,
+            Some(Value::Int(_)) => 0usize,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "integer start position or nil",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        if start >= chars.len() {
+            return Ok(Value::Nil);
+        }
+        if from_end {
+            for idx in (start..chars.len()).rev() {
+                if chars[idx] == ch {
+                    return Ok(Value::Int(idx as i64));
+                }
+            }
+            Ok(Value::Nil)
+        } else {
+            for (idx, &c) in chars.iter().enumerate().skip(start) {
+                if c == ch {
+                    return Ok(Value::Int(idx as i64));
+                }
+            }
+            Ok(Value::Nil)
+        }
+    });
+
+    env.def_subr("VL-STRING-ELT", |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (str pos)",
+                actual: args.len(),
+            });
+        }
+        let string = match &args[0] {
+            Value::Str(s) => s,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let pos = match &args[1] {
+            Value::Int(n) if *n >= 0 => *n as usize,
+            Value::Int(n) => {
+                return Err(LispError::Eval(format!(
+                    "vl-string-elt index out of bounds: {n}"
+                )))
+            }
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "integer index",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        string
+            .chars()
+            .nth(pos)
+            .map(|c| Value::Int(c as i64))
+            .ok_or_else(|| LispError::Eval(format!("vl-string-elt index out of bounds: {pos}")))
+    });
+
+    env.def_subr("VL-STRING-MISMATCH", |args, _| {
+        if args.len() < 2 || args.len() > 5 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 to 5 (str1 str2 [pos1 [pos2 [ignore-case-p]]])",
+                actual: args.len(),
+            });
+        }
+        let s1 = match &args[0] {
+            Value::Str(s) => s,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let s2 = match &args[1] {
+            Value::Str(s) => s,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let pos1 = match args.get(2) {
+            None | Some(Value::Nil) => 0usize,
+            Some(Value::Int(n)) if *n >= 0 => *n as usize,
+            Some(Value::Int(_)) => 0usize,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "integer pos1",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let pos2 = match args.get(3) {
+            None | Some(Value::Nil) => 0usize,
+            Some(Value::Int(n)) if *n >= 0 => *n as usize,
+            Some(Value::Int(_)) => 0usize,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "integer pos2",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let ignore_case = args.get(4).is_some_and(|v| v.is_truthy());
+        let mut count = 0i64;
+        for (c1, c2) in s1.chars().skip(pos1).zip(s2.chars().skip(pos2)) {
+            let eq = if ignore_case {
+                c1.to_ascii_lowercase() == c2.to_ascii_lowercase()
+            } else {
+                c1 == c2
+            };
+            if eq {
+                count += 1;
+            } else {
+                break;
+            }
+        }
+        Ok(Value::Int(count))
+    });
+
+    env.def_subr("SNVALID", |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (sym-name [flag])",
+                actual: args.len(),
+            });
+        }
+        let name = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let allow_bar = args.get(1).is_some_and(|v| match v {
+            Value::Nil => false,
+            Value::Int(0) => false,
+            _ => true,
+        });
+        if name.is_empty() || name.len() > 255 || name.starts_with(' ') || name.ends_with(' ') {
+            return Ok(Value::Nil);
+        }
+        if allow_bar && (name.starts_with('|') || name.ends_with('|') || name.matches('|').count() > 1) {
+            return Ok(Value::Nil);
+        }
+        for ch in name.chars() {
+            if ch.is_control()
+                || matches!(
+                    ch,
+                    '<' | '>' | '/' | '\\' | '"' | ':' | ';' | '?' | '*' | ',' | '=' | '`'
+                )
+                || (ch == '|' && !allow_bar)
+            {
+                return Ok(Value::Nil);
+            }
+        }
+        Ok(Value::T)
+    });
+
+    env.def_subr("ACAD_STRLSORT", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (string-list)",
+                actual: args.len(),
+            });
+        }
+        if args[0].is_nil() {
+            return Ok(Value::Nil);
+        }
+        let items = args[0].to_vec().ok_or_else(|| LispError::TypeError {
+            expected: "list of strings",
+            actual: args[0].to_string(),
+        })?;
+        let mut strings = Vec::with_capacity(items.len());
+        for item in items {
+            match item {
+                Value::Str(s) => strings.push(s),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
+            }
+        }
+        strings.sort();
+        let vals: Vec<Value> = strings.into_iter().map(Value::Str).collect();
+        Ok(Value::from_slice(&vals))
     });
 
     env.def_subr("VL-STRING-SUBST", |args, _| {
@@ -55,21 +295,18 @@ pub fn register(env: &mut Env) {
             Value::Str(s) => s,
             other => return Err(LispError::TypeError { expected: "target string", actual: other.to_string() }),
         };
-        let start_pos = if args.len() == 4 {
-            match &args[3] {
-                Value::Int(n) => *n.max(&0) as usize,
-                other => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
-            }
-        } else {
-            0
+        let start_pos = match args.get(3) {
+            None | Some(Value::Nil) => 0usize,
+            Some(Value::Int(n)) => *n.max(&0) as usize,
+            Some(other) => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
         };
 
-        if start_pos >= string.len() {
+        let Some((start_byte, _)) = string.char_indices().nth(start_pos) else {
             return Ok(Value::Str(string.clone()));
-        }
+        };
 
-        let prefix = &string[..start_pos];
-        let remainder = &string[start_pos..];
+        let prefix = &string[..start_byte];
+        let remainder = &string[start_byte..];
 
         if let Some(pos) = remainder.find(pattern) {
             let mut result = String::with_capacity(string.len() + new_str.len());
@@ -355,6 +592,20 @@ pub fn register(env: &mut Env) {
         Ok(Value::from_slice(&result_vals))
     });
 
+    env.def_subr("VL-LIST*", |args, _| {
+        if args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "at least 1",
+                actual: 0,
+            });
+        }
+        let mut acc = args.last().unwrap().clone();
+        for item in args[..args.len() - 1].iter().rev() {
+            acc = Value::cons(item.clone(), acc);
+        }
+        Ok(acc)
+    });
+
     env.def_subr("VL-LIST-EXPORT", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         Ok(args[0].clone())
@@ -362,10 +613,13 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("VL-LIST-LENGTH", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
-        if let Some(items) = args[0].to_vec() {
-            Ok(Value::Int(items.len() as i64))
-        } else if args[0].is_nil() {
+        if args[0].is_nil() {
             Ok(Value::Int(0))
+        } else if let Some(items) = args[0].to_vec() {
+            Ok(Value::Int(items.len() as i64))
+        } else if matches!(args[0], Value::Cons(_)) {
+            // Standard Visual LISP: dotted / improper list returns nil (not an error)
+            Ok(Value::Nil)
         } else {
             Err(LispError::TypeError { expected: "list", actual: args[0].to_string() })
         }
@@ -494,9 +748,28 @@ pub fn register(env: &mut Env) {
             other => return Err(LispError::TypeError { expected: "dest file string", actual: other.to_string() }),
         };
 
-        match std::fs::copy(src, dst) {
-            Ok(bytes) => Ok(Value::Int(bytes as i64)),
-            Err(_) => Ok(Value::Nil),
+        let append = args.get(2).is_some_and(|v| v.is_truthy());
+        if append {
+            use std::io::Write;
+            let Ok(bytes) = std::fs::read(src) else {
+                return Ok(Value::Nil);
+            };
+            let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(dst) else {
+                return Ok(Value::Nil);
+            };
+            match out.write_all(&bytes) {
+                Ok(_) => Ok(Value::Int(bytes.len() as i64)),
+                Err(_) => Ok(Value::Nil),
+            }
+        } else {
+            // Standard CAD LISP: without append=T, refuse to overwrite an existing destination file
+            if Path::new(dst).exists() {
+                return Ok(Value::Nil);
+            }
+            match std::fs::copy(src, dst) {
+                Ok(bytes) => Ok(Value::Int(bytes as i64)),
+                Err(_) => Ok(Value::Nil),
+            }
         }
     });
 
@@ -526,6 +799,121 @@ pub fn register(env: &mut Env) {
             Ok(_) => Ok(Value::T),
             Err(_) => Ok(Value::Nil),
         }
+    });
+
+    env.def_subr("VL-FILE-DIRECTORY-P", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (filename)",
+                actual: args.len(),
+            });
+        }
+        let filename = match &args[0] {
+            Value::Str(s) => s,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "filename string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        if Path::new(filename).is_dir() {
+            Ok(Value::T)
+        } else {
+            Ok(Value::Nil)
+        }
+    });
+
+    env.def_subr("VL-FILENAME-MKTEMP", |args, _| {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static MKTEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+        if args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "0 to 3 ([pattern [directory [extension]]])",
+                actual: args.len(),
+            });
+        }
+        let pattern = match args.first() {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) if !s.is_empty() => Some(s.as_str()),
+            Some(Value::Str(_)) => None,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "pattern string or nil",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let directory = match args.get(1) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) if !s.is_empty() => Some(s.as_str()),
+            Some(Value::Str(_)) => None,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "directory string or nil",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let extension = match args.get(2) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) if !s.is_empty() => Some(s.as_str()),
+            Some(Value::Str(_)) => None,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "extension string or nil",
+                    actual: other.to_string(),
+                })
+            }
+        };
+
+        let pat_path = pattern.map(Path::new);
+        let dir_buf = if let Some(d) = directory {
+            std::path::PathBuf::from(d)
+        } else if let Some(parent) = pat_path.and_then(|p| p.parent()).filter(|p| !p.as_os_str().is_empty()) {
+            parent.to_path_buf()
+        } else {
+            std::env::temp_dir()
+        };
+        let stem = pat_path
+            .and_then(|p| p.file_stem())
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("ocs");
+        let ext_raw = extension
+            .or_else(|| pat_path.and_then(|p| p.extension()).and_then(|e| e.to_str()))
+            .unwrap_or(".tmp");
+        let ext = if ext_raw.starts_with('.') {
+            ext_raw.to_string()
+        } else {
+            format!(".{ext_raw}")
+        };
+        let pid = std::process::id();
+        let seq = MKTEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = dir_buf.join(format!("{stem}_{pid}_{seq}{ext}"));
+        Ok(Value::Str(candidate.to_string_lossy().into_owned()))
+    });
+
+    env.def_subr("TERPRI", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "0",
+                actual: args.len(),
+            });
+        }
+        crate::write_output("\n");
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("TEXTPAGE", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "0",
+                actual: args.len(),
+            });
+        }
+        Ok(Value::Nil)
     });
 
     env.def_subr("VL-FILE-SIZE", |args, _| {
@@ -675,4 +1063,291 @@ pub fn register(env: &mut Env) {
         // Initializes object model support
         Ok(Value::T)
     });
+
+    env.def_subr("VL-SYMBOL-VALUE", |args, env_rc| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (sym)",
+                actual: args.len(),
+            });
+        }
+        match &args[0] {
+            Value::Sym(sym) => Ok(env_rc.borrow().get(sym).unwrap_or(Value::Nil)),
+            Value::T => Ok(Value::T),
+            Value::Nil => Ok(Value::Nil),
+            other => Err(LispError::TypeError {
+                expected: "symbol",
+                actual: other.to_string(),
+            }),
+        }
+    });
+
+    env.def_subr("VL-SYMBOLP", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (obj)",
+                actual: args.len(),
+            });
+        }
+        match &args[0] {
+            Value::Sym(_) | Value::T | Value::Nil => Ok(Value::T),
+            _ => Ok(Value::Nil),
+        }
+    });
+
+    env.def_subr("VL-MKDIR", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (dirname)",
+                actual: args.len(),
+            });
+        }
+        let dir = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "directory path string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        if dir.is_empty() {
+            return Ok(Value::Nil);
+        }
+        Ok(if std::fs::create_dir(dir).is_ok() {
+            Value::T
+        } else {
+            Value::Nil
+        })
+    });
+
+    env.def_subr("TEXTSCR", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "0",
+                actual: args.len(),
+            });
+        }
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("GRAPHSCR", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "0",
+                actual: args.len(),
+            });
+        }
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("CVUNIT", |args, _| {
+        if args.len() != 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 (value from-unit to-unit)",
+                actual: args.len(),
+            });
+        }
+        let from_unit = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "from-unit string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let to_unit = match &args[2] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "to-unit string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+
+        match &args[0] {
+            Value::Int(n) => Ok(cvunit_scalar(*n as f64, from_unit, to_unit)
+                .map(Value::Real)
+                .unwrap_or(Value::Nil)),
+            Value::Real(r) => Ok(cvunit_scalar(*r, from_unit, to_unit)
+                .map(Value::Real)
+                .unwrap_or(Value::Nil)),
+            Value::Cons(_) => {
+                let Some(items) = args[0].to_vec() else {
+                    return Err(LispError::TypeError {
+                        expected: "number or 2D/3D point list",
+                        actual: args[0].to_string(),
+                    });
+                };
+                if items.len() != 2 && items.len() != 3 {
+                    return Err(LispError::TypeError {
+                        expected: "2D or 3D point list",
+                        actual: args[0].to_string(),
+                    });
+                }
+                let mut converted = Vec::with_capacity(items.len());
+                for item in &items {
+                    let v = match item {
+                        Value::Int(n) => *n as f64,
+                        Value::Real(r) => *r,
+                        other => {
+                            return Err(LispError::TypeError {
+                                expected: "number in point list",
+                                actual: other.to_string(),
+                            })
+                        }
+                    };
+                    let Some(c) = cvunit_scalar(v, from_unit, to_unit) else {
+                        return Ok(Value::Nil);
+                    };
+                    converted.push(Value::Real(c));
+                }
+                Ok(Value::from_slice(&converted))
+            }
+            other => Err(LispError::TypeError {
+                expected: "number or 2D/3D point list",
+                actual: other.to_string(),
+            }),
+        }
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UnitDim {
+    Length,
+    Angle,
+    Area,
+    Mass,
+    Time,
+}
+
+#[derive(Clone, Copy)]
+enum UnitSpec {
+    Linear(UnitDim, f64), // factor to SI base unit (m, rad, m^2, kg, s)
+    TempCelsius,
+    TempFahrenheit,
+    TempKelvin,
+    TempRankine,
+}
+
+fn resolve_cvunit(raw: &str) -> Option<UnitSpec> {
+    let norm = raw
+        .trim()
+        .to_ascii_lowercase()
+        .replace(['-', ' '], "_");
+    let mut candidates = vec![norm.as_str()];
+    if norm.len() > 2 && norm.ends_with('s') && !norm.ends_with("us") {
+        candidates.push(&norm[..norm.len() - 1]);
+    }
+    if norm.len() > 3 && norm.ends_with("es") {
+        candidates.push(&norm[..norm.len() - 2]);
+    }
+
+    for key in candidates {
+        let spec = match key {
+            // Length (base: meter)
+            "m" | "meter" | "metre" => UnitSpec::Linear(UnitDim::Length, 1.0),
+            "km" | "kilometer" | "kilometre" => UnitSpec::Linear(UnitDim::Length, 1_000.0),
+            "dm" | "decimeter" | "decimetre" => UnitSpec::Linear(UnitDim::Length, 0.1),
+            "cm" | "centimeter" | "centimetre" => UnitSpec::Linear(UnitDim::Length, 0.01),
+            "mm" | "millimeter" | "millimetre" => UnitSpec::Linear(UnitDim::Length, 0.001),
+            "um" | "micron" | "micrometer" | "micrometre" => UnitSpec::Linear(UnitDim::Length, 1e-6),
+            "nm" | "nanometer" | "nanometre" => UnitSpec::Linear(UnitDim::Length, 1e-9),
+            "angstrom" => UnitSpec::Linear(UnitDim::Length, 1e-10),
+            "in" | "inch" => UnitSpec::Linear(UnitDim::Length, 0.0254),
+            "mil" => UnitSpec::Linear(UnitDim::Length, 0.0000254),
+            "microinch" => UnitSpec::Linear(UnitDim::Length, 2.54e-8),
+            "ft" | "foot" | "feet" => UnitSpec::Linear(UnitDim::Length, 0.3048),
+            "yd" | "yard" => UnitSpec::Linear(UnitDim::Length, 0.9144),
+            "mi" | "mile" | "statute_mile" => UnitSpec::Linear(UnitDim::Length, 1609.344),
+            "nautical_mile" | "nmi" => UnitSpec::Linear(UnitDim::Length, 1852.0),
+            "fathom" => UnitSpec::Linear(UnitDim::Length, 1.8288),
+            "rod" | "pole" | "perch" => UnitSpec::Linear(UnitDim::Length, 5.0292),
+            "chain" => UnitSpec::Linear(UnitDim::Length, 20.1168),
+            "furlong" => UnitSpec::Linear(UnitDim::Length, 201.168),
+            // Angle (base: radian)
+            "rad" | "radian" => UnitSpec::Linear(UnitDim::Angle, 1.0),
+            "deg" | "degree" => UnitSpec::Linear(UnitDim::Angle, std::f64::consts::PI / 180.0),
+            "grad" | "gon" | "grade" => UnitSpec::Linear(UnitDim::Angle, std::f64::consts::PI / 200.0),
+            "arcmin" | "arcminute" => UnitSpec::Linear(UnitDim::Angle, std::f64::consts::PI / 10_800.0),
+            "arcsec" | "arcsecond" => UnitSpec::Linear(UnitDim::Angle, std::f64::consts::PI / 648_000.0),
+            "circle" | "turn" | "revolution" => UnitSpec::Linear(UnitDim::Angle, std::f64::consts::TAU),
+            // Area (base: square meter)
+            "sq_m" | "sq_meter" | "sq_metre" | "square_meter" | "square_metre" => {
+                UnitSpec::Linear(UnitDim::Area, 1.0)
+            }
+            "sq_mm" | "sq_millimeter" | "square_millimeter" => UnitSpec::Linear(UnitDim::Area, 1e-6),
+            "sq_cm" | "sq_centimeter" | "square_centimeter" => UnitSpec::Linear(UnitDim::Area, 1e-4),
+            "sq_km" | "sq_kilometer" | "square_kilometer" => UnitSpec::Linear(UnitDim::Area, 1e6),
+            "sq_in" | "sq_inch" | "square_inch" => UnitSpec::Linear(UnitDim::Area, 0.0254 * 0.0254),
+            "sq_ft" | "sq_foot" | "sq_feet" | "square_foot" | "square_feet" => {
+                UnitSpec::Linear(UnitDim::Area, 0.3048 * 0.3048)
+            }
+            "sq_yd" | "sq_yard" | "square_yard" => UnitSpec::Linear(UnitDim::Area, 0.9144 * 0.9144),
+            "sq_mi" | "sq_mile" | "square_mile" => UnitSpec::Linear(UnitDim::Area, 1609.344 * 1609.344),
+            "acre" => UnitSpec::Linear(UnitDim::Area, 4046.8564224),
+            "hectare" | "ha" => UnitSpec::Linear(UnitDim::Area, 10_000.0),
+            // Mass (base: kilogram)
+            "kg" | "kilogram" => UnitSpec::Linear(UnitDim::Mass, 1.0),
+            "g" | "gram" => UnitSpec::Linear(UnitDim::Mass, 0.001),
+            "mg" | "milligram" => UnitSpec::Linear(UnitDim::Mass, 1e-6),
+            "oz" | "ounce" => UnitSpec::Linear(UnitDim::Mass, 0.028349523125),
+            "lb" | "pound" => UnitSpec::Linear(UnitDim::Mass, 0.45359237),
+            "ton" | "short_ton" => UnitSpec::Linear(UnitDim::Mass, 907.18474),
+            "metric_ton" | "tonne" => UnitSpec::Linear(UnitDim::Mass, 1_000.0),
+            // Time (base: second)
+            "s" | "sec" | "second" => UnitSpec::Linear(UnitDim::Time, 1.0),
+            "min" | "minute" => UnitSpec::Linear(UnitDim::Time, 60.0),
+            "hr" | "hour" => UnitSpec::Linear(UnitDim::Time, 3_600.0),
+            "day" => UnitSpec::Linear(UnitDim::Time, 86_400.0),
+            "week" => UnitSpec::Linear(UnitDim::Time, 604_800.0),
+            "year" => UnitSpec::Linear(UnitDim::Time, 31_557_600.0),
+            // Temperature
+            "c" | "celsius" | "centigrade" => UnitSpec::TempCelsius,
+            "f" | "fahrenheit" => UnitSpec::TempFahrenheit,
+            "k" | "kelvin" => UnitSpec::TempKelvin,
+            "r" | "rankine" => UnitSpec::TempRankine,
+            _ => continue,
+        };
+        return Some(spec);
+    }
+    None
+}
+
+fn cvunit_scalar(val: f64, from_unit: &str, to_unit: &str) -> Option<f64> {
+    let from = resolve_cvunit(from_unit)?;
+    let to = resolve_cvunit(to_unit)?;
+    match (from, to) {
+        (UnitSpec::Linear(d1, f1), UnitSpec::Linear(d2, f2)) if d1 == d2 => {
+            let mut ratio = f1 / f2;
+            let rounded = ratio.round();
+            if rounded != 0.0 && (ratio - rounded).abs() <= 1e-12 * rounded.abs() {
+                ratio = rounded;
+            }
+            Some(val * ratio)
+        }
+        (
+            UnitSpec::TempCelsius | UnitSpec::TempFahrenheit | UnitSpec::TempKelvin | UnitSpec::TempRankine,
+            UnitSpec::TempCelsius | UnitSpec::TempFahrenheit | UnitSpec::TempKelvin | UnitSpec::TempRankine,
+        ) => {
+            let kelvin = match from {
+                UnitSpec::TempCelsius => val + 273.15,
+                UnitSpec::TempFahrenheit => (val - 32.0) * (5.0 / 9.0) + 273.15,
+                UnitSpec::TempKelvin => val,
+                UnitSpec::TempRankine => val * (5.0 / 9.0),
+                UnitSpec::Linear(_, _) => unreachable!(),
+            };
+            let out = match to {
+                UnitSpec::TempCelsius => kelvin - 273.15,
+                UnitSpec::TempFahrenheit => (kelvin - 273.15) * (9.0 / 5.0) + 32.0,
+                UnitSpec::TempKelvin => kelvin,
+                UnitSpec::TempRankine => kelvin * (9.0 / 5.0),
+                UnitSpec::Linear(_, _) => unreachable!(),
+            };
+            Some(out)
+        }
+        _ => None,
+    }
 }

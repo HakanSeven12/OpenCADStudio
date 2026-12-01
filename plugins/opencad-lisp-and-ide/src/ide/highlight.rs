@@ -662,6 +662,7 @@ pub fn is_lisp_keyword(ident: &str) -> bool {
             | "while"
             | "repeat"
             | "foreach"
+            | "vlax-for"
             | "progn"
             | "and"
             | "or"
@@ -673,6 +674,8 @@ pub fn is_lisp_keyword(ident: &str) -> bool {
             | "nil"
             | "pi"
             | "pause"
+            | ":vlax-true"
+            | ":vlax-false"
     )
 }
 
@@ -682,6 +685,7 @@ pub fn is_lisp_builtin(ident: &str) -> bool {
     if lower.starts_with("vl-")
         || lower.starts_with("vlax-")
         || lower.starts_with("vla-")
+        || lower.starts_with("acet-")
         || lower.starts_with("cad:")
         || lower.starts_with("oc-")
     {
@@ -691,24 +695,32 @@ pub fn is_lisp_builtin(ident: &str) -> bool {
     matches!(
         lower.as_str(),
         "+" | "-" | "*" | "/" | "1+" | "1-" | "abs" | "max" | "min" | "rem" | "gcd" | "sqrt"
-            | "expt" | "sin" | "cos" | "atan" | "log" | "exp" | "=" | "/=" | "<" | "<=" | ">"
+            | "expt" | "sin" | "cos" | "atan" | "log" | "exp" | "fix" | "float" | "~"
+            | "=" | "/=" | "<" | "<=" | ">"
             | ">=" | "eq" | "equal" | "null" | "atom" | "listp" | "numberp" | "minusp" | "zerop"
             | "car" | "cdr" | "caar" | "cadr" | "cdar" | "cddr" | "caaar" | "caadr" | "cadar"
             | "caddr" | "cdaar" | "cdadr" | "cddar" | "cdddr" | "cons" | "list" | "append"
             | "reverse" | "length" | "last" | "nth" | "assoc" | "subst" | "member" | "mapcar"
             | "apply" | "strcat" | "strlen" | "substr" | "strcase" | "ascii" | "chr" | "read"
             | "rtos" | "angtos" | "distof" | "angtof" | "atof" | "atoi" | "itoa" | "wcmatch"
-            | "princ" | "prin1" | "print" | "prompt" | "terpri" | "open" | "close" | "read-line"
+            | "snvalid" | "textbox" | "princ" | "prin1" | "print" | "prompt" | "terpri"
+            | "open" | "close" | "read-line"
             | "write-line" | "read-char" | "write-char" | "load" | "findfile" | "getenv" | "setenv"
             | "command" | "command-s" | "vl-cmdf" | "getvar" | "setvar" | "alert" | "add-line"
             | "add-circle" | "add-arc" | "add-point" | "add-text" | "entget" | "entmod" | "entmake"
-            | "entdel" | "entnext" | "entlast" | "entsel" | "nentsel" | "nentselp" | "ssget"
-            | "ssgetfirst" | "sssetfirst" | "sslength" | "ssname" | "ssadd" | "ssdel" | "ssmemb"
+            | "entmakex" | "entdel" | "entnext" | "entlast" | "entupd" | "handent" | "regapp"
+            | "entsel" | "nentsel" | "nentselp"
+            | "tblsearch" | "tblnext" | "tblobjname" | "namedobjdict" | "dictsearch" | "dictadd"
+            | "dictnext" | "dictremove" | "dictrename"
+            | "ssget" | "ssgetfirst" | "sssetfirst" | "sslength" | "ssname" | "ssnamex"
+            | "ssadd" | "ssdel" | "ssmemb"
             | "getpoint" | "getdist" | "getangle" | "getorient" | "getcorner" | "getstring"
-            | "getint" | "getreal" | "getkword" | "initget" | "polar" | "inters" | "distance"
-            | "angle" | "trans" | "boole" | "logand" | "logior" | "lsh" | "boundp" | "type"
+            | "getint" | "getreal" | "getkword" | "getfiled" | "initget" | "initdia"
+            | "polar" | "inters" | "distance" | "angle" | "trans" | "osnap"
+            | "boole" | "logand" | "logior" | "lsh" | "boundp" | "type"
             | "cvunit" | "acad_colordlg" | "acad_strlsort" | "menucmd" | "graphscr" | "textscr"
-            | "redraw" | "vports" | "ver" | "vl-version" | "get_clipboard" | "set_clipboard"
+            | "textpage" | "redraw" | "grread" | "grdraw" | "grvecs" | "grclear" | "grtext"
+            | "vports" | "ver" | "vl-version" | "get_clipboard" | "set_clipboard"
             | "msgbox"
     )
 }

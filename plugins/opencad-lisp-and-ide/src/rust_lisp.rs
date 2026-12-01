@@ -13,7 +13,7 @@ use ocs_plugin_api::host::codec::types::{Vector2, Vector3};
 use ocs_plugin_api::host::Document as CadDocument;
 use ocs_plugin_api::host::{
     EntityType, ExtendedDataRecord, Handle, HostApi, HostSettingValue, LayerConfig,
-    XDataValue,
+    XDataValue, XRecordEntry, XRecordValue,
 };
 
 use lisp_cad::bridge::{CadBridge, DxfValue};
@@ -903,6 +903,15 @@ pub struct OpenCadRustBridge {
     pub table_cursors: HashMap<String, usize>,
     pub undo_mark_depth: usize,
     pub deferred_end_undo_group: bool,
+    pub registry: lisp_cad::registry::RegistryStore,
+    pub table_obj_handles: HashMap<(String, String), u64>,
+    pub table_obj_lookup: HashMap<u64, (String, String)>,
+    pub next_table_obj_seq: u64,
+    pub dict_objects: HashMap<u64, Vec<(i16, DxfValue)>>,
+    pub dictionaries: HashMap<u64, Vec<(String, u64)>>,
+    pub dict_parents: HashMap<u64, (u64, String)>,
+    pub dict_cursors: HashMap<u64, usize>,
+    pub next_dict_obj_seq: u64,
 }
 
 fn dxf_to_str(val: &DxfValue) -> String {
@@ -1849,6 +1858,8 @@ fn flush_deferred_setvars(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
 
 impl OpenCadRustBridge {
     pub fn new() -> Self {
+        let mut dictionaries = HashMap::new();
+        dictionaries.insert(lisp_cad::activex::DICT_ROOT_HANDLE, Vec::new());
         Self {
             executed_commands: Vec::new(),
             stream_state: None,
@@ -1867,6 +1878,78 @@ impl OpenCadRustBridge {
             table_cursors: HashMap::new(),
             undo_mark_depth: 0,
             deferred_end_undo_group: false,
+            registry: registry_disk_path()
+                .map(|p| lisp_cad::registry::RegistryStore::load_from_file(&p))
+                .unwrap_or_default(),
+            table_obj_handles: HashMap::new(),
+            table_obj_lookup: HashMap::new(),
+            next_table_obj_seq: 1,
+            dict_objects: HashMap::new(),
+            dictionaries,
+            dict_parents: HashMap::new(),
+            dict_cursors: HashMap::new(),
+            next_dict_obj_seq: 1,
+        }
+    }
+
+    fn dict_path_for(&self, mut dict_handle: u64) -> Vec<String> {
+        let mut parts = Vec::new();
+        let mut depth = 0usize;
+        while dict_handle != lisp_cad::activex::DICT_ROOT_HANDLE && depth < 32 {
+            let Some((parent, name)) = self.dict_parents.get(&dict_handle) else {
+                break;
+            };
+            parts.push(name.clone());
+            dict_handle = *parent;
+            depth += 1;
+        }
+        parts.reverse();
+        parts
+    }
+
+    fn hydrate_host_dict(&mut self, dict_handle: u64) {
+        if dict_handle != lisp_cad::activex::DICT_ROOT_HANDLE
+            && !self.dictionaries.contains_key(&dict_handle)
+        {
+            return;
+        }
+        let path = self.dict_path_for(dict_handle);
+        let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
+        let host_items: Vec<(String, Vec<XRecordEntry>)> = with_host(|h| {
+            let Ok(names) = h.list_xrecords(&path_refs) else {
+                return Vec::new();
+            };
+            let mut out = Vec::new();
+            for name in names {
+                if let Ok(entries) = h.read_xrecord(&path_refs, &name) {
+                    out.push((name, entries));
+                }
+            }
+            out
+        })
+        .unwrap_or_default();
+
+        if host_items.is_empty() {
+            return;
+        }
+
+        for (name, entries) in host_items {
+            let already = self
+                .dictionaries
+                .get(&dict_handle)
+                .is_some_and(|list| list.iter().any(|(k, _)| k.eq_ignore_ascii_case(&name)));
+            if already {
+                continue;
+            }
+            let obj_h = lisp_cad::activex::DICT_OBJ_PREFIX | self.next_dict_obj_seq;
+            self.next_dict_obj_seq += 1;
+            let recs = xrecord_entries_to_dxf(obj_h, dict_handle, &entries);
+            self.dict_objects.insert(obj_h, recs);
+            self.dictionaries
+                .entry(dict_handle)
+                .or_default()
+                .push((name.clone(), obj_h));
+            self.dict_parents.insert(obj_h, (dict_handle, name));
         }
     }
 
@@ -2315,12 +2398,12 @@ fn apply_elist_to_entity(
                     }
                     50 => {
                         if let Some(r) = dxf_to_f64(val) {
-                            arc.start_angle = r.to_radians();
+                            arc.start_angle = r;
                         }
                     }
                     51 => {
                         if let Some(r) = dxf_to_f64(val) {
-                            arc.end_angle = r.to_radians();
+                            arc.end_angle = r;
                         }
                     }
                     _ => {}
@@ -2356,7 +2439,7 @@ fn apply_elist_to_entity(
                     }
                     50 => {
                         if let Some(r) = dxf_to_f64(val) {
-                            txt.rotation = r.to_radians();
+                            txt.rotation = r;
                         }
                     }
                     _ => {}
@@ -2381,12 +2464,54 @@ fn apply_elist_to_entity(
                             mt.height = r;
                         }
                     }
+                    50 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            mt.rotation = r;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        EntityType::Insert(ins) => {
+            for (code, val) in elist {
+                match *code {
+                    2 => {
+                        if let DxfValue::Str(s) = val {
+                            ins.block_name = s.clone();
+                        }
+                    }
+                    10 => {
+                        if let DxfValue::Point(pt) = val {
+                            ins.insert_point = Vector3::new(pt[0], pt[1], pt[2]);
+                        }
+                    }
+                    41 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            ins.set_x_scale(r);
+                        }
+                    }
+                    42 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            ins.set_y_scale(r);
+                        }
+                    }
+                    43 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            ins.set_z_scale(r);
+                        }
+                    }
+                    50 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            ins.rotation = r;
+                        }
+                    }
                     _ => {}
                 }
             }
         }
         EntityType::LwPolyline(poly) => {
-            let mut new_verts = Vec::new();
+            let mut new_verts: Vec<LwVertex> = Vec::new();
             for (code, val) in elist {
                 match *code {
                     70 => {
@@ -2402,6 +2527,27 @@ fn apply_elist_to_entity(
                     10 => {
                         if let DxfValue::Point(pt) = val {
                             new_verts.push(LwVertex::new(Vector2::new(pt[0], pt[1])));
+                        }
+                    }
+                    40 => {
+                        if let Some(sw) = dxf_to_f64(val) {
+                            if let Some(last) = new_verts.last_mut() {
+                                last.start_width = sw;
+                            }
+                        }
+                    }
+                    41 => {
+                        if let Some(ew) = dxf_to_f64(val) {
+                            if let Some(last) = new_verts.last_mut() {
+                                last.end_width = ew;
+                            }
+                        }
+                    }
+                    42 => {
+                        if let Some(b) = dxf_to_f64(val) {
+                            if let Some(last) = new_verts.last_mut() {
+                                last.bulge = b;
+                            }
                         }
                     }
                     _ => {}
@@ -2761,6 +2907,44 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String> {
+        if handle == lisp_cad::activex::DICT_ROOT_HANDLE || self.dictionaries.contains_key(&handle) {
+            let mut out = vec![
+                (-1, DxfValue::Handle(handle)),
+                (0, DxfValue::Str("DICTIONARY".into())),
+                (5, DxfValue::Handle(handle)),
+            ];
+            if let Some(meta) = self.dict_objects.get(&handle) {
+                if let Some((_, owner)) = meta.iter().find(|(c, _)| *c == 330) {
+                    out.push((330, owner.clone()));
+                }
+            }
+            out.push((100, DxfValue::Str("AcDbDictionary".into())));
+            if let Some(entries) = self.dictionaries.get(&handle) {
+                for (k, v) in entries {
+                    out.push((3, DxfValue::Str(k.clone())));
+                    out.push((350, DxfValue::Handle(*v)));
+                }
+            }
+            return Ok(out);
+        }
+
+        if let Some((tbl, sym)) = self.table_obj_lookup.get(&handle) {
+            let mut rec = self
+                .tbl_search(tbl, sym)
+                .ok_or_else(|| format!("Table object handle {:X} not found", handle))?;
+            if !rec.iter().any(|(c, _)| *c == -1) {
+                rec.insert(0, (-1, DxfValue::Handle(handle)));
+            }
+            if !rec.iter().any(|(c, _)| *c == 5) {
+                rec.push((5, DxfValue::Handle(handle)));
+            }
+            return Ok(rec);
+        }
+
+        if let Some(obj) = self.dict_objects.get(&handle) {
+            return Ok(obj.clone());
+        }
+
         let h = Handle::new(handle);
         let mut result = None;
 
@@ -2795,6 +2979,40 @@ impl CadBridge for OpenCadRustBridge {
             })
             .ok_or_else(|| "No entity handle specified in entmod list".to_string())?;
         let handle = Handle::new(handle_val);
+
+        if self.dict_objects.contains_key(&handle_val) {
+            let existing_owner = self
+                .dict_objects
+                .get(&handle_val)
+                .and_then(|r| r.iter().find(|(c, _)| *c == 330).cloned());
+            let mut updated = elist.to_vec();
+            if !updated.iter().any(|(c, _)| *c == -1) {
+                updated.insert(0, (-1, DxfValue::Handle(handle_val)));
+            }
+            if !updated.iter().any(|(c, _)| *c == 5) {
+                updated.push((5, DxfValue::Handle(handle_val)));
+            }
+            if !updated.iter().any(|(c, _)| *c == 330) {
+                if let Some(owner) = existing_owner {
+                    updated.push(owner);
+                }
+            }
+            let is_xrecord = updated.iter().any(|(c, v)| {
+                *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("XRECORD"))
+            });
+            self.dict_objects.insert(handle_val, updated.clone());
+            if is_xrecord {
+                if let Some((parent_h, key)) = self.dict_parents.get(&handle_val).cloned() {
+                    let path = self.dict_path_for(parent_h);
+                    let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
+                    let entries = dxf_to_xrecord_entries(&updated);
+                    let _ = with_host(|h| {
+                        let _ = h.update_xrecord(&path_refs, &key, entries);
+                    });
+                }
+            }
+            return Ok(());
+        }
 
         let xdata_apps = elist.iter().find(|(code, _)| *code == -3).and_then(|(_, val)| {
             if let DxfValue::XData(apps) = val {
@@ -2875,6 +3093,31 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String> {
+        let obj_type = elist
+            .iter()
+            .find(|(c, _)| *c == 0)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.to_ascii_uppercase()),
+                _ => None,
+            });
+        if matches!(obj_type.as_deref(), Some("DICTIONARY") | Some("XRECORD")) {
+            let handle = lisp_cad::activex::DICT_OBJ_PREFIX | self.next_dict_obj_seq;
+            self.next_dict_obj_seq += 1;
+            let mut record = Vec::with_capacity(elist.len() + 2);
+            record.push((-1, DxfValue::Handle(handle)));
+            for (c, v) in elist {
+                if *c != -1 && *c != 5 {
+                    record.push((*c, v.clone()));
+                }
+            }
+            record.push((5, DxfValue::Handle(handle)));
+            self.dict_objects.insert(handle, record);
+            if obj_type.as_deref() == Some("DICTIONARY") {
+                self.dictionaries.entry(handle).or_default();
+            }
+            return Ok(handle);
+        }
+
         let default_layer = self.current_layer();
         let entity = dxf_to_entity(elist, &default_layer, self.current_color)?;
         let xdata_apps = elist.iter().find(|(code, _)| *code == -3).and_then(|(_, val)| {
@@ -2921,6 +3164,21 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_del(&mut self, handle: u64) -> Result<(), String> {
+        if self.dict_objects.remove(&handle).is_some() {
+            if let Some((parent_h, key)) = self.dict_parents.remove(&handle) {
+                let path = self.dict_path_for(parent_h);
+                let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
+                let _ = with_host(|h| {
+                    let _ = h.delete_xrecord(&path_refs, &key);
+                });
+            }
+            self.dictionaries.remove(&handle);
+            for entries in self.dictionaries.values_mut() {
+                entries.retain(|(_, h)| *h != handle);
+            }
+            return Ok(());
+        }
+
         let h = Handle::new(handle);
         if let Some(active) = active_interactive() {
             let mut removed_pending = false;
@@ -2947,8 +3205,30 @@ impl CadBridge for OpenCadRustBridge {
         }).map_err(|e| e.to_string())
     }
 
-    fn ent_next(&self, _handle: Option<u64>) -> Option<u64> {
-        None
+    fn ent_next(&self, handle: Option<u64>) -> Option<u64> {
+        let mut all_handles: Vec<u64> = Vec::new();
+        let _ = with_host(|h| {
+            for ent in h.document().entities() {
+                all_handles.push(ent.common().handle.value());
+            }
+        });
+        if let Some(bridge) = active_interactive() {
+            if let Ok(list) = bridge.coordinator.pending_entities.lock() {
+                for ent in list.iter() {
+                    let hv = ent.common().handle.value();
+                    if !all_handles.contains(&hv) {
+                        all_handles.push(hv);
+                    }
+                }
+            }
+        }
+        match handle {
+            None => all_handles.first().copied(),
+            Some(prev) => {
+                let pos = all_handles.iter().position(|&hv| hv == prev)?;
+                all_handles.get(pos + 1).copied()
+            }
+        }
     }
 
     fn ent_last(&self) -> Option<u64> {
@@ -3796,6 +4076,479 @@ impl CadBridge for OpenCadRustBridge {
             None
         }
     }
+
+    fn ss_set_first(&mut self, handles: &[u64]) -> Result<(), String> {
+        let host_handles: Vec<Handle> = handles.iter().copied().map(Handle::new).collect();
+        if !handles.is_empty() {
+            self.previous_selection = handles.to_vec();
+        }
+        let _ = crate::context::with_host(|h| {
+            let _ = h.set_selection(&host_handles);
+        });
+        Ok(())
+    }
+
+    fn ss_get_first(&mut self) -> Result<Option<u64>, String> {
+        let mut handles: Vec<u64> = Vec::new();
+        let _ = crate::context::with_host(|h| {
+            handles = h.selection().into_iter().map(|hdl| hdl.value()).collect();
+        });
+        if handles.is_empty() {
+            return Ok(None);
+        }
+        let ss_id = self.next_ss_handle;
+        self.next_ss_handle += 1;
+        self.selection_sets.insert(ss_id, handles);
+        Ok(Some(ss_id))
+    }
+
+    fn document_name(&self) -> String {
+        let full = self.document_full_name();
+        if full.is_empty() {
+            "Drawing1.dwg".to_string()
+        } else {
+            Path::new(&full)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Drawing1.dwg")
+                .to_string()
+        }
+    }
+
+    fn document_full_name(&self) -> String {
+        crate::context::with_host(|h| {
+            let tid = h.tab_id();
+            h.document_path(tid)
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+    }
+
+    fn add_layer_entry(&mut self, name: &str) -> Result<(), String> {
+        let _ = crate::context::with_host(|h| {
+            if !h.document().layers.contains(name) {
+                let _ = h.add_layer(LayerConfig {
+                    name: name.to_string(),
+                    ..Default::default()
+                });
+            }
+        });
+        Ok(())
+    }
+
+    fn modify_layer_entry(
+        &mut self,
+        name: &str,
+        color: Option<i16>,
+        frozen: Option<bool>,
+        locked: Option<bool>,
+        off: Option<bool>,
+    ) -> Result<(), String> {
+        let _ = crate::context::with_host(|h| {
+            if h.document().layers.contains(name) {
+                let cfg = LayerConfig {
+                    name: name.to_string(),
+                    color: color.map(|c| {
+                        ocs_plugin_api::host::codec::types::Color::from_index(c.abs())
+                    }),
+                    off,
+                    frozen,
+                    locked,
+                    ..Default::default()
+                };
+                let _ = h.modify_layer(cfg);
+            }
+        });
+        Ok(())
+    }
+
+    fn redraw(&mut self, ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
+        if ename.is_none() {
+            if let Some(bridge) = active_interactive() {
+                bridge.clear_gr_vectors();
+            }
+        }
+        let _ = crate::context::with_host(|h| {
+            h.bump_geometry();
+        });
+        Ok(())
+    }
+
+    fn gr_draw(&mut self, from: [f64; 3], to: [f64; 3], color: i32, _highlight: i32) -> Result<(), String> {
+        if let Some(bridge) = active_interactive() {
+            let rgba = aci_to_rgba(color);
+            bridge.push_gr_vector(ocs_plugin_api::host::PreviewWire::line(from, to, Some(rgba)));
+        }
+        Ok(())
+    }
+
+    fn gr_read(&mut self, track: bool, _all_keys: i32, _cur_type: i32) -> Result<Option<lisp_cad::GrReadEvent>, String> {
+        if let Some(bridge) = active_interactive() {
+            return Ok(bridge.gr_read(track));
+        }
+        // Only start an interactive session when a GUI host worker channel is active;
+        // in headless mode return None cleanly so scripts never block indefinitely.
+        if let Some(tx) = crate::context::get_worker_tx() {
+            let base_h = with_host(|h| h.document().next_handle()).unwrap_or(100);
+            let doc = with_host(|h| Some(h.document().clone())).unwrap_or(None);
+            let (bridge, cmd_box) = LispInteractiveBridge::new(
+                String::new(),
+                InteractionMode::Point,
+                base_h,
+                doc,
+            );
+            if tx.send(WorkerMsg::InteractiveStarted(cmd_box)).is_ok() {
+                set_active_interactive(Some(bridge.clone()));
+                return Ok(bridge.gr_read(track));
+            }
+        }
+        Ok(None)
+    }
+
+    fn get_filed(
+        &mut self,
+        title: &str,
+        default: &str,
+        ext: &str,
+        flags: i32,
+    ) -> Result<Option<String>, String> {
+        #[cfg(all(feature = "ide-gui", not(test)))]
+        {
+            if active_interactive().is_some() || crate::context::get_worker_tx().is_some() {
+                let mut dlg = rfd::FileDialog::new();
+                if !title.is_empty() {
+                    dlg = dlg.set_title(title);
+                }
+                if !default.is_empty() {
+                    let p = Path::new(default);
+                    if p.is_dir() {
+                        dlg = dlg.set_directory(p);
+                    } else {
+                        if let Some(parent) = p.parent().filter(|par| !par.as_os_str().is_empty()) {
+                            dlg = dlg.set_directory(parent);
+                        }
+                        if let Some(fname) = p.file_name().and_then(|n| n.to_str()) {
+                            dlg = dlg.set_file_name(fname);
+                        }
+                    }
+                }
+                if !ext.is_empty() {
+                    let exts: Vec<&str> = ext
+                        .split(';')
+                        .map(|s| s.trim().trim_start_matches('.'))
+                        .filter(|s| !s.is_empty() && *s != "*")
+                        .collect();
+                    if !exts.is_empty() {
+                        dlg = dlg.add_filter(ext, &exts);
+                    }
+                }
+                let picked = if (flags & 1) != 0 {
+                    dlg.save_file()
+                } else {
+                    dlg.pick_file()
+                };
+                return Ok(picked.map(|p| p.to_string_lossy().into_owned()));
+            }
+        }
+        let _ = (title, default, ext, flags);
+        Ok(None)
+    }
+
+    fn registry_read(&self, key: &str, val_name: Option<&str>) -> Option<DxfValue> {
+        if let Some(path) = registry_disk_path() {
+            let disk = lisp_cad::registry::RegistryStore::load_from_file(&path);
+            return disk.read(key, val_name);
+        }
+        self.registry.read(key, val_name)
+    }
+
+    fn registry_write(
+        &mut self,
+        key: &str,
+        val_name: Option<&str>,
+        val_data: Option<DxfValue>,
+    ) -> Result<(), String> {
+        if let Some(path) = registry_disk_path() {
+            let mut disk = lisp_cad::registry::RegistryStore::load_from_file(&path);
+            disk.write(key, val_name, val_data)?;
+            let _ = disk.save_to_file(&path);
+            self.registry = disk;
+            return Ok(());
+        }
+        self.registry.write(key, val_name, val_data)
+    }
+
+    fn registry_delete(&mut self, key: &str, val_name: Option<&str>) -> bool {
+        if let Some(path) = registry_disk_path() {
+            let mut disk = lisp_cad::registry::RegistryStore::load_from_file(&path);
+            let deleted = disk.delete(key, val_name);
+            if deleted {
+                let _ = disk.save_to_file(&path);
+            }
+            self.registry = disk;
+            return deleted;
+        }
+        self.registry.delete(key, val_name)
+    }
+
+    fn registry_descendents(&self, key: &str, list_values: bool) -> Option<Vec<String>> {
+        if let Some(path) = registry_disk_path() {
+            let disk = lisp_cad::registry::RegistryStore::load_from_file(&path);
+            return disk.descendents(key, list_values);
+        }
+        self.registry.descendents(key, list_values)
+    }
+
+    fn tbl_obj_name(&mut self, table: &str, symbol: &str) -> Option<u64> {
+        self.tbl_search(table, symbol)?;
+        let key = (table.to_ascii_uppercase(), symbol.to_ascii_uppercase());
+        if let Some(&h) = self.table_obj_handles.get(&key) {
+            return Some(h);
+        }
+        let h = lisp_cad::activex::TABLE_OBJ_PREFIX | self.next_table_obj_seq;
+        self.next_table_obj_seq += 1;
+        self.table_obj_handles.insert(key.clone(), h);
+        self.table_obj_lookup.insert(h, key);
+        Some(h)
+    }
+
+    fn dict_search(
+        &mut self,
+        dict_handle: u64,
+        key: &str,
+        set_next: bool,
+    ) -> Option<Vec<(i16, DxfValue)>> {
+        self.hydrate_host_dict(dict_handle);
+        let found = self.dictionaries.get(&dict_handle).and_then(|entries| {
+            entries
+                .iter()
+                .enumerate()
+                .find(|(_, (k, _))| k.eq_ignore_ascii_case(key))
+                .map(|(idx, (_, obj_h))| (idx, *obj_h))
+        });
+        let (idx, obj_h) = found?;
+        if set_next {
+            self.dict_cursors.insert(dict_handle, idx + 1);
+        }
+        self.ent_get(obj_h, None).ok()
+    }
+
+    fn dict_add(
+        &mut self,
+        dict_handle: u64,
+        key: &str,
+        new_obj: u64,
+    ) -> Result<Option<u64>, String> {
+        if dict_handle != lisp_cad::activex::DICT_ROOT_HANDLE
+            && !self.dictionaries.contains_key(&dict_handle)
+        {
+            return Err(format!("Handle {:X} is not a dictionary", dict_handle));
+        }
+        if !self.dict_objects.contains_key(&new_obj) && !self.dictionaries.contains_key(&new_obj) {
+            return Err(format!("Object handle {:X} not found", new_obj));
+        }
+        self.hydrate_host_dict(dict_handle);
+        let entries = self.dictionaries.entry(dict_handle).or_default();
+        if entries.iter().any(|(k, _)| k.eq_ignore_ascii_case(key)) {
+            return Ok(None);
+        }
+        entries.push((key.to_string(), new_obj));
+        self.dict_parents
+            .insert(new_obj, (dict_handle, key.to_string()));
+        let mut xrecord_snapshot = None;
+        if let Some(obj_recs) = self.dict_objects.get_mut(&new_obj) {
+            if let Some(slot) = obj_recs.iter_mut().find(|(c, _)| *c == 330) {
+                slot.1 = DxfValue::Handle(dict_handle);
+            } else {
+                obj_recs.push((330, DxfValue::Handle(dict_handle)));
+            }
+            let is_xrecord = obj_recs.iter().any(|(c, v)| {
+                *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("XRECORD"))
+            });
+            if is_xrecord {
+                xrecord_snapshot = Some(obj_recs.clone());
+            }
+        }
+        if let Some(recs) = xrecord_snapshot {
+            let path = self.dict_path_for(dict_handle);
+            let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
+            let xr_entries = dxf_to_xrecord_entries(&recs);
+            let _ = with_host(|h| {
+                let _ = h.create_xrecord(&path_refs, key, xr_entries);
+            });
+        }
+        Ok(Some(new_obj))
+    }
+
+    fn dict_next(
+        &mut self,
+        dict_handle: u64,
+        rewind: bool,
+    ) -> Option<Vec<(i16, DxfValue)>> {
+        self.hydrate_host_dict(dict_handle);
+        let cursor = self.dict_cursors.entry(dict_handle).or_insert(0);
+        if rewind {
+            *cursor = 0;
+        }
+        let next_obj = self
+            .dictionaries
+            .get(&dict_handle)
+            .and_then(|entries| entries.get(*cursor).map(|(_, h)| *h));
+        if let Some(obj_h) = next_obj {
+            *cursor += 1;
+            self.ent_get(obj_h, None).ok()
+        } else {
+            None
+        }
+    }
+
+    fn dict_remove(&mut self, dict_handle: u64, key: &str) -> Option<u64> {
+        self.hydrate_host_dict(dict_handle);
+        let idx = self
+            .dictionaries
+            .get(&dict_handle)?
+            .iter()
+            .position(|(k, _)| k.eq_ignore_ascii_case(key))?;
+        let (actual_key, removed_h) = self.dictionaries.get_mut(&dict_handle)?.remove(idx);
+        self.dict_parents.remove(&removed_h);
+        if let Some(recs) = self.dict_objects.get_mut(&removed_h) {
+            recs.retain(|(c, _)| *c != 330);
+        }
+        let path = self.dict_path_for(dict_handle);
+        let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
+        let _ = with_host(|h| {
+            let _ = h.delete_xrecord(&path_refs, &actual_key);
+        });
+        Some(removed_h)
+    }
+
+    fn dict_rename(
+        &mut self,
+        dict_handle: u64,
+        old_key: &str,
+        new_key: &str,
+    ) -> Option<String> {
+        self.hydrate_host_dict(dict_handle);
+        let entries = self.dictionaries.get_mut(&dict_handle)?;
+        let idx = entries
+            .iter()
+            .position(|(k, _)| k.eq_ignore_ascii_case(old_key))?;
+        if entries
+            .iter()
+            .enumerate()
+            .any(|(i, (k, _))| i != idx && k.eq_ignore_ascii_case(new_key))
+        {
+            return None;
+        }
+        let prev_key = std::mem::replace(&mut entries[idx].0, new_key.to_string());
+        let obj_h = entries[idx].1;
+        self.dict_parents
+            .insert(obj_h, (dict_handle, new_key.to_string()));
+        if let Some(recs) = self.dict_objects.get(&obj_h).cloned() {
+            let is_xrecord = recs.iter().any(|(c, v)| {
+                *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("XRECORD"))
+            });
+            if is_xrecord {
+                let path = self.dict_path_for(dict_handle);
+                let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
+                let xr_entries = dxf_to_xrecord_entries(&recs);
+                let _ = with_host(|h| {
+                    if h.create_xrecord(&path_refs, new_key, xr_entries).is_ok() {
+                        let _ = h.delete_xrecord(&path_refs, &prev_key);
+                    }
+                });
+            }
+        }
+        Some(new_key.to_string())
+    }
+}
+
+fn registry_disk_path() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        let custom = std::env::var("OCS_LISP_PLUGIN_DIR").ok()?;
+        let trimmed = custom.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        Some(PathBuf::from(trimmed).join("lisp_registry.json"))
+    }
+    #[cfg(not(test))]
+    {
+        Some(crate::paths::plugin_data_file("lisp_registry.json"))
+    }
+}
+
+fn dxf_to_xrecord_entries(records: &[(i16, DxfValue)]) -> Vec<XRecordEntry> {
+    let mut entries = Vec::new();
+    for (code, val) in records {
+        if matches!(*code, -1 | 0 | 5 | 100 | 330) {
+            continue;
+        }
+        let xr_val = match val {
+            DxfValue::Str(s) => XRecordValue::String(s.clone()),
+            DxfValue::Real(r) => XRecordValue::Double(*r),
+            DxfValue::Int(n) => match *code {
+                60..=79 | 170..=179 | 270..=289 => XRecordValue::Int16(*n as i16),
+                160..=169 => XRecordValue::Int64(*n),
+                _ => {
+                    if let Ok(v) = i32::try_from(*n) {
+                        XRecordValue::Int32(v)
+                    } else {
+                        XRecordValue::Int64(*n)
+                    }
+                }
+            },
+            DxfValue::Point(p) => XRecordValue::Point3D(p[0], p[1], p[2]),
+            DxfValue::Handle(h) => XRecordValue::Handle(Handle::new(*h)),
+            DxfValue::XData(_) => continue,
+        };
+        entries.push(XRecordEntry::new(i32::from(*code), xr_val));
+    }
+    entries
+}
+
+fn xrecord_entries_to_dxf(handle: u64, owner: u64, entries: &[XRecordEntry]) -> Vec<(i16, DxfValue)> {
+    let mut out = vec![
+        (-1, DxfValue::Handle(handle)),
+        (0, DxfValue::Str("XRECORD".into())),
+        (5, DxfValue::Handle(handle)),
+        (330, DxfValue::Handle(owner)),
+        (100, DxfValue::Str("AcDbXrecord".into())),
+    ];
+    for entry in entries {
+        let val = match &entry.value {
+            XRecordValue::String(s) => DxfValue::Str(s.clone()),
+            XRecordValue::Double(r) => DxfValue::Real(*r),
+            XRecordValue::Int16(n) => DxfValue::Int(*n as i64),
+            XRecordValue::Int32(n) => DxfValue::Int(*n as i64),
+            XRecordValue::Int64(n) => DxfValue::Int(*n),
+            XRecordValue::Byte(b) => DxfValue::Int(*b as i64),
+            XRecordValue::Bool(b) => DxfValue::Int(if *b { 1 } else { 0 }),
+            XRecordValue::Handle(h) => DxfValue::Handle(h.value()),
+            XRecordValue::Point3D(x, y, z) => DxfValue::Point([*x, *y, *z]),
+            XRecordValue::Chunk(bytes) => {
+                DxfValue::Str(bytes.iter().map(|b| format!("{:02X}", b)).collect())
+            }
+        };
+        out.push((entry.code as i16, val));
+    }
+    out
+}
+
+fn aci_to_rgba(aci: i32) -> [f32; 4] {
+    match aci.abs() % 256 {
+        1 => [1.0, 0.0, 0.0, 1.0],
+        2 => [1.0, 1.0, 0.0, 1.0],
+        3 => [0.0, 1.0, 0.0, 1.0],
+        4 => [0.0, 1.0, 1.0, 1.0],
+        5 => [0.0, 0.0, 1.0, 1.0],
+        6 => [1.0, 0.0, 1.0, 1.0],
+        8 => [0.5, 0.5, 0.5, 1.0],
+        9 => [0.75, 0.75, 0.75, 1.0],
+        _ => [1.0, 1.0, 1.0, 1.0],
+    }
 }
 
 fn layer_to_dxf(layer: &ocs_plugin_api::host::codec::tables::Layer) -> Vec<(i16, DxfValue)> {
@@ -3924,12 +4677,13 @@ fn dxf_to_entity(
     let mut scale_x = 1.0f64;
     let mut scale_y = 1.0f64;
     let mut scale_z = 1.0f64;
-    let mut rotation_deg = 0.0f64;
+    let mut rotation_rad = 0.0f64;
     let mut poly_flags = 0i64;
     let mut elevation = 0.0f64;
     let mut lw_points: Vec<[f64; 2]> = Vec::new();
     let mut lw_bulges: Vec<f64> = Vec::new();
-    let mut cur_bulge = 0.0f64;
+    let mut lw_start_widths: Vec<f64> = Vec::new();
+    let mut lw_end_widths: Vec<f64> = Vec::new();
 
     for (code, val) in elist {
         match *code {
@@ -3964,8 +4718,9 @@ fn dxf_to_entity(
                         p10 = Some(*pt);
                     }
                     lw_points.push([pt[0], pt[1]]);
-                    lw_bulges.push(cur_bulge);
-                    cur_bulge = 0.0;
+                    lw_bulges.push(0.0);
+                    lw_start_widths.push(0.0);
+                    lw_end_widths.push(0.0);
                 }
             }
             11 => {
@@ -3991,17 +4746,25 @@ fn dxf_to_entity(
             40 => {
                 if let Some(r) = dxf_to_f64(val) {
                     radius = r;
+                    if let Some(last) = lw_start_widths.last_mut() {
+                        *last = r;
+                    }
                 }
             }
             41 => {
                 if let Some(r) = dxf_to_f64(val) {
                     scale_x = r;
+                    if let Some(last) = lw_end_widths.last_mut() {
+                        *last = r;
+                    }
                 }
             }
             42 => {
                 if let Some(r) = dxf_to_f64(val) {
                     scale_y = r;
-                    cur_bulge = r;
+                    if let Some(last) = lw_bulges.last_mut() {
+                        *last = r;
+                    }
                 }
             }
             43 => {
@@ -4012,7 +4775,7 @@ fn dxf_to_entity(
             50 => {
                 if let Some(r) = dxf_to_f64(val) {
                     start_ang = r;
-                    rotation_deg = r;
+                    rotation_rad = r;
                 }
             }
             51 => {
@@ -4071,8 +4834,8 @@ fn dxf_to_entity(
         let mut arc = CadArc::from_center_radius_angles(
             Vector3::new(center[0], center[1], center[2]),
             radius,
-            start_ang.to_radians(),
-            end_ang.to_radians(),
+            start_ang,
+            end_ang,
         );
         arc.common.layer = layer;
         if let Some(col) = ent_color {
@@ -4085,6 +4848,12 @@ fn dxf_to_entity(
         poly.elevation = elevation;
         for (i, pt) in lw_points.iter().enumerate() {
             let mut v = LwVertex::new(Vector2::new(pt[0], pt[1]));
+            if let Some(&sw) = lw_start_widths.get(i) {
+                v.start_width = sw;
+            }
+            if let Some(&ew) = lw_end_widths.get(i) {
+                v.end_width = ew;
+            }
             if let Some(&b) = lw_bulges.get(i) {
                 v.bulge = b;
             }
@@ -4099,7 +4868,7 @@ fn dxf_to_entity(
         let pt = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut text = CadText::with_value(text_val, Vector3::new(pt[0], pt[1], pt[2]))
             .with_height(if radius > 0.0 { radius } else { 2.5 })
-            .with_rotation(rotation_deg.to_radians());
+            .with_rotation(rotation_rad);
         text.common.layer = layer;
         if let Some(col) = ent_color {
             text.common.color = col;
@@ -4111,6 +4880,7 @@ fn dxf_to_entity(
         mtext.value = text_val;
         mtext.insertion_point = Vector3::new(pt[0], pt[1], pt[2]);
         mtext.height = if radius > 0.0 { radius } else { 2.5 };
+        mtext.rotation = rotation_rad;
         mtext.common.layer = layer;
         if let Some(col) = ent_color {
             mtext.common.color = col;
@@ -4138,7 +4908,7 @@ fn dxf_to_entity(
         insert.set_x_scale(scale_x);
         insert.set_y_scale(scale_y);
         insert.set_z_scale(scale_z);
-        insert.rotation = rotation_deg.to_radians();
+        insert.rotation = rotation_rad;
         insert.common.layer = layer;
         if let Some(col) = ent_color {
             insert.common.color = col;
@@ -4184,11 +4954,13 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((10, DxfValue::Point([p.location.x, p.location.y, p.location.z])));
         }
         EntityType::Arc(a) => {
+            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("ARC".into())));
             list.push((10, DxfValue::Point([a.center.x, a.center.y, a.center.z])));
             list.push((40, DxfValue::Real(a.radius)));
-            list.push((50, DxfValue::Real(a.start_angle.to_degrees())));
-            list.push((51, DxfValue::Real(a.end_angle.to_degrees())));
+            list.push((50, DxfValue::Real(a.start_angle.rem_euclid(tau))));
+            list.push((51, DxfValue::Real(a.end_angle.rem_euclid(tau))));
+            list.push((210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])));
         }
         EntityType::LwPolyline(p) => {
             list.insert(0, (0, DxfValue::Str("LWPOLYLINE".into())));
@@ -4197,23 +4969,27 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((90, DxfValue::Int(p.vertices.len() as i64)));
             for v in &p.vertices {
                 list.push((10, DxfValue::Point([v.location.x, v.location.y, 0.0])));
-                if v.bulge.abs() > 1e-9 {
-                    list.push((42, DxfValue::Real(v.bulge)));
-                }
+                list.push((40, DxfValue::Real(v.start_width)));
+                list.push((41, DxfValue::Real(v.end_width)));
+                list.push((42, DxfValue::Real(v.bulge)));
             }
+            list.push((210, DxfValue::Point([p.normal.x, p.normal.y, p.normal.z])));
         }
         EntityType::Text(t) => {
+            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("TEXT".into())));
             list.push((1, DxfValue::Str(t.value.clone())));
             list.push((10, DxfValue::Point([t.insertion_point.x, t.insertion_point.y, t.insertion_point.z])));
             list.push((40, DxfValue::Real(t.height)));
-            list.push((50, DxfValue::Real(t.rotation.to_degrees())));
+            list.push((50, DxfValue::Real(t.rotation.rem_euclid(tau))));
         }
         EntityType::MText(mt) => {
+            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("MTEXT".into())));
             list.push((1, DxfValue::Str(mt.value.clone())));
             list.push((10, DxfValue::Point([mt.insertion_point.x, mt.insertion_point.y, mt.insertion_point.z])));
             list.push((40, DxfValue::Real(mt.height)));
+            list.push((50, DxfValue::Real(mt.rotation.rem_euclid(tau))));
         }
         EntityType::Solid(s) => {
             list.insert(0, (0, DxfValue::Str("SOLID".into())));
@@ -4223,13 +4999,14 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((13, DxfValue::Point([s.fourth_corner.x, s.fourth_corner.y, s.fourth_corner.z])));
         }
         EntityType::Insert(ins) => {
+            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("INSERT".into())));
             list.push((2, DxfValue::Str(ins.block_name.clone())));
             list.push((10, DxfValue::Point([ins.insert_point.x, ins.insert_point.y, ins.insert_point.z])));
             list.push((41, DxfValue::Real(ins.x_scale())));
             list.push((42, DxfValue::Real(ins.y_scale())));
             list.push((43, DxfValue::Real(ins.z_scale())));
-            list.push((50, DxfValue::Real(ins.rotation.to_degrees())));
+            list.push((50, DxfValue::Real(ins.rotation.rem_euclid(tau))));
         }
         EntityType::Dimension(d) => {
             list.insert(0, (0, DxfValue::Str(dimension_dxf_name(d).into())));
@@ -4250,14 +5027,14 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
                 CadDimension::Linear(dim) => {
                     list.push((13, DxfValue::Point([dim.first_point.x, dim.first_point.y, dim.first_point.z])));
                     list.push((14, DxfValue::Point([dim.second_point.x, dim.second_point.y, dim.second_point.z])));
-                    list.push((50, DxfValue::Real(dim.rotation.to_degrees())));
-                    list.push((52, DxfValue::Real(dim.ext_line_rotation.to_degrees())));
+                    list.push((50, DxfValue::Real(dim.rotation)));
+                    list.push((52, DxfValue::Real(dim.ext_line_rotation)));
                     (0, dim.definition_point)
                 }
                 CadDimension::Aligned(dim) => {
                     list.push((13, DxfValue::Point([dim.first_point.x, dim.first_point.y, dim.first_point.z])));
                     list.push((14, DxfValue::Point([dim.second_point.x, dim.second_point.y, dim.second_point.z])));
-                    list.push((52, DxfValue::Real(dim.ext_line_rotation.to_degrees())));
+                    list.push((52, DxfValue::Real(dim.ext_line_rotation)));
                     (1, dim.definition_point)
                 }
                 CadDimension::Angular2Ln(dim) => {
@@ -4308,7 +5085,7 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             };
             list.push((10, DxfValue::Point([resolved_def_pt.x, resolved_def_pt.y, resolved_def_pt.z])));
             list.push((42, DxfValue::Real(d.measurement())));
-            list.push((53, DxfValue::Real(base.text_rotation.to_degrees())));
+            list.push((53, DxfValue::Real(base.text_rotation)));
             list.push((70, DxfValue::Int(dim_type_code)));
         }
         _ => {
@@ -4351,6 +5128,20 @@ pub fn ensure_tab_initialized(host: &mut dyn HostApi) {
     let already_init = get_initialized_tabs().lock().unwrap().contains(&tab_id);
     if !already_init {
         let _ = auto_load_lisp_scripts(host);
+    }
+}
+
+/// Ensure that a drawing tab has had startup scripts auto-loaded headlessly at
+/// most once, without discarding any user definitions already loaded on `tab_id`.
+pub fn ensure_tab_initialized_headless(tab_id: u64) -> usize {
+    if tab_id == 0 {
+        return 0;
+    }
+    let newly_inserted = get_initialized_tabs().lock().unwrap().insert(tab_id);
+    if newly_inserted {
+        auto_load_lisp_scripts_headless()
+    } else {
+        0
     }
 }
 

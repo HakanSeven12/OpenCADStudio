@@ -61,7 +61,7 @@ fn format_command_tokens(args: &[Value], b: &Arc<Mutex<dyn CadBridge>>) -> Vec<S
             Value::Cons(_) => {
                 if let Some(items) = arg.to_vec() {
                     if let Some(Value::Ename(h)) = items.first() {
-                        tokens.push(format!("{:X}", h));
+                        tokens.push(format!("0x{:X}", h));
                     } else {
                         // Coordinates list '(x y [z])
                         let formatted: Vec<String> = items
@@ -78,7 +78,7 @@ fn format_command_tokens(args: &[Value], b: &Arc<Mutex<dyn CadBridge>>) -> Vec<S
                     tokens.push(arg.to_string());
                 }
             }
-            Value::Ename(h) => tokens.push(format!("{:X}", h)),
+            Value::Ename(h) => tokens.push(format!("0x{:X}", h)),
             Value::PickSet(ss_id) => {
                 let len = {
                     let br = b.lock().unwrap();
@@ -87,7 +87,7 @@ fn format_command_tokens(args: &[Value], b: &Arc<Mutex<dyn CadBridge>>) -> Vec<S
                 let br = b.lock().unwrap();
                 for idx in 0..len {
                     if let Some(ename) = br.ss_name(*ss_id, idx) {
-                        tokens.push(format!("{:X}", ename));
+                        tokens.push(format!("0x{:X}", ename));
                     }
                 }
             }
@@ -616,6 +616,98 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         if br.ss_memb(ename, ss) { Ok(Value::T) } else { Ok(Value::Nil) }
     });
 
+    let b = bridge.clone();
+    env.def_subr("SSSETFIRST", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (gripset [pickset])",
+                actual: args.len(),
+            });
+        }
+        let gripset = args[0].clone();
+        let pickset = args.get(1).cloned().unwrap_or(Value::Nil);
+        let active_ss = match (&pickset, &gripset) {
+            (Value::PickSet(h), _) => Some(*h),
+            (_, Value::PickSet(h)) => Some(*h),
+            _ => None,
+        };
+        let mut br = b.lock().unwrap();
+        let mut handles = Vec::new();
+        if let Some(ss_id) = active_ss {
+            let len = br.ss_length(ss_id);
+            for i in 0..len {
+                if let Some(h) = br.ss_name(ss_id, i) {
+                    handles.push(h);
+                }
+            }
+        }
+        br.ss_set_first(&handles).map_err(LispError::Cad)?;
+        Ok(Value::from_slice(&[gripset, pickset]))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("SSGETFIRST", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "0",
+                actual: args.len(),
+            });
+        }
+        let mut br = b.lock().unwrap();
+        let ss_val = match br.ss_get_first().map_err(LispError::Cad)? {
+            Some(id) => Value::PickSet(id),
+            None => Value::Nil,
+        };
+        Ok(Value::from_slice(&[Value::Nil, ss_val]))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("SSNAMEX", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (ss [index])",
+                actual: args.len(),
+            });
+        }
+        let ss = match &args[0] {
+            Value::PickSet(h) => *h,
+            Value::Nil => return Ok(Value::Nil),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "pickset",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let br = b.lock().unwrap();
+        if let Some(idx_val) = args.get(1) {
+            let idx = match idx_val {
+                Value::Int(n) if *n >= 0 => *n as usize,
+                Value::Int(_) => return Ok(Value::Nil),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "integer index",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            if let Some(h) = br.ss_name(ss, idx) {
+                Ok(Value::from_slice(&[Value::Int(0), Value::Ename(h), Value::Int(0)]))
+            } else {
+                Ok(Value::Nil)
+            }
+        } else {
+            let len = br.ss_length(ss);
+            let mut entries = Vec::with_capacity(len);
+            for i in 0..len {
+                if let Some(h) = br.ss_name(ss, i) {
+                    entries.push(Value::from_slice(&[Value::Int(0), Value::Ename(h), Value::Int(0)]));
+                }
+            }
+            Ok(Value::from_slice(&entries))
+        }
+    });
+
     // ── 4. Interactive User Input ─────────────────────────────────────────────
 
     let b = bridge.clone();
@@ -915,7 +1007,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     env.def_subr("VLAX-ENAME->VLA-OBJECT", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
-            Value::Ename(h) => Ok(Value::VlaObject(*h)),
+            Value::Ename(h) => {
+                crate::activex::mark_vla_alive(*h);
+                Ok(Value::VlaObject(*h))
+            }
             other => Err(LispError::TypeError { expected: "ename", actual: other.to_string() }),
         }
     });
@@ -923,9 +1018,68 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     env.def_subr("VLAX-VLA-OBJECT->ENAME", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
-            Value::VlaObject(h) => Ok(Value::Ename(*h)),
+            Value::VlaObject(h) => {
+                if crate::activex::is_synthetic_vla_handle(*h) {
+                    return Err(LispError::Cad(
+                        "ActiveX object does not represent a drawing entity".to_string(),
+                    ));
+                }
+                Ok(Value::Ename(*h))
+            }
             other => Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
         }
+    });
+
+    env.def_subr("VLAX-3D-POINT", |args, _| {
+        if args.is_empty() || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 to 3 (pt-list or x y [z])",
+                actual: args.len(),
+            });
+        }
+        let pt = if args.len() == 1 {
+            parse_point(&args[0]).ok_or_else(|| LispError::TypeError {
+                expected: "2D or 3D point list",
+                actual: args[0].to_string(),
+            })?
+        } else {
+            let x = match &args[0] {
+                Value::Real(r) => *r,
+                Value::Int(n) => *n as f64,
+                other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
+            };
+            let y = match &args[1] {
+                Value::Real(r) => *r,
+                Value::Int(n) => *n as f64,
+                other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
+            };
+            let z = match args.get(2) {
+                Some(Value::Real(r)) => *r,
+                Some(Value::Int(n)) => *n as f64,
+                None => 0.0,
+                Some(other) => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
+            };
+            [x, y, z]
+        };
+        Ok(Value::from_slice(&[
+            Value::Real(pt[0]),
+            Value::Real(pt[1]),
+            Value::Real(pt[2]),
+        ]))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-COLLECTION-ITEMS", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "vla-object collection", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        let items = crate::activex::vlax_collection_items(&mut *br, handle)?;
+        Ok(Value::from_slice(&items))
     });
 
     let b = bridge.clone();
@@ -942,59 +1096,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "property symbol or string", actual: other.to_string() }),
         };
 
-        if prop_name == "ACTIVEDOCUMENT" || prop_name == "DOCUMENT" {
-            return Ok(Value::VlaObject(2));
-        }
-
-        let br = b.lock().unwrap();
-        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-
-        match prop_name.as_str() {
-            "LAYER" => {
-                let layer = records.iter().find(|(c, _)| *c == 8).map(|(_, v)| match v {
-                    DxfValue::Str(s) => Value::Str(s.clone()),
-                    _ => Value::Nil,
-                }).unwrap_or(Value::Str("0".into()));
-                Ok(layer)
-            }
-            "COLOR" => {
-                let color = records.iter().find(|(c, _)| *c == 62).map(|(_, v)| match v {
-                    DxfValue::Int(n) => Value::Int(*n),
-                    _ => Value::Int(256), // ByLayer
-                }).unwrap_or(Value::Int(256));
-                Ok(color)
-            }
-            "ENTITYNAME" | "OBJECTNAME" => {
-                let ent_type = records.iter().find(|(c, _)| *c == 0).map(|(_, v)| match v {
-                    DxfValue::Str(s) => Value::Str(format!("AcDb{}", s)),
-                    _ => Value::Str("AcDbEntity".into()),
-                }).unwrap_or(Value::Str("AcDbEntity".into()));
-                Ok(ent_type)
-            }
-            "HANDLE" => Ok(Value::Str(format!("{:X}", handle))),
-            "COORDINATES" => {
-                let info = crate::curve::extract_curve_info(&records);
-                let mut flat = Vec::with_capacity(info.points.len() * 2);
-                for pt in info.points {
-                    flat.push(Value::Real(pt[0]));
-                    flat.push(Value::Real(pt[1]));
-                }
-                Ok(Value::from_slice(&flat))
-            }
-            "AREA" => {
-                let info = crate::curve::extract_curve_info(&records);
-                Ok(Value::Real(crate::curve::curve_area(&info)))
-            }
-            "LENGTH" => {
-                let info = crate::curve::extract_curve_info(&records);
-                Ok(Value::Real(crate::curve::curve_total_length(&info)))
-            }
-            "CLOSED" => {
-                let info = crate::curve::extract_curve_info(&records);
-                Ok(if info.is_closed { Value::T } else { Value::Nil })
-            }
-            _ => Ok(Value::Nil),
-        }
+        let mut br = b.lock().unwrap();
+        crate::activex::vlax_get_property(&mut *br, handle, &prop_name)
     });
 
     let b = bridge.clone();
@@ -1012,41 +1115,11 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
 
         let mut br = b.lock().unwrap();
-        let mut records = br.ent_get(handle, None).map_err(LispError::Cad)?;
-
-        match prop_name.as_str() {
-            "LAYER" => {
-                let new_layer = match &args[2] {
-                    Value::Str(s) => s.clone(),
-                    other => other.to_string(),
-                };
-                if let Some(pos) = records.iter().position(|(c, _)| *c == 8) {
-                    records[pos] = (8, DxfValue::Str(new_layer));
-                } else {
-                    records.push((8, DxfValue::Str(new_layer)));
-                }
-                br.ent_mod(&records).map_err(LispError::Cad)?;
-                Ok(Value::Nil)
-            }
-            "COLOR" => {
-                let new_color = match &args[2] {
-                    Value::Int(n) => *n,
-                    _ => 256,
-                };
-                if let Some(pos) = records.iter().position(|(c, _)| *c == 62) {
-                    records[pos] = (62, DxfValue::Int(new_color));
-                } else {
-                    records.push((62, DxfValue::Int(new_color)));
-                }
-                br.ent_mod(&records).map_err(LispError::Cad)?;
-                Ok(Value::Nil)
-            }
-            _ => Ok(Value::Nil),
-        }
+        crate::activex::vlax_put_property(&mut *br, handle, &prop_name, &args[2])
     });
 
     let b = bridge.clone();
-    env.def_subr("VLAX-INVOKE-METHOD", move |args, _| {
+    env.def_subr("VLAX-INVOKE-METHOD", move |args, env_rc| {
         if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
         let handle = match &args[0] {
             Value::VlaObject(h) => *h,
@@ -1060,21 +1133,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
 
         let mut br = b.lock().unwrap();
-        match method_name.as_str() {
-            "DELETE" | "ERASE" => {
-                br.ent_del(handle).map_err(LispError::Cad)?;
-                Ok(Value::Nil)
-            }
-            "STARTUNDOMARK" => {
-                br.start_undo_mark().map_err(LispError::Cad)?;
-                Ok(Value::Nil)
-            }
-            "ENDUNDOMARK" => {
-                br.end_undo_mark().map_err(LispError::Cad)?;
-                Ok(Value::Nil)
-            }
-            _ => Ok(Value::Nil),
-        }
+        crate::activex::vlax_invoke_method(&mut *br, handle, &method_name, &args[2..], env_rc)
     });
 
     // ── 8. LData Persistent Storage: (vlax-ldata-*) ───────────────────────────
@@ -1191,24 +1250,49 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     });
 
     // Object Model Reflection & Type introspection
+    let b = bridge.clone();
     env.def_subr("VLAX-METHOD-APPLICABLE-P", move |args, _| {
         if args.len() != 2 {
             return Err(LispError::WrongArgCount { expected: "2 (vla-object method-sym)", actual: args.len() });
         }
-        match &args[0] {
-            Value::VlaObject(_) | Value::Ename(_) => Ok(Value::T),
-            _ => Ok(Value::Nil),
-        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) | Value::Ename(h) => *h,
+            _ => return Ok(Value::Nil),
+        };
+        let method = match &args[1] {
+            Value::Sym(s) => s.as_str().to_ascii_uppercase(),
+            Value::Str(s) => s.to_ascii_uppercase(),
+            _ => return Ok(Value::Nil),
+        };
+        let br = b.lock().unwrap();
+        Ok(if crate::activex::vlax_method_applicable_p(&*br, handle, &method) {
+            Value::T
+        } else {
+            Value::Nil
+        })
     });
 
+    let b = bridge.clone();
     env.def_subr("VLAX-PROPERTY-AVAILABLE-P", move |args, _| {
         if args.len() < 2 || args.len() > 3 {
             return Err(LispError::WrongArgCount { expected: "2 or 3 (vla-object prop-sym [act])", actual: args.len() });
         }
-        match &args[0] {
-            Value::VlaObject(_) | Value::Ename(_) => Ok(Value::T),
-            _ => Ok(Value::Nil),
-        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) | Value::Ename(h) => *h,
+            _ => return Ok(Value::Nil),
+        };
+        let prop = match &args[1] {
+            Value::Sym(s) => s.as_str().to_ascii_uppercase(),
+            Value::Str(s) => s.to_ascii_uppercase(),
+            _ => return Ok(Value::Nil),
+        };
+        let check_writable = args.get(2).is_some_and(|v| v.is_truthy());
+        let br = b.lock().unwrap();
+        Ok(if crate::activex::vlax_property_available_p(&*br, handle, &prop, check_writable) {
+            Value::T
+        } else {
+            Value::Nil
+        })
     });
 
     // Variants and Safearrays
@@ -1271,6 +1355,171 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         Ok(args[0].clone())
     });
 
+    env.def_subr("VLAX-SAFEARRAY-FILL", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (safearray val-list)",
+                actual: args.len(),
+            });
+        }
+        Ok(args[1].clone())
+    });
+
+    // Standard ActiveX boolean & variant-type constants
+    env.set_local(lisp_core::Symbol::new(":VLAX-TRUE"), Value::Sym(lisp_core::Symbol::new(":VLAX-TRUE")));
+    env.set_local(lisp_core::Symbol::new(":VLAX-FALSE"), Value::Sym(lisp_core::Symbol::new(":VLAX-FALSE")));
+    env.set_local(lisp_core::Symbol::new("VLAX-TRUE"), Value::Sym(lisp_core::Symbol::new(":VLAX-TRUE")));
+    env.set_local(lisp_core::Symbol::new("VLAX-FALSE"), Value::Sym(lisp_core::Symbol::new(":VLAX-FALSE")));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBEMPTY"), Value::Int(0));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBNULL"), Value::Int(1));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBINTEGER"), Value::Int(2));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBLONG"), Value::Int(3));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBSINGLE"), Value::Int(4));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBDOUBLE"), Value::Int(5));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBSTRING"), Value::Int(8));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBOBJECT"), Value::Int(9));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBBOOLEAN"), Value::Int(11));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBVARIANT"), Value::Int(12));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBDATAOBJECT"), Value::Int(13));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBARRAY"), Value::Int(8192));
+
+    // Explicitly bind standard VLA-* / VLA-GET-* / VLA-PUT-* subrs so `(type vla-mirror)`,
+    // `(boundp 'vla-copy)`, and `(vl-catch-all-apply 'vla-move ...)` all resolve as SUBRs.
+    for (prop, get_name, put_name) in [
+        ("MODELSPACE", "VLA-GET-MODELSPACE", "VLA-PUT-MODELSPACE"),
+        ("PAPERSPACE", "VLA-GET-PAPERSPACE", "VLA-PUT-PAPERSPACE"),
+        ("LAYERS", "VLA-GET-LAYERS", "VLA-PUT-LAYERS"),
+        ("BLOCKS", "VLA-GET-BLOCKS", "VLA-PUT-BLOCKS"),
+        ("LAYOUTS", "VLA-GET-LAYOUTS", "VLA-PUT-LAYOUTS"),
+        ("UTILITY", "VLA-GET-UTILITY", "VLA-PUT-UTILITY"),
+        ("APPLICATION", "VLA-GET-APPLICATION", "VLA-PUT-APPLICATION"),
+        ("DOCUMENT", "VLA-GET-DOCUMENT", "VLA-PUT-DOCUMENT"),
+        ("ACTIVELAYER", "VLA-GET-ACTIVELAYER", "VLA-PUT-ACTIVELAYER"),
+        ("NAME", "VLA-GET-NAME", "VLA-PUT-NAME"),
+        ("FULLNAME", "VLA-GET-FULLNAME", "VLA-PUT-FULLNAME"),
+        ("VERSION", "VLA-GET-VERSION", "VLA-PUT-VERSION"),
+        ("COUNT", "VLA-GET-COUNT", "VLA-PUT-COUNT"),
+        ("OBJECTNAME", "VLA-GET-OBJECTNAME", "VLA-PUT-OBJECTNAME"),
+        ("ENTITYNAME", "VLA-GET-ENTITYNAME", "VLA-PUT-ENTITYNAME"),
+        ("HANDLE", "VLA-GET-HANDLE", "VLA-PUT-HANDLE"),
+        ("LAYER", "VLA-GET-LAYER", "VLA-PUT-LAYER"),
+        ("COLOR", "VLA-GET-COLOR", "VLA-PUT-COLOR"),
+        ("LINETYPE", "VLA-GET-LINETYPE", "VLA-PUT-LINETYPE"),
+        ("TEXTSTRING", "VLA-GET-TEXTSTRING", "VLA-PUT-TEXTSTRING"),
+        ("HEIGHT", "VLA-GET-HEIGHT", "VLA-PUT-HEIGHT"),
+        ("ROTATION", "VLA-GET-ROTATION", "VLA-PUT-ROTATION"),
+        ("INSERTIONPOINT", "VLA-GET-INSERTIONPOINT", "VLA-PUT-INSERTIONPOINT"),
+        ("STARTPOINT", "VLA-GET-STARTPOINT", "VLA-PUT-STARTPOINT"),
+        ("ENDPOINT", "VLA-GET-ENDPOINT", "VLA-PUT-ENDPOINT"),
+        ("CENTER", "VLA-GET-CENTER", "VLA-PUT-CENTER"),
+        ("RADIUS", "VLA-GET-RADIUS", "VLA-PUT-RADIUS"),
+        ("DIAMETER", "VLA-GET-DIAMETER", "VLA-PUT-DIAMETER"),
+        ("CIRCUMFERENCE", "VLA-GET-CIRCUMFERENCE", "VLA-PUT-CIRCUMFERENCE"),
+        ("STARTANGLE", "VLA-GET-STARTANGLE", "VLA-PUT-STARTANGLE"),
+        ("ENDANGLE", "VLA-GET-ENDANGLE", "VLA-PUT-ENDANGLE"),
+        ("TOTALANGLE", "VLA-GET-TOTALANGLE", "VLA-PUT-TOTALANGLE"),
+        ("ARCLENGTH", "VLA-GET-ARCLENGTH", "VLA-PUT-ARCLENGTH"),
+        ("LENGTH", "VLA-GET-LENGTH", "VLA-PUT-LENGTH"),
+        ("AREA", "VLA-GET-AREA", "VLA-PUT-AREA"),
+        ("CLOSED", "VLA-GET-CLOSED", "VLA-PUT-CLOSED"),
+        ("ELEVATION", "VLA-GET-ELEVATION", "VLA-PUT-ELEVATION"),
+        ("COORDINATES", "VLA-GET-COORDINATES", "VLA-PUT-COORDINATES"),
+        ("XSCALEFACTOR", "VLA-GET-XSCALEFACTOR", "VLA-PUT-XSCALEFACTOR"),
+        ("YSCALEFACTOR", "VLA-GET-YSCALEFACTOR", "VLA-PUT-YSCALEFACTOR"),
+        ("ZSCALEFACTOR", "VLA-GET-ZSCALEFACTOR", "VLA-PUT-ZSCALEFACTOR"),
+        ("FREEZE", "VLA-GET-FREEZE", "VLA-PUT-FREEZE"),
+        ("LOCK", "VLA-GET-LOCK", "VLA-PUT-LOCK"),
+        ("LAYERON", "VLA-GET-LAYERON", "VLA-PUT-LAYERON"),
+    ] {
+        let b_get = bridge.clone();
+        env.def_subr(get_name, move |args, _| {
+            if args.len() != 1 {
+                return Err(LispError::WrongArgCount {
+                    expected: "1 (vla-object)",
+                    actual: args.len(),
+                });
+            }
+            let handle = match &args[0] {
+                Value::VlaObject(h) | Value::Ename(h) => *h,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "vla-object",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let mut br = b_get.lock().unwrap();
+            crate::activex::vlax_get_property(&mut *br, handle, prop)
+        });
+
+        let b_put = bridge.clone();
+        env.def_subr(put_name, move |args, _| {
+            if args.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (vla-object new-value)",
+                    actual: args.len(),
+                });
+            }
+            let handle = match &args[0] {
+                Value::VlaObject(h) | Value::Ename(h) => *h,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "vla-object",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let mut br = b_put.lock().unwrap();
+            crate::activex::vlax_put_property(&mut *br, handle, prop, &args[1])
+        });
+    }
+
+    for (method, fn_name) in [
+        ("DELETE", "VLA-DELETE"),
+        ("ERASE", "VLA-ERASE"),
+        ("COPY", "VLA-COPY"),
+        ("MOVE", "VLA-MOVE"),
+        ("ROTATE", "VLA-ROTATE"),
+        ("SCALEENTITY", "VLA-SCALEENTITY"),
+        ("MIRROR", "VLA-MIRROR"),
+        ("TRANSFORMBY", "VLA-TRANSFORMBY"),
+        ("GETBOUNDINGBOX", "VLA-GETBOUNDINGBOX"),
+        ("UPDATE", "VLA-UPDATE"),
+        ("HIGHLIGHT", "VLA-HIGHLIGHT"),
+        ("REGEN", "VLA-REGEN"),
+        ("ITEM", "VLA-ITEM"),
+        ("ADD", "VLA-ADD"),
+        ("ADDLINE", "VLA-ADDLINE"),
+        ("ADDCIRCLE", "VLA-ADDCIRCLE"),
+        ("ADDARC", "VLA-ADDARC"),
+        ("ADDTEXT", "VLA-ADDTEXT"),
+        ("ADDMTEXT", "VLA-ADDMTEXT"),
+        ("ADDPOINT", "VLA-ADDPOINT"),
+        ("ADDLIGHTWEIGHTPOLYLINE", "VLA-ADDLIGHTWEIGHTPOLYLINE"),
+        ("INSERTBLOCK", "VLA-INSERTBLOCK"),
+    ] {
+        let b_meth = bridge.clone();
+        env.def_subr(fn_name, move |args, env_rc| {
+            if args.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "at least 1 (vla-object [args...])",
+                    actual: 0,
+                });
+            }
+            let handle = match &args[0] {
+                Value::VlaObject(h) | Value::Ename(h) => *h,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "vla-object",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let mut br = b_meth.lock().unwrap();
+            crate::activex::vlax_invoke_method(&mut *br, handle, method, &args[1..], env_rc)
+        });
+    }
+
     // ── 9. Curve Functions: (vlax-curve-*) ─────────────────────────────────────
 
     let b = bridge.clone();
@@ -1285,7 +1534,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
-        let pt = info.points.first().copied().unwrap_or([0.0, 0.0, 0.0]);
+        let pt = crate::curve::curve_start_point(&info);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
 
@@ -1301,15 +1550,23 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
-        let pt = info.points.last().copied().unwrap_or([0.0, 0.0, 0.0]);
+        let pt = crate::curve::curve_end_point(&info);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
 
+    let b = bridge.clone();
     env.def_subr("VLAX-CURVE-GETSTARTPARAM", move |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (curve-obj)", actual: args.len() });
         }
-        Ok(Value::Real(0.0))
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let info = crate::curve::extract_curve_info(&records);
+        Ok(Value::Real(crate::curve::curve_start_param(&info)))
     });
 
     let b = bridge.clone();
@@ -1344,6 +1601,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_param_in_range(&info, param, true) {
+            return Ok(Value::Nil);
+        }
         let pt = crate::curve::curve_point_at_param(&info, param);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
@@ -1365,6 +1625,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_param_in_range(&info, param, true) {
+            return Ok(Value::Nil);
+        }
         let deriv = crate::curve::curve_first_deriv(&info, param);
         Ok(Value::from_slice(&[Value::Real(deriv[0]), Value::Real(deriv[1]), Value::Real(deriv[2])]))
     });
@@ -1386,6 +1649,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_dist_in_range(&info, dist) {
+            return Ok(Value::Nil);
+        }
         let pt = crate::curve::curve_point_at_dist(&info, dist);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
@@ -1407,6 +1673,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_param_in_range(&info, param, false) {
+            return Ok(Value::Nil);
+        }
         Ok(Value::Real(crate::curve::curve_dist_at_param(&info, param)))
     });
 
@@ -1427,6 +1696,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_dist_in_range(&info, dist) {
+            return Ok(Value::Nil);
+        }
         Ok(Value::Real(crate::curve::curve_param_at_dist(&info, dist)))
     });
 
@@ -1440,10 +1712,11 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
         };
         let pt = parse_point(&args[1]).ok_or_else(|| LispError::TypeError { expected: "point list", actual: args[1].to_string() })?;
+        let extend = args.get(2).is_some_and(|v| v.is_truthy());
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
-        let closest = crate::curve::curve_closest_point_to(&info, pt);
+        let closest = crate::curve::curve_closest_point_to_ext(&info, pt, extend);
         Ok(Value::from_slice(&[Value::Real(closest[0]), Value::Real(closest[1]), Value::Real(closest[2])]))
     });
 
@@ -1462,20 +1735,133 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         Ok(if info.is_closed { Value::T } else { Value::Nil })
     });
 
+    let b = bridge.clone();
+    env.def_subr("VLAX-CURVE-GETPARAMATPOINT", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount { expected: "2 (curve-obj point)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
+        };
+        let pt = parse_point(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "point list",
+            actual: args[1].to_string(),
+        })?;
+        let br = b.lock().unwrap();
+        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let info = crate::curve::extract_curve_info(&records);
+        match crate::curve::curve_param_at_point(&info, pt) {
+            Some(p) => Ok(Value::Real(p)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-CURVE-GETDISTATPOINT", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount { expected: "2 (curve-obj point)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
+        };
+        let pt = parse_point(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "point list",
+            actual: args[1].to_string(),
+        })?;
+        let br = b.lock().unwrap();
+        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let info = crate::curve::extract_curve_info(&records);
+        match crate::curve::curve_dist_at_point(&info, pt) {
+            Some(d) => Ok(Value::Real(d)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-CURVE-GETAREA", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (curve-obj)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let info = crate::curve::extract_curve_info(&records);
+        Ok(Value::Real(crate::curve::curve_area(&info)))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-CURVE-GETSECONDDERIV", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount { expected: "2 (curve-obj param)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
+        };
+        let param = match &args[1] {
+            Value::Real(r) => *r,
+            Value::Int(n) => *n as f64,
+            other => return Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_param_in_range(&info, param, true) {
+            return Ok(Value::Nil);
+        }
+        let deriv = crate::curve::curve_second_deriv(&info, param);
+        Ok(Value::from_slice(&[Value::Real(deriv[0]), Value::Real(deriv[1]), Value::Real(deriv[2])]))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-CURVE-ISPLANAR", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (curve-obj)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let info = crate::curve::extract_curve_info(&records);
+        Ok(if crate::curve::curve_is_planar(&info) { Value::T } else { Value::Nil })
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-CURVE-ISPERIODIC", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (curve-obj)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::Ename(h) | Value::VlaObject(h) => *h,
+            other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+        let info = crate::curve::extract_curve_info(&records);
+        Ok(if crate::curve::curve_is_periodic(&info) { Value::T } else { Value::Nil })
+    });
+
     // ── 10. Root Application and Undo Markers: (vlax-get-acad-object, vla-*) ───
 
     env.def_subr("VLAX-GET-ACAD-OBJECT", |args, _| {
         if !args.is_empty() {
             return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
         }
-        Ok(Value::VlaObject(1))
+        Ok(Value::VlaObject(crate::activex::VLA_APP))
     });
 
     env.def_subr("VLA-GET-ACTIVEDOCUMENT", |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (acad-obj)", actual: args.len() });
         }
-        Ok(Value::VlaObject(2))
+        Ok(Value::VlaObject(crate::activex::VLA_DOC))
     });
 
     let b = bridge.clone();
@@ -1498,5 +1884,1483 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         Ok(Value::Nil)
     });
 
+    // ── 11. Coordinate Transforms, Menu/DIESEL & Transient Graphics ────────────
+
+    let b = bridge.clone();
+    env.def_subr("TRANS", move |args, _| {
+        if args.len() < 3 || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 or 4 (pt from to [disp])",
+                actual: args.len(),
+            });
+        }
+        let pt = parse_point(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "point or displacement vector",
+            actual: args[0].to_string(),
+        })?;
+        let is_disp = args.get(3).is_some_and(|v| match v {
+            Value::Nil => false,
+            Value::Int(0) => false,
+            _ => true,
+        });
+
+        let br = b.lock().unwrap();
+        let from_cs = resolve_coord_frame(&args[1], &*br)?;
+        let to_cs = resolve_coord_frame(&args[2], &*br)?;
+        let world = frame_to_wcs(&from_cs, pt, is_disp);
+        let out = wcs_to_frame(&to_cs, world, is_disp);
+        Ok(Value::from_slice(&[
+            Value::Real(out[0]),
+            Value::Real(out[1]),
+            Value::Real(out[2]),
+        ]))
+    });
+
+    env.def_subr("MENUCMD", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (string)",
+                actual: args.len(),
+            });
+        }
+        let cmd = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        Ok(Value::Str(eval_menucmd_diesel(cmd)))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("REDRAW", move |args, _| {
+        if args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "0, 1, or 2 ([ename [mode]])",
+                actual: args.len(),
+            });
+        }
+        let ename = match args.first() {
+            None | Some(Value::Nil) => None,
+            Some(Value::Ename(h)) => Some(*h),
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "ename or nil",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let mode = match args.get(1) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Int(n)) => Some(*n as i32),
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "integer mode",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let mut br = b.lock().unwrap();
+        br.redraw(ename, mode).map_err(LispError::Cad)?;
+        Ok(Value::Nil)
+    });
+
+    let b = bridge.clone();
+    env.def_subr("GRDRAW", move |args, _| {
+        if args.len() < 3 || args.len() > 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 or 4 (from to color [highlight])",
+                actual: args.len(),
+            });
+        }
+        let from = parse_point(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "from point",
+            actual: args[0].to_string(),
+        })?;
+        let to = parse_point(&args[1]).ok_or_else(|| LispError::TypeError {
+            expected: "to point",
+            actual: args[1].to_string(),
+        })?;
+        let color = match &args[2] {
+            Value::Int(n) => *n as i32,
+            Value::Real(r) => *r as i32,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "integer color",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let highlight = match args.get(3) {
+            Some(Value::Int(n)) => *n as i32,
+            Some(Value::Real(r)) => *r as i32,
+            _ => 0,
+        };
+        let mut br = b.lock().unwrap();
+        br.gr_draw(from, to, color, highlight).map_err(LispError::Cad)?;
+        Ok(Value::Nil)
+    });
+
+    let b = bridge.clone();
+    env.def_subr("GRVECS", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (vlist [trans])",
+                actual: args.len(),
+            });
+        }
+        let vlist = match &args[0] {
+            Value::Nil => return Ok(Value::Nil),
+            v => v.to_vec().ok_or_else(|| LispError::TypeError {
+                expected: "vector list",
+                actual: v.to_string(),
+            })?,
+        };
+        let matrix = if let Some(mat_val) = args.get(1) {
+            if mat_val.is_nil() {
+                None
+            } else {
+                Some(parse_4x4_matrix(mat_val)?)
+            }
+        } else {
+            None
+        };
+
+        let mut color: i32 = 7;
+        let mut idx = 0;
+        let mut br = b.lock().unwrap();
+        while idx < vlist.len() {
+            match &vlist[idx] {
+                Value::Int(c) => {
+                    color = *c as i32;
+                    idx += 1;
+                }
+                Value::Real(c) => {
+                    color = *c as i32;
+                    idx += 1;
+                }
+                _ => {
+                    if idx + 1 >= vlist.len() {
+                        break;
+                    }
+                    let mut p1 = parse_point(&vlist[idx]).ok_or_else(|| LispError::TypeError {
+                        expected: "vector start point",
+                        actual: vlist[idx].to_string(),
+                    })?;
+                    let mut p2 = parse_point(&vlist[idx + 1]).ok_or_else(|| LispError::TypeError {
+                        expected: "vector end point",
+                        actual: vlist[idx + 1].to_string(),
+                    })?;
+                    if let Some(m) = &matrix {
+                        p1 = apply_4x4_matrix(m, p1);
+                        p2 = apply_4x4_matrix(m, p2);
+                    }
+                    br.gr_draw(p1, p2, color, 0).map_err(LispError::Cad)?;
+                    idx += 2;
+                }
+            }
+        }
+        Ok(Value::Nil)
+    });
+
+    let b = bridge.clone();
+    env.def_subr("GRREAD", move |args, _| {
+        if args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "0 to 3 ([track [allkeys [curtype]]])",
+                actual: args.len(),
+            });
+        }
+        let track = args.first().is_some_and(|v| v.is_truthy());
+        let all_keys = match args.get(1) {
+            Some(Value::Int(n)) => *n as i32,
+            _ => 0,
+        };
+        let cur_type = match args.get(2) {
+            Some(Value::Int(n)) => *n as i32,
+            _ => 0,
+        };
+        let mut br = b.lock().unwrap();
+        match br.gr_read(track, all_keys, cur_type).map_err(LispError::Cad)? {
+            Some(crate::bridge::GrReadEvent::Key(code)) => {
+                Ok(Value::from_slice(&[Value::Int(2), Value::Int(code)]))
+            }
+            Some(crate::bridge::GrReadEvent::PointClick(pt)) => Ok(Value::from_slice(&[
+                Value::Int(3),
+                Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]),
+            ])),
+            Some(crate::bridge::GrReadEvent::CursorMove(pt)) => Ok(Value::from_slice(&[
+                Value::Int(5),
+                Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]),
+            ])),
+            Some(crate::bridge::GrReadEvent::RightClick(pt)) => Ok(Value::from_slice(&[
+                Value::Int(11),
+                Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]),
+            ])),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-ERASED-P", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) | Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        Ok(if crate::activex::is_vla_erased(&*br, handle) { Value::T } else { Value::Nil })
+    });
+
+    env.def_subr("VLAX-RELEASE-OBJECT", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        match &args[0] {
+            Value::VlaObject(h) => {
+                crate::activex::mark_vla_released(*h);
+                Ok(Value::Nil)
+            }
+            other => Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
+        }
+    });
+
+    env.def_subr("VLAX-OBJECT-RELEASED-P", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        match &args[0] {
+            Value::VlaObject(h) => Ok(if crate::activex::is_vla_released(*h) { Value::T } else { Value::Nil }),
+            other => Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-WRITE-ENABLED-P", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) | Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        Ok(if crate::activex::is_vla_write_enabled(&*br, handle) { Value::T } else { Value::Nil })
+    });
+
+    env.def_subr("VLAX-VARIANT-TYPE", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (var)", actual: args.len() });
+        }
+        let code = match &args[0] {
+            Value::Nil => 0, // vlax-vbEmpty
+            Value::Int(_) => 3, // vlax-vbLong
+            Value::Real(_) => 5, // vlax-vbDouble
+            Value::Str(_) => 8, // vlax-vbString
+            Value::VlaObject(_) | Value::Ename(_) => 9, // vlax-vbObject
+            Value::T => 11, // vlax-vbBoolean
+            Value::Sym(s) if s.as_str() == ":VLAX-TRUE" || s.as_str() == ":VLAX-FALSE" => 11,
+            Value::Cons(_) => {
+                if let Some(items) = args[0].to_vec() {
+                    if items.iter().all(|v| matches!(v, Value::Real(_) | Value::Int(_))) {
+                        8192 + 5 // vlax-vbArray + vlax-vbDouble
+                    } else if items.iter().all(|v| matches!(v, Value::Str(_))) {
+                        8192 + 8 // vlax-vbArray + vlax-vbString
+                    } else {
+                        8192 + 12 // vlax-vbArray + vlax-vbVariant
+                    }
+                } else {
+                    8192 + 12
+                }
+            }
+            _ => 12, // vlax-vbVariant
+        };
+        Ok(Value::Int(code))
+    });
+
+    env.def_subr("VLAX-TMATRIX", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (4x4-list)", actual: args.len() });
+        }
+        let mat = parse_4x4_matrix(&args[0])?;
+        let rows: Vec<Value> = mat
+            .iter()
+            .map(|r| {
+                Value::from_slice(&[
+                    Value::Real(r[0]),
+                    Value::Real(r[1]),
+                    Value::Real(r[2]),
+                    Value::Real(r[3]),
+                ])
+            })
+            .collect();
+        Ok(Value::from_slice(&rows))
+    });
+
+    // ── 12. Textbox, File Dialog, Registry, Express Helpers & Dictionaries ─────
+
+    let b = bridge.clone();
+    env.def_subr("TEXTBOX", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (text-elist)", actual: args.len() });
+        }
+        let records = lisp_to_dxf(&args[0])?;
+        let text = records
+            .iter()
+            .find(|(c, _)| *c == 1)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        let default_h = {
+            let br = b.lock().unwrap();
+            match br.get_var("TEXTSIZE") {
+                Ok(DxfValue::Real(r)) if r > 0.0 => r,
+                Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+                _ => 2.5,
+            }
+        };
+        let height = records
+            .iter()
+            .find(|(c, _)| *c == 40)
+            .and_then(|(_, v)| match v {
+                DxfValue::Real(r) if *r > 0.0 => Some(*r),
+                DxfValue::Int(n) if *n > 0 => Some(*n as f64),
+                _ => None,
+            })
+            .unwrap_or(default_h);
+        let width_factor = records
+            .iter()
+            .find(|(c, _)| *c == 41)
+            .and_then(|(_, v)| match v {
+                DxfValue::Real(r) if *r > 0.0 => Some(*r),
+                DxfValue::Int(n) if *n > 0 => Some(*n as f64),
+                _ => None,
+            })
+            .unwrap_or(1.0);
+        let char_count = text.chars().count() as f64;
+        let width = char_count * height * 0.65 * width_factor;
+        let box_height = if text.is_empty() { 0.0 } else { height };
+        let min_pt = Value::from_slice(&[Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)]);
+        let max_pt = Value::from_slice(&[Value::Real(width), Value::Real(box_height), Value::Real(0.0)]);
+        Ok(Value::from_slice(&[min_pt, max_pt]))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("GETFILED", move |args, _| {
+        if args.len() != 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "4 (title default ext flags)",
+                actual: args.len(),
+            });
+        }
+        let title = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            Value::Nil => "",
+            other => return Err(LispError::TypeError { expected: "title string", actual: other.to_string() }),
+        };
+        let default = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            Value::Nil => "",
+            other => return Err(LispError::TypeError { expected: "default path string", actual: other.to_string() }),
+        };
+        let ext = match &args[2] {
+            Value::Str(s) => s.as_str(),
+            Value::Nil => "",
+            other => return Err(LispError::TypeError { expected: "extension string", actual: other.to_string() }),
+        };
+        let flags = match &args[3] {
+            Value::Int(n) => *n as i32,
+            other => return Err(LispError::TypeError { expected: "integer flags", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.get_filed(title, default, ext, flags).map_err(LispError::Cad)? {
+            Some(path) => Ok(Value::Str(path)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VL-REGISTRY-READ", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (reg-key [val-name])",
+                actual: args.len(),
+            });
+        }
+        let key = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "registry key string", actual: other.to_string() }),
+        };
+        let val_name = match args.get(1) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(s.as_str()),
+            Some(other) => return Err(LispError::TypeError { expected: "value name string", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        match br.registry_read(key, val_name) {
+            Some(DxfValue::Str(s)) => Ok(Value::Str(s)),
+            Some(DxfValue::Int(n)) => Ok(Value::Int(n)),
+            Some(DxfValue::Real(r)) => Ok(Value::Real(r)),
+            _ => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VL-REGISTRY-WRITE", move |args, _| {
+        if args.is_empty() || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 to 3 (reg-key [val-name [val-data]])",
+                actual: args.len(),
+            });
+        }
+        let key = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "registry key string", actual: other.to_string() }),
+        };
+        let val_name = match args.get(1) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(s.as_str()),
+            Some(other) => return Err(LispError::TypeError { expected: "value name string", actual: other.to_string() }),
+        };
+        let val_data = match args.get(2) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(DxfValue::Str(s.clone())),
+            Some(Value::Int(n)) => Some(DxfValue::Int(*n)),
+            Some(Value::Real(r)) => Some(DxfValue::Real(*r)),
+            Some(other) => Some(DxfValue::Str(other.to_string())),
+        };
+        let mut br = b.lock().unwrap();
+        br.registry_write(key, val_name, val_data).map_err(LispError::Cad)?;
+        if let Some(v) = args.get(2) {
+            Ok(v.clone())
+        } else if args.len() == 2 {
+            Ok(Value::Str(String::new()))
+        } else {
+            Ok(args[0].clone())
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VL-REGISTRY-DELETE", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (reg-key [val-name])",
+                actual: args.len(),
+            });
+        }
+        let key = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "registry key string", actual: other.to_string() }),
+        };
+        let val_name = match args.get(1) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(s.as_str()),
+            Some(other) => return Err(LispError::TypeError { expected: "value name string", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        Ok(if br.registry_delete(key, val_name) {
+            Value::T
+        } else {
+            Value::Nil
+        })
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VL-REGISTRY-DESCENDENTS", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (reg-key [val-names])",
+                actual: args.len(),
+            });
+        }
+        let key = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "registry key string", actual: other.to_string() }),
+        };
+        let list_values = args.get(1).is_some_and(|v| v.is_truthy());
+        let br = b.lock().unwrap();
+        match br.registry_descendents(key, list_values) {
+            Some(names) if !names.is_empty() => {
+                let items: Vec<Value> = names.into_iter().map(Value::Str).collect();
+                Ok(Value::from_slice(&items))
+            }
+            _ => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("ACET-UI-MESSAGE", move |args, _| {
+        if args.is_empty() || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 to 3 (message [caption [type]])",
+                actual: args.len(),
+            });
+        }
+        let msg = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let caption = match args.get(1) {
+            Some(Value::Str(s)) => Some(s.as_str()),
+            _ => None,
+        };
+        let flags = match args.get(2) {
+            Some(Value::Int(n)) => *n as i32,
+            _ => 0,
+        };
+        let mut br = b.lock().unwrap();
+        let res = br.msg_box(&msg, caption, flags).map_err(LispError::Cad)?;
+        Ok(Value::Int(res as i64))
+    });
+
+    env.def_subr("ACET-SYS-SHIFT-DOWN", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
+    let b = bridge.clone();
+    env.def_subr("TBLOBJNAME", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (table-name symbol)",
+                actual: args.len(),
+            });
+        }
+        let table = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "table name string", actual: other.to_string() }),
+        };
+        let symbol = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "symbol name string", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.tbl_obj_name(table, symbol) {
+            Some(h) => Ok(Value::Ename(h)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("NAMEDOBJDICT", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        let br = b.lock().unwrap();
+        Ok(Value::Ename(br.named_obj_dict()))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTSEARCH", move |args, _| {
+        if args.len() < 2 || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 or 3 (dict-ename key [setnext])",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let key = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "key string", actual: other.to_string() }),
+        };
+        let set_next = args.get(2).is_some_and(|v| v.is_truthy());
+        let mut br = b.lock().unwrap();
+        match br.dict_search(dict_h, key, set_next) {
+            Some(records) => Ok(dxf_to_lisp(&records)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTADD", move |args, _| {
+        if args.len() != 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 (dict-ename key new-obj-ename)",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let key = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "key string", actual: other.to_string() }),
+        };
+        let new_obj = match &args[2] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "object ename", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.dict_add(dict_h, key, new_obj).map_err(LispError::Cad)? {
+            Some(added) => Ok(Value::Ename(added)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTNEXT", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (dict-ename [rewind])",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let rewind = args.get(1).is_some_and(|v| v.is_truthy());
+        let mut br = b.lock().unwrap();
+        match br.dict_next(dict_h, rewind) {
+            Some(records) => Ok(dxf_to_lisp(&records)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTREMOVE", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (dict-ename key)",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let key = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "key string", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.dict_remove(dict_h, key) {
+            Some(removed_h) => Ok(Value::Ename(removed_h)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTRENAME", move |args, _| {
+        if args.len() != 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 (dict-ename old-key new-key)",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let old_key = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "old key string", actual: other.to_string() }),
+        };
+        let new_key = match &args[2] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "new key string", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.dict_rename(dict_h, old_key, new_key) {
+            Some(renamed) => Ok(Value::Str(renamed)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-READ-ENABLED-P", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (vla-object)",
+                actual: args.len(),
+            });
+        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) | Value::Ename(h) => *h,
+            _ => return Ok(Value::Nil),
+        };
+        let br = b.lock().unwrap();
+        Ok(if crate::activex::is_vla_read_enabled(&*br, handle) {
+            Value::T
+        } else {
+            Value::Nil
+        })
+    });
+
+    let b = bridge.clone();
+    env.def_subr("GRCLEAR", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "0",
+                actual: args.len(),
+            });
+        }
+        let mut br = b.lock().unwrap();
+        br.redraw(None, None).map_err(LispError::Cad)?;
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("GRTEXT", |args, _| {
+        if args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "0 to 3 ([box text [highlight]])",
+                actual: args.len(),
+            });
+        }
+        if args.is_empty() {
+            return Ok(Value::Nil);
+        }
+        if args.len() < 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "0, 2, or 3 ([box text [highlight]])",
+                actual: args.len(),
+            });
+        }
+        match &args[1] {
+            Value::Str(s) => Ok(Value::Str(s.clone())),
+            Value::Nil => Ok(Value::Nil),
+            other => Err(LispError::TypeError {
+                expected: "text string",
+                actual: other.to_string(),
+            }),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("OSNAP", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (pt mode-string)",
+                actual: args.len(),
+            });
+        }
+        let query_pt = parse_point(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "2D or 3D point",
+            actual: args[0].to_string(),
+        })?;
+        let mode_str = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "osnap mode string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let modes = parse_osnap_modes(mode_str);
+        if modes.is_empty() {
+            return Ok(Value::Nil);
+        }
+
+        let br = b.lock().unwrap();
+        let mut best: Option<([f64; 3], f64)> = None;
+        let want_int = modes.contains(&OsnapMode::Intersection);
+        let mut segs: Vec<([f64; 3], [f64; 3])> = Vec::new();
+        let mut cur = br.ent_next(None);
+        let mut visited = 0usize;
+        while let Some(h) = cur {
+            visited += 1;
+            if visited > 100_000 {
+                break;
+            }
+            if let Ok(recs) = br.ent_get(h, None) {
+                for cand in collect_osnap_candidates(&recs, query_pt, &modes) {
+                    let dx = cand[0] - query_pt[0];
+                    let dy = cand[1] - query_pt[1];
+                    let dz = cand[2] - query_pt[2];
+                    let d2 = dx * dx + dy * dy + dz * dz;
+                    if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
+                        best = Some((cand, d2));
+                    }
+                }
+                if want_int {
+                    collect_osnap_segments(&recs, &mut segs);
+                }
+            }
+            cur = br.ent_next(Some(h));
+        }
+
+        if want_int && segs.len() >= 2 {
+            let cap = segs.len().min(2000);
+            for i in 0..cap {
+                for j in (i + 1)..cap {
+                    if let Some(cand) = segment_intersect_2d(segs[i].0, segs[i].1, segs[j].0, segs[j].1) {
+                        let dx = cand[0] - query_pt[0];
+                        let dy = cand[1] - query_pt[1];
+                        let dz = cand[2] - query_pt[2];
+                        let d2 = dx * dx + dy * dy + dz * dz;
+                        if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
+                            best = Some((cand, d2));
+                        }
+                    }
+                }
+            }
+        }
+
+        match best {
+            Some((pt, _)) => Ok(Value::from_slice(&[
+                Value::Real(pt[0]),
+                Value::Real(pt[1]),
+                Value::Real(pt[2]),
+            ])),
+            None => Ok(Value::Nil),
+        }
+    });
+
     crate::ui_builtins::register_ui_builtins(env, bridge);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OsnapMode {
+    End,
+    Mid,
+    Center,
+    Quadrant,
+    Node,
+    Insert,
+    Nearest,
+    Perpendicular,
+    Intersection,
+}
+
+fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
+    let mut out = Vec::new();
+    for raw in mode_str.split(',') {
+        let tok = raw.trim().trim_start_matches('_').to_ascii_uppercase();
+        if tok.is_empty() || tok == "NON" || tok == "NONE" {
+            continue;
+        }
+        let mode = if tok.starts_with("END") {
+            Some(OsnapMode::End)
+        } else if tok.starts_with("MID") {
+            Some(OsnapMode::Mid)
+        } else if tok.starts_with("CEN") {
+            Some(OsnapMode::Center)
+        } else if tok.starts_with("QUA") {
+            Some(OsnapMode::Quadrant)
+        } else if tok.starts_with("NOD") {
+            Some(OsnapMode::Node)
+        } else if tok.starts_with("INS") {
+            Some(OsnapMode::Insert)
+        } else if tok.starts_with("INT") {
+            Some(OsnapMode::Intersection)
+        } else if tok.starts_with("NEA") {
+            Some(OsnapMode::Nearest)
+        } else if tok.starts_with("PER") {
+            Some(OsnapMode::Perpendicular)
+        } else {
+            None
+        };
+        if let Some(m) = mode {
+            if !out.contains(&m) {
+                out.push(m);
+            }
+        }
+    }
+    out
+}
+
+fn collect_osnap_segments(recs: &[(i16, DxfValue)], out: &mut Vec<([f64; 3], [f64; 3])>) {
+    let info = crate::curve::extract_curve_info(recs);
+    match &info.geometry {
+        crate::curve::CurveGeometry::Line { start, end, .. } => out.push((*start, *end)),
+        crate::curve::CurveGeometry::Polyline { segments, .. } => {
+            for seg in segments {
+                if let crate::curve::PolySegment::Line { p1, p2, .. } = seg {
+                    out.push((*p1, *p2));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn segment_intersect_2d(
+    a1: [f64; 3],
+    a2: [f64; 3],
+    b1: [f64; 3],
+    b2: [f64; 3],
+) -> Option<[f64; 3]> {
+    let r = [a2[0] - a1[0], a2[1] - a1[1]];
+    let s = [b2[0] - b1[0], b2[1] - b1[1]];
+    let denom = r[0] * s[1] - r[1] * s[0];
+    if denom.abs() <= 1e-12 {
+        return None;
+    }
+    let qp = [b1[0] - a1[0], b1[1] - a1[1]];
+    let t = (qp[0] * s[1] - qp[1] * s[0]) / denom;
+    let u = (qp[0] * r[1] - qp[1] * r[0]) / denom;
+    if (-1e-9..=1.0 + 1e-9).contains(&t) && (-1e-9..=1.0 + 1e-9).contains(&u) {
+        let tc = t.clamp(0.0, 1.0);
+        Some([
+            a1[0] + tc * r[0],
+            a1[1] + tc * r[1],
+            a1[2] + tc * (a2[2] - a1[2]),
+        ])
+    } else {
+        None
+    }
+}
+
+fn collect_osnap_candidates(
+    recs: &[(i16, DxfValue)],
+    query: [f64; 3],
+    modes: &[OsnapMode],
+) -> Vec<[f64; 3]> {
+    let etype = recs
+        .iter()
+        .find(|(c, _)| *c == 0)
+        .and_then(|(_, v)| match v {
+            DxfValue::Str(s) => Some(s.to_ascii_uppercase()),
+            _ => None,
+        })
+        .unwrap_or_default();
+
+    let mut pts = Vec::new();
+    let has = |m: OsnapMode| modes.contains(&m);
+
+    match etype.as_str() {
+        "POINT" => {
+            if has(OsnapMode::Node) || has(OsnapMode::Nearest) {
+                if let Some((_, DxfValue::Point(p))) = recs.iter().find(|(c, _)| *c == 10) {
+                    pts.push(*p);
+                }
+            }
+        }
+        "TEXT" | "MTEXT" | "INSERT" => {
+            if has(OsnapMode::Insert) {
+                if let Some((_, DxfValue::Point(p))) = recs.iter().find(|(c, _)| *c == 10) {
+                    pts.push(*p);
+                }
+            }
+        }
+        "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" => {
+            let info = crate::curve::extract_curve_info(recs);
+            match &info.geometry {
+                crate::curve::CurveGeometry::Line { start, end, .. } => {
+                    if has(OsnapMode::End) {
+                        pts.push(*start);
+                        pts.push(*end);
+                    }
+                    if has(OsnapMode::Mid) {
+                        pts.push([
+                            0.5 * (start[0] + end[0]),
+                            0.5 * (start[1] + end[1]),
+                            0.5 * (start[2] + end[2]),
+                        ]);
+                    }
+                    if has(OsnapMode::Nearest) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                    if has(OsnapMode::Perpendicular) {
+                        let dx = end[0] - start[0];
+                        let dy = end[1] - start[1];
+                        let dz = end[2] - start[2];
+                        let len2 = dx * dx + dy * dy + dz * dz;
+                        if len2 > 1e-12 {
+                            let t = ((query[0] - start[0]) * dx
+                                + (query[1] - start[1]) * dy
+                                + (query[2] - start[2]) * dz)
+                                / len2;
+                            pts.push([
+                                start[0] + t * dx,
+                                start[1] + t * dy,
+                                start[2] + t * dz,
+                            ]);
+                        }
+                    }
+                }
+                crate::curve::CurveGeometry::Circle { center, radius } => {
+                    if has(OsnapMode::Center) {
+                        pts.push(*center);
+                    }
+                    if has(OsnapMode::Quadrant) {
+                        for ang in [
+                            0.0,
+                            std::f64::consts::FRAC_PI_2,
+                            std::f64::consts::PI,
+                            3.0 * std::f64::consts::FRAC_PI_2,
+                        ] {
+                            pts.push([
+                                center[0] + radius * ang.cos(),
+                                center[1] + radius * ang.sin(),
+                                center[2],
+                            ]);
+                        }
+                    }
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                }
+                crate::curve::CurveGeometry::Arc {
+                    center,
+                    radius,
+                    start_angle,
+                    sweep,
+                } => {
+                    if has(OsnapMode::End) {
+                        pts.push(crate::curve::curve_start_point(&info));
+                        pts.push(crate::curve::curve_end_point(&info));
+                    }
+                    if has(OsnapMode::Mid) {
+                        let mid = start_angle + 0.5 * sweep;
+                        pts.push([
+                            center[0] + radius * mid.cos(),
+                            center[1] + radius * mid.sin(),
+                            center[2],
+                        ]);
+                    }
+                    if has(OsnapMode::Center) {
+                        pts.push(*center);
+                    }
+                    if has(OsnapMode::Quadrant) {
+                        for q in [
+                            0.0,
+                            std::f64::consts::FRAC_PI_2,
+                            std::f64::consts::PI,
+                            3.0 * std::f64::consts::FRAC_PI_2,
+                        ] {
+                            let rel = (q - start_angle).rem_euclid(std::f64::consts::TAU);
+                            if rel <= *sweep + 1e-6 {
+                                pts.push([
+                                    center[0] + radius * q.cos(),
+                                    center[1] + radius * q.sin(),
+                                    center[2],
+                                ]);
+                            }
+                        }
+                    }
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                }
+                crate::curve::CurveGeometry::Polyline { segments, .. } => {
+                    for seg in segments {
+                        match seg {
+                            crate::curve::PolySegment::Line { p1, p2, .. } => {
+                                if has(OsnapMode::End) {
+                                    pts.push(*p1);
+                                    pts.push(*p2);
+                                }
+                                if has(OsnapMode::Mid) {
+                                    pts.push([
+                                        0.5 * (p1[0] + p2[0]),
+                                        0.5 * (p1[1] + p2[1]),
+                                        0.5 * (p1[2] + p2[2]),
+                                    ]);
+                                }
+                            }
+                            crate::curve::PolySegment::Arc {
+                                p1,
+                                p2,
+                                center,
+                                radius,
+                                start_angle,
+                                sweep,
+                                ..
+                            } => {
+                                if has(OsnapMode::End) {
+                                    pts.push(*p1);
+                                    pts.push(*p2);
+                                }
+                                if has(OsnapMode::Mid) {
+                                    let mid = start_angle + 0.5 * sweep;
+                                    pts.push([
+                                        center[0] + radius * mid.cos(),
+                                        center[1] + radius * mid.sin(),
+                                        center[2],
+                                    ]);
+                                }
+                                if has(OsnapMode::Center) {
+                                    pts.push(*center);
+                                }
+                            }
+                        }
+                    }
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                }
+                crate::curve::CurveGeometry::Empty => {}
+            }
+        }
+        _ => {}
+    }
+
+    pts
+}
+
+#[derive(Clone, Copy)]
+struct CoordFrame {
+    origin: [f64; 3],
+    x_axis: [f64; 3],
+    y_axis: [f64; 3],
+    z_axis: [f64; 3],
+}
+
+fn normalize_vec3(v: [f64; 3]) -> [f64; 3] {
+    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if len <= 1e-12 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [v[0] / len, v[1] / len, v[2] / len]
+    }
+}
+
+fn cross_vec3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot_vec3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// DXF Arbitrary Axis Algorithm: derives an orthonormal OCS basis from a 3D extrusion vector.
+fn arbitrary_axis_frame(normal: [f64; 3]) -> CoordFrame {
+    let az = normalize_vec3(normal);
+    let ax = if az[0].abs() < (1.0 / 64.0) && az[1].abs() < (1.0 / 64.0) {
+        normalize_vec3(cross_vec3([0.0, 1.0, 0.0], az))
+    } else {
+        normalize_vec3(cross_vec3([0.0, 0.0, 1.0], az))
+    };
+    let ay = normalize_vec3(cross_vec3(az, ax));
+    CoordFrame {
+        origin: [0.0, 0.0, 0.0],
+        x_axis: ax,
+        y_axis: ay,
+        z_axis: az,
+    }
+}
+
+fn resolve_coord_frame(spec: &Value, br: &dyn CadBridge) -> Result<CoordFrame, LispError> {
+    let identity = CoordFrame {
+        origin: [0.0, 0.0, 0.0],
+        x_axis: [1.0, 0.0, 0.0],
+        y_axis: [0.0, 1.0, 0.0],
+        z_axis: [0.0, 0.0, 1.0],
+    };
+    match spec {
+        Value::Int(0) | Value::Int(2) | Value::Int(3) => Ok(identity),
+        Value::Int(1) => {
+            let origin = match br.get_var("UCSORG") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [0.0, 0.0, 0.0],
+            };
+            let x_axis = match br.get_var("UCSXDIR") {
+                Ok(DxfValue::Point(p)) => normalize_vec3(p),
+                _ => [1.0, 0.0, 0.0],
+            };
+            let y_raw = match br.get_var("UCSYDIR") {
+                Ok(DxfValue::Point(p)) => normalize_vec3(p),
+                _ => [0.0, 1.0, 0.0],
+            };
+            let z_axis = normalize_vec3(cross_vec3(x_axis, y_raw));
+            let y_axis = normalize_vec3(cross_vec3(z_axis, x_axis));
+            Ok(CoordFrame {
+                origin,
+                x_axis,
+                y_axis,
+                z_axis,
+            })
+        }
+        Value::Int(other) => Err(LispError::Cad(format!(
+            "Unsupported coordinate system code in trans: {}",
+            other
+        ))),
+        Value::Ename(h) => {
+            let normal = br
+                .ent_get(*h, None)
+                .ok()
+                .and_then(|recs| {
+                    recs.into_iter().find_map(|(c, v)| {
+                        if c == 210 {
+                            if let DxfValue::Point(n) = v {
+                                return Some(n);
+                            }
+                        }
+                        None
+                    })
+                })
+                .unwrap_or([0.0, 0.0, 1.0]);
+            Ok(arbitrary_axis_frame(normal))
+        }
+        Value::Cons(_) => {
+            let normal = parse_point(spec).ok_or_else(|| LispError::TypeError {
+                expected: "coordinate system integer, ename, or 3D extrusion vector",
+                actual: spec.to_string(),
+            })?;
+            Ok(arbitrary_axis_frame(normal))
+        }
+        other => Err(LispError::TypeError {
+            expected: "coordinate system integer, ename, or 3D extrusion vector",
+            actual: other.to_string(),
+        }),
+    }
+}
+
+fn frame_to_wcs(frame: &CoordFrame, pt: [f64; 3], is_disp: bool) -> [f64; 3] {
+    let mut out = [
+        pt[0] * frame.x_axis[0] + pt[1] * frame.y_axis[0] + pt[2] * frame.z_axis[0],
+        pt[0] * frame.x_axis[1] + pt[1] * frame.y_axis[1] + pt[2] * frame.z_axis[1],
+        pt[0] * frame.x_axis[2] + pt[1] * frame.y_axis[2] + pt[2] * frame.z_axis[2],
+    ];
+    if !is_disp {
+        out[0] += frame.origin[0];
+        out[1] += frame.origin[1];
+        out[2] += frame.origin[2];
+    }
+    out
+}
+
+fn wcs_to_frame(frame: &CoordFrame, pt: [f64; 3], is_disp: bool) -> [f64; 3] {
+    let rel = if is_disp {
+        pt
+    } else {
+        [
+            pt[0] - frame.origin[0],
+            pt[1] - frame.origin[1],
+            pt[2] - frame.origin[2],
+        ]
+    };
+    [
+        dot_vec3(rel, frame.x_axis),
+        dot_vec3(rel, frame.y_axis),
+        dot_vec3(rel, frame.z_axis),
+    ]
+}
+
+fn parse_4x4_matrix(val: &Value) -> Result<[[f64; 4]; 4], LispError> {
+    let rows = val.to_vec().ok_or_else(|| LispError::TypeError {
+        expected: "4x4 transformation matrix",
+        actual: val.to_string(),
+    })?;
+    if rows.len() != 4 {
+        return Err(LispError::TypeError {
+            expected: "4x4 transformation matrix",
+            actual: val.to_string(),
+        });
+    }
+    let mut mat = [[0.0f64; 4]; 4];
+    for (r, row_val) in rows.iter().enumerate() {
+        let cols = row_val.to_vec().ok_or_else(|| LispError::TypeError {
+            expected: "4-element matrix row",
+            actual: row_val.to_string(),
+        })?;
+        if cols.len() != 4 {
+            return Err(LispError::TypeError {
+                expected: "4-element matrix row",
+                actual: row_val.to_string(),
+            });
+        }
+        for (c, cell) in cols.iter().enumerate() {
+            mat[r][c] = match cell {
+                Value::Real(v) => *v,
+                Value::Int(n) => *n as f64,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "number in matrix",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+        }
+    }
+    Ok(mat)
+}
+
+fn apply_4x4_matrix(m: &[[f64; 4]; 4], pt: [f64; 3]) -> [f64; 3] {
+    let x = m[0][0] * pt[0] + m[0][1] * pt[1] + m[0][2] * pt[2] + m[0][3];
+    let y = m[1][0] * pt[0] + m[1][1] * pt[1] + m[1][2] * pt[2] + m[1][3];
+    let z = m[2][0] * pt[0] + m[2][1] * pt[1] + m[2][2] * pt[2] + m[2][3];
+    let w = m[3][0] * pt[0] + m[3][1] * pt[1] + m[3][2] * pt[2] + m[3][3];
+    if w.abs() > 1e-12 && (w - 1.0).abs() > 1e-12 {
+        [x / w, y / w, z / w]
+    } else {
+        [x, y, z]
+    }
+}
+
+/// Evaluates `menucmd` DIESEL expressions (notably `m=$(edtime,0,<fmt>)`) and
+/// returns `""` gracefully for non-DIESEL menu switches.
+fn eval_menucmd_diesel(input: &str) -> String {
+    let trimmed = input.trim();
+    let Some(expr) = trimmed
+        .strip_prefix("M=")
+        .or_else(|| trimmed.strip_prefix("m="))
+    else {
+        return String::new();
+    };
+    let lower = expr.to_ascii_lowercase();
+    let Some(start) = lower.find("$(edtime,") else {
+        return expr.to_string();
+    };
+    let rest = &expr[start + "$(edtime,".len()..];
+    // Find matching closing ')' accounting for nested $(...) such as $(getvar,date)
+    let mut depth = 1usize;
+    let mut end_idx = None;
+    let mut comma_idx = None;
+    let bytes = rest.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1] == b'(' {
+            depth += 1;
+            i += 2;
+            continue;
+        } else if bytes[i] == b')' {
+            depth -= 1;
+            if depth == 0 {
+                end_idx = Some(i);
+                break;
+            }
+        } else if bytes[i] == b',' && depth == 1 && comma_idx.is_none() {
+            comma_idx = Some(i);
+        }
+        i += 1;
+    }
+    let (Some(c_idx), Some(e_idx)) = (comma_idx, end_idx) else {
+        return String::new();
+    };
+    let fmt = rest[c_idx + 1..e_idx].trim();
+    let formatted = format_edtime_utc(fmt);
+    format!(
+        "{}{}{}",
+        &expr[..start],
+        formatted,
+        &rest[e_idx + 1..]
+    )
+}
+
+fn format_edtime_utc(fmt: &str) -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let dur = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let total_secs = dur.as_secs() as i64;
+    let msec = dur.subsec_millis();
+    let days = total_secs.div_euclid(86_400);
+    let secs_of_day = total_secs.rem_euclid(86_400);
+    let hour24 = (secs_of_day / 3600) as u32;
+    let minute = ((secs_of_day % 3600) / 60) as u32;
+    let second = (secs_of_day % 60) as u32;
+
+    // Howard Hinnant's civil-from-days algorithm (UTC Gregorian calendar)
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    let year = (y + if month <= 2 { 1 } else { 0 }) as i32;
+    let dow = (days + 4).rem_euclid(7) as usize; // 0 = Sunday
+
+    const MONTHS_FULL: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ];
+    const MONTHS_SHORT: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    const DAYS_FULL: [&str; 7] = [
+        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+    ];
+    const DAYS_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+    let mut out = String::new();
+    let lower = fmt.to_ascii_lowercase();
+    let bytes = fmt.as_bytes();
+    let lbytes = lower.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let rest_l = &lower[i..];
+        if rest_l.starts_with("yyyy") {
+            out.push_str(&format!("{:04}", year));
+            i += 4;
+        } else if rest_l.starts_with("yy") {
+            out.push_str(&format!("{:02}", year.rem_euclid(100)));
+            i += 2;
+        } else if rest_l.starts_with("month") {
+            out.push_str(MONTHS_FULL[(month.saturating_sub(1) as usize).min(11)]);
+            i += 5;
+        } else if rest_l.starts_with("mon") {
+            out.push_str(MONTHS_SHORT[(month.saturating_sub(1) as usize).min(11)]);
+            i += 3;
+        } else if rest_l.starts_with("mo") {
+            out.push_str(&format!("{:02}", month));
+            i += 2;
+        } else if rest_l.starts_with("msec") {
+            out.push_str(&format!("{:03}", msec));
+            i += 4;
+        } else if rest_l.starts_with("dddd") {
+            out.push_str(DAYS_FULL[dow]);
+            i += 4;
+        } else if rest_l.starts_with("ddd") {
+            out.push_str(DAYS_SHORT[dow]);
+            i += 3;
+        } else if rest_l.starts_with("dd") {
+            out.push_str(&format!("{:02}", day));
+            i += 2;
+        } else if rest_l.starts_with("hh") {
+            out.push_str(&format!("{:02}", hour24));
+            i += 2;
+        } else if rest_l.starts_with("mm") {
+            out.push_str(&format!("{:02}", minute));
+            i += 2;
+        } else if rest_l.starts_with("ss") {
+            out.push_str(&format!("{:02}", second));
+            i += 2;
+        } else if rest_l.starts_with("am/pm") {
+            let is_upper = bytes[i].is_ascii_uppercase();
+            out.push_str(match (hour24 >= 12, is_upper) {
+                (false, false) => "am",
+                (false, true) => "AM",
+                (true, false) => "pm",
+                (true, true) => "PM",
+            });
+            i += 5;
+        } else if rest_l.starts_with("a/p") {
+            let is_upper = bytes[i].is_ascii_uppercase();
+            out.push_str(match (hour24 >= 12, is_upper) {
+                (false, false) => "a",
+                (false, true) => "A",
+                (true, false) => "p",
+                (true, true) => "P",
+            });
+            i += 3;
+        } else if lbytes[i] == b'm' && (i + 1 == lbytes.len() || !lbytes[i + 1].is_ascii_alphabetic()) {
+            out.push_str(&format!("{}", month));
+            i += 1;
+        } else if lbytes[i] == b'd' && (i + 1 == lbytes.len() || !lbytes[i + 1].is_ascii_alphabetic()) {
+            out.push_str(&format!("{}", day));
+            i += 1;
+        } else if lbytes[i] == b'h' && (i + 1 == lbytes.len() || !lbytes[i + 1].is_ascii_alphabetic()) {
+            out.push_str(&format!("{}", hour24));
+            i += 1;
+        } else {
+            let ch = fmt[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
 }

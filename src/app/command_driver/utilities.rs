@@ -1132,6 +1132,7 @@ impl OpenCADStudio {
                 StepInput::Point(p) => Some(cmd.on_point(p)),
                 StepInput::Text(s) => {
                     let s = crate::i18n::source_option(&cmd.prompt(), &s).unwrap_or(s);
+                    let s = normalize_global_option_keyword(cmd.as_ref(), &s).unwrap_or(s);
                     cmd.on_text_input(&s)
                 }
                 StepInput::EntityPick(h, p) => Some(cmd.on_entity_pick(h, p)),
@@ -1720,7 +1721,7 @@ impl OpenCADStudio {
         if !gathering {
             return None;
         }
-        let kw = text.trim().to_ascii_uppercase();
+        let kw = text.trim().trim_start_matches('_').to_ascii_uppercase();
         let key = self.tabs[i].active_cmd.as_ref().map(|command| {
             &**command as *const dyn crate::command::CadCommand as *const () as usize
         });
@@ -2404,14 +2405,39 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|c| c.needs_entity_pick() || c.is_selection_gathering())
         {
+            // Explicit `0x<HEX>` handles (emitted by LISP `(command ...)` for
+            // enames and selection-set members) unambiguously refer to an entity
+            // and must bypass typed-coordinate / window-box / keyword parsing.
+            if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+                if !hex.is_empty() {
+                    if let Ok(v) = u64::from_str_radix(hex, 16) {
+                        let handle = Handle::new(v);
+                        let pt = self.tabs[i]
+                            .scene
+                            .session
+                            .document
+                            .get_entity(handle)
+                            .map(|e| {
+                                let bb = e.as_entity().bounding_box();
+                                glam::Vec3::new(
+                                    ((bb.min.x + bb.max.x) * 0.5) as f32,
+                                    ((bb.min.y + bb.max.y) * 0.5) as f32,
+                                    0.0,
+                                )
+                            })
+                            .unwrap_or(glam::Vec3::ZERO);
+                        return self.feed_command(StepInput::EntityPick(handle, pt.as_dvec3()));
+                    }
+                }
+            }
             // Option keywords take precedence over the handle reading —
             // "F"/"C"/"E" are valid hex, but during TRIM/EXTEND they are the
             // Fence/Crossing/Edge options (#336). Only an unconsumed token
             // falls through to the handle interpretation.
-            let consumed = self.tabs[i]
-                .active_cmd
-                .as_mut()
-                .and_then(|c| c.on_text_input(token));
+            let consumed = self.tabs[i].active_cmd.as_mut().and_then(|c| {
+                let norm = normalize_global_option_keyword(c.as_ref(), token);
+                c.on_text_input(norm.as_deref().unwrap_or(token))
+            });
             if let Some(r) = consumed {
                 return self.apply_cmd_result(r);
             }
@@ -2660,6 +2686,61 @@ fn unquote(word: &str) -> &str {
         .unwrap_or(word)
 }
 
+/// Strip a leading global-keyword `_` prefix (standard CAD LISP convention, e.g.
+/// `"_N"`, `"_C"`, `"_E"`) only when the bare token matches one of the active
+/// command's declared options or bracketed prompt keywords. Free-text prompts
+/// (such as `TEXT` content or layer names) have no matching option, so
+/// `_`-prefixed strings are preserved verbatim.
+fn normalize_global_option_keyword(cmd: &dyn crate::command::CadCommand, raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let stripped = trimmed.strip_prefix('_')?;
+    if stripped.is_empty() || stripped.starts_with('_') {
+        return None;
+    }
+    let upper = stripped.to_ascii_uppercase();
+    for opt in cmd.options() {
+        let kw = opt.keyword.trim().to_ascii_uppercase();
+        let lbl = opt.label.trim().to_ascii_uppercase();
+        if (!kw.is_empty() && upper == kw)
+            || (!lbl.is_empty() && upper == lbl)
+            || (!kw.is_empty() && upper.len() >= kw.len() && lbl.starts_with(&upper))
+        {
+            return Some(stripped.to_string());
+        }
+    }
+    let prompt = cmd.prompt();
+    let mut rest = prompt.as_str();
+    while let Some(open) = rest.find('[') {
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find(']') else {
+            break;
+        };
+        let inside = &after_open[..close];
+        for part in inside.split(['/', ' ']) {
+            let clean = part.trim().trim_matches(|c: char| !c.is_alphanumeric() && c != '=');
+            if clean.is_empty() {
+                continue;
+            }
+            if let Some((lhs, rhs)) = clean.split_once('=') {
+                if upper.eq_ignore_ascii_case(lhs) || upper.eq_ignore_ascii_case(rhs) {
+                    return Some(stripped.to_string());
+                }
+                continue;
+            }
+            let part_upper = clean.to_ascii_uppercase();
+            let caps: String = clean.chars().take_while(|c| c.is_ascii_uppercase()).collect();
+            if upper == part_upper
+                || (!caps.is_empty() && upper == caps)
+                || (!caps.is_empty() && upper.len() >= caps.len() && part_upper.starts_with(&upper))
+            {
+                return Some(stripped.to_string());
+            }
+        }
+        rest = &after_open[close + 1..];
+    }
+    None
+}
+
 #[cfg(test)]
 mod quoted_word_tests {
     use super::{quoted_words, unquote};
@@ -2673,5 +2754,85 @@ mod quoted_word_tests {
         assert_eq!(unquote("Walls"), "Walls");
         assert_eq!(quoted_words("LINE 0,0 10,0"), ["LINE", "0,0", "10,0"]);
         assert_eq!(quoted_words(r#"LINE 0,0 @5'6",0 @0,2" "#), ["LINE", "0,0", r#"@5'6",0"#, r#"@0,2""#]);
+    }
+
+    #[test]
+    fn issue_17_hex_handles_and_underscore_keywords_work_in_script_commands() {
+        use document::entities::{EntityType, Line};
+
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        app.tabs[0].is_start = false;
+        app.prefs.script_commands = true;
+
+        // Add lines whose handles may be purely decimal digits (e.g. 0x100)
+        let h1 = app.tabs[0]
+            .scene
+            .session
+            .document
+            .add_entity(EntityType::Line(Line::from_coords(
+                0.0, 0.0, 0.0, 10.0, 0.0, 0.0,
+            )))
+            .expect("add line");
+        let h2 = app.tabs[0]
+            .scene
+            .session
+            .document
+            .add_entity(EntityType::Line(Line::from_coords(
+                0.0, 5.0, 0.0, 10.0, 5.0, 0.0,
+            )))
+            .expect("add line 2");
+
+        // 1. MIRROR with 0x handle and "_N" global keyword keeps source and adds copy
+        let mirror_cmd = format!("_.MIRROR 0x{:X} ENTER 0,0 0,10 _N", h1.value());
+        let task = app.run_script_command_line(&mirror_cmd, true, true);
+        let _ = app.drive_headless_task(task);
+        assert_eq!(
+            app.tabs[0].scene.session.document.entities().count(),
+            3,
+            "MIRROR with 0x handle and _N should keep source and add mirrored copy"
+        );
+
+        // 2. ERASE with 0x handle deletes that exact entity without triggering a window box
+        let erase_cmd = format!("_.ERASE 0x{:X} ENTER", h2.value());
+        let task = app.run_script_command_line(&erase_cmd, true, true);
+        let _ = app.drive_headless_task(task);
+        assert!(
+            app.tabs[0].scene.session.document.get_entity(h2).is_none(),
+            "ERASE with 0x handle should erase target entity"
+        );
+        assert_eq!(app.tabs[0].scene.session.document.entities().count(), 2);
+
+        // 3. Selection keyword with leading "_" ("_ALL") works in ERASE
+        let task = app.run_script_command_line("_.ERASE _ALL ENTER", true, true);
+        let _ = app.drive_headless_task(task);
+        assert_eq!(
+            app.tabs[0].scene.session.document.entities().count(),
+            0,
+            "ERASE _ALL should erase all entities"
+        );
+
+        // 4. _.ARC _C (Center option with "_" prefix) creates an arc centered at (0,0) R=10
+        let task = app.run_script_command_line("_.ARC _C 0,0 10,0 0,10", true, true);
+        let _ = app.drive_headless_task(task);
+        let arc = app.tabs[0]
+            .scene
+            .session
+            .document
+            .entities()
+            .find_map(|e| match e {
+                EntityType::Arc(a) => Some(a),
+                _ => None,
+            })
+            .expect("_.ARC _C 0,0 10,0 0,10 should create an ARC");
+        assert!((arc.center.x - 0.0).abs() < 1e-6 && (arc.center.y - 0.0).abs() < 1e-6);
+        assert!((arc.radius - 10.0).abs() < 1e-6);
+
+        // 5. _.ZOOM _E executes ZOOM EXTENTS cleanly without stranding ZOOM WINDOW
+        let task = app.run_script_command_line("_.ZOOM _E", true, true);
+        let _ = app.drive_headless_task(task);
+        assert!(
+            app.tabs[0].active_cmd.is_none(),
+            "_.ZOOM _E should finish ZOOM EXTENTS rather than staying in ZOOM WINDOW"
+        );
     }
 }

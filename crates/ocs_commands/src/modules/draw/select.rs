@@ -378,7 +378,7 @@ impl CadCommand for SelectObjectsCommand {
                 return Some(action());
             }
         }
-        match text.trim().to_uppercase().as_str() {
+        match word.as_str() {
             // SIngle: the next selection ends the prompt.
             "SI" | "SINGLE" => {
                 self.commit_on_enter = false;

@@ -1,8 +1,10 @@
+pub mod activex;
 pub mod bridge;
 pub mod cad_builtins;
 pub mod curve;
 pub mod dxf;
 pub mod mock;
+pub mod registry;
 pub mod ui_builtins;
 pub mod ui_types;
 
@@ -10,7 +12,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-pub use bridge::{CadBridge, DxfValue};
+pub use bridge::{CadBridge, DxfValue, GrReadEvent};
 pub use cad_builtins::register_cad_builtins;
 pub use dxf::{check_spatial, dxf_to_lisp, dxf_wildcard_match, eval_dxf_filter, get_entity_bbox, lisp_to_dxf};
 pub use mock::MockCadBridge;

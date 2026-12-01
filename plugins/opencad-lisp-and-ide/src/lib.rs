@@ -60,9 +60,8 @@ impl BuiltinPlugin for OpenCadLispPlugin {
                 ide::server::ide_selection_changed(u64s);
             }
             HostNotification::DocumentOpened { tab_id } => {
-                rust_lisp::clean_tab_state(tab_id);
                 context::set_active_tab_id(tab_id);
-                let _ = rust_lisp::auto_load_lisp_scripts_headless();
+                let _ = rust_lisp::ensure_tab_initialized_headless(tab_id);
             }
             HostNotification::DocumentTabClosed { tab_id } => {
                 rust_lisp::clean_tab_state(tab_id);
@@ -703,6 +702,180 @@ mod tests {
         assert_eq!(
             recorded,
             vec!["begin:OpenCAD LISP", "push:Single Step", "end"]
+        );
+    }
+
+    #[test]
+    fn test_issue_14_dxf_radians_and_lwpolyline_bulges_roundtrip() {
+        let mut host = MockHost::new();
+        let pi = std::f64::consts::PI;
+
+        // 1. ARC angles in radians (50 = 0, 51 = pi/2)
+        assert!(rust_lisp::eval_lisp_expr(
+            &format!(
+                "(entmake '((0 . \"ARC\") (8 . \"0\") (10 10.0 20.0 0.0) (40 . 5.0) (50 . 0.0) (51 . {})))",
+                pi / 2.0
+            ),
+            &mut host
+        ));
+        let arc_h = host.doc.entities().last().unwrap().common().handle;
+        if let Some(EntityType::Arc(a)) = host.doc.get_entity(arc_h) {
+            assert!((a.start_angle - 0.0).abs() < 1e-9);
+            assert!((a.end_angle - pi / 2.0).abs() < 1e-9);
+        } else {
+            panic!("expected Arc entity");
+        }
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(cdr (assoc 51 (entget (entlast))))",
+            &mut host
+        ));
+        let out_arc: f64 = host.outputs.last().unwrap().trim().parse().expect("numeric arc angle");
+        assert!(
+            (out_arc - pi / 2.0).abs() < 1e-4,
+            "expected radians ({:.5}), got {out_arc}",
+            pi / 2.0
+        );
+
+        // 2. TEXT and INSERT rotation in radians (50 = pi/4)
+        assert!(rust_lisp::eval_lisp_expr(
+            &format!(
+                "(entmake '((0 . \"TEXT\") (1 . \"Hi\") (10 0.0 0.0 0.0) (40 . 2.5) (50 . {})))",
+                pi / 4.0
+            ),
+            &mut host
+        ));
+        let txt_h = host.doc.entities().last().unwrap().common().handle;
+        if let Some(EntityType::Text(t)) = host.doc.get_entity(txt_h) {
+            assert!((t.rotation - pi / 4.0).abs() < 1e-9);
+        } else {
+            panic!("expected Text entity");
+        }
+
+        // 3. LWPOLYLINE bulges stay bound to their exact vertices (including closing vertex!)
+        assert!(rust_lisp::eval_lisp_expr(
+            "(entmake '((0 . \"LWPOLYLINE\") (70 . 1) (10 0.0 0.0) (42 . 0.5) (10 10.0 0.0) (42 . 0.0) (10 10.0 10.0) (42 . -0.25)))",
+            &mut host
+        ));
+        let pl_h = host.doc.entities().last().unwrap().common().handle;
+        if let Some(EntityType::LwPolyline(pl)) = host.doc.get_entity(pl_h) {
+            assert_eq!(pl.vertices.len(), 3);
+            assert!((pl.vertices[0].bulge - 0.5).abs() < 1e-9);
+            assert!((pl.vertices[1].bulge - 0.0).abs() < 1e-9);
+            assert!((pl.vertices[2].bulge - (-0.25)).abs() < 1e-9);
+        } else {
+            panic!("expected LwPolyline entity");
+        }
+
+        // Verify entget emits (42 . bulge) right after EVERY (10 ...) vertex (including 0.0)
+        // and that entget -> entmake round-trips bulges faithfully!
+        assert!(rust_lisp::eval_lisp_expr(
+            "(entmake (vl-remove-if '(lambda (p) (or (= (car p) -1) (= (car p) 5))) (entget (entlast))))",
+            &mut host
+        ));
+        let pl2_h = host.doc.entities().last().unwrap().common().handle;
+        if let Some(EntityType::LwPolyline(pl2)) = host.doc.get_entity(pl2_h) {
+            assert_eq!(pl2.vertices.len(), 3);
+            assert!((pl2.vertices[0].bulge - 0.5).abs() < 1e-9);
+            assert!((pl2.vertices[1].bulge - 0.0).abs() < 1e-9);
+            assert!((pl2.vertices[2].bulge - (-0.25)).abs() < 1e-9);
+        } else {
+            panic!("expected round-tripped LwPolyline entity");
+        }
+    }
+
+    #[test]
+    fn test_issue_18_document_opened_notification_preserves_loaded_defuns() {
+        let mut plugin = OpenCadLispPlugin;
+        let tab_id: u64 = 987_654;
+        context::set_active_tab_id(tab_id);
+
+        // Simulate headless (load ...) / (defun ...) running BEFORE queued DocumentOpened drains
+        rust_lisp::eval_lisp_str_headless("(defun issue18_fn (x) (+ x 41))").unwrap();
+        assert_eq!(
+            rust_lisp::eval_lisp_str_headless("(issue18_fn 1)").unwrap().as_deref(),
+            Some("42")
+        );
+
+        // Delayed DocumentOpened arrives for the same tab_id: MUST NOT wipe the tab Env!
+        plugin.on_notification(None, HostNotification::DocumentOpened { tab_id });
+        assert_eq!(
+            rust_lisp::eval_lisp_str_headless("(issue18_fn 1)").unwrap().as_deref(),
+            Some("42"),
+            "DocumentOpened must not wipe defuns already loaded on tab_id"
+        );
+
+        // Closing the tab cleans up the environment as expected
+        plugin.on_notification(None, HostNotification::DocumentTabClosed { tab_id });
+    }
+
+    #[test]
+    fn test_issue_16_followup_host_bridge_dicts_tblobjname_registry_getfiled() {
+        let mut host = MockHost::new();
+
+        // tblobjname + entget on host Layer table
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(cdr (assoc 2 (entget (tblobjname \"LAYER\" \"0\"))))",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "\"0\"");
+
+        // namedobjdict + entmakex XRECORD + dictadd + dictsearch + entmod + dictnext
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq _r (namedobjdict)) \
+               (setq _d (entmakex '((0 . \"DICTIONARY\") (100 . \"AcDbDictionary\")))) \
+               (dictadd _r \"OCS_TEST_DICT\" _d) \
+               (setq _x1 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"One\") (40 . 10.0)))) \
+               (setq _x2 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"Two\") (40 . 20.0)))) \
+               (dictadd _d \"K1\" _x1) \
+               (dictadd _d \"K2\" _x2) \
+               (setq _e1 (dictsearch _d \"k1\" T)) \
+               (entmod (subst '(1 . \"OneMod\") (assoc 1 _e1) _e1)) \
+               (strcat (cdr (assoc 1 (dictsearch _d \"K1\"))) \"|\" (cdr (assoc 1 (dictnext _d)))))",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "\"OneMod|Two\"");
+
+        // Emulated cross-platform vl-registry-* (never touches OS registry; in-memory in tests)
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (vl-registry-write \"HKEY_CURRENT_USER\\\\Software\\\\OCSTest\" \"Val\" \"ok\") \
+               (vl-registry-write \"HKEY_CURRENT_USER/Software/OCSTest/Sub\" \"N\" 7) \
+               (list (vl-registry-read \"hkey_current_user/software/ocstest\" \"val\") \
+                     (car (vl-registry-descendents \"HKEY_CURRENT_USER\\\\Software\\\\OCSTest\")) \
+                     (vl-registry-delete \"HKEY_CURRENT_USER\\\\Software\\\\OCSTest\\\\Sub\") \
+                     (vl-registry-read \"HKEY_CURRENT_USER\\\\Software\\\\OCSTest\\\\Sub\" \"N\")))",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "(\"ok\" \"Sub\" T nil)");
+
+        // getfiled safely returns nil in headless test mode without hanging
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(getfiled \"Pick\" \"\" \"dwg\" 0)",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "nil");
+
+        // dictrename + dictremove + osnap on host bridge
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (entmake '((0 . \"LINE\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))) \
+               (list (dictrename _d \"K2\" \"K2_REN\") \
+                     (not (null (dictremove _d \"K2_REN\"))) \
+                     (dictsearch _d \"K2_REN\") \
+                     (osnap '(4.8 1.0 0.0) \"MID\") \
+                     (cvunit 1.0 \"inch\" \"mm\")))",
+            &mut host
+        ));
+        assert_eq!(
+            host.outputs.last().unwrap().trim(),
+            "(\"K2_REN\" T nil (5.0 0.0 0.0) 25.4)"
         );
     }
 }

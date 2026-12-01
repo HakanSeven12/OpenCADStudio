@@ -5177,6 +5177,68 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
             .map(|e| &e.text)
             .collect::<Vec<_>>()
     );
+
+    // Issue #17a, #17b, #17c end-to-end over live IPC:
+    // 1. Same-expression visibility after (command "_.LINE" ...) (#17c)
+    host.app.prefs.script_commands = true;
+    host.app.command_line.history.clear();
+    let handled = process
+        .dispatch(
+            &mut host,
+            r#"(progn (entmake '((0 . "LINE") (10 0 0 0) (11 10 0 0))) (command "_.LINE" '(2 0) '(2 10) "") (sslength (ssget "X")))"#,
+            &mut |_| {},
+        )
+        .expect("issue 17c dispatch");
+    assert!(handled);
+    assert!(
+        host.app
+            .command_line
+            .history
+            .iter()
+            .any(|entry| entry.text.trim() == "2"),
+        "expected '2' (same-expression visibility after command), got: {:?}",
+        host.app.command_line.history.iter().map(|e| &e.text).collect::<Vec<_>>()
+    );
+
+    // 2. Selection set at Select objects: + global "_N" keyword (#17a, #17b, #17c)
+    host.app.command_line.history.clear();
+    let handled = process
+        .dispatch(
+            &mut host,
+            r#"(progn (setq ss (ssget "X")) (command "_.MIRROR" ss "" '(0 0) '(0 10) "_N") (sslength (ssget "X")))"#,
+            &mut |_| {},
+        )
+        .expect("issue 17a+b MIRROR dispatch");
+    assert!(handled);
+    assert!(
+        host.app
+            .command_line
+            .history
+            .iter()
+            .any(|entry| entry.text.trim() == "4"),
+        "expected '4' after MIRROR ss _N, got: {:?}",
+        host.app.command_line.history.iter().map(|e| &e.text).collect::<Vec<_>>()
+    );
+
+    // 3. Single ename at ERASE Select objects: (#17a, #17c)
+    host.app.command_line.history.clear();
+    let handled = process
+        .dispatch(
+            &mut host,
+            r#"(progn (setq e (entlast)) (command "_.ERASE" e "") (sslength (ssget "X")))"#,
+            &mut |_| {},
+        )
+        .expect("issue 17a ERASE dispatch");
+    assert!(handled);
+    assert!(
+        host.app
+            .command_line
+            .history
+            .iter()
+            .any(|entry| entry.text.trim() == "3"),
+        "expected '3' after ERASE ename, got: {:?}",
+        host.app.command_line.history.iter().map(|e| &e.text).collect::<Vec<_>>()
+    );
 }
 
 mod plugin_panels;

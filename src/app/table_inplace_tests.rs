@@ -1846,7 +1846,13 @@ fn first_colour_edit_redraws(reload: bool) {
 fn first_colour_edit_redraws_named(reload: bool, nameless: bool) {
     use document::types::Color;
     let (app, handle) = fixture("x");
-    let path = std::env::temp_dir().join(format!("ocs_tblcol_{}.dxf", std::process::id()));
+    // One file per variant: the tests run in parallel and removed each other's file.
+    let path = std::env::temp_dir().join(format!(
+        "ocs_tblcol_{}_{}_{}.dxf",
+        std::process::id(),
+        reload as u8,
+        nameless as u8
+    ));
     let _ = std::fs::remove_file(&path);
     crate::io::save(&app.tabs[app.active_tab].scene.session.document, &path).unwrap();
     let mut app = if reload { OpenCADStudio::new_for_test() } else { app };

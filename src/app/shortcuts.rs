@@ -201,54 +201,7 @@ pub(super) fn merge_shortcut_rows(
     }
 }
 
-/// Canonical form used by the editor, command interface, config and key event
-/// resolver. Modifier order is stable so equivalent user input shares one row.
-pub(super) fn normalize_key(value: &str) -> String {
-    let mut ctrl = false;
-    let mut cmd = false;
-    let mut alt = false;
-    let mut shift = false;
-    let mut key = String::new();
-
-    for part in value
-        .split('+')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-    {
-        match part.to_uppercase().as_str() {
-            "CTRL" | "CONTROL" => ctrl = true,
-            "CMD" | "COMMAND" | "META" | "SUPER" => cmd = true,
-            "ALT" | "OPTION" => alt = true,
-            "SHIFT" => shift = true,
-            "ESC" => key = "ESCAPE".to_string(),
-            "RETURN" => key = "ENTER".to_string(),
-            "ARROWUP" => key = "UP".to_string(),
-            "ARROWDOWN" => key = "DOWN".to_string(),
-            "ARROWLEFT" => key = "LEFT".to_string(),
-            "ARROWRIGHT" => key = "RIGHT".to_string(),
-            other => key = other.to_string(),
-        }
-    }
-
-    let mut parts = Vec::with_capacity(5);
-    if ctrl {
-        parts.push("CTRL");
-    }
-    if cmd {
-        parts.push("CMD");
-    }
-    if alt {
-        parts.push("ALT");
-    }
-    if shift {
-        parts.push("SHIFT");
-    }
-    if !key.is_empty() {
-        parts.push(&key);
-    }
-    parts.join("+")
-}
-
+pub(super) use crate::ui::window::shortcuts::normalize_key;
 /// Keys that used to bypass focused widgets. Clipboard and selection commands
 /// intentionally stay out so text fields retain their native shortcuts.
 pub(super) fn is_global_key(key: &str) -> bool {

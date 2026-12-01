@@ -997,6 +997,138 @@ impl OpenCADStudio {
         Ok(Task::none())
     }
 
+    /// `block_import` — import a named block definition (and its transitive
+    /// nested blocks, layers, linetypes, and styles) from an external DWG/DXF
+    /// file into the active document without leaving an Insert behind.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn control_block_import(&mut self, req: &Value) -> Result<Task<Message>, Value> {
+        let source_path = string(req, "source_path")?.trim().to_string();
+        let source_block = string(req, "source_block")?.trim().to_string();
+        if source_path.is_empty() || source_block.is_empty() {
+            return Err(failure(
+                "invalid_request",
+                "block_import requires non-empty source_path and source_block",
+            ));
+        }
+        let target_block_opt = req["target_block"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let overwrite = req["overwrite"].as_bool().unwrap_or(false);
+
+        let mut source_doc = crate::io::load_file(std::path::Path::new(&source_path))
+            .map_err(|e| failure("load_failed", format!("Could not load '{source_path}': {e}")))?;
+
+        let found = source_doc
+            .block_records
+            .iter()
+            .find(|br| br.name.eq_ignore_ascii_case(&source_block))
+            .map(|br| (br.name.clone(), br.entity_handles.len()));
+        let Some((canonical_source, source_entity_count)) = found else {
+            return Err(failure(
+                "block_missing",
+                format!("Block '{source_block}' does not exist in '{source_path}'"),
+            ));
+        };
+        if canonical_source.eq_ignore_ascii_case("*Model_Space")
+            || canonical_source
+                .to_ascii_lowercase()
+                .starts_with("*paper_space")
+        {
+            return Err(failure(
+                "invalid_block",
+                format!("Cannot import layout space block '{canonical_source}'"),
+            ));
+        }
+
+        let target_name = target_block_opt.unwrap_or_else(|| canonical_source.clone());
+        let i = self.active_tab;
+        let existing_name = self.tabs[i]
+            .scene
+            .session
+            .document
+            .block_records
+            .iter()
+            .find(|br| br.name.eq_ignore_ascii_case(&target_name))
+            .map(|br| br.name.clone());
+        if existing_name.is_some() && !overwrite {
+            return Err(failure(
+                "block_exists",
+                format!("Block '{target_name}' already exists; pass overwrite:true to replace it"),
+            ));
+        }
+
+        // Rename inside the temporary source_doc if target_name differs.
+        if canonical_source != target_name {
+            if let Some(mut record) = source_doc.block_records.remove(&canonical_source) {
+                record.name = target_name.clone();
+                let block_ent_handle = record.block_entity_handle;
+                let _ = source_doc.block_records.add(record);
+                if let Some(document::EntityType::Block(blk)) =
+                    source_doc.get_entity_mut(block_ent_handle)
+                {
+                    blk.name = target_name.clone();
+                }
+            }
+        }
+
+        let temp_insert = document::entities::Insert::new(
+            &target_name,
+            document::types::Vector3::ZERO,
+        );
+        let temp_handle = source_doc
+            .add_entity(document::EntityType::Insert(temp_insert))
+            .map_err(|e| failure("import_failed", e.to_string()))?;
+
+        use crate::app::command_driver::clipboard::{
+            copy_to_clipboard_kernel, finish_paste_in_scene, paste_entities_kernel, PasteSpace,
+        };
+        let (cloned, deps) = copy_to_clipboard_kernel(&source_doc, &[temp_handle]);
+
+        self.push_undo_snapshot(i, "BLOCKIMPORT");
+        {
+            let scene = &mut self.tabs[i].scene;
+            if let Some(ref existing) = existing_name {
+                erase_block_definition(scene, existing);
+            }
+            let first_new_handle = scene.session.document.next_handle();
+            let records_before = scene.session.document.block_records.len();
+            let (by_index, handle_map) = paste_entities_kernel(
+                &mut scene.session.document,
+                &cloned,
+                &deps,
+                None,
+                PasteSpace::Model,
+            );
+            finish_paste_in_scene(
+                scene,
+                &deps,
+                &by_index,
+                &handle_map,
+                records_before,
+                first_new_handle,
+            );
+            let temp_pasted: Vec<document::Handle> = by_index
+                .into_iter()
+                .filter(|h| !h.is_null())
+                .collect();
+            if !temp_pasted.is_empty() {
+                scene.erase_entities(&temp_pasted);
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.post_ref_op(i);
+        self.refresh_layer_panel();
+        self.set_control_result(json!({
+            "source_path": source_path,
+            "source_block": canonical_source,
+            "target_block": target_name,
+            "entity_count": source_entity_count,
+        }));
+        Ok(Task::none())
+    }
+
     /// `block_delete` — remove a block definition. A definition something
     /// still points at is refused unless the request carries `"force": true`,
     /// which erases the referencing INSERTs in the same undo step.

@@ -1541,6 +1541,8 @@ impl OpenCADStudio {
             "xdata_set" => self.control_xdata_set(req)?,
             "block_define" => self.control_block_define(req)?,
             "block_delete" => self.control_block_delete(req)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            "block_import" => self.control_block_import(req)?,
             "group_create" => self.control_group_create(req)?,
             "selection_set_save" => self.control_selection_set_save(req)?,
             "selection_set_load" => self.control_selection_set_load(req)?,

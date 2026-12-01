@@ -5456,3 +5456,73 @@ fn viewport_create_builds_locked_scaled_viewport_with_frozen_layers() {
     assert_eq!(bad["ok"], false, "{bad}");
     assert_eq!(bad["code"], "model_space_unsupported", "{bad}");
 }
+
+#[test]
+fn block_import_copies_named_block_definition_from_external_file() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+
+    let created = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"bi-c1","document_id":{doc},"entities":[{"type":"Circle","center":[0,0],"radius":5,"layer":"LOGO_L"}]}"#,
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    let ch = created["result"]["handles"][0].as_str().unwrap().to_string();
+    let def = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"block_define","request_id":"bi-d1","document_id":{{doc}},"name":"ALM_LOGO","base":[0,0],"handles":["{ch}"]}}"#
+        ),
+    );
+    assert_eq!(def["ok"], true, "{def}");
+
+    let dir = std::env::temp_dir().join(format!("ocs-block-import-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let lib_path = dir.join("lib.dxf");
+    let esc = lib_path.display().to_string().replace('\\', "\\\\");
+    let saved = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"save","request_id":"bi-s1","document_id":{{doc}},"path":"{esc}","overwrite":true}}"#
+        ),
+    );
+    assert_eq!(saved["ok"], true, "{saved}");
+
+    // Open a fresh empty drawing and import ALM_LOGO as IMPORTED_LOGO.
+    let mut dst = OpenCADStudio::new_for_test();
+    dst.automation_op(r#"{"op":"new"}"#);
+    let imported = mutate(
+        &mut dst,
+        &format!(
+            r#"{{"protocol":1,"op":"block_import","request_id":"bi-i1","document_id":{{doc}},"source_path":"{esc}","source_block":"ALM_LOGO","target_block":"IMPORTED_LOGO"}}"#
+        ),
+    );
+    assert_eq!(imported["ok"], true, "{imported}");
+    assert_eq!(imported["result"]["target_block"], "IMPORTED_LOGO");
+    assert!(
+        dst.tabs[dst.active_tab]
+            .scene
+            .session
+            .document
+            .block_records
+            .contains("IMPORTED_LOGO"),
+        "IMPORTED_LOGO block definition should exist"
+    );
+    assert_eq!(
+        count_type(&mut dst, "Insert"),
+        0,
+        "block_import must not leave a stray Insert behind"
+    );
+
+    // Importing again without overwrite is refused with block_exists.
+    let dup = mutate(
+        &mut dst,
+        &format!(
+            r#"{{"protocol":1,"op":"block_import","request_id":"bi-i2","document_id":{{doc}},"source_path":"{esc}","source_block":"ALM_LOGO","target_block":"IMPORTED_LOGO"}}"#
+        ),
+    );
+    assert_eq!(dup["ok"], false, "{dup}");
+    assert_eq!(dup["code"], "block_exists", "{dup}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

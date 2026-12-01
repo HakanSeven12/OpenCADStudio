@@ -1083,6 +1083,37 @@ pub static PLUGIN_CALL: OpDef = OpDef {
     example: r#"{"op":"plugin_call","plugin":"opencad.example","tool":"hello","arguments":{}}"#,
 };
 
+pub static BLOCK_IMPORT: OpDef = OpDef {
+    name: "block_import",
+    doc: "Import a named block definition (with transitive nested blocks, layers, linetypes, and styles) from an external DWG/DXF file.",
+    batchable: true,
+    params: &[
+        req(
+            "source_path",
+            Ty::Str,
+            "Path to the external .dwg/.dxf/.dwt file.",
+        ),
+        req(
+            "source_block",
+            Ty::Str,
+            "Name of the block definition to import from source_path.",
+        ),
+        opt(
+            "target_block",
+            Ty::Str,
+            "Optional destination block name in the active document (defaults to source_block).",
+        ),
+        opt(
+            "overwrite",
+            Ty::Bool,
+            "Replace an existing block definition of the same name (defaults to false).",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: true,
+    example: r#"{"op":"block_import","source_path":"library.dwg","source_block":"ALM_LOGO","target_block":"ALM_LOGO"}"#,
+};
+
 pub static VIEW_FOCUS: OpDef = OpDef {
     name: "view_focus",
     doc: "Focus the viewport camera on the bounds of specific entities.",
@@ -1873,6 +1904,7 @@ pub static OPS: &[&OpDef] = &[
     &TEXT_REPLACE,
     &BLOCK_DEFINE,
     &BLOCK_DELETE,
+    &BLOCK_IMPORT,
     &XDATA_SET,
     &VIEW_FOCUS,
     &ENTITIES_COPY_TO,

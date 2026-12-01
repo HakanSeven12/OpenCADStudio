@@ -80,8 +80,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `ocs_read`, `ocs_execute`, and `ocs_capture` made `ocs_session_id` optional when one session is open;
 /// `ocs_find_text` gained `text` alias; intent tools gained optional `document_id`.
 /// `viewport_create` joined execute for declarative Paper Space viewport creation.
+/// `block_import` joined execute for importing block definitions from external DWG/DXF files.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "a6b146c16cdcdbb864e68e34fe37a26888d972bf0a798bb25e4d578ad54c82d4";
+const TOOL_SCHEMA_DIGEST: &str = "37582e10e3d9b1c34d1bf6a584efd329d01521d1b5717d0f03fe5de1e25f99ac";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -170,6 +171,7 @@ const EXECUTE_OPS: &[&str] = &[
     "text_replace",
     "block_define",
     "block_delete",
+    "block_import",
     "xdata_set",
     "view_focus",
     "entities_copy_to",

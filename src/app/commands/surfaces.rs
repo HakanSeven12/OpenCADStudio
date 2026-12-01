@@ -944,10 +944,12 @@ fn add_cropped(doc: &mut document::Document, p: &CropPending) -> Result<Handle, 
     c3d::add_tin_surface_with_properties(doc, &props, &p.definitions, false).map_err(|e| e.to_string())
 }
 
-/// The points a cropped surface is built from: every vertex of the visible
-/// triangles that reach into `polygon`, so the crop boundary drapes over
-/// the same triangles (once per plan position).
+/// The points a cropped surface is built from: the source vertices inside
+/// `polygon`, where the outline crosses the triangle edges and the outline
+/// corners on the surface (elevations from the triangles), so the crop
+/// boundary runs exactly along the outline (measured).
 fn crop_points(tin: &c3d::TinSurface, polygon: &[[f64; 2]]) -> Vec<document::types::Vector3> {
+    use document::types::Vector3;
     let inside = |p: [f64; 2]| {
         let mut c = false;
         for k in 0..polygon.len() {
@@ -958,27 +960,40 @@ fn crop_points(tin: &c3d::TinSurface, polygon: &[[f64; 2]]) -> Vec<document::typ
         }
         c
     };
-    let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-    let crosses = |p: [f64; 2], q: [f64; 2]| {
-        (0..polygon.len()).any(|k| {
-            let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
-            side(p, q, a) * side(p, q, b) < 0.0 && side(a, b, p) * side(a, b, q) < 0.0
-        })
+    let cross = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let mut out: Vec<Vector3> = Vec::new();
+    let mut push = |v: Vector3| {
+        if !out.iter().any(|p| (p.x - v.x).abs() < 1e-9 && (p.y - v.y).abs() < 1e-9) {
+            out.push(v);
+        }
     };
-    let mut out: Vec<document::types::Vector3> = Vec::new();
     for t in tin.visible_triangles() {
         let plan = t.map(|v| [v.x, v.y]);
-        // The triangle reaches in: a corner inside, an edge across the
-        // outline, or an outline corner inside the triangle.
-        let holds = |q: &[f64; 2]| {
-            let (d0, d1, d2) = (side(plan[0], plan[1], *q), side(plan[1], plan[2], *q), side(plan[2], plan[0], *q));
-            (d0 >= 0.0 && d1 >= 0.0 && d2 >= 0.0) || (d0 <= 0.0 && d1 <= 0.0 && d2 <= 0.0)
-        };
-        let reaches = plan.iter().any(|p| inside(*p)) || (0..3).any(|k| crosses(plan[k], plan[(k + 1) % 3])) || polygon.iter().any(holds);
-        if reaches {
-            for v in t {
-                if !out.iter().any(|p| p.x == v.x && p.y == v.y) {
-                    out.push(v);
+        for v in t {
+            if inside([v.x, v.y]) {
+                push(v);
+            }
+        }
+        // Where the outline crosses the triangle's edges.
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            for j in 0..polygon.len() {
+                let (a, b) = (polygon[j], polygon[(j + 1) % polygon.len()]);
+                let (d1, d2) = (cross(a, b, [p.x, p.y]), cross(a, b, [q.x, q.y]));
+                let (d3, d4) = (cross([p.x, p.y], [q.x, q.y], a), cross([p.x, p.y], [q.x, q.y], b));
+                if d1 * d2 < 0.0 && d3 * d4 < 0.0 {
+                    let s = d1 / (d1 - d2);
+                    push(Vector3::new(p.x + s * (q.x - p.x), p.y + s * (q.y - p.y), p.z + s * (q.z - p.z)));
+                }
+            }
+        }
+        // The outline corners on this triangle.
+        let area = cross(plan[0], plan[1], plan[2]);
+        if area.abs() > 0.0 {
+            for c in polygon {
+                let (w0, w1, w2) = (cross(plan[1], plan[2], *c) / area, cross(plan[2], plan[0], *c) / area, cross(plan[0], plan[1], *c) / area);
+                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                    push(Vector3::new(c[0], c[1], w0 * t[0].z + w1 * t[1].z + w2 * t[2].z));
                 }
             }
         }

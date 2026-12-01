@@ -96,6 +96,11 @@ impl CadCommand for CropAreaCommand {
         self.mode == Mode::Object && !self.in_point
     }
 
+    // The outline is read before the pick is handled.
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.picked = closed_outline(&entity);
     }

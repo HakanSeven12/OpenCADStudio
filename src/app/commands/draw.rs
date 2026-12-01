@@ -38,10 +38,6 @@ impl OpenCADStudio {
                 ))));
             }
 
-            cmd if cmd == "IMAGEEMBED" => {
-                return Some(Task::done(Message::Image(ImageMsg::EmbedPick)));
-            }
-
             _ => return None,
         }
     }
@@ -4587,4 +4583,13 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "ALIGN3D ",
     start: start_3dalign_args,
+});
+
+fn start_imageembed_args(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Image(ImageMsg::EmbedPick)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["IMAGEEMBED"],
+    start: start_imageembed_args,
 });

@@ -88,57 +88,6 @@ impl OpenCADStudio {
                 self.dim_var_setvar(i, &name, value);
                 return Some(self.finish_dispatch(cmd));
             }
-            // BYLAYER is an immediate shortcut (sets ByLayer without prompting);
-            // the `<name> <value>` forms and the bare-Enter getter route here too.
-            cmd if cmd == "BYLAYER"
-                || cmd.starts_with("COLOR ")
-                || cmd.starts_with("COLOUR ")
-                || cmd.starts_with("CECOLOR ")
-                || cmd.starts_with("DDCOLOR ") =>
-            {
-                use document::types::Color;
-                let describe = |c: &Color| match c {
-                    Color::ByLayer => "ByLayer".to_string(),
-                    Color::ByBlock => "ByBlock".to_string(),
-                    // 1-7 by their (translated) names, the rest by number.
-                    Color::Index(n @ 1..=7) => crate::t!(
-                        crate::ui::window::attman_dialog::COLORS[*n as usize + 1]
-                    )
-                    .into_owned(),
-                    Color::Index(n) => n.to_string(),
-                    _ => "(custom)".to_string(),
-                };
-                let arg = if cmd == "BYLAYER" {
-                    "BYLAYER".to_string()
-                } else {
-                    cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase()
-                };
-                let color = match arg.as_str() {
-                    "" => {
-                        let c = self.tabs[i].scene.session.document.header.current_entity_color;
-                        self.command_line.push_output(
-                            crate::tf!("Current object colour: {}", describe(&c)).as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                    other => command_color(other),
-                };
-                match color {
-                    Some(c) => {
-                        self.tabs[i].scene.session.document.header.current_entity_color = c;
-                        self.ribbon.active_color = c;
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!("Object colour set to {}.", describe(&c)).as_ref(),
-                        );
-                    }
-                    None => {
-                        self.command_line.push_error(
-                            crate::t!("Usage: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>").as_ref(),
-                        );
-                    }
-                }
-            }
 
             // ── SETVAR — read / write system variables ───────────────────
             // SETVAR <name>          → report the value
@@ -330,10 +279,6 @@ impl OpenCADStudio {
                         self.persist_settings_if_changed();
                     }
                 }
-            }
-
-            cmd if cmd == "DDPTYPE" || cmd == "PTYPE" => {
-                self.begin_point_style_dialog();
             }
 
             _ => return None,
@@ -2404,6 +2349,90 @@ fn start_rename(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["RENAME"],
     start: start_rename,
+});
+
+/// BYLAYER is an immediate shortcut (sets ByLayer without prompting);
+/// the `<name> <value>` forms and the bare-Enter getter route here too.
+fn start_color_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::types::Color;
+    let describe = |c: &Color| match c {
+        Color::ByLayer => "ByLayer".to_string(),
+        Color::ByBlock => "ByBlock".to_string(),
+        // 1-7 by their (translated) names, the rest by number.
+        Color::Index(n @ 1..=7) => crate::t!(
+            crate::ui::window::attman_dialog::COLORS[*n as usize + 1]
+        )
+        .into_owned(),
+        Color::Index(n) => n.to_string(),
+        _ => "(custom)".to_string(),
+    };
+    let arg = if cmd == "BYLAYER" {
+        "BYLAYER".to_string()
+    } else {
+        cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase()
+    };
+    let color = match arg.as_str() {
+        "" => {
+            let c = app.tabs[i].scene.session.document.header.current_entity_color;
+            app.command_line.push_output(
+                crate::tf!("Current object colour: {}", describe(&c)).as_ref(),
+            );
+            return Some(Task::none());
+        }
+        other => command_color(other),
+    };
+    match color {
+        Some(c) => {
+            app.tabs[i].scene.session.document.header.current_entity_color = c;
+            app.ribbon.active_color = c;
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!("Object colour set to {}.", describe(&c)).as_ref(),
+            );
+        }
+        None => {
+            app.command_line.push_error(
+                crate::t!("Usage: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>").as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BYLAYER"],
+    start: start_color_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "COLOR ",
+    start: start_color_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "COLOUR ",
+    start: start_color_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CECOLOR ",
+    start: start_color_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DDCOLOR ",
+    start: start_color_args,
+});
+
+fn start_ddptype_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.begin_point_style_dialog();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DDPTYPE", "PTYPE"],
+    start: start_ddptype_args,
 });
 
 #[cfg(test)]

@@ -419,56 +419,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "ARC_CONT" => {
-                use crate::modules::draw::draw::arc::{continue_anchor, ArcContCommand};
-                // Prefer the anchor recorded when the last line/arc was drawn (it
-                // knows the true drawing-end tangent); otherwise fall back to the
-                // last line/arc found in the document (e.g. after a file load).
-                let seed = self.point_input.cont_anchor.or_else(|| {
-                    self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities()
-                        .filter_map(|e| continue_anchor(e, None))
-                        .last()
-                });
-                match seed {
-                    Some((s, tangent)) => {
-                        self.point_input.last_point = Some(s);
-                        let new_cmd = ArcContCommand::new(s, tangent);
-                        self.command_line.push_info(&new_cmd.prompt());
-                        self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                    }
-                    None => {
-                        self.command_line.push_info(
-                            crate::t!("ARC Continue  No previous line or arc to continue.")
-                                .as_ref(),
-                        );
-                    }
-                }
-            }
-
-            "SCALE" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("SCALE");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::scale::ScaleCommand;
-                    let wires = self.tabs[i].scene.wire_models_for(&handles);
-                    let new_cmd = ScaleCommand::new(handles, wires);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
             // 3DALIGN <18 numbers> — align the selected solid by 3 source→3 dest points.
             cmd if cmd == "3DALIGN"
                 || cmd == "ALIGN3D"
@@ -2694,7 +2644,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_unionapply(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     use crate::modules::model::boolean_cmd::BoolOp;
-    return Some(app.solid_boolean(BoolOp::Union));
+    Some(app.solid_boolean(BoolOp::Union))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -3042,7 +2992,7 @@ fn start_wipeout_frames_args(app: &mut OpenCADStudio, command_text: &str, i: usi
             .push_output(crate::t!("Regenerating model.").as_ref());
         return Some(task);
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -3430,7 +3380,7 @@ fn start_3dmirror_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
             return None;
         }
     };
-    return Some(app.solid_mirror3d(axis));
+    Some(app.solid_mirror3d(axis))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -4567,4 +4517,66 @@ fn start_pconstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["PCONSTRAINT", "LCONSTRAINT", "NRCONSTRAINT", "GCPARALLEL", "GCCOLLINEAR"],
     start: start_pconstraint,
+});
+
+fn start_scale(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("SCALE");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::scale::ScaleCommand;
+        let wires = app.tabs[i].scene.wire_models_for(&handles);
+        let new_cmd = ScaleCommand::new(handles, wires);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SCALE"],
+    start: start_scale,
+});
+
+fn start_arc_cont(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::draw::arc::{continue_anchor, ArcContCommand};
+    // Prefer the anchor recorded when the last line/arc was drawn (it
+    // knows the true drawing-end tangent); otherwise fall back to the
+    // last line/arc found in the document (e.g. after a file load).
+    let seed = app.point_input.cont_anchor.or_else(|| {
+        app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .filter_map(|e| continue_anchor(e, None))
+            .last()
+    });
+    match seed {
+        Some((s, tangent)) => {
+            app.point_input.last_point = Some(s);
+            let new_cmd = ArcContCommand::new(s, tangent);
+            app.command_line.push_info(&new_cmd.prompt());
+            app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+        }
+        None => {
+            app.command_line.push_info(
+                crate::t!("ARC Continue  No previous line or arc to continue.")
+                    .as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ARC_CONT"],
+    start: start_arc_cont,
 });

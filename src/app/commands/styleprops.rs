@@ -88,14 +88,6 @@ impl OpenCADStudio {
                 self.dim_var_setvar(i, &name, value);
                 return Some(self.finish_dispatch(cmd));
             }
-            "CETRANSPARENCY" => return self.dispatch_styleprops("SETVAR CETRANSPARENCY", i),
-            "FRAMES0" => return self.dispatch_styleprops("SETVAR FRAME 0", i),
-            "FRAMES1" => return self.dispatch_styleprops("SETVAR FRAME 1", i),
-            "FRAMES2" => return self.dispatch_styleprops("SETVAR FRAME 2", i),
-            // The mixed state is shown, never chosen.
-            "FRAMES3" => return Some(Task::none()),
-            "UOSNAP0" => return self.dispatch_styleprops("SETVAR UOSNAP 0", i),
-            "UOSNAP1" => return self.dispatch_styleprops("SETVAR UOSNAP 1", i),
             // BYLAYER is an immediate shortcut (sets ByLayer without prompting);
             // the `<name> <value>` forms and the bare-Enter getter route here too.
             cmd if cmd == "BYLAYER"
@@ -147,11 +139,6 @@ impl OpenCADStudio {
                     }
                 }
             }
-
-            // ── PURGE unused definitions ──────────────────────────────────
-            // Bare PURGE opens the Purge dialog (-PURGE asks on the command
-            // line); PURGE <sub> (typed or scripted) runs directly.
-            "PURGE" => self.open_purge_dialog(),
 
             // ── SETVAR — read / write system variables ───────────────────
             // SETVAR <name>          → report the value
@@ -343,12 +330,6 @@ impl OpenCADStudio {
                     }
                 }
             }
-
-            // ── RENAME table entries ──────────────────────────────────────
-            // Bare RENAME prompts step by step (type → old → new); the argument
-            // form below both handles a fully-typed line and is the target the
-            // stepped front-end dispatches to.
-            "RENAME" => self.open_rename_dialog(),
 
             cmd if cmd == "DDPTYPE" || cmd == "PTYPE" => {
                 self.begin_point_style_dialog();
@@ -870,7 +851,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_cetransparency_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    return app.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
+    app.dispatch_styleprops(&format!("SETVAR {cmd}"), i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2331,6 +2312,97 @@ fn start_linetype(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Op
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["LINETYPE", "LT"],
     start: start_linetype,
+});
+
+fn start_cetransparency(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR CETRANSPARENCY", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CETRANSPARENCY"],
+    start: start_cetransparency,
+});
+
+fn start_frames0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR FRAME 0", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FRAMES0"],
+    start: start_frames0,
+});
+
+fn start_frames1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR FRAME 1", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FRAMES1"],
+    start: start_frames1,
+});
+
+fn start_frames2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR FRAME 2", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FRAMES2"],
+    start: start_frames2,
+});
+
+/// The mixed state is shown, never chosen.
+fn start_frames3(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FRAMES3"],
+    start: start_frames3,
+});
+
+fn start_uosnap0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR UOSNAP 0", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UOSNAP0"],
+    start: start_uosnap0,
+});
+
+fn start_uosnap1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR UOSNAP 1", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UOSNAP1"],
+    start: start_uosnap1,
+});
+
+/// ── PURGE unused definitions ──────────────────────────────────
+/// Bare PURGE opens the Purge dialog (-PURGE asks on the command
+/// line); PURGE <sub> (typed or scripted) runs directly.
+fn start_purge(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_purge_dialog();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PURGE"],
+    start: start_purge,
+});
+
+/// ── RENAME table entries ──────────────────────────────────────
+/// Bare RENAME prompts step by step (type → old → new); the argument
+/// form below both handles a fully-typed line and is the target the
+/// stepped front-end dispatches to.
+fn start_rename(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_rename_dialog();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["RENAME"],
+    start: start_rename,
 });
 
 #[cfg(test)]

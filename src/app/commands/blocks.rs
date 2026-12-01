@@ -316,17 +316,7 @@ impl OpenCADStudio {
     pub(super) fn dispatch_blocks(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            // ADCENTER / CONTENTBROWSER — browse another drawing's named
-            // content and add it to this one.
-            "ADCENTER" | "CONTENTBROWSER" => self.open_design_center(),
-
-            // BLOCKSPALETTE opens the Blocks palette; BLOCKSPALETTECLOSE
-            // closes it. `_BLOCKSPALETTE <tab>` opens it on a tab.
-            "BLOCKPALETTE" | "BLOCKSPALETTE" => self.open_blocks_palette(None),
-
             cmd if self.dispatch_pdf_shx_text(cmd, i) => {}
-            #[cfg(not(target_arch = "wasm32"))]
-            "DOCXIMPORT" => return Some(self.pick_docx_import()),
             // PDFATTACH picks the file; -PDFATTACH asks for it on the command
             // line. A path after either names the file at once.
             cmd if matches!(
@@ -398,7 +388,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "EXTERNALREFERENCESCLOSE" => self.panels_shown.show_external_references = false,
             // ERSTATE (read only): whether the panel is open.
             cmd if cmd
                 .strip_prefix("SETVAR ")
@@ -1422,7 +1411,7 @@ fn start_pastespec(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Op
     app.sync_dyn_fields();
     let started = app.focus_cmd_input();
     let read = app.read_system_clipboard_formats();
-    return Some(Task::batch([started, read]));
+    Some(Task::batch([started, read]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1774,7 +1763,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_xattach(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     // Launch the file picker; XAttachPickResult will start the command.
-    return Some(Task::done(Message::AttachFile(AttachFileMsg::XAttachPick)));
+    Some(Task::done(Message::AttachFile(AttachFileMsg::XAttachPick)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1909,7 +1898,7 @@ fn start_xopen(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     let command = crate::modules::insert::xref_cmd::XOpenPickCommand::new(references);
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2374,7 +2363,7 @@ fn start_block(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     app.active_modal = Some(crate::app::ModalKind::BlockDefinition);
     app.refresh_block_definition_preview();
     // The Name field takes the keyboard when the dialog opens (232).
-    return Some(crate::ui::window::block_definition::focus_name());
+    Some(crate::ui::window::block_definition::focus_name())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2523,6 +2512,51 @@ fn start_pdfclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["PDFCLIP", "DWFCLIP", "DGNCLIP"],
     start: start_pdfclip,
+});
+
+/// ADCENTER / CONTENTBROWSER — browse another drawing's named
+/// content and add it to this one.
+fn start_adcenter(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_design_center();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ADCENTER", "CONTENTBROWSER"],
+    start: start_adcenter,
+});
+
+/// BLOCKSPALETTE opens the Blocks palette; BLOCKSPALETTECLOSE
+/// closes it. `_BLOCKSPALETTE <tab>` opens it on a tab.
+fn start_blockpalette(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_blocks_palette(None);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BLOCKPALETTE", "BLOCKSPALETTE"],
+    start: start_blockpalette,
+});
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_docximport(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.pick_docx_import())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DOCXIMPORT"],
+    start: start_docximport,
+});
+
+fn start_externalreferencesclose(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.panels_shown.show_external_references = false;
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXTERNALREFERENCESCLOSE"],
+    start: start_externalreferencesclose,
 });
 
 #[cfg(test)]

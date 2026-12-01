@@ -290,32 +290,6 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
 
-            "ANNOUPDATE" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(handle, _)| *handle)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let command = SelectObjectsCommand::with_keyword(
-                        "ANNOUPDATE",
-                        "ANNOUPDATE",
-                        "Select annotation objects or [ALL]:",
-                        "ALL",
-                        "ALL",
-                        || crate::command::CmdResult::Dispatch("ANNOUPDATE ALL".to_string()),
-                    );
-                    self.command_line.push_info(&command.prompt());
-                    self.command_line.set_step_options(command.options());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-                self.apply_annoupdate(i, handles);
-                return Some(Task::none());
-            }
             cmd if cmd.eq_ignore_ascii_case("ANNOUPDATE ALL")
                 || cmd.eq_ignore_ascii_case("ANNOUPDATE A") =>
             {
@@ -342,34 +316,8 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
 
-            "ULAYERS" => self.open_underlay_layers_dialog(i),
-            "CREATEPOINTGROUP" => self.open_point_group_window(None),
-            "CREATEPOINTSFROMCORRIDOR" => self.start_corridor_points(),
-            "CREATESURFACE" => self.open_create_surface(crate::ui::window::surface_dialogs::Purpose::Create),
-            "CREATEDETACHEDGRADINGSURF" => self.start_detached_grading_surface(),
-            "CORRIDOREXTRACTSURFACES" => self.start_corridor_extract(),
-            "CREATECROPSURFACE" => self.start_crop_surface(),
-            "CREATEBLOCKSFROMPOINTS" => self.open_point_blocks(),
-            "REPLACELEGACYPOINTBLOCKS" => self.start_legacy_points(),
-            // Needs the drawing's coordinate system (refused without one).
-            "CREATEPTGEODETICDIR" => match crate::io::crs::document_crs(&self.tabs[i].scene.session.document) {
-                Ok(Some(crs)) if !crs.is_geographic() => {
-                    use crate::modules::civil::point_geodetic::{GeodeticDirectCommand, LocalGrid};
-                    // A transformation the drawing settings switch off leaves
-                    // the drawing coordinates as grid coordinates.
-                    let document = &self.tabs[i].scene.session.document;
-                    let applied = document::classes::civil::transformation_applied(document) != Some(false);
-                    let transform = crate::io::crs::model_space_geo_data(document).filter(|_| applied).and_then(LocalGrid::of);
-                    let c = GeodeticDirectCommand::new(crs, transform);
-                    self.command_line.push_info(&c.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                }
-                _ => self.command_line.push_error(&crate::t!("Coordinate transformations must be enabled for this command.")),
-            },
-
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 
     /// DATALINK with a typed path: reads the file off the UI thread; the
@@ -1013,7 +961,7 @@ fn start_redraw(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Optio
         .request_refresh(ViewportRefreshScope::Active);
     app.command_line
         .push_output(crate::t!("REDRAW: viewport refreshed.").as_ref());
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1029,7 +977,7 @@ fn start_redrawall(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Op
         .request_refresh(ViewportRefreshScope::All);
     app.command_line
         .push_output(crate::t!("REDRAWALL: viewports refreshed.").as_ref());
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1044,7 +992,7 @@ fn start_regen(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     app.tabs[i].scene.populate_meshes_from_document();
     app.command_line
         .push_output(crate::t!("REGEN: regenerated model.").as_ref());
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1145,7 +1093,7 @@ fn start_bparameters(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> 
     let cmd = command_text;
     let id = crate::ui::dock::PanelId::ParametersManager;
     let open = cmd == "BPARAMETERS" && !app.dock_panel_visible(id);
-    return Some(app.dock_set_open(id, open));
+    Some(app.dock_set_open(id, open))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1157,7 +1105,7 @@ fn start_bauthorpalette(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     let cmd = command_text;
     let id = crate::ui::dock::PanelId::AuthoringPalettes;
     let open = cmd == "BAUTHORPALETTE" && !app.dock_panel_visible(id);
-    return Some(app.dock_set_open(id, open));
+    Some(app.dock_set_open(id, open))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1169,7 +1117,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_toolpalettes(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let open = cmd == "TOOLPALETTES";
-    return Some(app.set_tool_palettes_open(open));
+    Some(app.set_tool_palettes_open(open))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1445,7 +1393,7 @@ fn start_plot(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
     ) {
         return Some(task);
     }
-    return Some(Task::done(Message::Plot(PlotMsg::DialogOpen)));
+    Some(Task::done(Message::Plot(PlotMsg::DialogOpen)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1486,7 +1434,7 @@ fn start_exportsvg(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> O
     app.plot_ui.plot_dialog.file_svg = true;
     app.plot_ui.plot_dialog.file_dwf = false;
     app.plot_ui.plot_dialog.file_image = false;
-    return Some(Task::done(Message::Plot(PlotMsg::Export)));
+    Some(Task::done(Message::Plot(PlotMsg::Export)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1542,7 +1490,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_imageadjustsel(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.open_image_adjust(i);
-    return Some(app.finish_dispatch("IMAGEADJUST"));
+    Some(app.finish_dispatch("IMAGEADJUST"))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1899,7 +1847,7 @@ fn start_exportdwf_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
             app.command_line.push_error(&error);
         }
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2042,7 +1990,7 @@ fn start_adjustsel_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         }
     }
     // Repeating runs the command, not this step.
-    return Some(app.finish_dispatch(name));
+    Some(app.finish_dispatch(name))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2188,7 +2136,7 @@ fn start_datalink_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         ));
     }
     #[cfg(not(target_arch = "wasm32"))]
-    return Some(app.read_data_link_csv(i, cmd, path));
+    Some(app.read_data_link_csv(i, cmd, path))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2208,7 +2156,7 @@ fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
         );
         return Some(Task::none());
     }
-    return Some(app.read_landxml(i, path));
+    Some(app.read_landxml(i, path))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2242,7 +2190,7 @@ fn start_wscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
             ));
         }
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2286,7 +2234,7 @@ fn start_exportpdf_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
             app.command_line.push_error(&error);
         }
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2988,7 +2936,7 @@ fn start_publish_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             app.command_line.push_error(&error);
         }
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -3152,7 +3100,7 @@ fn start_pagesetup_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -
             );
         }
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -3455,7 +3403,7 @@ fn start_exportpdf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> O
     app.plot_ui.plot_dialog.file_svg = false;
     app.plot_ui.plot_dialog.file_dwf = false;
     app.plot_ui.plot_dialog.file_image = false;
-    return Some(Task::done(Message::Plot(PlotMsg::Export)));
+    Some(Task::done(Message::Plot(PlotMsg::Export)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -3467,7 +3415,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// proposing `stem.dwf`.
 fn start_exportdwf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.plot_ui.plot_dialog.to_file = true;
-    return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
+    Some(Task::done(Message::Plot(PlotMsg::ExportDwf)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -3688,7 +3636,7 @@ fn start_cleanscreen(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> 
     if app.clean_screen != want {
         return Some(Task::done(Message::Panels(PanelsMsg::ToggleCleanScreen)));
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -3720,7 +3668,7 @@ fn start_export(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opti
     // An image device left in the Plot dialog is not an export
     // format: EXPORT offers PDF, SVG and DWF (#3901).
     app.plot_ui.plot_dialog.file_image = false;
-    return Some(Task::done(Message::Plot(PlotMsg::Export)));
+    Some(Task::done(Message::Plot(PlotMsg::Export)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -3880,7 +3828,7 @@ fn start_annoreset(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Op
         )
         .as_ref(),
     );
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -4146,6 +4094,152 @@ fn start_recap(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["RECAP"],
     start: start_recap,
+});
+
+fn start_annoupdate(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(handle, _)| *handle)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let command = SelectObjectsCommand::with_keyword(
+            "ANNOUPDATE",
+            "ANNOUPDATE",
+            "Select annotation objects or [ALL]:",
+            "ALL",
+            "ALL",
+            || crate::command::CmdResult::Dispatch("ANNOUPDATE ALL".to_string()),
+        );
+        app.command_line.push_info(&command.prompt());
+        app.command_line.set_step_options(command.options());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    app.apply_annoupdate(i, handles);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ANNOUPDATE"],
+    start: start_annoupdate,
+});
+
+fn start_ulayers(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.open_underlay_layers_dialog(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ULAYERS"],
+    start: start_ulayers,
+});
+
+fn start_createpointgroup(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_point_group_window(None);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEPOINTGROUP"],
+    start: start_createpointgroup,
+});
+
+fn start_createpointsfromcorridor(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_corridor_points();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEPOINTSFROMCORRIDOR"],
+    start: start_createpointsfromcorridor,
+});
+
+fn start_createsurface(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_create_surface(crate::ui::window::surface_dialogs::Purpose::Create);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATESURFACE"],
+    start: start_createsurface,
+});
+
+fn start_createdetachedgradingsurf(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_detached_grading_surface();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEDETACHEDGRADINGSURF"],
+    start: start_createdetachedgradingsurf,
+});
+
+fn start_corridorextractsurfaces(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_corridor_extract();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CORRIDOREXTRACTSURFACES"],
+    start: start_corridorextractsurfaces,
+});
+
+fn start_createcropsurface(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_crop_surface();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATECROPSURFACE"],
+    start: start_createcropsurface,
+});
+
+fn start_createblocksfrompoints(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_point_blocks();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEBLOCKSFROMPOINTS"],
+    start: start_createblocksfrompoints,
+});
+
+fn start_replacelegacypointblocks(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_legacy_points();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REPLACELEGACYPOINTBLOCKS"],
+    start: start_replacelegacypointblocks,
+});
+
+/// Needs the drawing's coordinate system (refused without one).
+fn start_createptgeodeticdir(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    match crate::io::crs::document_crs(&app.tabs[i].scene.session.document) {
+    Ok(Some(crs)) if !crs.is_geographic() => {
+        use crate::modules::civil::point_geodetic::{GeodeticDirectCommand, LocalGrid};
+        // A transformation the drawing settings switch off leaves
+        // the drawing coordinates as grid coordinates.
+        let document = &app.tabs[i].scene.session.document;
+        let applied = document::classes::civil::transformation_applied(document) != Some(false);
+        let transform = crate::io::crs::model_space_geo_data(document).filter(|_| applied).and_then(LocalGrid::of);
+        let c = GeodeticDirectCommand::new(crs, transform);
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    }
+    _ => app.command_line.push_error(&crate::t!("Coordinate transformations must be enabled for this command.")),
+};
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEPTGEODETICDIR"],
+    start: start_createptgeodeticdir,
 });
 
 #[cfg(test)]

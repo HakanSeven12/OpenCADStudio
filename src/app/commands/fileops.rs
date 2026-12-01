@@ -49,15 +49,8 @@ impl OpenCADStudio {
         dir
     }
 
-    pub(super) fn dispatch_fileops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_fileops(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            // QNEW starts from the default template (Options > Files); NEW
-            // asks which template to start from (#1635).
-            "QNEW" => return Some(Task::done(Message::Tab(TabMsg::New))),
-            "SAVE" | "QSAVE" => return Some(Task::done(Message::Save(SaveMsg::File))),
-            "UNDO" => return Some(Task::done(Message::History(HistoryMsg::Undo))),
-            "REDO" => return Some(Task::done(Message::History(HistoryMsg::Redo))),
-            "CLEAR" | "CLR" => return Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene))),
             // A style by name: `VSCURRENT FLAT`, and what the picker dispatches.
             cmd if cmd.starts_with("VSCURRENT ")
                 || cmd.starts_with("SHADEMODE ")
@@ -75,19 +68,6 @@ impl OpenCADStudio {
                     .push_output(crate::tf!("Visual style: {label}.").as_ref());
                 return Some(Task::done(Message::SetRenderMode(mode)));
             }
-            // CLOSE — close the active drawing tab (with the unsaved-changes
-            // prompt the tab-close handler already runs).
-            // Unsaved changes are asked about on the command line where a
-            // script can answer (FILEDIA 0 or a running script).
-            "CLOSE YES" => return Some(self.save_then(i, false)),
-
-            // ORTHO toggles the orthogonal cursor constraint — the standard
-            // drafting aid, the same state the status-bar pill drives. Camera
-            // projection is a separate concern: PARALLEL / PERSP, driven by the
-            // Projection ribbon group.
-            "ORTHO" => return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleOrtho))),
-            "PARALLEL" => return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(true)))),
-            "PERSP" => return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(false)))),
 
             _ => return None,
         }
@@ -915,7 +895,7 @@ fn start_perf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option
         })
         .as_ref(),
     );
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -925,7 +905,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_saveas_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    return Some(app.save_as_from_command_line(i, cmd["SAVEAS ".len()..].trim()));
+    Some(app.save_as_from_command_line(i, cmd["SAVEAS ".len()..].trim()))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -960,7 +940,7 @@ fn start_multiple_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         return Some(Task::none());
     }
     app.tabs[i].multiple_cmd = Some(name.clone());
-    return Some(app.dispatch_command(&name));
+    Some(app.dispatch_command(&name))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -1076,7 +1056,7 @@ fn start_open_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Op
     if path.is_empty() {
         return Some(Task::none());
     }
-    return Some(app.open_from_command_line(std::path::PathBuf::from(path)));
+    Some(app.open_from_command_line(std::path::PathBuf::from(path)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -1213,7 +1193,7 @@ fn start_saveall(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
         return Some(app.saveall_web());
     }
     #[cfg(not(target_arch = "wasm32"))]
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1266,7 +1246,7 @@ fn start_multiple(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Opt
     );
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1287,7 +1267,7 @@ fn start_visualstyles(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -
     app.dialogs.visual_styles_crease = Some(app.theme.model_space.edge_smooth.to_string());
     app.active_modal = Some(crate::app::ModalKind::VisualStyles);
     app.modal_frame.modal_resize = iced::Vector::ZERO;
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1299,7 +1279,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// inside the prompt's own command step, which still indexes the tab.
 fn start_close_no(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].dirty = false;
-    return Some(Task::done(Message::Tab(TabMsg::Close(app.tabs[i].id))));
+    Some(Task::done(Message::Tab(TabMsg::Close(app.tabs[i].id))))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1311,7 +1291,7 @@ fn start_exit_no(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     if let Some(d) = app.first_unsaved_drawing() {
         app.tabs[d].dirty = false;
     }
-    return Some(app.exit_from_command_line());
+    Some(app.exit_from_command_line())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1477,12 +1457,103 @@ fn start_exit(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option
     if let Some(id) = app.windows.main_window {
         return Some(Task::done(Message::Window(WindowMsg::CloseRequested(id))));
     }
-    return Some(app.exit_app());
+    Some(app.exit_app())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["EXIT", "QUIT"],
     start: start_exit,
+});
+
+/// QNEW starts from the default template (Options > Files); NEW
+/// asks which template to start from (#1635).
+fn start_qnew(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Tab(TabMsg::New)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["QNEW"],
+    start: start_qnew,
+});
+
+fn start_save(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Save(SaveMsg::File)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SAVE", "QSAVE"],
+    start: start_save,
+});
+
+fn start_undo(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::History(HistoryMsg::Undo)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UNDO"],
+    start: start_undo,
+});
+
+fn start_redo(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::History(HistoryMsg::Redo)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REDO"],
+    start: start_redo,
+});
+
+fn start_clear(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::DocumentFile(DocumentFileMsg::ClearScene)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLEAR", "CLR"],
+    start: start_clear,
+});
+
+/// CLOSE — close the active drawing tab (with the unsaved-changes
+/// prompt the tab-close handler already runs).
+/// Unsaved changes are asked about on the command line where a
+/// script can answer (FILEDIA 0 or a running script).
+fn start_close_yes(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return Some(app.save_then(i, false))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLOSE YES"],
+    start: start_close_yes,
+});
+
+/// ORTHO toggles the orthogonal cursor constraint — the standard
+/// drafting aid, the same state the status-bar pill drives. Camera
+/// projection is a separate concern: PARALLEL / PERSP, driven by the
+/// Projection ribbon group.
+fn start_ortho(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleOrtho)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ORTHO"],
+    start: start_ortho,
+});
+
+fn start_parallel(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(true))))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PARALLEL"],
+    start: start_parallel,
+});
+
+fn start_persp(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetProjection(false))))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PERSP"],
+    start: start_persp,
 });
 
 #[cfg(test)]

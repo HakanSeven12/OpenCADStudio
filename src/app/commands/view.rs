@@ -354,15 +354,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── Viewport arrangement shortcuts ────────────────────────────
-            // Tile the model viewports into preset splits. Each delegates to the
-            // matching VPORTS configuration so the Model/paper handling stays in
-            // one place.
-            "HORIZONTAL" => return self.dispatch_view("VPORTS 2H", i),
-            "VERTICAL" => return self.dispatch_view("VPORTS 2V", i),
-            "VPJOIN" => return self.dispatch_view("VPORTS SINGLE", i),
-            "CASCADE" => return self.dispatch_view("VPORTS 4", i),
-
             // ── VPORTS — list or create preset viewport configurations ────
             //   VPORTS                    list the viewports in this layout
             //   VPORTS 2H|2V|4|SINGLE     apply a preset arrangement
@@ -1462,7 +1453,7 @@ fn start_report(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opti
     );
     app.command_line
         .push_info(crate::t!("Opening feedback page...").as_ref());
-    return Some(crate::sys::open_url(&url, app.windows.main_window));
+    Some(crate::sys::open_url(&url, app.windows.main_window))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1498,7 +1489,7 @@ fn start_popmenu(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     }
     app.menus.menu_bar_popup = None;
     app.menus.context_menu_editing = None;
-    return Some(app.unfocus_widgets());
+    Some(app.unfocus_widgets())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1600,7 +1591,7 @@ fn start_parametersclose(app: &mut OpenCADStudio, _command_text: &str, _i: usize
         app.named_parameter_editor_rows.clear();
         app.reset_modal_geometry();
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1815,7 +1806,7 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         )
         .as_ref(),
     );
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1864,7 +1855,7 @@ fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         )
         .as_ref(),
     );
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2316,7 +2307,7 @@ fn start_help_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     let url = help_url(topic.as_deref());
     app.command_line
         .push_info(crate::tf!("Opening help: {}", url).as_ref());
-    return Some(crate::sys::open_url(&url, app.windows.main_window));
+    Some(crate::sys::open_url(&url, app.windows.main_window))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2407,7 +2398,7 @@ fn start_cuiimport_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
         );
         return Some(Task::none());
     }
-    return Some(app.import_shortcuts_file(path));
+    Some(app.import_shortcuts_file(path))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2602,7 +2593,7 @@ fn start_parameters(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
         let open = !app.dock_panel_visible(id);
         return Some(app.dock_set_open(id, open));
     }
-    return Some(Task::done(Message::NamedParameters(NamedParametersMsg::Open)));
+    Some(Task::done(Message::NamedParameters(NamedParametersMsg::Open)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2839,7 +2830,7 @@ fn start_hatchtoback(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         .as_ref(),
     );
 
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2931,6 +2922,46 @@ fn start_syncpviewports(app: &mut OpenCADStudio, command_text: &str, i: usize) -
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["SYNCPVIEWPORTS", "VPSYNC"],
     start: start_syncpviewports,
+});
+
+/// ── Viewport arrangement shortcuts ────────────────────────────
+/// Tile the model viewports into preset splits. Each delegates to the
+/// matching VPORTS configuration so the Model/paper handling stays in
+/// one place.
+fn start_horizontal(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 2H", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["HORIZONTAL"],
+    start: start_horizontal,
+});
+
+fn start_vertical(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 2V", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VERTICAL"],
+    start: start_vertical,
+});
+
+fn start_vpjoin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS SINGLE", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VPJOIN"],
+    start: start_vpjoin,
+});
+
+fn start_cascade(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 4", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CASCADE"],
+    start: start_cascade,
 });
 
 #[cfg(test)]

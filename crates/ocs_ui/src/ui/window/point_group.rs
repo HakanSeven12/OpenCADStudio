@@ -110,9 +110,18 @@ pub struct PointGroupWindow {
     pub applied: (String, String),
     /// The drawing's coordinate unit mark (`m`, `'` or none).
     pub unit: &'static str,
+    /// The group edited keeps its name, description, query, overrides and
+    /// lock (`_All Points`, or a query the window cannot read): only its
+    /// styles change.
+    pub fixed: bool,
 }
 
 impl PointGroupWindow {
+    /// Whether the fields other than the styles are off.
+    pub fn frozen(&self) -> bool {
+        self.locked || self.fixed
+    }
+
     /// The query the window describes; the Include terms take the points of
     /// the groups picked on Point Groups.
     pub fn query(&self) -> Result<Query, (Attr, crate::modules::civil::point_group_query::Bad)> {
@@ -208,7 +217,7 @@ fn rule_row<'a>(label: String, rule: &'a crate::modules::civil::point_group_quer
 
 fn rules_view<'a>(state: &'a PointGroupWindow, exclude: bool) -> Element<'a, Message> {
     let rules = if exclude { &state.exclude } else { &state.include };
-    let enabled = !state.locked && !state.modify_query && (exclude || !state.include_all);
+    let enabled = !state.frozen() && !state.modify_query && (exclude || !state.include_all);
     let labels = [
         t!("With numbers matching:"),
         t!("With elevations matching:"),
@@ -238,7 +247,7 @@ fn rules_view<'a>(state: &'a PointGroupWindow, exclude: bool) -> Element<'a, Mes
     }
     if !exclude {
         let mut all = checkbox(state.include_all).label(t!("Include all points")).size(14).text_size(11);
-        if !state.modify_query && !state.locked {
+        if !state.modify_query && !state.frozen() {
             all = all.on_toggle(|v| msg(PointGroupMsg::IncludeAll(v)));
         }
         col = col.push(Space::new().height(8)).push(all);
@@ -262,8 +271,8 @@ fn style_pick<'a>(label: String, styles: &'a [(String, u64)], current: usize, on
 }
 
 fn query_builder<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
-    let on = state.modify_query && !state.locked;
-    let free = !state.locked;
+    let on = state.modify_query && !state.frozen();
+    let free = !state.frozen();
     let mut head = column![
         checkbox(state.case_sensitive).label(t!("Use case-sensitive matching")).size(14).text_size(11).on_toggle_maybe(free.then_some(|v| msg(PointGroupMsg::CaseSensitive(v)))),
         checkbox(state.modify_query).label(t!("Modify query")).size(14).text_size(11).on_toggle_maybe(free.then_some(|v| msg(PointGroupMsg::ModifyQuery(v)))),
@@ -342,7 +351,7 @@ fn query_builder<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
 fn overrides<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
     let style = state.point_styles.get(state.point_style).map(|s| s.0.clone()).unwrap_or_default();
     let label = state.label_styles.get(state.label_style).map(|s| s.0.clone()).unwrap_or_default();
-    let free = !state.locked;
+    let free = !state.frozen();
     let line = |index: usize, name: String, on: bool, value: Element<'a, Message>| -> Element<'a, Message> {
         row![
             checkbox(on).label(name).size(14).text_size(11).on_toggle_maybe(free.then_some(move |v| msg(PointGroupMsg::Override(index, v)))).width(Length::Fixed(200.0)),
@@ -720,9 +729,12 @@ pub fn view<'a>(state: &'a PointGroupWindow, sizing: crate::ui::modal::ModalSizi
             card(
                 t!("Information").into_owned(),
                 column![
-                    row![small(t!("Name:")).style(muted_style).width(Length::Fixed(110.0)), field(&state.name, !state.locked, |s| msg(PointGroupMsg::Name(s)))].spacing(8).align_y(iced::Center),
-                    row![small(t!("Description:")).style(muted_style).width(Length::Fixed(110.0)), field(&state.description, !state.locked, |s| msg(PointGroupMsg::Description(s)))].spacing(8).align_y(iced::Center),
-                    checkbox(state.locked).label(t!("Object locked")).size(14).text_size(11).on_toggle(|v| msg(PointGroupMsg::Locked(v))),
+                    row![small(t!("Name:")).style(muted_style).width(Length::Fixed(110.0)), field(&state.name, !state.frozen(), |s| msg(PointGroupMsg::Name(s)))].spacing(8).align_y(iced::Center),
+                    row![small(t!("Description:")).style(muted_style).width(Length::Fixed(110.0)), field(&state.description, !state.frozen(), |s| msg(PointGroupMsg::Description(s)))].spacing(8).align_y(iced::Center),
+                    {
+                        let c = checkbox(state.locked).label(t!("Object locked")).size(14).text_size(11);
+                        if state.fixed { c } else { c.on_toggle(|v| msg(PointGroupMsg::Locked(v))) }
+                    },
                 ]
                 .spacing(8),
             ),
@@ -741,7 +753,7 @@ pub fn view<'a>(state: &'a PointGroupWindow, sizing: crate::ui::modal::ModalSizi
             let mut list = column![].spacing(4);
             for (k, g) in state.groups.iter().enumerate() {
                 let mut c = checkbox(g.picked).label(g.name.clone()).size(14).text_size(11).width(Length::Fixed(260.0));
-                if !state.modify_query && !state.locked {
+                if !state.modify_query && !state.frozen() {
                     c = c.on_toggle(move |v| msg(PointGroupMsg::Group(k, v)));
                 }
                 list = list.push(row![c, small(g.description.clone()).style(muted_style)].spacing(8));
@@ -750,7 +762,7 @@ pub fn view<'a>(state: &'a PointGroupWindow, sizing: crate::ui::modal::ModalSizi
         }
         PgTab::RawDesc => {
             // A ticked code joins the Include raw description rule.
-            let free = !state.locked && !state.modify_query;
+            let free = !state.frozen() && !state.modify_query;
             let mut list = column![].spacing(4);
             for (k, (code, format, on)) in state.codes.iter().enumerate() {
                 let mut c = checkbox(*on).label(code.clone()).size(14).text_size(11).width(Length::Fixed(260.0));

@@ -727,6 +727,14 @@ impl Scene {
     }
 
     pub fn copy_entities(&mut self, handles: &[Handle], t: &EntityTransform) -> Vec<Handle> {
+        self.copy_entities_at_transforms(handles, std::slice::from_ref(t))
+    }
+
+    pub fn copy_entities_at_transforms(
+        &mut self,
+        handles: &[Handle],
+        transforms: &[EntityTransform],
+    ) -> Vec<Handle> {
         let handles = self.without_sheet_viewports(handles);
         let copy_handles = self.handles_expanded_for_leader_annotations(&handles);
         // Objects on a locked layer can be selected but not copied.
@@ -734,8 +742,36 @@ impl Scene {
             .into_iter()
             .filter(|&h| !self.is_layer_locked(h) && !self.session.is_fixed_in_place(h))
             .collect();
+        let has_constraints = self.session.parametric_constraints.iter()
+            .any(|set| !set.constraints.is_empty());
+        let mut new_handles = Vec::new();
+        let mut all_solids = Vec::new();
+        for transform in transforms {
+            let (handles, handle_map, solids) = self.copy_entity_placement(&sources, transform);
+            if has_constraints {
+                // Constraint duplication observes the just-published placement.
+                self.publish_copied_entities(&handles);
+                self.duplicate_parametric_constraints_for(&handle_map);
+                self.refresh_meshes_for_handles(&solids);
+            } else {
+                all_solids.extend(solids);
+            }
+            new_handles.extend(handles);
+        }
+        if !has_constraints {
+            self.publish_copied_entities(&new_handles);
+            self.refresh_meshes_for_handles(&all_solids);
+        }
+        new_handles
+    }
+
+    fn copy_entity_placement(
+        &mut self,
+        sources: &[Handle],
+        t: &EntityTransform,
+    ) -> (Vec<Handle>, rustc_hash::FxHashMap<Handle, Handle>, Vec<Handle>) {
         let ocs_session::copy_entities::CopiedRecords { copies, handle_map } =
-            self.session.copy_entity_records(&sources, t);
+            self.session.copy_entity_records(sources, t);
         let mut refresh_solid_handles = Vec::new();
         for &(src_handle, h) in &copies {
             if h.is_null() {
@@ -825,18 +861,15 @@ impl Scene {
         for (source, copy) in arrays {
             super::assoc_array::clone_array_for_copy(self, source, copy, &handle_map);
         }
-        // The copies are new handles (natural memo misses, tessellated fresh)
-        // and reference only already-cached blocks — no block defn changes.
-        // Report them as additions so derived caches patch in exactly the copies.
-        let changes: Vec<(Handle, ChangeKind)> = new_handles
-            .iter()
-            .map(|&h| (h, ChangeKind::Added))
-            .collect();
+        (new_handles, handle_map, refresh_solid_handles)
+    }
+
+    fn publish_copied_entities(&mut self, handles: &[Handle]) {
+        if handles.is_empty() {
+            return;
+        }
+        let changes: Vec<_> = handles.iter().map(|&handle| (handle, ChangeKind::Added)).collect();
         self.bump_entities(&changes);
-        // Constraints wholly within the duplicated selection follow it.
-        self.duplicate_parametric_constraints_for(&handle_map);
-        self.refresh_meshes_for_handles(&refresh_solid_handles);
-        new_handles
     }
 
     // ── Grip editing ──────────────────────────────────────────────────────

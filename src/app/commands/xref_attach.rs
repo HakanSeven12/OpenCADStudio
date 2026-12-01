@@ -52,6 +52,14 @@ fn read_attach_file(_path: &str) -> AttachFileRead {
     (None, 0)
 }
 
+/// ATTACH's picker result as the messages that carry it on.
+fn attach_picked(result: Result<(std::path::PathBuf, u32), String>) -> Message {
+    match result {
+        Ok((path, filter)) => Message::AttachFile(AttachFileMsg::AttachPicked(path, filter)),
+        Err(error) => Message::AttachFile(AttachFileMsg::AttachPickResult(Err(error))),
+    }
+}
+
 impl OpenCADStudio {
     /// DWFATTACH / DGNATTACH on the command line: with a file, from its
     /// sheet / model prompt; without one, from the path prompt.
@@ -749,7 +757,7 @@ impl OpenCADStudio {
                     .map(|(label, extensions)| (crate::t!(label).to_string(), *extensions))
                     .collect();
                 let title = crate::t!("Select Reference File").to_string();
-                let index = crate::sys::attach_filter();
+                let index = self.prefs.attach_filter;
                 #[cfg(target_arch = "wasm32")]
                 return Task::perform(
                     async move {
@@ -765,27 +773,26 @@ impl OpenCADStudio {
                                 std::sync::Arc::new(handle.read().await),
                             );
                         }
-                        crate::sys::set_attach_filter(index);
-                        Ok(path)
+                        Ok((path, index))
                     },
-                    |v0| Message::AttachFile(AttachFileMsg::AttachPickResult(v0)),
+                    attach_picked,
                 );
                 #[cfg(not(target_arch = "wasm32"))]
                 Task::perform(
                     async move {
-                        match crate::sys::pick_file_with_filter(title, filters, index).await {
-                            Some((path, index)) => {
-                                crate::sys::set_attach_filter(index);
-                                Ok(path)
-                            }
-                            None => Err("Cancelled".to_string()),
-                        }
+                        crate::sys::pick_file_with_filter(title, filters, index)
+                            .await
+                            .ok_or_else(|| "Cancelled".to_string())
                     },
-                    |v0| Message::AttachFile(AttachFileMsg::AttachPickResult(v0)),
+                    attach_picked,
                 )
             }
-            Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path))) => {
+            Message::AttachFile(AttachFileMsg::AttachPicked(path, filter)) => {
                 // The file type the picker was left on is a profile setting.
+                self.prefs.attach_filter = filter;
+                self.update_xref_attach(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path))))
+            }
+            Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path))) => {
                 self.save_config();
                 let mut ext = path
                     .extension()
@@ -796,7 +803,7 @@ impl OpenCADStudio {
                     "dwg", "dxf", "ifccad", "ifcx", "cbor", "pdf", "dwf", "dwfx", "dgn", "rcp",
                     "rcs", "ifc",
                 ];
-                if crate::sys::attach_filter() == ALL_DGN_FILTER
+                if self.prefs.attach_filter == ALL_DGN_FILTER
                     && !known.contains(&ext.as_str())
                     && !IMAGE_EXTENSIONS.contains(&ext.as_str())
                 {

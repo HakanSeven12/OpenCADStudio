@@ -356,7 +356,7 @@ impl OpenCADStudio {
                             zoom_wheel_reversed: self.prefs.zoom_wheel_reversed,
                             navigation_style: self.prefs.navigation_style,
                             touchpad_pan: self.prefs.touchpad_pan,
-                            keypad_decimal_point: crate::app::view::keypad_decimal_point(),
+                            keypad_decimal_point: self.prefs.keypad_decimal_point,
                             ui_scale_percent: self.prefs.ui_scale_percent,
                             zoom_factor: self.prefs.zoom_factor,
                             texteditmode: self.prefs.texteditmode,
@@ -383,7 +383,7 @@ impl OpenCADStudio {
                             quad_hover_delay_ms: self.quad_menu.quad_hover_delay_ms,
                         },
                         crate::ui::window::options::spacemouse::view(
-                            self.space_mouse.spacemouse_preferences,
+                            self.prefs.spacemouse,
                             self.spacemouse.status(),
                             self.space_mouse.spacemouse_paused,
                             self.space_mouse.spacemouse_details,
@@ -462,6 +462,7 @@ impl OpenCADStudio {
                         self.tabs
                             .get(self.active_tab)
                             .is_some_and(|t| t.scene.session.document.header.lineweight_display),
+                        self.prefs.line_smoothing,
                         &self.theme.model_space,
                         &self.theme.model_bg_input,
                         &self.theme.paper_bg_input,

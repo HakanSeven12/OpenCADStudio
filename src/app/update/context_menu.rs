@@ -456,7 +456,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .is_some_and(|command| command.options().iter().any(|o| !o.keyword.is_empty()));
-        if !self.dyn_input || !has_options || !self.command_line.input.trim().is_empty() {
+        if !self.prefs.dyn_input || !has_options || !self.command_line.input.trim().is_empty() {
             return None;
         }
         self.menus.menu_bar_popup = None;
@@ -1713,7 +1713,7 @@ mod tests {
     fn menu_unmatched_char_closes_menu_and_types() {
         with_stack(|| {
             let mut app = app();
-            app.dyn_input = false;
+            app.prefs.dyn_input = false;
             start(&mut app, "LINE", &[(0.0, 0.0)]);
             right_click(&mut app);
             assert!(menu_open(&app));
@@ -2085,7 +2085,7 @@ mod transparent_tests {
     fn direct_distance_entry_dyn_off() {
         with_stack(|| {
             let mut app = line_app();
-            app.dyn_input = false;
+            app.prefs.dyn_input = false;
             assert_eq!(active(&app), Some("LINE"));
 
             // Point cursor in +X direction from origin

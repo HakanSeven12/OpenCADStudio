@@ -140,19 +140,19 @@ impl OpenCADStudio {
                 float
             }
             Message::SpaceMouse(SpaceMouseMsg::Enabled(enabled)) => {
-                self.space_mouse.spacemouse_preferences.enabled = enabled;
+                self.prefs.spacemouse.enabled = enabled;
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::Mode(mode)) => {
-                self.space_mouse.spacemouse_preferences.mode = mode;
+                self.prefs.spacemouse.mode = mode;
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::PanSpeed(speed)) => {
-                self.space_mouse.spacemouse_preferences.pan_speed = speed.clamp(10, 300);
+                self.prefs.spacemouse.pan_speed = speed.clamp(10, 300);
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::PanReversed(reversed)) => {
-                self.space_mouse.spacemouse_preferences.pan_reversed = reversed;
+                self.prefs.spacemouse.pan_reversed = reversed;
                 Task::none()
             }
             Message::SpaceMouse(SpaceMouseMsg::Pause) => {
@@ -1406,6 +1406,7 @@ impl OpenCADStudio {
             | Message::AttachFile(AttachFileMsg::UnderlayAttachPick(_))
             | Message::AttachFile(AttachFileMsg::PointCloudAttachPick)
             | Message::AttachFile(AttachFileMsg::AttachPickResult(_))
+            | Message::AttachFile(AttachFileMsg::AttachPicked(..))
             | Message::Xref(XrefMsg::Attach(_))
             | Message::Xref(XrefMsg::AttachBrowseResult(_))) => self.update_xref_attach(message),
 
@@ -1825,7 +1826,7 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(i, "CLEAR");
                 self.tabs[i].scene.reset_to_new_drawing();
                 self.tabs[i].note_drawing_cleared();
-                self.tabs[i].properties = PropertiesPanel::empty();
+                *self.tabs[i].properties = PropertiesPanel::empty();
                 let doc_layers = self.tabs[i].scene.session.document.layers.clone();
                 let vp_info = self.tabs[i].scene.viewport_list();
                 self.tabs[i]
@@ -2005,6 +2006,12 @@ impl OpenCADStudio {
                 follow.map_or_else(Task::none, Task::done)
             }
 
+            Message::PointsMenu(crate::ui::points_menu::PointsMenuMsg::GroupProperties) => {
+                if let Some(name) = self.palettes.points_menu.selected.clone() {
+                    self.open_point_group_window(Some(&name));
+                }
+                Task::none()
+            }
             Message::PointsMenu(msg) => {
                 self.palettes.points_menu.update(msg);
                 Task::none()
@@ -2450,7 +2457,7 @@ impl OpenCADStudio {
                 let live_input = s.clone();
                 self.command_line.input = live_input.clone();
                 let i = self.active_tab;
-                if self.dyn_input
+                if self.prefs.dyn_input
                     && self.tabs[i]
                         .active_grip
                         .as_ref()
@@ -3572,14 +3579,21 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i].measurement.dismiss_result();
                 self.ribbon.close_dropdown();
-                // Shift+RMB: the one-shot snap override menu at the cursor —
-                // pick a snap for just the next point, then it expires (#337).
-                if self.keys.shift_down {
-                    let pos = self.tabs[i].scene.selection.borrow().input.last_move_pos;
-                    if let Some(p) = pos {
-                        self.snap_ui.snap_override_popup = Some(p);
+                // Shift/Ctrl+RMB run what the CUI binds to them (#3955); an
+                // unbound Shift+RMB is still the one-shot snap override menu
+                // at the cursor — a snap for just the next point (#337).
+                if self.keys.shift_down || self.keys.ctrl_down {
+                    let key = crate::app::shortcuts::normalize_key(&format!(
+                        "{}{}RIGHTCLICK",
+                        if self.keys.ctrl_down { "CTRL+" } else { "" },
+                        if self.keys.shift_down { "SHIFT+" } else { "" },
+                    ));
+                    let action = self.shortcut_editor.shortcut_bindings.get(&key).cloned();
+                    match action {
+                        Some(action) => return self.run_action(&action),
+                        None if self.keys.shift_down => return self.run_action("SNAPMENU"),
+                        None => {}
                     }
-                    return Task::none();
                 }
                 let mut sel = self.tabs[i].scene.selection.borrow_mut();
                 let Some(p) = sel.input.last_move_pos else {
@@ -3917,6 +3931,7 @@ impl OpenCADStudio {
             Message::FramePulse(FramePulseMsg::MoveCoalesceTick) => self.on_move_coalesce_tick(),
             Message::FramePulse(FramePulseMsg::BoxPreviewTick) => self.on_box_preview_tick(),
             Message::FramePulse(FramePulseMsg::PropertiesRefreshTick) => self.on_properties_refresh_tick(),
+            Message::FramePulse(FramePulseMsg::QSelectInputTick) => self.on_qselect_input_tick(),
 
             Message::Snap(SnapMsg::DwellTick) => self.on_snap_dwell_tick(),
 
@@ -4090,6 +4105,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleOrtho) => {
+                if self.mtext_suspends_ortho() {
+                    return Task::none();
+                }
                 self.ortho_mode ^= true;
                 if self.ortho_mode {
                     self.prefs.polar = false;
@@ -4142,7 +4160,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleDynInput) => {
-                self.set_dyn_input(!self.dyn_input);
+                self.set_dyn_input(!self.prefs.dyn_input);
                 Task::none()
             }
             Message::Panels(PanelsMsg::ToggleViewCube) => {
@@ -6069,7 +6087,9 @@ impl OpenCADStudio {
                 let added = self.tabs[i].scene.select_similar(self.prefs.select_similar_mode);
                 self.command_line
                     .push_output(crate::tf!("Select Similar: {} added.", added).as_ref());
-                self.refresh_properties();
+                if added != 0 {
+                    self.queue_properties_refresh(i);
+                }
                 Task::none()
             }
 

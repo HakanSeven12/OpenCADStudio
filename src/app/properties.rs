@@ -2414,6 +2414,9 @@ impl OpenCADStudio {
     }
 
     pub(super) fn refresh_properties(&mut self) {
+        if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
+            self.pointer_pulses.properties_refresh_pending = None;
+        }
         // A 186 468-entity selection spends ~112 ms in here. Split it into the
         // three phases that can own that: resolving the selected handles,
         // building the panel, and syncing the ribbon.
@@ -3812,7 +3815,7 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             new_panel.open_choice = old_panel.open_choice;
         }
 
-        self.tabs[i].properties = new_panel;
+        *self.tabs[i].properties = new_panel;
         self.refresh_selected_grips();
         let m_panel = t_all.map(|t| t.elapsed().as_secs_f64() * 1000.0);
         let t_ribbon = crate::perf::enabled().then(iced::time::Instant::now);
@@ -4534,19 +4537,77 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         i: usize,
         label: impl Into<String>,
         handles: &[Handle],
+        apply: impl FnMut(&mut Self, Handle),
+    ) {
+        self.apply_property_batch(i, label.into(), handles, false, false, apply);
+    }
+
+    pub(super) fn apply_appearance_property_op(
+        &mut self,
+        i: usize,
+        handles: &[Handle],
+        apply: impl FnMut(&mut Self, Handle),
+    ) {
+        let simple = self.property_targets_allow_entity_undo(i, handles);
+        self.apply_property_batch(i, "CHPROP".into(), handles, simple, simple, apply);
+    }
+
+    pub(super) fn property_targets_allow_entity_undo(&self, i: usize, handles: &[Handle]) -> bool {
+        let doc = &self.tabs[i].scene.session.document;
+        handles.iter().all(|&handle| {
+            doc.get_entity(handle).is_some_and(|entity| {
+                matches!(
+                    entity,
+                    document::EntityType::Line(_)
+                        | document::EntityType::Arc(_)
+                        | document::EntityType::Circle(_)
+                        | document::EntityType::Point(_)
+                ) && entity.common().reactors.is_empty()
+                    && document::entities::CenterLineAssociation::read(&entity.common().extended_data).is_none()
+                    && document::entities::CenterMarkAssociation::read(&entity.common().extended_data).is_none()
+                    && doc.extension_dictionary_handle(handle).is_none()
+            })
+        })
+    }
+
+    pub(super) fn apply_property_batch(
+        &mut self,
+        i: usize,
+        label: String,
+        handles: &[Handle],
+        entity_undo: bool,
+        appearance_only: bool,
         mut apply: impl FnMut(&mut Self, Handle),
     ) {
         if handles.is_empty() {
             return;
         }
-        let label: String = label.into();
-        self.push_undo_snapshot(i, label);
+        let pending = if entity_undo {
+            self.begin_undo(i, label, handles.len(), true)
+        } else {
+            self.push_undo_snapshot(i, label);
+            None
+        };
         for &handle in handles {
+            if entity_undo {
+                let scene = &mut self.tabs[i].scene;
+                if let Some(before) = scene.session.document.get_entity_arc(handle) {
+                    scene.record_undo_before(handle, Some(before));
+                }
+            }
             apply(self, handle);
         }
-        self.invalidate_property_targets(i, handles);
+        if appearance_only {
+            let changes: Vec<_> = handles.iter().map(|&h| (h, crate::scene::ChangeKind::Modified)).collect();
+            self.tabs[i].scene.bump_entities_restyled_with_block_deps(&changes, &[], &[]);
+        } else {
+            self.invalidate_property_targets(i, handles);
+        }
         self.tabs[i].dirty = true;
-        self.refresh_properties();
+        if let Some(pending) = pending {
+            self.commit_undo_delta(i, pending);
+        }
+        self.queue_properties_refresh(i);
     }
 
     /// Add an entity to the correct space (model or paper space layout).

@@ -677,7 +677,7 @@ fn emit_wire_fills(
                 screening = table.resolve_screening(wire.aci);
             }
         }
-        if !color_overridden {
+        if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
             [r, g, b] = adapt_to_paper([r, g, b]);
         }
         [r, g, b] = plotted_color([r, g, b], a, screening, options);
@@ -1035,7 +1035,12 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
             Some(true) => {}
         }
         let rgb = ctb_color.unwrap_or_else(|| {
-            adapt_to_paper([quad[0].color[0], quad[0].color[1], quad[0].color[2]])
+            let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
+            if wire.aci != 0 || raw == [1.0; 3] {
+                adapt_to_paper(raw)
+            } else {
+                raw
+            }
         });
         let color = plotted_color(rgb, a, screening, options);
         let opacity = svg_opacity(a, options.transparency);
@@ -1173,8 +1178,14 @@ fn emit_searchable_text(
         if run.text.is_empty() || run.height <= 0.0 || !run.height.is_finite() {
             continue;
         }
-        let rgb =
-            ctb_color.unwrap_or_else(|| adapt_to_paper([run.color[0], run.color[1], run.color[2]]));
+        let rgb = ctb_color.unwrap_or_else(|| {
+            let raw = [run.color[0], run.color[1], run.color[2]];
+            if wire.aci != 0 || raw == [1.0; 3] {
+                adapt_to_paper(raw)
+            } else {
+                raw
+            }
+        });
         let [r, g, b] = plotted_color(rgb, run.color[3], screening, options);
         let (sx, sy) = map.apply(run.origin[0] + ox, run.origin[1] + oy);
         if !sx.is_finite() || !sy.is_finite() {

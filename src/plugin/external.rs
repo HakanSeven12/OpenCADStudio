@@ -903,6 +903,9 @@ pub(crate) use loader::{remove_plugin_for_tests, spawn_into_manager_for_tests};
 pub use crate::plugin_catalog::{ExternalPlugin, PendingPluginApproval, RegistryEntry, ReleaseInfo};
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) use loader::reload_plugin;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(test, allow(dead_code))]
 mod loader {
     #[cfg(test)]
@@ -1072,6 +1075,53 @@ mod loader {
     /// Ids of the plugins currently loaded in the process store.
     pub fn loaded_ids() -> Vec<String> {
         MANAGER.with(|m| m.borrow().as_ref().map(|mgr| mgr.ids()).unwrap_or_default())
+    }
+
+    /// Hot-reload a single installed plugin by id: re-check trust on disk,
+    /// unload any running runner subprocess, and spawn a fresh shadow-copied
+    /// instance.
+    pub(crate) fn reload_plugin(
+        id: &str,
+        app: &mut crate::app::OpenCADStudio,
+    ) -> Result<String, String> {
+        let discovered = super::discover();
+        let Some(desc) = discovered
+            .iter()
+            .find(|d| d.id.eq_ignore_ascii_case(id))
+        else {
+            return Err(format!("plugin_missing: plugin '{id}' is not installed"));
+        };
+        match super::evaluate_plugin_trust_on_disk(desc) {
+            super::PluginTrustState::Bundled | super::PluginTrustState::Approved { .. } => {}
+            super::PluginTrustState::Unapproved { sha256, .. } => {
+                return Err(format!(
+                    "plugin_untrusted: awaiting first-load approval (sha256: {sha256})"
+                ));
+            }
+            super::PluginTrustState::HashMismatch {
+                expected, actual, ..
+            } => {
+                return Err(format!(
+                    "plugin_hash_mismatch: native library changed on disk (expected {expected}, actual {actual})"
+                ));
+            }
+            super::PluginTrustState::Unverifiable(error) => {
+                return Err(format!("plugin_lockfile_error: {error}"));
+            }
+        }
+        let Some(path) = super::lib_file_for(desc) else {
+            return Err("no native library in package".to_string());
+        };
+        let mut manager = MANAGER
+            .with(|m| m.borrow_mut().take())
+            .unwrap_or_else(PluginManager::new);
+        manager.unload(&desc.id);
+        let mut host = crate::app::plugin_host::HostSession::new(app, 0);
+        let res = manager
+            .load_with_expected_id(&path, Some(&desc.id), &mut host)
+            .map_err(|e| e.to_string());
+        MANAGER.with(|m| *m.borrow_mut() = Some(manager));
+        res
     }
 
     /// Run `f` with a reference to the loaded plugin manager. REENTRANT

@@ -88,70 +88,6 @@ impl OpenCADStudio {
                 self.dim_var_setvar(i, &name, value);
                 return Some(self.finish_dispatch(cmd));
             }
-            "CETRANSPARENCY" => return self.dispatch_styleprops("SETVAR CETRANSPARENCY", i),
-            "FRAMES0" => return self.dispatch_styleprops("SETVAR FRAME 0", i),
-            "FRAMES1" => return self.dispatch_styleprops("SETVAR FRAME 1", i),
-            "FRAMES2" => return self.dispatch_styleprops("SETVAR FRAME 2", i),
-            // The mixed state is shown, never chosen.
-            "FRAMES3" => return Some(Task::none()),
-            "UOSNAP0" => return self.dispatch_styleprops("SETVAR UOSNAP 0", i),
-            "UOSNAP1" => return self.dispatch_styleprops("SETVAR UOSNAP 1", i),
-            // BYLAYER is an immediate shortcut (sets ByLayer without prompting);
-            // the `<name> <value>` forms and the bare-Enter getter route here too.
-            cmd if cmd == "BYLAYER"
-                || cmd.starts_with("COLOR ")
-                || cmd.starts_with("COLOUR ")
-                || cmd.starts_with("CECOLOR ")
-                || cmd.starts_with("DDCOLOR ") =>
-            {
-                use document::types::Color;
-                let describe = |c: &Color| match c {
-                    Color::ByLayer => "ByLayer".to_string(),
-                    Color::ByBlock => "ByBlock".to_string(),
-                    // 1-7 by their (translated) names, the rest by number.
-                    Color::Index(n @ 1..=7) => crate::t!(
-                        crate::ui::window::attman_dialog::COLORS[*n as usize + 1]
-                    )
-                    .into_owned(),
-                    Color::Index(n) => n.to_string(),
-                    _ => "(custom)".to_string(),
-                };
-                let arg = if cmd == "BYLAYER" {
-                    "BYLAYER".to_string()
-                } else {
-                    cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase()
-                };
-                let color = match arg.as_str() {
-                    "" => {
-                        let c = self.tabs[i].scene.session.document.header.current_entity_color;
-                        self.command_line.push_output(
-                            crate::tf!("Current object colour: {}", describe(&c)).as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                    other => command_color(other),
-                };
-                match color {
-                    Some(c) => {
-                        self.tabs[i].scene.session.document.header.current_entity_color = c;
-                        self.ribbon.active_color = c;
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!("Object colour set to {}.", describe(&c)).as_ref(),
-                        );
-                    }
-                    None => {
-                        self.command_line.push_error(
-                            crate::t!("Usage: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>").as_ref(),
-                        );
-                    }
-                }
-            }
-
-            // ── PURGE unused definitions ──────────────────────────────────
-            // Bare PURGE opens the Purge dialog (-PURGE asks on the command
-            // line); PURGE <sub> (typed or scripted) runs directly.
-            "PURGE" => self.open_purge_dialog(),
 
             // ── SETVAR — read / write system variables ───────────────────
             // SETVAR <name>          → report the value
@@ -216,6 +152,7 @@ impl OpenCADStudio {
                                         | "QUADWIDTH"
                                         | "QUADCOMMANDLAUNCH"
                                         | "CURSORSIZE"
+                                        | "LINESMOOTHING"
                                         | "PICKADD"
                                         | "PICKAUTO"
                                         | "PICKBOX"
@@ -342,16 +279,6 @@ impl OpenCADStudio {
                         self.persist_settings_if_changed();
                     }
                 }
-            }
-
-            // ── RENAME table entries ──────────────────────────────────────
-            // Bare RENAME prompts step by step (type → old → new); the argument
-            // form below both handles a fully-typed line and is the target the
-            // stepped front-end dispatches to.
-            "RENAME" => self.open_rename_dialog(),
-
-            cmd if cmd == "DDPTYPE" || cmd == "PTYPE" => {
-                self.begin_point_style_dialog();
             }
 
             _ => return None,
@@ -870,7 +797,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_cetransparency_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    return app.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
+    app.dispatch_styleprops(&format!("SETVAR {cmd}"), i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2209,6 +2136,8 @@ fn start_pdmode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         "PDMODE",
         "PDMODE  new value [0=dot 1=none 2=+ 3=x 4=tick; +32 circle +64 square]:",
     );
+    let v = app.tabs[i].scene.session.document.header.point_display_mode;
+    app.command_line.push_output(crate::tf!("PDMODE = {v}").as_ref());
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -2329,6 +2258,181 @@ fn start_linetype(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Op
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["LINETYPE", "LT"],
     start: start_linetype,
+});
+
+fn start_cetransparency(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR CETRANSPARENCY", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CETRANSPARENCY"],
+    start: start_cetransparency,
+});
+
+fn start_frames0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR FRAME 0", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FRAMES0"],
+    start: start_frames0,
+});
+
+fn start_frames1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR FRAME 1", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FRAMES1"],
+    start: start_frames1,
+});
+
+fn start_frames2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR FRAME 2", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FRAMES2"],
+    start: start_frames2,
+});
+
+/// The mixed state is shown, never chosen.
+fn start_frames3(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FRAMES3"],
+    start: start_frames3,
+});
+
+fn start_uosnap0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR UOSNAP 0", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UOSNAP0"],
+    start: start_uosnap0,
+});
+
+fn start_uosnap1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_styleprops("SETVAR UOSNAP 1", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UOSNAP1"],
+    start: start_uosnap1,
+});
+
+/// ── PURGE unused definitions ──────────────────────────────────
+/// Bare PURGE opens the Purge dialog (-PURGE asks on the command
+/// line); PURGE <sub> (typed or scripted) runs directly.
+fn start_purge(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_purge_dialog();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PURGE"],
+    start: start_purge,
+});
+
+/// ── RENAME table entries ──────────────────────────────────────
+/// Bare RENAME prompts step by step (type → old → new); the argument
+/// form below both handles a fully-typed line and is the target the
+/// stepped front-end dispatches to.
+fn start_rename(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_rename_dialog();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["RENAME"],
+    start: start_rename,
+});
+
+/// BYLAYER is an immediate shortcut (sets ByLayer without prompting);
+/// the `<name> <value>` forms and the bare-Enter getter route here too.
+fn start_color_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use document::types::Color;
+    let describe = |c: &Color| match c {
+        Color::ByLayer => "ByLayer".to_string(),
+        Color::ByBlock => "ByBlock".to_string(),
+        // 1-7 by their (translated) names, the rest by number.
+        Color::Index(n @ 1..=7) => crate::t!(
+            crate::ui::window::attman_dialog::COLORS[*n as usize + 1]
+        )
+        .into_owned(),
+        Color::Index(n) => n.to_string(),
+        _ => "(custom)".to_string(),
+    };
+    let arg = if cmd == "BYLAYER" {
+        "BYLAYER".to_string()
+    } else {
+        cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase()
+    };
+    let color = match arg.as_str() {
+        "" => {
+            let c = app.tabs[i].scene.session.document.header.current_entity_color;
+            app.command_line.push_output(
+                crate::tf!("Current object colour: {}", describe(&c)).as_ref(),
+            );
+            return Some(Task::none());
+        }
+        other => command_color(other),
+    };
+    match color {
+        Some(c) => {
+            app.tabs[i].scene.session.document.header.current_entity_color = c;
+            app.ribbon.active_color = c;
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!("Object colour set to {}.", describe(&c)).as_ref(),
+            );
+        }
+        None => {
+            app.command_line.push_error(
+                crate::t!("Usage: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>").as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BYLAYER"],
+    start: start_color_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "COLOR ",
+    start: start_color_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "COLOUR ",
+    start: start_color_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CECOLOR ",
+    start: start_color_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DDCOLOR ",
+    start: start_color_args,
+});
+
+fn start_ddptype_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.begin_point_style_dialog();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DDPTYPE", "PTYPE"],
+    start: start_ddptype_args,
 });
 
 #[cfg(test)]
@@ -2687,45 +2791,45 @@ mod tests {
     #[test]
     fn dynmode_direct_and_setvar_toggles_dynamic_input() {
         let mut app = fresh_app();
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 3);
 
         // Turn off via direct command: DYNMODE 0
         let _ = app.run_command_line("DYNMODE 0");
-        assert!(!app.dyn_input);
+        assert!(!app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 0);
 
         // Turn on via direct command: DYNMODE 3
         let _ = app.run_command_line("DYNMODE 3");
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 3);
 
         // Turn off via SETVAR: SETVAR DYNMODE 0
         let _ = app.run_command_line("SETVAR DYNMODE 0");
-        assert!(!app.dyn_input);
+        assert!(!app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 0);
 
         // Turn on via SETVAR: SETVAR DYNMODE 1 (pointer input only)
         let _ = app.run_command_line("SETVAR DYNMODE 1");
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 1);
 
         // Out of range rejected
         let _ = app.run_command_line("DYNMODE 5");
         assert_eq!(app.prefs.dyn_mode, 1);
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
 
         let _ = app.run_command_line("DYNMODE -5");
         assert_eq!(app.prefs.dyn_mode, 1);
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
 
         // F12 turns it off temporarily (negative) and restores the mode.
         let _ = app.update(crate::app::Message::StatusBar(StatusBarMsg::ToggleDynInput));
-        assert!(!app.dyn_input);
+        assert!(!app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, -1);
 
         let _ = app.update(crate::app::Message::StatusBar(StatusBarMsg::ToggleDynInput));
-        assert!(app.dyn_input);
+        assert!(app.prefs.dyn_input);
         assert_eq!(app.prefs.dyn_mode, 1);
     }
 
@@ -2899,7 +3003,7 @@ impl OpenCADStudio {
 
     /// LAYLOCKFADECTL: store it in the profile and redraw every tab.
     pub(in crate::app) fn set_layer_lock_fade(&mut self, fade: i32) {
-        self.display_options.layer_lock = fade.clamp(-90, 90);
+        self.prefs.layer_lock_fade = fade.clamp(-90, 90);
         self.sync_display_options();
         self.save_config();
         for tab in &mut self.tabs {
@@ -2913,7 +3017,7 @@ impl OpenCADStudio {
     /// XDWGFADECTL: store it in the profile, show it on the ribbon and redraw
     /// every tab's referenced drawings.
     pub(in crate::app) fn set_xref_fade(&mut self, fade: i32) {
-        self.display_options.xref = fade.clamp(-90, 90);
+        self.prefs.xref_fade = fade.clamp(-90, 90);
         self.sync_display_options();
         self.ribbon.xref_fade = self.display_options.xref;
         self.save_config();
@@ -3028,9 +3132,21 @@ inventory::submit!(crate::command::CommandStart {
     start: || Box::new(crate::command::ValuePromptCommand::new("SAVETIME", "SAVETIME  autosave interval in minutes (0 = off):")),
 });
 
-inventory::submit!(crate::command::CommandStart {
+fn start_pdsize(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::command::ValuePromptCommand::new(
+        "PDSIZE",
+        "PDSIZE  new point size (0 = 5% of viewport, >0 = absolute, <0 = viewport percentage):",
+    );
+    let v = app.tabs[i].scene.session.document.header.point_display_size;
+    app.command_line.push_output(crate::tf!("PDSIZE = {v:.4}").as_ref());
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["PDSIZE"],
-    start: || Box::new(crate::command::ValuePromptCommand::new("PDSIZE", "PDSIZE  new point size (0 = 5% of viewport, >0 = absolute, <0 = viewport percentage):")),
+    start: start_pdsize,
 });
 
 inventory::submit!(crate::command::CommandStart {

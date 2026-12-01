@@ -14,10 +14,15 @@ impl OpenCADStudio {
         else {
             unreachable!("router only routes the matching variant");
         };
+        let creating_mtext = handle.is_none()
+            && self.tabs[i].active_cmd.as_ref().is_some_and(|command| command.name() == "MTEXT");
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();
         self.open_mtext_editor(pos, handle, &initial, height, template.map(|m| *m));
+        if let Some(editor) = self.mtext_editor.as_mut() {
+            editor.suspends_ortho = creating_mtext;
+        }
     }
 
     pub(super) fn handle_suspend_for_mtext_input(

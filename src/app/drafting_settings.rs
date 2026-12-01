@@ -38,7 +38,7 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         snap_modes: app.snapper.enabled.clone(),
         osnap3d_on: app.snapper.snap3d_enabled,
         snap3d_modes: app.snapper.enabled3d.clone(),
-        dyn_input_on: app.dyn_input,
+        dyn_input_on: app.prefs.dyn_input,
         dyn_prefs: crate::ui::window::drafting_settings::DynInputPrefs {
             pointer: app.dyn_pointer_input(),
             dimension: app.dyn_dimension_input(),
@@ -56,7 +56,7 @@ impl OpenCADStudio {
     /// Turn Dynamic Input on or off with DYNMODE in step: off keeps the mode
     /// negative (temporarily off), on restores it, or 3 when there was none.
     pub(in crate::app) fn set_dyn_input(&mut self, on: bool) {
-        self.dyn_input = on;
+        self.prefs.dyn_input = on;
         let mode = self.prefs.dyn_mode.abs();
         self.prefs.dyn_mode = match (on, mode) {
             (true, 0) => 3,

@@ -403,6 +403,7 @@ pub struct StretchCommand {
     /// first preview, once the windows are final.
     moving: Option<Vec<Handle>>,
     remove_release_pending: bool,
+    window_source: Option<(u64, u64)>,
     shift_down: bool,
     step: Step,
 }
@@ -420,6 +421,7 @@ impl StretchCommand {
                 removed: Vec::new(),
                 moving: None,
                 remove_release_pending: false,
+                window_source: None,
                 shift_down: false,
                 step: Step::WindowCorner1,
             }
@@ -443,6 +445,7 @@ impl StretchCommand {
             removed: Vec::new(),
             moving: None,
             remove_release_pending: false,
+            window_source: None,
             shift_down: false,
             step: Step::Base,
         };
@@ -486,9 +489,15 @@ impl StretchCommand {
             removed: Vec::new(),
             moving: None,
             remove_release_pending: false,
+            window_source: None,
             shift_down: false,
             step: Step::WindowCorner1,
         }
+    }
+
+    pub fn with_window_source(mut self, window_source: Option<(u64, u64)>) -> Self {
+        self.window_source = window_source;
+        self
     }
 
     /// Carry the objects already removed with Shift+click into the next
@@ -789,6 +798,11 @@ impl crate::command::DragSelection for StretchCommand {
 }
 
 impl crate::command::StretchEdit for StretchCommand {
+    fn stretch_window_source(&self) -> Option<(u64, u64)> {
+        self.window_source
+    }
+
+
     fn remove_stretch_point(&mut self, handle: Handle, world: DVec3) -> bool {
         if !matches!(self.step, Step::WindowCorner1)
             || !self.handles.contains(&handle)

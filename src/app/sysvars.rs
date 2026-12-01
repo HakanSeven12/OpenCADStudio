@@ -60,6 +60,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_cursorsize,
     },
     AppVar {
+        names: &["LINESMOOTHING"],
+        run: setvar_linesmoothing,
+    },
+    AppVar {
         names: &["PICKADD", "PICKAUTO", "PICKDRAG", "PICKFIRST"],
         run: setvar_pickadd,
     },
@@ -298,7 +302,7 @@ fn setvar_dynmode(
         Some(v) => match v.parse::<i16>() {
             Ok(mode) if (-3..=3).contains(&mode) => {
                 app.prefs.dyn_mode = mode;
-                app.dyn_input = mode > 0;
+                app.prefs.dyn_input = mode > 0;
                 Ok((format!("DYNMODE = {mode}"), true))
             }
             _ => Err("SETVAR: integer from -3 to 3 required.".into()),
@@ -606,7 +610,7 @@ fn setvar_pickadd(
 /// SCALEPICKMODE: 0 = a picked SCALE factor is the distance from the base
 /// point; 1 = that distance over half the larger side of the selection.
 fn setvar_scalepickmode(
-    _app: &mut OpenCADStudio,
+    app: &mut OpenCADStudio,
     _i: usize,
     _name: &String,
     value: &Option<String>,
@@ -614,6 +618,7 @@ fn setvar_scalepickmode(
     match &value {
         Some(v) => match v.trim().parse::<u8>() {
             Ok(mode) if mode <= 1 => {
+                app.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);
                 Ok((format!("SCALEPICKMODE = {mode}"), true))
             }
@@ -690,6 +695,30 @@ fn setvar_menubar(
         Some(_) => Err("SETVAR: 0 or 1 required.".into()),
         None => Ok((
             format!("MENUBAR = {}", u8::from(app.prefs.show_menu_bar)),
+            false,
+        )),
+    }
+}
+
+/// LINESMOOTHING: soft line edges (1) or sharp pixels (0), in every
+/// drawing.
+fn setvar_linesmoothing(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref() {
+        Some(v @ ("0" | "1")) => {
+            app.prefs.line_smoothing = v == "1";
+            for tab in &mut app.tabs {
+                tab.scene.display_settings.line_smoothing = app.prefs.line_smoothing;
+            }
+            Ok((format!("LINESMOOTHING = {v}"), true))
+        }
+        Some(_) => Err("SETVAR: 0 or 1 required.".into()),
+        None => Ok((
+            format!("LINESMOOTHING = {}", u8::from(app.prefs.line_smoothing)),
             false,
         )),
     }
@@ -2083,6 +2112,7 @@ fn setvar_pdfshxlayer(
                     _ => s.show_settings = v,
                 }
                 set_settings(s);
+                app.prefs.pdf_shx_text = crate::modules::insert::pdf_shx_text::settings();
                 app.save_config();
             }
         }
@@ -2115,7 +2145,7 @@ fn setvar_ucsortho(
 ) -> Option<Task<Message>> {
     use crate::modules::view::view_cmd;
     let current = i16::from(if name == "UCSORTHO" {
-        view_cmd::ucs_ortho()
+        app.prefs.ucs_ortho
     } else {
         view_cmd::ucs_view()
     });
@@ -2126,8 +2156,9 @@ fn setvar_ucsortho(
         Some(Some(mode)) => {
             if current != mode {
                 if name == "UCSORTHO" {
-                    view_cmd::set_ucs_ortho(mode == 1);
+                    app.prefs.ucs_ortho = mode == 1;
                 } else {
+                    app.prefs.ucs_view = mode == 1;
                     view_cmd::set_ucs_view(mode == 1);
                 }
                 app.save_config();
@@ -2173,6 +2204,7 @@ fn setvar_dgnimportmode(
             if current != mode {
                 s.mode = mode;
                 set_settings(s);
+                app.prefs.dgn_import = crate::modules::insert::dgn_import::settings();
                 app.save_config();
             }
         }
@@ -2259,7 +2291,7 @@ fn setvar_fielddisplay(
     {
         Some(Some(mode)) => {
             if current != mode {
-                app.display_options.field_display = mode == 1;
+                app.prefs.field_display = mode == 1;
                 app.sync_display_options();
                 // A profile setting: redraw the fields of every open drawing.
                 for tab in &mut app.tabs {
@@ -2330,6 +2362,7 @@ fn setvar_trimextendmode(
         Some(Some(mode)) => {
             if current != mode {
                 trim::set_quick_mode(mode == 1);
+                app.prefs.trim_extend_quick = mode == 1;
                 app.save_config();
             }
         }
@@ -2565,6 +2598,7 @@ fn setvar_filedia(
     {
         Some(Some(mode)) => {
             if current != mode {
+                app.prefs.file_dia = mode == 1;
                 crate::sys::set_file_dia(mode == 1);
                 app.save_config();
             }
@@ -3350,8 +3384,8 @@ fn setvar_frame(
 ) -> Option<Task<Message>> {
     let frame_kind = crate::scene::frame::kind_for_name(name);
         let current = frame_kind.map_or_else(
-            || crate::scene::frame::master_mode(&app.tabs[i].scene.session.document),
-            |kind| crate::scene::frame::mode(&app.tabs[i].scene.session.document, kind),
+            || crate::scene::frame::master_mode(&app.tabs[i].scene.session.document, app.prefs.image_frame),
+            |kind| crate::scene::frame::mode(&app.tabs[i].scene.session.document, kind, app.prefs.image_frame),
         );
         match &value {
             Some(value) => match value.parse::<i16>() {
@@ -3365,6 +3399,7 @@ fn setvar_frame(
                                         crate::scene::frame::mode(
                                             &app.tabs[i].scene.session.document,
                                             *kind,
+                                            app.prefs.image_frame,
                                         ) != mode
                                     })
                                     .collect()
@@ -3382,6 +3417,7 @@ fn setvar_frame(
                             crate::scene::frame::set_master_mode(
                                 &mut app.tabs[i].scene.session.document,
                                 mode,
+                                app.prefs.image_frame,
                             );
                         }
                         let changes: Vec<_> = app.tabs[i]
@@ -3404,7 +3440,12 @@ fn setvar_frame(
                             app.tabs[i].scene.bump_entities(&changes);
                         }
                         app.tabs[i].dirty = true;
-                        // IMAGEFRAME also lands in the profile.
+                        // IMAGEFRAME (and FRAME, which sets it) also lands in
+                        // the profile.
+                        if frame_kind.is_none_or(|kind| kind == crate::scene::frame::FrameKind::Image) {
+                            app.prefs.image_frame = mode;
+                            app.sync_display_options();
+                        }
                         app.save_config();
                     }
                     app.command_line

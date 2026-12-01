@@ -18,46 +18,8 @@ use crate::command::result::DocumentEdit;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["AFLAGS", "ATTMODE0", "ATTMODE1", "ATTMODE2"]));
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_attdef(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        if matches!(cmd, "ATTDEF" | "-ATTDEF") {
-            // Placement measures the tag with its style's font.
-            crate::entities::common::set_fixed_text_heights(&self.tabs[i].scene.session.document);
-        }
+    pub(super) fn dispatch_attdef(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            "ATTDEF" => {
-                self.open_attdef_dialog(i);
-                Some(Task::none())
-            }
-            "-ATTDEF" => {
-                let defaults = crate::scene::creation_style::current_text_defaults(
-                    &self.tabs[i].scene.session.document,
-                );
-                let styles: Vec<_> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .text_styles
-                    .iter()
-                    .cloned()
-                    .collect();
-                let command = AttdefCommand::new(
-                    "-ATTDEF",
-                    self.tabs[i].id,
-                    defaults.style_name,
-                    defaults.height,
-                    defaults.width_factor,
-                    defaults.oblique_angle,
-                    styles,
-                );
-                self.reset_command_start_state(i);
-                self.command_line.push_output(&command.intro());
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-                self.push_ucs_to_cmd(i);
-                Some(Task::none())
-            }
-            "ATTMODE0" => self.dispatch_draw("ATTDISP OFF", i),
-            "ATTMODE1" => self.dispatch_draw("ATTDISP NORMAL", i),
-            "ATTMODE2" => self.dispatch_draw("ATTDISP ON", i),
             _ => self.dispatch_aflags(cmd),
         }
     }
@@ -302,6 +264,7 @@ impl OpenCADStudio {
             session.annotative = spec.annotative;
             session.on_screen = state.on_screen;
         }
+        self.absorb_command_settings();
         // The choice is kept with the user settings, as the reference keeps it.
         self.persist_settings_if_changed();
         self.reset_command_start_state(i);
@@ -427,6 +390,80 @@ fn start_attdef_value(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["_ATTDEF_VALUE"],
     start: start_attdef_value,
+});
+
+fn start_attdef_2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Placement measures the tag with its style's font.
+    crate::entities::common::set_fixed_text_heights(&app.tabs[i].scene.session.document);
+    app.open_attdef_dialog(i);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTDEF"],
+    start: start_attdef_2,
+});
+
+fn start_attdef(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Placement measures the tag with its style's font.
+    crate::entities::common::set_fixed_text_heights(&app.tabs[i].scene.session.document);
+    let defaults = crate::scene::creation_style::current_text_defaults(
+        &app.tabs[i].scene.session.document,
+    );
+    let styles: Vec<_> = app.tabs[i]
+        .scene
+        .session.document
+        .text_styles
+        .iter()
+        .cloned()
+        .collect();
+    let command = AttdefCommand::new(
+        "-ATTDEF",
+        app.tabs[i].id,
+        defaults.style_name,
+        defaults.height,
+        defaults.width_factor,
+        defaults.oblique_angle,
+        styles,
+    );
+    app.reset_command_start_state(i);
+    app.command_line.push_output(&command.intro());
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    app.push_ucs_to_cmd(i);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["-ATTDEF"],
+    start: start_attdef,
+});
+
+fn start_attmode0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.dispatch_draw("ATTDISP OFF", i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTMODE0"],
+    start: start_attmode0,
+});
+
+fn start_attmode1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.dispatch_draw("ATTDISP NORMAL", i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTMODE1"],
+    start: start_attmode1,
+});
+
+fn start_attmode2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.dispatch_draw("ATTDISP ON", i)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ATTMODE2"],
+    start: start_attmode2,
 });
 
 #[cfg(test)]

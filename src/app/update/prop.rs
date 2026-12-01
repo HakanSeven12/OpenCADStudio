@@ -8,6 +8,10 @@ use crate::ui::messages::StyleRenameMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_prop(&mut self, msg: PropMsg) -> Task<Message> {
+        // A property action arriving before the redraw must use the new selection.
+        if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
+            self.refresh_properties();
+        }
         match msg {
             PropMsg::HyperlinkOpen => {
                 let i = self.active_tab;
@@ -60,7 +64,7 @@ impl OpenCADStudio {
                     self.refresh_properties();
                     return task;
                 }
-                self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+                self.apply_appearance_property_op(i, &handles, |app, handle| {
                     if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                         crate::scene::view::dispatch::apply_line_weight(entity, lw);
                     }

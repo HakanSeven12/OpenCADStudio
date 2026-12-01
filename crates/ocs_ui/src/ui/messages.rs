@@ -536,6 +536,7 @@ pub enum QSelectMsg {
     SetOperator(QSelectOp),
     /// Compare-against value (free-text input).
     SetValue(String),
+    InputValue(String),
     /// Include or exclude objects matching the filter.
     SetMode(QSelectMode),
     SetResult(QSelectResult),
@@ -2109,6 +2110,7 @@ pub enum FramePulseMsg {
     /// the click / box release that committed the selection is not blocked by
     /// the (potentially hundred-millisecond) panel build.
     PropertiesRefreshTick,
+    QSelectInputTick,
 }
 
 /// The polar picker's custom angle: the messages it sends the application.
@@ -2174,6 +2176,8 @@ pub enum AttachFileMsg {
     PointCloudAttachPick,
     /// Result of the ATTACH file picker.
     AttachPickResult(Result<std::path::PathBuf, String>),
+    /// ATTACH's picker returned a file and the file type it was left on.
+    AttachPicked(std::path::PathBuf, u32),
 }
 
 /// The end of an import or export file pick or read: the messages it sends the application.

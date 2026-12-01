@@ -93,15 +93,20 @@ impl OpenCADStudio {
         let new_handles = self.tabs[i].scene.copy_entities(&handles, &transform);
         self.tabs[i].dirty = true;
         self.tabs[i].scene.session.deselect_all();
-        for h in new_handles {
-            self.tabs[i].scene.select_entity(h, false);
-        }
+        let scene = &mut self.tabs[i].scene;
+        let mut seen = rustc_hash::FxHashSet::default();
+        let selection: Vec<_> = new_handles
+            .into_iter()
+            .flat_map(|handle| scene.handles_expanded_for_leader_annotations(&[handle]))
+            .filter(|handle| seen.insert(*handle))
+            .collect();
+        scene.replace_selection_exact(&selection);
         self.tabs[i].scene.clear_preview_wire();
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
         if let Some(p) = prompt {
             self.command_line.push_info(&p);
         }
-        self.refresh_properties();
+        self.queue_properties_refresh(i);
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }
@@ -213,6 +218,11 @@ impl OpenCADStudio {
     ) {
         use crate::modules::draw::modify::stretch::is_excluded;
         let i = self.active_tab;
+        let scene = &self.tabs[i].scene;
+        let source = (scene.epochs.geometry_epoch, scene.interaction_space_key_pub());
+        let previous_source = self.tabs[i].active_cmd.as_ref()
+            .and_then(|command| command.stretch_edit())
+            .and_then(|edit| edit.stretch_window_source());
         if let Some((min, max)) = subtract_window {
             // Subtract only the vertex grips that STRETCH actually selected.
             // Testing whole entities would remove all of their vertices,
@@ -237,9 +247,17 @@ impl OpenCADStudio {
         {
             let scene = &self.tabs[i].scene;
 
-            // A subtraction window leaves the current crossing windows
-            // unchanged; do not rerun a large drawing's selection query.
-            for (win_min, win_max) in windows.iter().filter(|_| subtract_window.is_none()) {
+            // Previous windows already contributed their handles against this
+            // source. A document edit or space change makes them eligible for
+            // a fresh query. Subtraction uses the existing grips.
+            let start = if subtract_window.is_some() {
+                windows.len()
+            } else if previous_source == Some(source) {
+                windows.len().saturating_sub(1)
+            } else {
+                0
+            };
+            for (win_min, win_max) in &windows[start..] {
                 handles.extend(
                     scene
                         .interaction_handles_in_world_aabb([
@@ -253,12 +271,14 @@ impl OpenCADStudio {
             }
         }
 
+        let removed: rustc_hash::FxHashSet<_> = removed_handles.iter().copied().collect();
         handles.retain(|handle| {
-            !removed_handles.contains(handle) && !self.tabs[i].scene.native_edit_disabled(*handle)
+            !removed.contains(handle) && !self.tabs[i].scene.native_edit_disabled(*handle)
         });
         handles.sort_unstable_by_key(|handle| handle.value());
         handles.dedup();
 
+        let mut preview_wires = Vec::new();
         if handles.is_empty() {
             self.command_line
                 .push_output(crate::t!("STRETCH: nothing crosses the window.").as_ref());
@@ -282,8 +302,7 @@ impl OpenCADStudio {
 
             let mut visual_handles = Vec::new();
 
-            for &handle in &handles {
-                let wires = self.tabs[i].scene.wire_models_for(&[handle]);
+            for (handle, wires) in self.tabs[i].scene.wire_models_with_handles(&handles) {
                 let active_point = |point: glam::DVec3| {
                     point_inside(point) && !is_excluded(&excluded_points, handle, point)
                 };
@@ -324,6 +343,7 @@ impl OpenCADStudio {
                 if viewport_hit || affected {
                     visual_handles.push(handle);
                 }
+                preview_wires.extend(wires);
             }
 
             self.tabs[i].scene.session.deselect_all();
@@ -357,10 +377,10 @@ impl OpenCADStudio {
         use crate::command::CadCommand;
         use crate::modules::draw::modify::stretch::StretchCommand;
 
-        let wires = self.tabs[i].scene.wire_models_for(&handles);
-
-        let cmd = StretchCommand::with_windows(handles, wires, windows, excluded_points)
-            .with_removed(removed_handles);
+        let window_source = if subtract_window.is_none() { Some(source) } else { previous_source };
+        let cmd = StretchCommand::with_windows(handles, preview_wires, windows, excluded_points)
+            .with_removed(removed_handles)
+            .with_window_source(window_source);
 
         self.command_line.push_info(&CadCommand::prompt(&cmd));
         self.tabs[i].active_cmd = Some(Box::new(cmd));

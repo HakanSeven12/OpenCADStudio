@@ -1176,14 +1176,19 @@ impl OpenCADStudio {
     /// with extension dictionaries deep-clone object trees. All need a
     /// structure snapshot so undo can remove those new records.
     pub(super) fn delta_copy_safe(&self, i: usize, handles: &[Handle]) -> bool {
-        let doc = &self.tabs[i].scene.session.document;
-        !handles
-            .iter()
-            .any(|h| match doc.get_entity(*h) {
+        let scene = &self.tabs[i].scene;
+        let doc = &scene.session.document;
+        !scene.handles_expanded_for_leader_annotations(handles)
+            .into_iter()
+            .any(|handle| match doc.get_entity(handle) {
                 Some(EntityType::Dimension(_) | EntityType::Table(_)) => true,
                 Some(entity) => {
                     entity.common().xdictionary_handle.is_some()
-                        || matches!(entity, EntityType::Insert(insert) if insert.attributes.iter().any(|attribute| attribute.common.xdictionary_handle.is_some()))
+                        || matches!(entity, EntityType::Insert(insert) if
+                            insert.attributes.iter().any(|attribute| attribute.common.xdictionary_handle.is_some())
+                            || insert.common.reactors.iter().any(|reactor| matches!(
+                                doc.objects.get(reactor), Some(document::objects::ObjectType::Associative(_))
+                            )))
                 }
                 None => false,
             })
@@ -1713,9 +1718,7 @@ impl OpenCADStudio {
             (&snapshot.after, &snapshot.selected_after)
         };
         let scene = &mut self.tabs[i].scene;
-        let mut affected = scene.session.visibility.object_isolation.hidden.clone();
-        affected.extend(state.hidden.iter().copied());
-        scene.session.visibility.object_isolation = state.clone();
+        scene.restore_object_isolation(state);
         scene.replace_selection(
             selected
                 .iter()
@@ -1723,13 +1726,6 @@ impl OpenCADStudio {
                 .filter(|handle| scene.session.document.get_entity(*handle).is_some())
                 .collect(),
         );
-        let changes: Vec<_> = affected
-            .into_iter()
-            .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-            .collect();
-        if !changes.is_empty() {
-            scene.bump_entities(&changes);
-        }
     }
 
     fn refresh_reference_session_history(&mut self, i: usize) {

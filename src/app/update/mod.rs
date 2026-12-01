@@ -917,7 +917,7 @@ impl OpenCADStudio {
         let Some(tab) = self.tabs.get(self.active_tab).filter(|tab| !tab.is_start) else {
             return;
         };
-        let current = match crate::scene::frame::master_mode(&tab.scene.session.document) {
+        let current = match crate::scene::frame::master_mode(&tab.scene.session.document, self.prefs.image_frame) {
             0 => "FRAMES0",
             1 => "FRAMES1",
             2 => "FRAMES2",
@@ -1643,7 +1643,7 @@ impl OpenCADStudio {
             self.refresh_properties();
             return task;
         }
-        self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+        self.apply_appearance_property_op(i, &handles, |app, handle| {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                 crate::scene::view::dispatch::apply_named_color(entity, color, name.clone());
             }

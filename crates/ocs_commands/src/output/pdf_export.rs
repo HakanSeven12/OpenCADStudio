@@ -2226,7 +2226,7 @@ fn emit_wire_fills(
                     screening = table.resolve_style_screening(wire.aci);
                 }
             }
-            if !color_overridden {
+            if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
                 [r, g, b] = adapt_to_paper([r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
@@ -2882,8 +2882,14 @@ fn emit_searchable_text(
             if matches!(choice, RunFont::Helvetica) && !is_winansi_encodable(&run.text) {
                 continue;
             }
-            let rgb = ctb_color
-                .unwrap_or_else(|| adapt_to_paper([run.color[0], run.color[1], run.color[2]]));
+            let rgb = ctb_color.unwrap_or_else(|| {
+                let raw = [run.color[0], run.color[1], run.color[2]];
+                if wire.aci != 0 || raw == [1.0; 3] {
+                    adapt_to_paper(raw)
+                } else {
+                    raw
+                }
+            });
             let [r, g, b] = plotted_color(rgb, run.color[3], screening, options);
             // World mm → page points; the page CTM (plot scale/rotation/clip)
             // applies on top, exactly as for the wire geometry.
@@ -3254,7 +3260,12 @@ fn emit_text(
             // as in the wire pass — else a monochrome.ctb plot plots the lines
             // black and leaves the text on its screen colour.
             let rgb = ctb_color.unwrap_or_else(|| {
-                adapt_to_paper([quad[0].color[0], quad[0].color[1], quad[0].color[2]])
+                let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
+                if wire.aci != 0 || raw == [1.0; 3] {
+                    adapt_to_paper(raw)
+                } else {
+                    raw
+                }
             });
             let [r, g, b] = plotted_color(rgb, a, screening, options);
 
@@ -5280,5 +5291,41 @@ mod tests {
                 "a collection or a big face is subset"
             );
         }
+    }
+
+    #[test]
+    fn light_truecolor_wire_fill_and_text_preserve_rgb() {
+        let pale_teal = [0.90_f32, 0.95, 0.94, 1.0];
+        let mut fill_wire = WireModel::default();
+        fill_wire.aci = 0; // explicit TrueColor
+        fill_wire.color = pale_teal;
+        fill_wire.fill_tris = vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 20.0, 0.0]];
+        fill_wire.geom = std::sync::Arc::new(crate::scene::WireGeom {
+            searchable_text: vec![crate::scene::model::wire_model::SearchableTextRun {
+                text: "TINT".to_string(),
+                origin: [5.0, 5.0, 0.0],
+                height: 3.0,
+                rotation: 0.0,
+                color: pale_teal,
+                bold: false,
+                font: "Helvetica".to_string(),
+                adv_width: 10.0,
+            }],
+            ..crate::scene::WireGeom::default()
+        });
+        let pages = [test_page(vec![PlotWire {
+            wire: fill_wire,
+            draw_depth: 0.0,
+        }])];
+        let bytes = render_pdf_bytes(&pages, None).unwrap();
+        let stream = pdf_stream_text(&bytes);
+        assert!(
+            !stream.contains("0 0 0 rg"),
+            "light TrueColor WireFill/Text must not invert to black: {stream}"
+        );
+        assert!(
+            stream.contains("0.9 0.95 0.94 rg"),
+            "light TrueColor WireFill/Text should preserve its RGB color: {stream}"
+        );
     }
 }

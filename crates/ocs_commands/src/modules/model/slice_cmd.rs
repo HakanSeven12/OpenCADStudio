@@ -328,6 +328,10 @@ impl CadCommand for SliceCommand {
         matches!(self.step, Step::Targets)
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.selected = entities
             .into_iter()

@@ -539,6 +539,7 @@ fn chain_loops(mut edges: Vec<[[f64; 2]; 2]>) -> Vec<Vec<[f64; 2]>> {
 
 pub struct HatchCommand {
     boundary_sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+    deferred_screen_sources: bool,
     point_regions: Vec<Vec<Vec<[f64; 2]>>>,
     object_regions: Vec<Vec<Vec<[f64; 2]>>>,
     selected_objects: Vec<Handle>,
@@ -605,6 +606,7 @@ impl HatchCommand {
         let has_selection = !selected_objects.is_empty();
         let mut command = Self {
             boundary_sources,
+            deferred_screen_sources: false,
             point_regions: Vec::new(),
             object_regions: Vec::new(),
             selected_objects: Vec::new(),
@@ -649,6 +651,11 @@ impl HatchCommand {
         };
         command.set_object_selection(selected_objects);
         command
+    }
+
+    pub fn with_deferred_screen_sources(mut self) -> Self {
+        self.deferred_screen_sources = true;
+        self
     }
 
     /// GRADIENT: the same boundary steps with a gradient fill.
@@ -2023,6 +2030,38 @@ impl crate::command::SelectionOptions for HatchCommand {
 }
 
 impl crate::command::HatchPanel for HatchCommand {
+    fn hatch_boundary_plane(&self, input: &crate::command::StepInput) -> Option<WorkingPlane> {
+        use crate::command::StepInput;
+        if !self.deferred_screen_sources {
+            return None;
+        }
+        match input {
+            StepInput::Point(_) if self.wants_raw_point() => Some(self.plane),
+            StepInput::SelectionComplete(handles)
+                if self.is_selection_gathering()
+                    && handles.iter().any(|handle| !self.boundary_sources.contains_key(handle)) =>
+            {
+                Some(self.plane)
+            }
+            _ => None,
+        }
+    }
+
+    fn hatch_boundary_source_missing(&self, handle: Handle) -> bool {
+        !self.boundary_sources.contains_key(&handle)
+    }
+
+    fn add_hatch_boundary_sources(
+        &mut self,
+        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        screen: bool,
+    ) {
+        self.boundary_sources.extend(sources);
+        if screen {
+            self.deferred_screen_sources = false;
+        }
+    }
+
     fn hatch_gap_tolerance(&self) -> Option<f64> {
         Some(self.gap_tolerance)
     }

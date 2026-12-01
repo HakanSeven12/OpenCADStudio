@@ -2207,7 +2207,7 @@ mod tests {
             .unwrap();
         ribbon.select(insert);
         ribbon.toggle_dropdown("CIRCLE");
-        let list = ribbon.dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], &[]);
+        let list = ribbon.dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], 0, &[]);
         assert!(list.is_some());
     }
 }

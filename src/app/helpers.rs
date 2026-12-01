@@ -136,6 +136,41 @@ pub(super) fn polar_constrain(
     ))
 }
 
+/// The dotted polar tracking guide through `base`, shown while `point` sits
+/// on one of its rays: worked in f64 in the active UCS plane, so the guide
+/// runs through the base point at the snapped angle on large-coordinate
+/// drawings too (f32 rounded both, #3963).
+pub(super) fn polar_guide(
+    base: glam::DVec3,
+    point: glam::DVec3,
+    step_deg: f32,
+    xf: &UcsXform,
+) -> Option<crate::scene::WireModel> {
+    let delta = xf.to_ucs(point) - xf.to_ucs(base);
+    let step = (step_deg as f64).to_radians();
+    if step <= 1e-6 || delta.truncate().length() <= 1e-9 {
+        return None;
+    }
+    let angle = delta.y.atan2(delta.x);
+    let snapped = (angle / step).round() * step;
+    if (snapped - angle).abs() >= 1e-6 {
+        return None;
+    }
+    let dir = xf.vec_to_wcs(glam::DVec3::new(snapped.cos(), snapped.sin(), 0.0)) * 1e5;
+    let (from, to) = (base - dir, base + dir);
+    let mut guide = crate::scene::WireModel::solid_f64(
+        "__polar_guide__".into(),
+        vec![from.to_array(), to.to_array()],
+        [0.2, 0.7, 0.9, 0.6],
+        false,
+    );
+    guide.pattern_length = 0.8;
+    guide.pattern = [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    guide.aabb = crate::scene::WireModel::UNBOUNDED_AABB;
+    guide.plinegen = true;
+    Some(guide)
+}
+
 /// Return the polar-constrained point while its ray is engaged.
 pub(super) fn polar_constrain_if_near(
     pt: glam::DVec3,

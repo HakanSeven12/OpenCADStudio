@@ -10,7 +10,7 @@ use iced::Task;
 use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::scene::ChangeKind;
 use crate::ui::window::surface_dialogs::{
-    object_layer, template_name, CorridorSurfacesWindow, CreateSurfaceWindow, CropSurfaceWindow, CropTarget, GradingGroupWindow, LayerList, Modifier, NameStep,
+    object_layer, template_name, CorridorSurfacesWindow, LayerRow, CreateSurfaceWindow, CropSurfaceWindow, CropTarget, GradingGroupWindow, LayerList, Modifier, NameStep,
     ObjectLayerStep, Purpose, SurfaceDialogMsg as M, SurfaceKind, NEXT_COUNTER,
 };
 use crate::ui::messages::TabMsg;
@@ -41,7 +41,7 @@ struct CropPending {
 
 /// A drawing's surface styles (by name), the style a cropped surface takes
 /// by default and its layers.
-fn crop_lists(doc: &document::Document) -> (Vec<String>, String, Vec<(String, iced::Color)>) {
+fn crop_lists(doc: &document::Document) -> (Vec<String>, String, Vec<LayerRow>) {
     let styles = surface_styles(doc);
     // Measured: the style the surface style collection marks (its last soft
     // pointer to a style; "Slope Banding (2D)" in one drawing, "Contours 5m
@@ -71,25 +71,51 @@ fn new_layer(list: &mut LayerList) {
     match list.layers.iter().position(|l| l.0.eq_ignore_ascii_case(&name)) {
         Some(k) => list.picked = k,
         None => {
-            list.layers.push((name, iced::Color::WHITE));
+            list.layers.push((name, iced::Color::WHITE, new_layer_columns()));
             list.picked = list.layers.len() - 1;
         }
     }
     list.new_name.clear();
 }
 
-/// A drawing's layers by name with their colours.
-fn layer_colours(doc: &document::Document) -> Vec<(String, iced::Color)> {
-    let mut layers: Vec<(String, iced::Color)> = doc
+/// A drawing's layers by name with their colours and the Layer Selection
+/// columns (colour, linetype, lineweight, plot style, plot).
+fn layer_colours(doc: &document::Document) -> Vec<LayerRow> {
+    use document::types::{Color, LineWeight};
+    let mut layers: Vec<LayerRow> = doc
         .layers
         .iter()
         .map(|l| {
             let [r, g, b, _] = crate::scene::convert::tess_util::aci_to_rgba(&l.color);
-            (l.name.clone(), iced::Color::from_rgb(r, g, b))
+            // Measured: index 1-7 by name, others by number; the plot style
+            // of a colour-dependent drawing is Color_<index>.
+            let colour = match l.color {
+                Color::Index(i @ 1..=7) => ["red", "yellow", "green", "cyan", "blue", "magenta", "white"][usize::from(i) - 1].to_string(),
+                Color::Index(i) => i.to_string(),
+                Color::Rgb { r, g, b } => format!("{r},{g},{b}"),
+                _ => "white".to_string(),
+            };
+            let weight = match l.line_weight {
+                LineWeight::Value(v) => format!("{:.2} mm", f64::from(v) / 100.0),
+                _ => "Default".to_string(),
+            };
+            let style = match (&l.plot_style, l.color.index()) {
+                (s, _) if !s.is_empty() => s.clone(),
+                (_, Some(i)) => format!("Color_{i}"),
+                _ => "Color_7".to_string(),
+            };
+            let plot = if l.is_plottable { "Yes" } else { "No" }.to_string();
+            let linetype = if l.line_type.is_empty() { "Continuous".to_string() } else { l.line_type.clone() };
+            (l.name.clone(), iced::Color::from_rgb(r, g, b), [colour, linetype, weight, style, plot])
         })
         .collect();
     layers.sort_by_key(|l| l.0.to_lowercase());
     layers
+}
+
+/// The columns of a layer made new in Layer Selection.
+fn new_layer_columns() -> [String; 5] {
+    ["white", "Continuous", "Default", "Color_7", "Yes"].map(String::from)
 }
 
 /// The classes of surface entities.
@@ -156,7 +182,8 @@ fn site_of(doc: &document::Document, parcel: Option<u64>) -> Option<String> {
 }
 
 fn site_name(a: &document::classes::arch::ArchEntityData) -> String {
-    a.decode().strings.into_iter().find(|t| !t.is_empty()).unwrap_or_else(|| "Site".into())
+    // The record's strings start with its implementation class name.
+    a.decode().strings.into_iter().find(|t| !t.is_empty() && !t.starts_with("AeccImp")).unwrap_or_else(|| "Site".into())
 }
 
 impl OpenCADStudio {
@@ -308,17 +335,11 @@ impl OpenCADStudio {
             return;
         }
         let corridor = corridors[0].value();
-        let corridor_name = doc.get_entity(corridors[0]).and_then(arch_entity).and_then(|a| a.decode().strings.into_iter().find(|t| !t.is_empty())).unwrap_or_default();
-        // The names the surfaces get, each the lowest free "<name> (n)".
-        let mut taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
-        let new_names = rows
-            .iter()
-            .map(|r| {
-                let n = numbered(&r.0, &taken);
-                taken.push(n.clone());
-                n
-            })
-            .collect();
+        let corridor_name = doc
+            .get_entity(corridors[0])
+            .and_then(arch_entity)
+            .and_then(|a| a.corridor_definition().map(|d| d.name).filter(|n| !n.is_empty()).or_else(|| a.decode().strings.into_iter().find(|t| !t.is_empty() && !t.starts_with("AeccImp"))))
+            .unwrap_or_default();
         let mut materials: Vec<String> = doc.objects.values().filter_map(|o| match o {
             ObjectType::Material(m) if !["ByBlock", "Global"].iter().any(|n| n.eq_ignore_ascii_case(&m.name)) => Some(m.name.clone()),
             _ => None,
@@ -328,7 +349,7 @@ impl OpenCADStudio {
             materials.insert(0, "ByLayer".into());
         }
         let styles = styles.into_iter().map(|s| s.0).collect();
-        self.dialogs.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, corridor_name, rows, new_names, styles, materials, selected: None });
+        self.dialogs.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, corridor_name, rows, styles, materials, only_picked: false, search: String::new(), open_list: None });
         self.active_modal = Some(ModalKind::CorridorSurfaces);
     }
 
@@ -339,6 +360,10 @@ impl OpenCADStudio {
         }
         if let Some(w) = self.dialogs.surface_dialogs.grading.as_mut() {
             w.error = None;
+        }
+        // A pick from one of the corridor window's lists closes it.
+        if matches!(message, M::CorridorStyle(..) | M::CorridorMaterial(..) | M::CorridorBulkStyle(_) | M::CorridorBulkMaterial(_)) {
+            self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.open_list = None);
         }
         // Layer Selection opened from Create Cropped Surface.
         if let Some(list) = self.dialogs.surface_dialogs.crop.as_mut().and_then(|c| c.layer_list.as_mut()) {
@@ -431,16 +456,7 @@ impl OpenCADStudio {
             }
             M::LayerCancel => w.into_iter().for_each(|w| w.layer_step = None),
             M::OpenLayerList => {
-                let doc = &self.tabs[i].scene.session.document;
-                let mut layers: Vec<(String, iced::Color)> = doc
-                    .layers
-                    .iter()
-                    .map(|l| {
-                        let [r, g, b, _] = crate::scene::convert::tess_util::aci_to_rgba(&l.color);
-                        (l.name.clone(), iced::Color::from_rgb(r, g, b))
-                    })
-                    .collect();
-                layers.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+                let layers = layer_colours(&self.tabs[i].scene.session.document);
                 if let Some(step) = self.dialogs.surface_dialogs.create.as_mut().and_then(|w| w.layer_step.as_mut()) {
                     let picked = layers.iter().position(|l| l.0.eq_ignore_ascii_case(&step.base)).unwrap_or(0);
                     step.list = Some(LayerList { layers, picked, new_name: String::new() });
@@ -551,7 +567,12 @@ impl OpenCADStudio {
                 }
             }
             M::CorridorAll(on) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).for_each(|r| r.1 = on),
-            M::CorridorSelect(k) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.selected = Some(k)),
+            M::CorridorFilter(only) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.only_picked = only),
+            M::CorridorSearch(text) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.search = text.clone()),
+            // The bulk lists change the checked rows only.
+            M::CorridorBulkStyle(v) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).filter(|r| r.1).for_each(|r| r.2 = v.clone()),
+            M::CorridorBulkMaterial(v) => self.dialogs.surface_dialogs.corridor.iter_mut().flat_map(|c| c.rows.iter_mut()).filter(|r| r.1).for_each(|r| r.3 = v.clone()),
+            M::CorridorList(open) => self.dialogs.surface_dialogs.corridor.iter_mut().for_each(|c| c.open_list = open),
             M::CorridorStyle(k, s) => {
                 if let Some(row) = self.dialogs.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
                     row.2 = s;

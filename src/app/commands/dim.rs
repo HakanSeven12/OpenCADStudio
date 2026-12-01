@@ -135,55 +135,11 @@ fn solid_edge_sources(
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_dim(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_dim(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-
-            // ZOOM SCALE — set zoom factor (e.g. "ZOOM SCALE 2" or "ZS 0.5")
-            cmd if cmd.starts_with("ZOOM SCALE ")
-                || cmd.starts_with("ZOOM S ")
-                || cmd.starts_with("ZS ") =>
-            {
-                let rest = cmd
-                    .strip_prefix("ZOOM SCALE ")
-                    .or_else(|| cmd.strip_prefix("ZOOM S "))
-                    .or_else(|| cmd.strip_prefix("ZS "))
-                    .unwrap_or("1");
-                // nXP scales the active viewport against paper space, nX (or
-                // a bare n) the current view (#1465). n may be an expression
-                // such as 1/50.
-                let rest = rest.trim().to_ascii_uppercase();
-                let (number, xp) = match rest.strip_suffix("XP") {
-                    Some(n) => (n, true),
-                    None => (rest.strip_suffix('X').unwrap_or(&rest), false),
-                };
-                let factor = crate::app::expr_eval::eval_number(number.trim())
-                    .filter(|f| f.is_finite() && *f > 0.0);
-                match factor {
-                    Some(factor) if xp && self.tabs[i].scene.set_viewport_scale_factor(factor) => {
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
-                    }
-                    Some(factor) => {
-                        self.tabs[i].scene.remember_current_view();
-                        self.tabs[i].scene.zoom_camera(1.0 / factor as f32);
-                        self.command_line
-                            .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
-                    }
-                    None => {}
-                }
-            }
-
-            "ZOOM" | "ZOOM WINDOW" | "ZOOM W" | "ZW" => {
-                use crate::modules::view::zoom_window::ZoomWindowCommand;
-                let new_cmd = ZoomWindowCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
 
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 
     /// EXPLODE and BURST: break the selection into simple entities. BURST
@@ -1327,7 +1283,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_txt2mtxtsel(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.apply_txt2mtxt(i);
-    return Some(app.finish_dispatch("TXT2MTXT"));
+    Some(app.finish_dispatch("TXT2MTXT"))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1496,7 +1452,7 @@ fn start_dimreassociate_disassociated(app: &mut OpenCADStudio, command_text: &st
     let found = handles.len();
     app.command_line.push_output(&crate::tf!("{found} found"));
     app.tabs[i].scene.select_entities(&handles);
-    return Some(app.dispatch_command("DIMREASSOCIATE"));
+    Some(app.dispatch_command("DIMREASSOCIATE"))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2133,7 +2089,7 @@ fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     app.tabs[i].dirty = true;
     app.command_line
         .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
-    return app.dispatch_view("DRAWORDER FRONT", i);
+    app.dispatch_view("DRAWORDER FRONT", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2806,7 +2762,7 @@ fn start_dimoverridelist(app: &mut OpenCADStudio, command_text: &str, i: usize) 
         app.command_line
             .push_output(crate::t!("No overrides.").as_ref());
     }
-    return Some(app.finish_dispatch(cmd));
+    Some(app.finish_dispatch(cmd))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2964,4 +2920,67 @@ fn start_mleaderedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["MLEADEREDIT", "AIMLEADEREDITADD", "AIMLEADEREDITREMOVE"],
     start: start_mleaderedit,
+});
+
+fn start_zoom(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::zoom_window::ZoomWindowCommand;
+    let new_cmd = ZoomWindowCommand::new();
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM", "ZOOM WINDOW", "ZOOM W", "ZW"],
+    start: start_zoom,
+});
+
+/// ZOOM SCALE — set zoom factor (e.g. "ZOOM SCALE 2" or "ZS 0.5")
+fn start_zoom_scale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .strip_prefix("ZOOM SCALE ")
+        .or_else(|| cmd.strip_prefix("ZOOM S "))
+        .or_else(|| cmd.strip_prefix("ZS "))
+        .unwrap_or("1");
+    // nXP scales the active viewport against paper space, nX (or
+    // a bare n) the current view (#1465). n may be an expression
+    // such as 1/50.
+    let rest = rest.trim().to_ascii_uppercase();
+    let (number, xp) = match rest.strip_suffix("XP") {
+        Some(n) => (n, true),
+        None => (rest.strip_suffix('X').unwrap_or(&rest), false),
+    };
+    let factor = crate::app::expr_eval::eval_number(number.trim())
+        .filter(|f| f.is_finite() && *f > 0.0);
+    match factor {
+        Some(factor) if xp && app.tabs[i].scene.set_viewport_scale_factor(factor) => {
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
+        }
+        Some(factor) => {
+            app.tabs[i].scene.remember_current_view();
+            app.tabs[i].scene.zoom_camera(1.0 / factor as f32);
+            app.command_line
+                .push_output(crate::tf!("Zoom Scale ×{factor:.3}").as_ref());
+        }
+        None => {}
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ZOOM SCALE ",
+    start: start_zoom_scale_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ZOOM S ",
+    start: start_zoom_scale_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ZS ",
+    start: start_zoom_scale_args,
 });

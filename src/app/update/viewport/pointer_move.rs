@@ -2753,64 +2753,15 @@ impl OpenCADStudio {
             // Polar tracking guide line: dotted line from last_point along
             // the snapped angle direction, extending across the drawing.
             if self.prefs.polar && !needs_entity {
-                if let Some(base) = self.point_input.last_point {
-                    // Screen-space dotted guide (render geometry is f32).
-                    let base = base.as_vec3();
-                    let effective = effective.as_vec3();
-                    let dx = effective.x - base.x;
-                    let dy = effective.y - base.y;
-                    // Only show the guide while POLAR is actually engaged
-                    // — i.e. the point is snapped onto a polar ray, not
-                    // floating free near no angle (issue #70).
-                    let step = self.prefs.polar_increment_deg.to_radians();
-                    let angle = dy.atan2(dx);
-                    let snapped =
-                        step > 1e-6 && ((angle / step).round() * step - angle).abs() < 1e-3;
-                    if snapped && (dx * dx + dy * dy).sqrt() > 1e-4 {
-                        let far = 1e5_f32;
-                        let dir = glam::Vec3::new(dx, dy, 0.0).normalize();
-                        let far_pos = base + dir * far;
-                        let far_neg = base - dir * far;
-                        let guide = crate::scene::WireModel {
-                            bg_adapt: None,
-                            point_marker: None,
-                            world_width: 0.0,
-                            depth_override: None,
-                            display_visible: true,
-                            snap_only: false,
-                            plot_visible: true,
-                            fill_is_3d: false,
-                            fill_is_2d_solid: false,
-                            solid_normal: None,
-                            render_instance: None,
-                            dash_from_start: false,
-                            name: "__polar_guide__".into(),
-                            color: [0.2, 0.7, 0.9, 0.6],
-                            selected: false,
-                            aci: 0,
-                            pattern_length: 0.8,
-                            pattern: [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-                            line_weight_px: 1.0,
-                            aabb: crate::scene::WireModel::UNBOUNDED_AABB,
-                            plinegen: true,
-                            geom: std::sync::Arc::new(crate::scene::WireGeom {
-                                taper_widths: Vec::new(),
-                                pattern_stations: Vec::new(),
-                                text_verts: Vec::new(),
-                                points: vec![
-                                    [far_neg.x, far_neg.y, far_neg.z],
-                                    [far_pos.x, far_pos.y, far_pos.z],
-                                ],
-                                points_low: Default::default(),
-                                snap_pts: vec![],
-                                tangent_geoms: vec![],
-                                key_vertices: vec![],
-                                ..crate::scene::WireGeom::default()
-                            }),
-                            ..Default::default()
-                        };
-                        previews.push(guide);
-                    }
+                if let Some(guide) = self.point_input.last_point.and_then(|base| {
+                    crate::app::helpers::polar_guide(
+                        base,
+                        effective,
+                        self.prefs.polar_increment_deg,
+                        &self.tabs[i].ucs_xform(),
+                    )
+                }) {
+                    previews.push(guide);
                 }
             }
             // OTRACK alignment guide: dashed ray through the tracking

@@ -2159,11 +2159,12 @@ impl Ribbon {
         is_start: bool,
         recent_colors: &[AcadColor],
         recent_files: &[std::path::PathBuf],
+        recent_pinned: usize,
         drawings: &[(usize, String, bool)],
     ) -> Option<Element<'_, Message>> {
         let open_id = self.open_dropdown.as_deref()?;
         if open_id == APP_MENU_ID {
-            return Some(self.app_menu(recent_files, win));
+            return Some(self.app_menu(recent_files, recent_pinned, win));
         }
         if let Some(menu) = self.qat_overlay(open_id, win, is_start, drawings) {
             return Some(menu);
@@ -3376,7 +3377,7 @@ mod tests {
             assert_eq!(target, &format!("LAYER_COLOR:{id}:Walls"));
             ribbon.open_dropdown = Some(target.clone());
             let palette = ribbon
-                .dropdown_overlay(&[], &[], (1024., 768.), false, &[], &[], &[])
+                .dropdown_overlay(&[], &[], (1024., 768.), false, &[], &[], 0, &[])
                 .unwrap();
             let mut ui = Simulator::new(palette);
             ui.click(crate::t!("Select Color...").as_ref()).unwrap();

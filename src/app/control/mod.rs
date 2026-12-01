@@ -735,6 +735,8 @@ impl OpenCADStudio {
                 | "commands"
                 | "properties"
                 | "measure"
+                | "takeoff"
+                | "check_clearances"
                 | "snap"
                 | "grips"
                 | "query"
@@ -1075,6 +1077,8 @@ impl OpenCADStudio {
             let response = match op {
                 "properties" => self.control_properties(),
                 "measure" => self.control_measure(&req),
+                "takeoff" => self.control_takeoff(&req),
+                "check_clearances" => self.control_check_clearances(&req),
                 // The object snap a cursor over `point` (world) would get;
                 // `from` is the base for perpendicular and tangent.
                 "snap" => 'snap: {
@@ -1541,6 +1545,8 @@ impl OpenCADStudio {
             "xdata_set" => self.control_xdata_set(req)?,
             "block_define" => self.control_block_define(req)?,
             "block_delete" => self.control_block_delete(req)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            "block_import" => self.control_block_import(req)?,
             "group_create" => self.control_group_create(req)?,
             "selection_set_save" => self.control_selection_set_save(req)?,
             "selection_set_load" => self.control_selection_set_load(req)?,
@@ -1550,11 +1556,14 @@ impl OpenCADStudio {
             "sysvar" => self.control_sysvar(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "plugin_call" => self.control_plugin_call(req)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            "plugin_reload" => self.control_plugin_reload(req)?,
             "layout_create" => self.control_layout_create(req)?,
             "layout_rename" => self.control_layout_rename(req)?,
             "layout_activate" => self.control_layout_activate(req)?,
             "layout_delete" => self.control_layout_delete(req)?,
             "page_setup_set" => self.control_page_setup_set(req)?,
+            "viewport_create" => self.control_viewport_create(req)?,
             "file_identity" => self.control_file_identity(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "view_focus" => self.control_view_focus(req)?,
@@ -2111,6 +2120,405 @@ impl OpenCADStudio {
         json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.epochs.geometry_epoch,"measurements":out})
     }
 
+    pub(super) fn control_takeoff(&self, req: &Value) -> Value {
+        let tab = &self.tabs[self.active_tab];
+        let scene = &tab.scene;
+        let doc = &scene.session.document;
+        let layout_filter = match req.get("layout").and_then(Value::as_str) {
+            Some(s) if s.eq_ignore_ascii_case("all") => None,
+            Some(_) => match sheets::optional_layout_target(scene, req) {
+                Ok(target) => target,
+                Err(e) => return e,
+            },
+            None => Some((
+                scene.session.current_layout.clone(),
+                scene.current_layout_block_handle(),
+            )),
+        };
+        let layer_pattern = req["layer"].as_str().filter(|s| !s.is_empty());
+        let types_filter: Option<Vec<String>> = req["types"].as_array().map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.to_ascii_lowercase())
+                .collect()
+        });
+
+        #[derive(Default)]
+        struct Acc {
+            count: usize,
+            total_length: f64,
+            total_area: f64,
+        }
+        let mut groups: std::collections::BTreeMap<(String, String, Option<String>), Acc> =
+            std::collections::BTreeMap::new();
+        let mut total_count = 0usize;
+        let mut grand_length = 0.0_f64;
+        let mut grand_area = 0.0_f64;
+
+        for entity in doc.entities() {
+            if let Some((_, block_handle)) = &layout_filter {
+                if entity.common().owner_handle != *block_handle {
+                    continue;
+                }
+            }
+            let layer = &entity.common().layer;
+            if let Some(pat) = layer_pattern {
+                if !crate::io::xref_model::wildcard_match(layer, pat) {
+                    continue;
+                }
+            }
+            let type_name = crate::entities::names::ui_name(entity).to_string();
+            if let Some(ref tf) = types_filter {
+                if !tf
+                    .iter()
+                    .any(|t| crate::app::automation::entity_type_matches(entity, t))
+                {
+                    continue;
+                }
+            }
+            let block_name = match entity {
+                document::EntityType::Insert(ins) => Some(ins.block_name.clone()),
+                _ => None,
+            };
+
+            let mut length = 0.0_f64;
+            let mut area = 0.0_f64;
+            if let Some(planar) = crate::entities::curve::entity_curve(entity) {
+                let len = planar.curve.length();
+                if len.is_finite() {
+                    length = len;
+                }
+                if planar.curve.is_closed() {
+                    let a = planar.curve.chord_closed_area().unwrap_or(0.0).abs();
+                    if a.is_finite() {
+                        area = a;
+                    }
+                }
+            } else if let document::EntityType::Hatch(hatch) = entity {
+                for path in &hatch.paths {
+                    for edge in &path.edges {
+                        if let document::entities::BoundaryEdge::Polyline(poly) = edge {
+                            let n = poly.vertices.len();
+                            if n >= 3 {
+                                let mut s = 0.0_f64;
+                                for k in 0..n {
+                                    let p0 = poly.vertices[k];
+                                    let p1 = poly.vertices[(k + 1) % n];
+                                    s += p0.x * p1.y - p1.x * p0.y;
+                                }
+                                area += (s * 0.5).abs();
+                            }
+                        }
+                    }
+                }
+            }
+
+            let acc = groups
+                .entry((layer.clone(), type_name, block_name))
+                .or_default();
+            acc.count += 1;
+            acc.total_length += length;
+            acc.total_area += area;
+            total_count += 1;
+            grand_length += length;
+            grand_area += area;
+        }
+
+        let rows: Vec<Value> = groups
+            .into_iter()
+            .map(|((layer, entity_type, block), acc)| {
+                json!({
+                    "layer": layer,
+                    "type": entity_type,
+                    "block": block,
+                    "count": acc.count,
+                    "total_length": acc.total_length,
+                    "total_area": acc.total_area,
+                })
+            })
+            .collect();
+        let units = crate::app::properties::insunits_name(doc.header.insertion_units);
+        let layout_name = layout_filter
+            .map(|(name, _)| name)
+            .unwrap_or_else(|| "all".to_string());
+        let totals = json!({
+            "count": total_count,
+            "total_length": grand_length,
+            "total_area": grand_area,
+        });
+        let full_report = json!({
+            "ok": true,
+            "document_id": tab.id,
+            "units": units,
+            "layout": layout_name,
+            "groups": rows,
+            "totals": totals,
+        });
+
+        if let Some(output_path) = req["output_path"].as_str().filter(|s| !s.trim().is_empty()) {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = output_path;
+                return json!({
+                    "ok": false,
+                    "code": "unsupported_platform",
+                    "error": "takeoff output_path file export is not available on wasm32"
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let path = std::path::PathBuf::from(output_path.trim());
+                let format = match req["format"].as_str().map(str::to_ascii_lowercase).as_deref() {
+                    Some("csv") => "csv",
+                    Some("json") => "json",
+                    Some(other) => {
+                        return json!({
+                            "ok": false,
+                            "code": "invalid_format",
+                            "error": format!("Unsupported takeoff format '{other}'; expected 'csv' or 'json'")
+                        });
+                    }
+                    None => {
+                        if path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+                        {
+                            "csv"
+                        } else {
+                            "json"
+                        }
+                    }
+                };
+                let bytes: Vec<u8> = if format == "csv" {
+                    let csv_escape = |s: &str| -> String {
+                        if s.contains([',', '"', '\n', '\r']) {
+                            format!("\"{}\"", s.replace('"', "\"\""))
+                        } else {
+                            s.to_string()
+                        }
+                    };
+                    let mut out = String::from("layer,type,block,count,total_length,total_area\n");
+                    if let Some(arr) = full_report["groups"].as_array() {
+                        for row in arr {
+                            let layer = row["layer"].as_str().unwrap_or("");
+                            let kind = row["type"].as_str().unwrap_or("");
+                            let block = row["block"].as_str().unwrap_or("");
+                            let count = row["count"].as_u64().unwrap_or(0);
+                            let length = row["total_length"].as_f64().unwrap_or(0.0);
+                            let area = row["total_area"].as_f64().unwrap_or(0.0);
+                            out.push_str(&format!(
+                                "{},{},{},{},{:.6},{:.6}\n",
+                                csv_escape(layer),
+                                csv_escape(kind),
+                                csv_escape(block),
+                                count,
+                                length,
+                                area
+                            ));
+                        }
+                    }
+                    out.into_bytes()
+                } else {
+                    match serde_json::to_vec_pretty(&full_report) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            return json!({
+                                "ok": false,
+                                "code": "serialize_error",
+                                "error": format!("Failed to serialize takeoff JSON: {e}")
+                            });
+                        }
+                    }
+                };
+                if let Some(parent) = path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        if let Err(e) = std::fs::create_dir_all(parent) {
+                            return json!({
+                                "ok": false,
+                                "code": "io_error",
+                                "error": format!("Failed to create output directory: {e}")
+                            });
+                        }
+                    }
+                }
+                if let Err(e) = crate::io::write_file_atomic(&path, &bytes) {
+                    return json!({
+                        "ok": false,
+                        "code": "io_error",
+                        "error": format!("Failed to write takeoff export: {e}")
+                    });
+                }
+                let group_count = full_report["groups"]
+                    .as_array()
+                    .map_or(0, Vec::len);
+                return json!({
+                    "ok": true,
+                    "document_id": tab.id,
+                    "units": units,
+                    "layout": layout_name,
+                    "group_count": group_count,
+                    "totals": totals,
+                    "exported_path": path.to_string_lossy(),
+                    "exported_format": format,
+                    "exported_bytes": bytes.len(),
+                });
+            }
+        }
+
+        full_report
+    }
+
+    pub(super) fn control_check_clearances(&self, req: &Value) -> Value {
+        let tab = &self.tabs[self.active_tab];
+        let scene = &tab.scene;
+        let doc = &scene.session.document;
+        let layout_filter = match sheets::optional_layout_target(scene, req) {
+            Ok(Some(target)) => target,
+            Ok(None) => (
+                scene.session.current_layout.clone(),
+                scene.current_layout_block_handle(),
+            ),
+            Err(e) => return e,
+        };
+        let margin = req["margin"]
+            .as_f64()
+            .filter(|m| m.is_finite() && *m >= 0.0)
+            .unwrap_or(0.0);
+        let limit = req["limit"].as_u64().unwrap_or(200).min(2000) as usize;
+
+        let explicit_handles: Option<std::collections::HashSet<u64>> =
+            req["handles"].as_array().map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .filter_map(|s| u64::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok())
+                    .collect()
+            });
+        let target_layers: Option<Vec<&str>> = req["target_layers"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect());
+        let obstacle_layers: Option<Vec<&str>> = req["obstacle_layers"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect());
+
+        struct BoxedEnt<'a> {
+            handle: document::Handle,
+            kind: &'static str,
+            layer: &'a str,
+            min: [f64; 2],
+            max: [f64; 2],
+        }
+        let mut targets = Vec::new();
+        let mut obstacles = Vec::new();
+        for entity in doc.entities() {
+            if entity.common().owner_handle != layout_filter.1 {
+                continue;
+            }
+            let (min3, max3) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
+            if !min3[0].is_finite()
+                || !min3[1].is_finite()
+                || !max3[0].is_finite()
+                || !max3[1].is_finite()
+            {
+                continue;
+            }
+            let h = entity.common().handle;
+            let layer = entity.common().layer.as_str();
+            let kind = crate::entities::names::ui_name(entity);
+            let is_target = if let Some(ref hs) = explicit_handles {
+                hs.contains(&h.value())
+            } else if let Some(ref tl) = target_layers {
+                tl.iter()
+                    .any(|pat| crate::io::xref_model::wildcard_match(layer, pat))
+            } else {
+                matches!(
+                    entity,
+                    document::EntityType::Text(_)
+                        | document::EntityType::MText(_)
+                        | document::EntityType::MultiLeader(_)
+                )
+            };
+            let is_obstacle = if let Some(ref ol) = obstacle_layers {
+                ol.iter()
+                    .any(|pat| crate::io::xref_model::wildcard_match(layer, pat))
+            } else {
+                true
+            };
+            if is_target {
+                targets.push(BoxedEnt {
+                    handle: h,
+                    kind,
+                    layer,
+                    min: [min3[0], min3[1]],
+                    max: [max3[0], max3[1]],
+                });
+            }
+            if is_obstacle {
+                obstacles.push(BoxedEnt {
+                    handle: h,
+                    kind,
+                    layer,
+                    min: [min3[0], min3[1]],
+                    max: [max3[0], max3[1]],
+                });
+            }
+        }
+
+        let mut overlaps = Vec::new();
+        let mut truncated = false;
+        'outer: for t in &targets {
+            let tmin = [t.min[0] - margin, t.min[1] - margin];
+            let tmax = [t.max[0] + margin, t.max[1] + margin];
+            for o in &obstacles {
+                if t.handle == o.handle {
+                    continue;
+                }
+                if tmax[0] < o.min[0]
+                    || tmin[0] > o.max[0]
+                    || tmax[1] < o.min[1]
+                    || tmin[1] > o.max[1]
+                {
+                    continue;
+                }
+                if overlaps.len() >= limit {
+                    truncated = true;
+                    break 'outer;
+                }
+                let ox0 = tmin[0].max(o.min[0]);
+                let oy0 = tmin[1].max(o.min[1]);
+                let ox1 = tmax[0].min(o.max[0]);
+                let oy1 = tmax[1].min(o.max[1]);
+                overlaps.push(json!({
+                    "target": {
+                        "handle": format!("{:X}", t.handle.value()),
+                        "type": t.kind,
+                        "layer": t.layer,
+                        "bounds": [t.min[0], t.min[1], t.max[0], t.max[1]],
+                    },
+                    "obstacle": {
+                        "handle": format!("{:X}", o.handle.value()),
+                        "type": o.kind,
+                        "layer": o.layer,
+                        "bounds": [o.min[0], o.min[1], o.max[0], o.max[1]],
+                    },
+                    "overlap_bounds": [ox0, oy0, ox1, oy1],
+                }));
+            }
+        }
+
+        json!({
+            "ok": true,
+            "document_id": tab.id,
+            "layout": layout_filter.0,
+            "margin": margin,
+            "checked": targets.len(),
+            "obstacle_count": obstacles.len(),
+            "overlap_count": overlaps.len(),
+            "truncated": truncated,
+            "overlaps": overlaps,
+        })
+    }
+
     pub(super) fn control_screenshot(
         &mut self,
         path: String,
@@ -2362,7 +2770,7 @@ mod offscreen_capture;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen_gpu;
 mod plugins;
-mod sheets;
+pub(in crate::app) mod sheets;
 mod xrefs;
 pub(crate) use sheets::new_guid_v4;
 pub(crate) use sheets::{layout_listing, page_setup_read};

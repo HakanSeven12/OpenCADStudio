@@ -1437,7 +1437,7 @@ impl BlockBenchHarness {
         );
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         let _ = app.tabs[i].scene.entity_wires();
         app.push_undo_snapshot(
             i,
@@ -1489,7 +1489,7 @@ impl BlockBenchHarness {
         let _ = scene.entity_wires();
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         let _ = app.tabs[i].scene.entity_wires();
         (Self(app), insert, def, stretch_param)
     }
@@ -1552,7 +1552,7 @@ impl BlockBenchHarness {
             .entity_handles[0];
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         let _ = app.tabs[i].scene.entity_wires();
         (Self(app), edit_line)
     }
@@ -1719,7 +1719,7 @@ impl BlockBenchHarness {
         }
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         let _ = app.tabs[i].scene.entity_wires();
         Self(app)
     }
@@ -2024,7 +2024,7 @@ impl BlockBenchHarness {
         let _ = scene.entity_wires();
         let mut app = Self::new_app();
         let i = app.active_tab;
-        app.tabs[i].scene = scene;
+        *app.tabs[i].scene = scene;
         Self(app)
     }
 

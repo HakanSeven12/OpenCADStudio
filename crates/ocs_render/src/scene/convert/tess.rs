@@ -473,7 +473,7 @@ pub fn expand_block_object(
                 }
             }
             let frame_mode =
-                crate::scene::frame::mode(document, crate::scene::frame::FrameKind::Xclip);
+                crate::scene::frame::mode(document, crate::scene::frame::FrameKind::Xclip, crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME);
             let outline = pick::xclip::clip_outline_world(document, filter, &transform);
             if polygon.len() >= 3 {
                 let mut frame = pick::xclip::frame_wire(
@@ -1765,7 +1765,8 @@ fn tessellate_entity_inner(
         display_options,
     );
     let frame_mode =
-        crate::scene::frame::entity_kind(e).map(|kind| crate::scene::frame::mode(document, kind));
+        crate::scene::frame::entity_kind(e)
+            .map(|kind| crate::scene::frame::mode(document, kind, display_options.image_frame));
     for b in &mut bases {
         b.aci = aci;
         // SDF text wires carry a glyph-bounds AABB (the true text extent) set

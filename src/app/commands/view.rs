@@ -354,396 +354,8 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── Viewport arrangement shortcuts ────────────────────────────
-            // Tile the model viewports into preset splits. Each delegates to the
-            // matching VPORTS configuration so the Model/paper handling stays in
-            // one place.
-            "HORIZONTAL" => return self.dispatch_view("VPORTS 2H", i),
-            "VERTICAL" => return self.dispatch_view("VPORTS 2V", i),
-            "VPJOIN" => return self.dispatch_view("VPORTS SINGLE", i),
-            "CASCADE" => return self.dispatch_view("VPORTS 4", i),
-
-            // ── VPORTS — list or create preset viewport configurations ────
-            //   VPORTS                    list the viewports in this layout
-            //   VPORTS 2H|2V|4|SINGLE     apply a preset arrangement
-            //   VPORTS SAVE <name>        save the current rectangles
-            //   VPORTS RESTORE <name>     re-create them
-            //   VPORTS LIST / DELETE <n>  manage the saved configurations
-            // -VPORTS is the scriptable alias.
-            cmd if cmd == "VPORTS"
-                || cmd.starts_with("VPORTS ")
-                || cmd == "-VPORTS"
-                || cmd.starts_with("-VPORTS ") =>
-            {
-                let line = cmd.trim_start_matches('-');
-                let mut words = line.split_whitespace();
-                words.next(); // VPORTS
-                let sub = words.next().unwrap_or("").to_uppercase();
-                let tail: Vec<&str> = words.collect();
-                let scene = &self.tabs[i].scene;
-                match sub.as_str() {
-                    "SAVE" => {
-                        let Some(name) = tail.first() else {
-                            self.command_line.push_error(
-                                crate::t!("VPORTS SAVE: name the configuration.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        if scene.session.current_layout == "Model" {
-                            self.command_line.push_error(
-                                crate::t!("VPORTS SAVE: switch to a paper layout first.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        let layout_block = scene.current_layout_block_handle_pub();
-                        let rects: Vec<(f64, f64, f64, f64)> = scene
-                            .session.document
-                            .entities()
-                            .filter_map(|e| match e {
-                                document::EntityType::Viewport(vp)
-                                    if vp.id > 1 && vp.common.owner_handle == layout_block =>
-                                {
-                                    Some((vp.center.x, vp.center.y, vp.width, vp.height))
-                                }
-                                _ => None,
-                            })
-                            .collect();
-                        if rects.is_empty() {
-                            self.command_line.push_error(
-                                crate::t!("VPORTS SAVE: this layout has no viewports.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        let value = rects
-                            .iter()
-                            .map(|(x, y, w, h)| format!("{x:.9},{y:.9},{w:.9},{h:.9}"))
-                            .collect::<Vec<_>>()
-                            .join(";");
-                        let key = vports_config_key(name);
-                        crate::io::set_drawing_variable(
-                            &mut self.tabs[i].scene.session.document,
-                            &key,
-                            &value,
-                        );
-                        vports_config_remember(&mut self.tabs[i].scene.session.document, name);
-                        self.tabs[i].dirty = true;
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "VPORTS: saved configuration '{}' with {} viewport(s).",
-                                name,
-                                rects.len()
-                            )
-                            .as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                    "RESTORE" => {
-                        let Some(name) = tail.first() else {
-                            self.command_line.push_error(
-                                crate::t!("VPORTS RESTORE: name the configuration.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        if scene.session.current_layout == "Model" {
-                            self.command_line.push_error(
-                                crate::t!("VPORTS RESTORE: switch to a paper layout first.")
-                                    .as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        let key = vports_config_key(name);
-                        let Some(value) = crate::io::drawing_variable(&scene.session.document, &key)
-                            .filter(|value| !value.trim().is_empty())
-                        else {
-                            self.command_line.push_error(
-                                crate::tf!("VPORTS: no saved configuration named '{name}'.")
-                                    .as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        let rects = parse_vport_rects(&value);
-                        if rects.is_empty() {
-                            self.command_line.push_error(
-                                crate::tf!("VPORTS: configuration '{name}' holds no rectangles.")
-                                    .as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        let n = self.apply_viewport_rects(i, &rects, "RESTORE");
-                        self.command_line.push_output(
-                            crate::tf!("VPORTS: restored '{name}' with {n} viewport(s).").as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                    "LIST" => {
-                        let names = vports_config_names(&scene.session.document);
-                        if names.is_empty() {
-                            self.command_line
-                                .push_info(crate::t!("No saved viewport configurations.").as_ref());
-                        } else {
-                            self.command_line
-                                .push_output(crate::t!("Saved viewport configurations:").as_ref());
-                            for name in names {
-                                let rects = crate::io::drawing_variable(
-                                    &scene.session.document,
-                                    &vports_config_key(&name),
-                                )
-                                .map(|value| parse_vport_rects(&value).len())
-                                .unwrap_or(0);
-                                self.command_line.push_output(
-                                    crate::tf!("  {name}  ({rects} viewport(s))").as_ref(),
-                                );
-                            }
-                        }
-                        return Some(Task::none());
-                    }
-                    "DELETE" | "DEL" => {
-                        let Some(name) = tail.first() else {
-                            self.command_line.push_error(
-                                crate::t!("VPORTS DELETE: name the configuration.").as_ref(),
-                            );
-                            return Some(Task::none());
-                        };
-                        let key = vports_config_key(name);
-                        if crate::io::drawing_variable(&scene.session.document, &key)
-                            .filter(|value| !value.trim().is_empty())
-                            .is_none()
-                        {
-                            self.command_line.push_error(
-                                crate::tf!("VPORTS: no saved configuration named '{name}'.")
-                                    .as_ref(),
-                            );
-                            return Some(Task::none());
-                        }
-                        self.push_undo_snapshot(i, "VPORTS DELETE");
-                        crate::io::set_drawing_variable(&mut self.tabs[i].scene.session.document, &key, "");
-                        vports_config_forget(&mut self.tabs[i].scene.session.document, name);
-                        self.tabs[i].dirty = true;
-                        self.command_line
-                            .push_output(crate::tf!("VPORTS: deleted '{name}'.").as_ref());
-                        return Some(Task::none());
-                    }
-                    _ => {}
-                }
-                if scene.session.current_layout == "Model" {
-                    // Bare VPORTS → ask for the configuration interactively;
-                    // the next command-line entry supplies it.
-                    if sub.is_empty() {
-                        self.awaiting_vports = true;
-                        self.command_line.push_info(
-                            crate::t!("VPORTS  Configuration [SIngle/2H/2V/4]:").as_ref(),
-                        );
-                        return Some(self.focus_cmd_input());
-                    }
-                    // Model space: split the tiled viewport layout via pane_grid.
-                    use iced::widget::pane_grid::{Axis, Configuration as C};
-                    let split_at = |axis, ratio, a, b| C::Split {
-                        axis,
-                        ratio,
-                        a: Box::new(a),
-                        b: Box::new(b),
-                    };
-                    let split = |axis, a, b| split_at(axis, 0.5, a, b);
-                    // Three equal bands: a third, then half of the rest.
-                    let thirds = |axis| {
-                        split_at(
-                            axis,
-                            1.0 / 3.0,
-                            C::Pane(0),
-                            split(axis, C::Pane(1), C::Pane(2)),
-                        )
-                    };
-                    let config: Option<(C<usize>, usize)> = match sub.as_str() {
-                        "SINGLE" | "SI" | "1" => Some((C::Pane(0), 1)),
-                        "2H" | "2" => Some((split(Axis::Horizontal, C::Pane(0), C::Pane(1)), 2)),
-                        "2V" => Some((split(Axis::Vertical, C::Pane(0), C::Pane(1)), 2)),
-                        // Three: the big one on the named side.
-                        "3R" | "3" => Some((
-                            split(
-                                Axis::Vertical,
-                                split(Axis::Horizontal, C::Pane(0), C::Pane(1)),
-                                C::Pane(2),
-                            ),
-                            3,
-                        )),
-                        "3L" => Some((
-                            split(
-                                Axis::Vertical,
-                                C::Pane(0),
-                                split(Axis::Horizontal, C::Pane(1), C::Pane(2)),
-                            ),
-                            3,
-                        )),
-                        "3A" => Some((
-                            split(
-                                Axis::Horizontal,
-                                C::Pane(0),
-                                split(Axis::Vertical, C::Pane(1), C::Pane(2)),
-                            ),
-                            3,
-                        )),
-                        "3B" => Some((
-                            split(
-                                Axis::Horizontal,
-                                split(Axis::Vertical, C::Pane(0), C::Pane(1)),
-                                C::Pane(2),
-                            ),
-                            3,
-                        )),
-                        "3V" => Some((thirds(Axis::Vertical), 3)),
-                        "3H" => Some((thirds(Axis::Horizontal), 3)),
-                        "4" => Some((
-                            split(
-                                Axis::Vertical,
-                                split(Axis::Horizontal, C::Pane(0), C::Pane(2)),
-                                split(Axis::Horizontal, C::Pane(1), C::Pane(3)),
-                            ),
-                            4,
-                        )),
-                        _ => None,
-                    };
-                    match config {
-                        Some((config, n)) => {
-                            self.tabs[i].scene.set_model_panes(config);
-                            self.tabs[i].scene.epochs.camera_generation += 1;
-                            self.command_line
-                                .push_output(crate::tf!("VPORTS: {n} viewport(s).").as_ref());
-                        }
-                        None => {
-                            self.command_line.push_error(
-                                crate::t!("VPORTS: use SINGLE | 2H | 2V | 4.").as_ref(),
-                            );
-                        }
-                    }
-                } else if sub.is_empty() {
-                    // ── List existing viewports ──────────────────────────
-                    let layout_block = scene.current_layout_block_handle_pub();
-                    let viewports: Vec<_> = scene
-                        .session.document
-                        .entities()
-                        .filter_map(|e| {
-                            if let document::EntityType::Viewport(vp) = e {
-                                if vp.id > 1 && vp.common.owner_handle == layout_block {
-                                    Some((
-                                        vp.id,
-                                        vp.center,
-                                        vp.width,
-                                        vp.height,
-                                        crate::scene::vp_effective_scale(
-                                            vp.custom_scale,
-                                            vp.view_height,
-                                            vp.height,
-                                        ),
-                                        vp.is_on(),
-                                        vp.status.locked,
-                                    ))
-                                } else {
-                                    None
-                                }
-                            } else {
-                                None
-                            }
-                        })
-                        .collect();
-                    if viewports.is_empty() {
-                        self.command_line.push_info(crate::t!("No viewports. Use MVIEW to create one, or VPORTS 2H / 2V / 4 / SINGLE.").as_ref());
-                    } else {
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "{} viewport(s) in layout \"{}\":",
-                                viewports.len(),
-                                scene.session.current_layout
-                            )
-                            .as_ref(),
-                        );
-                        for (id, center, w, h, scale, is_on, locked) in &viewports {
-                            let state = match (is_on, locked) {
-                                (true, true) => "On, Locked",
-                                (true, false) => "On",
-                                (false, _) => "Off",
-                            };
-                            self.command_line.push_output(crate::tf!(
-                                "  VP #{id}: {w:.1}×{h:.1} @ ({:.1},{:.1})  scale={scale:.4}  [{state}]",
-                                center.x, center.y
-                            ).as_ref());
-                        }
-                    }
-                } else {
-                    // ── Preset arrangement: new viewports in an area ─────
-                    // Asks for the area (Fit = the printable area) and adds
-                    // the viewports there; existing ones stay.
-                    use crate::modules::layout::mview::MviewCommand;
-                    let layout = scene.session.current_layout.clone();
-                    let paper_bounds = scene
-                        .printable_area_limits()
-                        .or_else(|| scene.paper_limits())
-                        .unwrap_or(((0.0, 0.0), (297.0, 210.0)));
-                    match MviewCommand::with_tiles(layout, paper_bounds, &sub) {
-                        Some(new_cmd) => {
-                            self.command_line.push_info(&new_cmd.prompt());
-                            self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                        }
-                        None => self.command_line.push_error(
-                            crate::t!("VPORTS: unknown option. Use VPORTS 2H | 2V | 4 | SINGLE")
-                                .as_ref(),
-                        ),
-                    }
-                }
-            }
-
-            // SYNCPVIEWPORTS — copy the first selected viewport's display settings
-            // (view direction/target, scale, snap/grid, frozen layers) to the rest.
-            "SYNCPVIEWPORTS" | "VPSYNC" => {
-                let vps: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| matches!(e, document::EntityType::Viewport(_)))
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if vps.len() < 2 {
-                    self.command_line.push_error(
-                        crate::t!("SYNCPVIEWPORTS: select two or more viewports (the first is the master).").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let src = match self.tabs[i].scene.session.document.get_entity(vps[0]) {
-                    Some(document::EntityType::Viewport(vp)) => vp.clone(),
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("SYNCPVIEWPORTS: master is not a viewport.").as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                };
-                self.push_undo_snapshot(i, "SYNCPVIEWPORTS");
-                let mut n = 0usize;
-                for h in &vps[1..] {
-                    if let Some(document::EntityType::Viewport(vp)) =
-                        self.tabs[i].scene.session.document.get_entity_mut(*h)
-                    {
-                        vp.view_direction = src.view_direction;
-                        vp.view_target = src.view_target;
-                        vp.view_height = src.view_height;
-                        vp.snap_base = src.snap_base;
-                        vp.snap_spacing = src.snap_spacing;
-                        vp.snap_angle = src.snap_angle;
-                        vp.grid_spacing = src.grid_spacing;
-                        vp.grid_major = src.grid_major;
-                        vp.frozen_layers = src.frozen_layers.clone();
-                        n += 1;
-                    }
-                }
-                self.tabs[i].dirty = true;
-                self.command_line.push_output(
-                    crate::tf!("SYNCPVIEWPORTS: synced {n} viewport(s) to the master.").as_ref(),
-                );
-            }
-
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 
     /// Replace the current layout's user viewports with `rects`
@@ -1512,7 +1124,7 @@ fn start_report(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opti
     );
     app.command_line
         .push_info(crate::t!("Opening feedback page...").as_ref());
-    return Some(crate::sys::open_url(&url, app.windows.main_window));
+    Some(crate::sys::open_url(&url, app.windows.main_window))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1548,7 +1160,7 @@ fn start_popmenu(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     }
     app.menus.menu_bar_popup = None;
     app.menus.context_menu_editing = None;
-    return Some(app.unfocus_widgets());
+    Some(app.unfocus_widgets())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1650,7 +1262,7 @@ fn start_parametersclose(app: &mut OpenCADStudio, _command_text: &str, _i: usize
         app.named_parameter_editor_rows.clear();
         app.reset_modal_geometry();
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1865,7 +1477,7 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         )
         .as_ref(),
     );
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1914,7 +1526,7 @@ fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         )
         .as_ref(),
     );
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2366,7 +1978,7 @@ fn start_help_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     let url = help_url(topic.as_deref());
     app.command_line
         .push_info(crate::tf!("Opening help: {}", url).as_ref());
-    return Some(crate::sys::open_url(&url, app.windows.main_window));
+    Some(crate::sys::open_url(&url, app.windows.main_window))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2457,7 +2069,7 @@ fn start_cuiimport_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
         );
         return Some(Task::none());
     }
-    return Some(app.import_shortcuts_file(path));
+    Some(app.import_shortcuts_file(path))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2652,7 +2264,7 @@ fn start_parameters(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
         let open = !app.dock_panel_visible(id);
         return Some(app.dock_set_open(id, open));
     }
-    return Some(Task::done(Message::NamedParameters(NamedParametersMsg::Open)));
+    Some(Task::done(Message::NamedParameters(NamedParametersMsg::Open)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2889,7 +2501,7 @@ fn start_hatchtoback(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         .as_ref(),
     );
 
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2925,6 +2537,443 @@ fn start_hide(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["HIDE"],
     start: start_hide,
+});
+
+/// SYNCPVIEWPORTS — copy the first selected viewport's display settings
+/// (view direction/target, scale, snap/grid, frozen layers) to the rest.
+fn start_syncpviewports(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let vps: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| matches!(e, document::EntityType::Viewport(_)))
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if vps.len() < 2 {
+        app.command_line.push_error(
+            crate::t!("SYNCPVIEWPORTS: select two or more viewports (the first is the master).").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let src = match app.tabs[i].scene.session.document.get_entity(vps[0]) {
+        Some(document::EntityType::Viewport(vp)) => vp.clone(),
+        _ => {
+            app.command_line.push_error(
+                crate::t!("SYNCPVIEWPORTS: master is not a viewport.").as_ref(),
+            );
+            return Some(Task::none());
+        }
+    };
+    app.push_undo_snapshot(i, "SYNCPVIEWPORTS");
+    let mut n = 0usize;
+    for h in &vps[1..] {
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(*h)
+        {
+            vp.view_direction = src.view_direction;
+            vp.view_target = src.view_target;
+            vp.view_height = src.view_height;
+            vp.snap_base = src.snap_base;
+            vp.snap_spacing = src.snap_spacing;
+            vp.snap_angle = src.snap_angle;
+            vp.grid_spacing = src.grid_spacing;
+            vp.grid_major = src.grid_major;
+            vp.frozen_layers = src.frozen_layers.clone();
+            n += 1;
+        }
+    }
+    app.tabs[i].dirty = true;
+    app.command_line.push_output(
+        crate::tf!("SYNCPVIEWPORTS: synced {n} viewport(s) to the master.").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SYNCPVIEWPORTS", "VPSYNC"],
+    start: start_syncpviewports,
+});
+
+/// ── Viewport arrangement shortcuts ────────────────────────────
+/// Tile the model viewports into preset splits. Each delegates to the
+/// matching VPORTS configuration so the Model/paper handling stays in
+/// one place.
+fn start_horizontal(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 2H", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["HORIZONTAL"],
+    start: start_horizontal,
+});
+
+fn start_vertical(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 2V", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VERTICAL"],
+    start: start_vertical,
+});
+
+fn start_vpjoin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS SINGLE", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VPJOIN"],
+    start: start_vpjoin,
+});
+
+fn start_cascade(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 4", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CASCADE"],
+    start: start_cascade,
+});
+
+/// ── VPORTS — list or create preset viewport configurations ────
+/// VPORTS                    list the viewports in this layout
+/// VPORTS 2H|2V|4|SINGLE     apply a preset arrangement
+/// VPORTS SAVE <name>        save the current rectangles
+/// VPORTS RESTORE <name>     re-create them
+/// VPORTS LIST / DELETE <n>  manage the saved configurations
+/// -VPORTS is the scriptable alias.
+fn start_vports_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let line = cmd.trim_start_matches('-');
+    let mut words = line.split_whitespace();
+    words.next(); // VPORTS
+    let sub = words.next().unwrap_or("").to_uppercase();
+    let tail: Vec<&str> = words.collect();
+    let scene = &app.tabs[i].scene;
+    match sub.as_str() {
+        "SAVE" => {
+            let Some(name) = tail.first() else {
+                app.command_line.push_error(
+                    crate::t!("VPORTS SAVE: name the configuration.").as_ref(),
+                );
+                return Some(Task::none());
+            };
+            if scene.session.current_layout == "Model" {
+                app.command_line.push_error(
+                    crate::t!("VPORTS SAVE: switch to a paper layout first.").as_ref(),
+                );
+                return Some(Task::none());
+            }
+            let layout_block = scene.current_layout_block_handle_pub();
+            let rects: Vec<(f64, f64, f64, f64)> = scene
+                .session.document
+                .entities()
+                .filter_map(|e| match e {
+                    document::EntityType::Viewport(vp)
+                        if vp.id > 1 && vp.common.owner_handle == layout_block =>
+                    {
+                        Some((vp.center.x, vp.center.y, vp.width, vp.height))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if rects.is_empty() {
+                app.command_line.push_error(
+                    crate::t!("VPORTS SAVE: this layout has no viewports.").as_ref(),
+                );
+                return Some(Task::none());
+            }
+            let value = rects
+                .iter()
+                .map(|(x, y, w, h)| format!("{x:.9},{y:.9},{w:.9},{h:.9}"))
+                .collect::<Vec<_>>()
+                .join(";");
+            let key = vports_config_key(name);
+            crate::io::set_drawing_variable(
+                &mut app.tabs[i].scene.session.document,
+                &key,
+                &value,
+            );
+            vports_config_remember(&mut app.tabs[i].scene.session.document, name);
+            app.tabs[i].dirty = true;
+            app.command_line.push_output(
+                crate::tf!(
+                    "VPORTS: saved configuration '{}' with {} viewport(s).",
+                    name,
+                    rects.len()
+                )
+                .as_ref(),
+            );
+            return Some(Task::none());
+        }
+        "RESTORE" => {
+            let Some(name) = tail.first() else {
+                app.command_line.push_error(
+                    crate::t!("VPORTS RESTORE: name the configuration.").as_ref(),
+                );
+                return Some(Task::none());
+            };
+            if scene.session.current_layout == "Model" {
+                app.command_line.push_error(
+                    crate::t!("VPORTS RESTORE: switch to a paper layout first.")
+                        .as_ref(),
+                );
+                return Some(Task::none());
+            }
+            let key = vports_config_key(name);
+            let Some(value) = crate::io::drawing_variable(&scene.session.document, &key)
+                .filter(|value| !value.trim().is_empty())
+            else {
+                app.command_line.push_error(
+                    crate::tf!("VPORTS: no saved configuration named '{name}'.")
+                        .as_ref(),
+                );
+                return Some(Task::none());
+            };
+            let rects = parse_vport_rects(&value);
+            if rects.is_empty() {
+                app.command_line.push_error(
+                    crate::tf!("VPORTS: configuration '{name}' holds no rectangles.")
+                        .as_ref(),
+                );
+                return Some(Task::none());
+            }
+            let n = app.apply_viewport_rects(i, &rects, "RESTORE");
+            app.command_line.push_output(
+                crate::tf!("VPORTS: restored '{name}' with {n} viewport(s).").as_ref(),
+            );
+            return Some(Task::none());
+        }
+        "LIST" => {
+            let names = vports_config_names(&scene.session.document);
+            if names.is_empty() {
+                app.command_line
+                    .push_info(crate::t!("No saved viewport configurations.").as_ref());
+            } else {
+                app.command_line
+                    .push_output(crate::t!("Saved viewport configurations:").as_ref());
+                for name in names {
+                    let rects = crate::io::drawing_variable(
+                        &scene.session.document,
+                        &vports_config_key(&name),
+                    )
+                    .map(|value| parse_vport_rects(&value).len())
+                    .unwrap_or(0);
+                    app.command_line.push_output(
+                        crate::tf!("  {name}  ({rects} viewport(s))").as_ref(),
+                    );
+                }
+            }
+            return Some(Task::none());
+        }
+        "DELETE" | "DEL" => {
+            let Some(name) = tail.first() else {
+                app.command_line.push_error(
+                    crate::t!("VPORTS DELETE: name the configuration.").as_ref(),
+                );
+                return Some(Task::none());
+            };
+            let key = vports_config_key(name);
+            if crate::io::drawing_variable(&scene.session.document, &key)
+                .filter(|value| !value.trim().is_empty())
+                .is_none()
+            {
+                app.command_line.push_error(
+                    crate::tf!("VPORTS: no saved configuration named '{name}'.")
+                        .as_ref(),
+                );
+                return Some(Task::none());
+            }
+            app.push_undo_snapshot(i, "VPORTS DELETE");
+            crate::io::set_drawing_variable(&mut app.tabs[i].scene.session.document, &key, "");
+            vports_config_forget(&mut app.tabs[i].scene.session.document, name);
+            app.tabs[i].dirty = true;
+            app.command_line
+                .push_output(crate::tf!("VPORTS: deleted '{name}'.").as_ref());
+            return Some(Task::none());
+        }
+        _ => {}
+    }
+    if scene.session.current_layout == "Model" {
+        // Bare VPORTS → ask for the configuration interactively;
+        // the next command-line entry supplies it.
+        if sub.is_empty() {
+            app.awaiting_vports = true;
+            app.command_line.push_info(
+                crate::t!("VPORTS  Configuration [SIngle/2H/2V/4]:").as_ref(),
+            );
+            return Some(app.focus_cmd_input());
+        }
+        // Model space: split the tiled viewport layout via pane_grid.
+        use iced::widget::pane_grid::{Axis, Configuration as C};
+        let split_at = |axis, ratio, a, b| C::Split {
+            axis,
+            ratio,
+            a: Box::new(a),
+            b: Box::new(b),
+        };
+        let split = |axis, a, b| split_at(axis, 0.5, a, b);
+        // Three equal bands: a third, then half of the rest.
+        let thirds = |axis| {
+            split_at(
+                axis,
+                1.0 / 3.0,
+                C::Pane(0),
+                split(axis, C::Pane(1), C::Pane(2)),
+            )
+        };
+        let config: Option<(C<usize>, usize)> = match sub.as_str() {
+            "SINGLE" | "SI" | "1" => Some((C::Pane(0), 1)),
+            "2H" | "2" => Some((split(Axis::Horizontal, C::Pane(0), C::Pane(1)), 2)),
+            "2V" => Some((split(Axis::Vertical, C::Pane(0), C::Pane(1)), 2)),
+            // Three: the big one on the named side.
+            "3R" | "3" => Some((
+                split(
+                    Axis::Vertical,
+                    split(Axis::Horizontal, C::Pane(0), C::Pane(1)),
+                    C::Pane(2),
+                ),
+                3,
+            )),
+            "3L" => Some((
+                split(
+                    Axis::Vertical,
+                    C::Pane(0),
+                    split(Axis::Horizontal, C::Pane(1), C::Pane(2)),
+                ),
+                3,
+            )),
+            "3A" => Some((
+                split(
+                    Axis::Horizontal,
+                    C::Pane(0),
+                    split(Axis::Vertical, C::Pane(1), C::Pane(2)),
+                ),
+                3,
+            )),
+            "3B" => Some((
+                split(
+                    Axis::Horizontal,
+                    split(Axis::Vertical, C::Pane(0), C::Pane(1)),
+                    C::Pane(2),
+                ),
+                3,
+            )),
+            "3V" => Some((thirds(Axis::Vertical), 3)),
+            "3H" => Some((thirds(Axis::Horizontal), 3)),
+            "4" => Some((
+                split(
+                    Axis::Vertical,
+                    split(Axis::Horizontal, C::Pane(0), C::Pane(2)),
+                    split(Axis::Horizontal, C::Pane(1), C::Pane(3)),
+                ),
+                4,
+            )),
+            _ => None,
+        };
+        match config {
+            Some((config, n)) => {
+                app.tabs[i].scene.set_model_panes(config);
+                app.tabs[i].scene.epochs.camera_generation += 1;
+                app.command_line
+                    .push_output(crate::tf!("VPORTS: {n} viewport(s).").as_ref());
+            }
+            None => {
+                app.command_line.push_error(
+                    crate::t!("VPORTS: use SINGLE | 2H | 2V | 4.").as_ref(),
+                );
+            }
+        }
+    } else if sub.is_empty() {
+        // ── List existing viewports ──────────────────────────
+        let layout_block = scene.current_layout_block_handle_pub();
+        let viewports: Vec<_> = scene
+            .session.document
+            .entities()
+            .filter_map(|e| {
+                if let document::EntityType::Viewport(vp) = e {
+                    if vp.id > 1 && vp.common.owner_handle == layout_block {
+                        Some((
+                            vp.id,
+                            vp.center,
+                            vp.width,
+                            vp.height,
+                            crate::scene::vp_effective_scale(
+                                vp.custom_scale,
+                                vp.view_height,
+                                vp.height,
+                            ),
+                            vp.is_on(),
+                            vp.status.locked,
+                        ))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if viewports.is_empty() {
+            app.command_line.push_info(crate::t!("No viewports. Use MVIEW to create one, or VPORTS 2H / 2V / 4 / SINGLE.").as_ref());
+        } else {
+            app.command_line.push_output(
+                crate::tf!(
+                    "{} viewport(s) in layout \"{}\":",
+                    viewports.len(),
+                    scene.session.current_layout
+                )
+                .as_ref(),
+            );
+            for (id, center, w, h, scale, is_on, locked) in &viewports {
+                let state = match (is_on, locked) {
+                    (true, true) => "On, Locked",
+                    (true, false) => "On",
+                    (false, _) => "Off",
+                };
+                app.command_line.push_output(crate::tf!(
+                    "  VP #{id}: {w:.1}×{h:.1} @ ({:.1},{:.1})  scale={scale:.4}  [{state}]",
+                    center.x, center.y
+                ).as_ref());
+            }
+        }
+    } else {
+        // ── Preset arrangement: new viewports in an area ─────
+        // Asks for the area (Fit = the printable area) and adds
+        // the viewports there; existing ones stay.
+        use crate::modules::layout::mview::MviewCommand;
+        let layout = scene.session.current_layout.clone();
+        let paper_bounds = scene
+            .printable_area_limits()
+            .or_else(|| scene.paper_limits())
+            .unwrap_or(((0.0, 0.0), (297.0, 210.0)));
+        match MviewCommand::with_tiles(layout, paper_bounds, &sub) {
+            Some(new_cmd) => {
+                app.command_line.push_info(&new_cmd.prompt());
+                app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+            }
+            None => app.command_line.push_error(
+                crate::t!("VPORTS: unknown option. Use VPORTS 2H | 2V | 4 | SINGLE")
+                    .as_ref(),
+            ),
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VPORTS", "-VPORTS"],
+    start: start_vports_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "VPORTS ",
+    start: start_vports_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-VPORTS ",
+    start: start_vports_args,
 });
 
 #[cfg(test)]

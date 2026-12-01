@@ -167,6 +167,7 @@ pub(super) const NAMES: &[&str] = &[
     "mleader_style_dialog",
     "dimstyle_dialog",
     "anno_scale_prompt",
+    "points_pallet",
     "points_tool_dialog",
     "surface_list_dialog",
     "surface_dialog",
@@ -493,6 +494,7 @@ impl OpenCADStudio {
 
         let layer_name = req["layer"].as_str().filter(|l| !l.is_empty());
         let lock_layer = req["lock_layer"].as_bool().unwrap_or(false);
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
 
         if req["linked"].as_bool().unwrap_or(false) {
             self.push_undo_snapshot(i, "IMAGEATTACH");
@@ -521,9 +523,14 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                let handle = self.tabs[i]
-                    .scene
-                    .add_entity(document::EntityType::RasterImage(entity));
+                let entity = document::EntityType::RasterImage(entity);
+                let handle = if let Some((ref layout_name, _)) = target_layout {
+                    self.tabs[i]
+                        .scene
+                        .with_transient_layout(layout_name, |scene| scene.add_entity(entity))
+                } else {
+                    self.tabs[i].scene.add_entity(entity)
+                };
                 if handle.is_null() {
                     return Err(failure("embed_failed", "Could not add image"));
                 }
@@ -549,15 +556,14 @@ impl OpenCADStudio {
         }
 
         self.push_undo_snapshot(i, "IMAGEEMBED");
-        let handle = crate::io::ole_embed::add_embedded_image(
-            &mut self.tabs[i].scene.session.document,
-            image,
+        let (upper_left, lower_right) = crate::io::ole_embed::corners_from_placement(
             final_at,
             final_width,
-        )
-        .map_err(|e| failure("embed_failed", e))?;
-
+            image.aspect(),
+        );
+        let mut ole = crate::io::ole_embed::build_embedded_ole(image, upper_left, lower_right);
         if let Some(l_name) = layer_name {
+            ole.common.layer = l_name.to_string();
             let document = &mut self.tabs[i].scene.session.document;
             if !document.layers.contains(l_name) {
                 let mut layer_record = document::tables::Layer::new(l_name.to_string());
@@ -571,9 +577,19 @@ impl OpenCADStudio {
                     l.flags.locked = true;
                 }
             }
-            if let Some(ent) = document.get_entity_mut(handle) {
-                ent.common_mut().layer = l_name.to_string();
-            }
+        }
+        let entity = document::EntityType::Ole2Frame(Box::new(ole));
+        let handle = if let Some((ref layout_name, _)) = target_layout {
+            self.tabs[i]
+                .scene
+                .with_transient_layout(layout_name, |scene| scene.add_entity(entity))
+        } else {
+            self.tabs[i].scene.add_entity(entity)
+        };
+        if handle.is_null() {
+            return Err(failure("embed_failed", "Could not add embedded image"));
+        }
+        if layer_name.is_some() {
             self.refresh_layer_panel();
         }
 
@@ -730,20 +746,54 @@ impl OpenCADStudio {
         self.stamp_plot_fields();
         let i = self.active_tab;
         let names = self.tabs[i].scene.layout_names();
-        let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
-        let targets: Vec<String> = if requested.eq_ignore_ascii_case("all") {
-            names
-        } else {
-            vec![names
-                .iter()
-                .find(|name| name.eq_ignore_ascii_case(&requested))
-                .cloned()
+        let targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
+        {
+            if req.get("layout").is_some_and(|v| !v.is_null()) {
+                return Err(failure(
+                    "invalid_request",
+                    "Supply either layout or layouts, not both",
+                ));
+            }
+            let arr = raw_list
+                .as_array()
+                .filter(|a| !a.is_empty())
                 .ok_or_else(|| {
                     failure(
-                        "layout_missing",
-                        format!("Layout '{requested}' does not exist"),
+                        "invalid_request",
+                        "layouts must be a non-empty array of layout names",
                     )
-                })?]
+                })?;
+            let mut ordered = Vec::with_capacity(arr.len());
+            for item in arr {
+                let name = item.as_str().ok_or_else(|| {
+                    failure("invalid_request", "each entry in layouts must be a string")
+                })?;
+                let canonical = names
+                    .iter()
+                    .find(|existing| existing.eq_ignore_ascii_case(name))
+                    .cloned()
+                    .ok_or_else(|| {
+                        failure("layout_missing", format!("Layout '{name}' does not exist"))
+                    })?;
+                ordered.push(canonical);
+            }
+            ordered
+        } else {
+            let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
+            if requested.eq_ignore_ascii_case("all") {
+                names
+            } else {
+                vec![names
+                    .iter()
+                    .find(|name| name.eq_ignore_ascii_case(&requested))
+                    .cloned()
+                    .ok_or_else(|| {
+                        failure(
+                            "layout_missing",
+                            format!("Layout '{requested}' does not exist"),
+                        )
+                    })?]
+            }
         };
 
         // Optional plot style table: a CTB path or a folder-discovered name.
@@ -1161,6 +1211,7 @@ impl OpenCADStudio {
         self.set_control_result(json!({
             "path": path,
             "pages": pages.len(),
+            "layouts": targets,
             "page_sizes": pages
                 .iter()
                 .map(|page| json!([page.paper_w, page.paper_h]))
@@ -3668,8 +3719,10 @@ impl OpenCADStudio {
             // "orientation=", "base=<surface>", "comparison=<surface>",
             // "cut=", "fill=", "ok". Select Grading Group: "site=<name>",
             // "group=<name>", "description=", "ok". Create Corridor
-            // Surfaces: "pick=<k>:0|1", "all=on|off", "select=<k>",
-            // "style=<k>:<style>", "material=<k>:<material>", "ok". Create
+            // Surfaces: "pick=<k>:0|1", "select_all=on|off" (or "all="),
+            // "filter=all|selected", "search=", "style=<k>:<style>",
+            // "material=<k>:<material>", "bulk_style=", "bulk_material=",
+            // "ok". Create
             // Cropped Surface:
             // "source=<surface>", "area" (the pick), "target=new|open|existing",
             // "template=", "existing_path=", "open=<drawing>",
@@ -3752,8 +3805,15 @@ impl OpenCADStudio {
                             let (k, on) = value.split_once(':').ok_or_else(bad)?;
                             D::CorridorPick(k.parse().map_err(|_| bad())?, on == "1" || on == "on")
                         }
-                        (K::CorridorSurfaces, "all") => D::CorridorAll(value != "off"),
-                        (K::CorridorSurfaces, "select") => D::CorridorSelect(value.parse().map_err(|_| bad())?),
+                        (K::CorridorSurfaces, "all") | (K::CorridorSurfaces, "select_all") => D::CorridorAll(value != "off"),
+                        (K::CorridorSurfaces, "filter") => D::CorridorFilter(match value {
+                            "all" => false,
+                            "selected" => true,
+                            _ => return Err(bad()),
+                        }),
+                        (K::CorridorSurfaces, "search") => D::CorridorSearch(value.into()),
+                        (K::CorridorSurfaces, "bulk_style") => D::CorridorBulkStyle(value.into()),
+                        (K::CorridorSurfaces, "bulk_material") => D::CorridorBulkMaterial(value.into()),
                         (K::CorridorSurfaces, "style") | (K::CorridorSurfaces, "material") => {
                             let (k, v) = value.split_once(':').ok_or_else(bad)?;
                             let k = k.parse().map_err(|_| bad())?;
@@ -3819,6 +3879,37 @@ impl OpenCADStudio {
                     "pick_in_drawing" => Message::SurfaceList(S::FromDrawing),
                     "cancel" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
+                }
+            }
+            // The Create Points pallet: "expand=<n>" folds command group n
+            // open or shut, "groups" drops the point group list down or
+            // closes it, "close_groups" closes it, "select=<name>" picks a
+            // group, "properties" opens the picked group's Point Group
+            // Properties, "tools" folds the tools, "float" floats the docked
+            // pallet and "dock=left|right" docks it again.
+            "points_pallet" => {
+                use crate::ui::dock::{DockMsg, PanelId};
+                use crate::ui::points_menu::PointsMenuMsg as P;
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                match key {
+                    "expand" => Message::PointsMenu(P::Expand(value.parse().map_err(|_| bad())?)),
+                    "groups" => Message::PointsMenu(P::ToggleGroups),
+                    "close_groups" => Message::PointsMenu(P::CloseGroups),
+                    "select" => Message::PointsMenu(P::SelectGroup(value.to_string())),
+                    "properties" => Message::PointsMenu(P::GroupProperties),
+                    "tools" => Message::PointsMenu(P::ToggleTools),
+                    "float" => Message::Dock(DockMsg::FloatOut(PanelId::CreatePoints)),
+                    "dock" => Message::Dock(DockMsg::DockTo(
+                        PanelId::CreatePoints,
+                        match value {
+                            "left" => crate::app::config::DockSide::Left,
+                            "right" => crate::app::config::DockSide::Right,
+                            _ => return Err(bad()),
+                        },
+                    )),
+                    _ => return Err(bad()),
                 }
             }
             // The windows of the Create Points tools, one "key=value" per

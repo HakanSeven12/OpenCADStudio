@@ -1812,7 +1812,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // Shared OTRACK projection basis: the active pane's camera + rect
             // (canvas offset included), matching the grips / UCS icon above.
             let drafting_alignment_active = self.snapper.alignment_active()
-                || (tab.active_grip.is_some() && (self.prefs.polar || self.ortho_mode));
+                || (tab.active_grip.is_some() && (self.prefs.polar || self.effective_ortho_mode()));
 
             let otrack_proj: Option<(glam::Mat4, glam::DVec3, iced::Rectangle)> =
                 if drafting_alignment_active {
@@ -2476,7 +2476,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let plugin_grip_active = tab.active_plugin_grip.is_some();
         #[cfg(target_arch = "wasm32")]
         let plugin_grip_active = false;
-        let dyn_input_overlay: Option<Element<'_, Message>> = if self.dyn_input
+        let dyn_input_overlay: Option<Element<'_, Message>> = if self.prefs.dyn_input
             && tab.scene.drawing_feedback_shown()
             && (tab.active_cmd.is_some() || tab.active_grip.is_some() || plugin_grip_active)
             && (!tab.dyn_fields.is_empty() || dyn_picks_object)
@@ -3298,20 +3298,6 @@ bg={bg_ms:.1}ms n={view_count}"
                 }
             }
 
-            // The civil Create Points menu, over the right-edge toolbars.
-            if self.palettes.points_menu.open && !tab.is_start {
-                let groups: Vec<(String, usize)> = if self.palettes.points_menu.groups_open {
-                    crate::app::commands::point_tools::point_groups(&tab.scene.session.document)
-                        .into_iter()
-                        .map(|g| (g.0, g.2.len()))
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                viewport_stack =
-                    viewport_stack.push(crate::ui::points_menu::view(&self.palettes.points_menu, command_line_inset(self), &groups));
-            }
-
             // In-place block edit (REFEDIT): right-edge toolbar with Save / Discard
             // so the edit can be finished by clicking. (#136)
             if let (Some(session), false) = (tab.refedit_session.as_ref(), tab.is_start) {
@@ -4058,10 +4044,10 @@ bg={bg_ms:.1}ms n={view_count}"
                         crate::ui::statusbar::StatusBarModes {
                             grid: self.panels_shown.show_grid,
                             grid_snap: self.snapper.grid_snap(),
-                            ortho_mode: self.ortho_mode,
+                            ortho_mode: self.effective_ortho_mode(),
                             polar_mode: self.prefs.polar,
                             polar_increment_deg: self.prefs.polar_increment_deg,
-                            dyn_input: self.dyn_input,
+                            dyn_input: self.prefs.dyn_input,
                             otrack: self.snapper.otrack_enabled,
                             dynamic_ucs: self.prefs.dynamic_ucs,
                             isometric_drafting: self.prefs.isometric_drafting,
@@ -4096,11 +4082,11 @@ bg={bg_ms:.1}ms n={view_count}"
                             .unwrap_or(0),
                         &self.gpu.gpu_status,
                         (self.spacemouse.visible()
-                            || self.space_mouse.spacemouse_preferences.mode
+                            || self.prefs.spacemouse.mode
                                 != crate::input::spacemouse::NavigationMode::Auto)
                             .then(|| {
                                 crate::ui::statusbar::spacemouse::view(
-                                    self.space_mouse.spacemouse_preferences,
+                                    self.prefs.spacemouse,
                                     self.spacemouse.status(),
                                     self.space_mouse.spacemouse_paused,
                                     self.spacemouse_label(),
@@ -4161,6 +4147,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.tabs[self.active_tab].is_start,
                     &self.tabs[self.active_tab].recent_colors,
                     &self.recent.recent_files,
+                    self.recent.recent_pinned,
                     &self.open_drawing_names(),
                 )
                 .or_else(|| {
@@ -4541,6 +4528,12 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
+        let qselect_input = if self.dialogs.qselect_input_pending {
+            crate::app::tool_windows::main_window_frames()
+                .map(|_| Message::FramePulse(FramePulseMsg::QSelectInputTick))
+        } else {
+            Subscription::none()
+        };
         let snap_dwell = if self
             .snap_ui.snap_dwell
             .as_ref()
@@ -4790,6 +4783,7 @@ impl OpenCADStudio {
             box_preview,
             plugin_frame,
             properties_refresh,
+            qselect_input,
             nav_settle,
             gpu_probe,
             thumbnail_capture,
@@ -6892,7 +6886,7 @@ impl OpenCADStudio {
                     | crate::scene::pick::grip::GripEditMode::MoveParallel
             )
         });
-        (self.dyn_input
+        (self.prefs.dyn_input
             && (tab.active_cmd.is_some() || tab.active_grip.is_some())
             && !tab.dyn_fields.is_empty()
             && !interactive_value_grip)

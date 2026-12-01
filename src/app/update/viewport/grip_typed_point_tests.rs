@@ -7,7 +7,7 @@ use glam::DVec3;
 /// command line (Dynamic Input off).
 fn hot_end_typed_at_the_command_line() -> (OpenCADStudio, Handle) {
     let (mut app, handle) = hot_line_end();
-    app.dyn_input = false;
+    app.prefs.dyn_input = false;
     app.sync_dyn_fields();
     (app, handle)
 }
@@ -90,7 +90,7 @@ fn a_typed_point_moves_a_circle_by_its_centre_grip() {
     app.refresh_selected_grips();
     click(&mut app, DVec3::new(50.0, 30.0, 0.0));
     assert!(app.tabs[i].active_grip.is_some(), "the centre grip is hot");
-    app.dyn_input = false;
+    app.prefs.dyn_input = false;
     app.sync_dyn_fields();
     submit(&mut app, "60,-20");
     let Some(document::EntityType::Circle(circle)) = app.tabs[i].scene.session.document.get_entity(handle)
@@ -123,7 +123,7 @@ fn hot_end_in_a_turned_ucs() -> (OpenCADStudio, Handle) {
     app.refresh_selected_grips();
     click(&mut app, DVec3::new(100.0, 0.0, 0.0));
     assert!(app.tabs[i].active_grip.is_some(), "the end grip is hot");
-    app.dyn_input = false;
+    app.prefs.dyn_input = false;
     app.sync_dyn_fields();
     (app, handle)
 }
@@ -169,7 +169,7 @@ fn a_typed_point_places_the_corner_of_a_rectangle_being_resized() {
         .add_entity(document::EntityType::LwPolyline(rectangle));
     app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
-    app.dyn_input = false;
+    app.prefs.dyn_input = false;
     // A session always has a pointer position; the commit reads it.
     {
         let mut selection = app.tabs[i].scene.selection.borrow_mut();

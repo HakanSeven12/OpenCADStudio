@@ -120,6 +120,7 @@ impl OpenCADStudio {
     pub(super) fn apply_cmd_result(&mut self, result: CmdResult) -> Task<Message> {
         let task = self.apply_cmd_result_outer(result);
         if self.result_depth == 0 {
+            self.absorb_command_settings();
             self.ask_annotation_scale_after_first_point();
             self.open_surface_list_if_asked();
         }
@@ -1807,9 +1808,10 @@ impl OpenCADStudio {
     /// does not author a second copy.
     pub(super) fn rollback_cancelled_parameter_set(&mut self) {
         let i = self.active_tab;
-        let Some((document, dirty)) = self.tabs[i].pending_set_snapshot.take() else {
+        let Some(snapshot) = self.tabs[i].pending_set_snapshot.take() else {
             return;
         };
+        let (document, dirty) = *snapshot;
         self.tabs[i]
             .scene
             .session.document

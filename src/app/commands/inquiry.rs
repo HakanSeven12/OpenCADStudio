@@ -88,54 +88,9 @@ impl OpenCADStudio {
     pub(super) fn dispatch_inquiry(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            // CAL <expression> — evaluate an expression on the
-            //   shared calculator engine (`calc`): arithmetic, points,
-            //   functions, unit suffixes, variables and `ans`. Free text, so
-            //   spaces inside the expression don't end the input.
-            // QUICKCALC / QC show or hide the QuickCalc pallet.
-            "QUICKCALC" | "QC" => return Some(self.toggle_quick_calc()),
-            // ASSISTANT shows or hides the Assistant pallet.
-            "ASSISTANT" => return Some(self.toggle_assistant()),
-            "CAL" => {
-                use crate::command::FreeTextValuePromptCommand;
-                let c = FreeTextValuePromptCommand::new("CAL", "CAL  expression  (e.g. (2+3)*4):");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[self.active_tab].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("CAL ")
-                || cmd.starts_with("QUICKCALC ")
-                || cmd.starts_with("QC ") =>
-            {
-                let expr = cmd
-                    .split_once(char::is_whitespace)
-                    .map(|x| x.1)
-                    .unwrap_or("")
-                    .trim();
-                if expr.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!("Usage: CAL <expression>   e.g. CAL (2+3)*4").as_ref(),
-                    );
-                } else {
-                    self.cal_context.base_unit = crate::app::quick_calc::base_unit(&self.tabs[i]);
-                    self.cal_context.sysvars = Some(crate::app::quick_calc::sysvars(&self.tabs[i]));
-                    match crate::calc::evaluate(expr, &mut self.cal_context) {
-                        Ok(v) => {
-                            let v = v.display();
-                            self.command_line.push_output(crate::tf!("= {v}").as_ref())
-                        }
-                        Err(e) => self
-                            .command_line
-                            .push_error(crate::tf!("CAL: {e}").as_ref()),
-                    }
-                }
-            }
-
             crate::modules::draw::select::IMPLIED_PATH_DONE => {
                 self.tabs[i].prev_selection = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
             }
-
-            "BTESTBLOCK" => return Some(self.open_block_test(i)),
-            "BCLOSETESTBLOCK" => return Some(self.close_block_test(i)),
 
             _ => return None,
         }
@@ -1024,7 +979,7 @@ fn start_commandhistory(app: &mut OpenCADStudio, _command_text: &str, _i: usize)
     if open {
         app.float_on_first_open(id);
     }
-    return Some(app.dock_set_open(id, open));
+    Some(app.dock_set_open(id, open))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1584,7 +1539,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// FILTER <name>: a saved filter, applied without the dialog.
 fn start_filter_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    return Some(app.apply_saved_filter(&cmd["FILTER ".len()..]));
+    Some(app.apply_saved_filter(&cmd["FILTER ".len()..]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -1881,7 +1836,9 @@ fn start_selectsimilar(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         let added = app.tabs[i].scene.select_similar(app.prefs.select_similar_mode);
         app.command_line
             .push_output(crate::tf!("Select Similar: {} added.", added).as_ref());
-        app.refresh_properties();
+        if added != 0 {
+            app.queue_properties_refresh(i);
+        }
         // The completed selection belongs to the canvas; an empty
         // focused command field would swallow the next Ctrl+C.
         return Some(app.unfocus_widgets());
@@ -2109,7 +2066,7 @@ fn start_selectall(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Op
     app.refresh_properties();
     // Same as SELECTSIMILAR: leave the command field so Ctrl+C
     // reaches COPYCLIP.
-    return Some(app.unfocus_widgets());
+    Some(app.unfocus_widgets())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2232,4 +2189,101 @@ fn start_find(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["FIND"],
     start: start_find,
+});
+
+fn start_cal(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    use crate::command::FreeTextValuePromptCommand;
+    let c = FreeTextValuePromptCommand::new("CAL", "CAL  expression  (e.g. (2+3)*4):");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[app.active_tab].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CAL"],
+    start: start_cal,
+});
+
+/// CAL <expression> — evaluate an expression on the
+/// shared calculator engine (`calc`): arithmetic, points,
+/// functions, unit suffixes, variables and `ans`. Free text, so
+/// spaces inside the expression don't end the input.
+/// QUICKCALC / QC show or hide the QuickCalc pallet.
+fn start_quickcalc(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.toggle_quick_calc());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["QUICKCALC", "QC"],
+    start: start_quickcalc,
+});
+
+/// ASSISTANT shows or hides the Assistant pallet.
+fn start_assistant(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.toggle_assistant());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ASSISTANT"],
+    start: start_assistant,
+});
+
+fn start_btestblock(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return Some(app.open_block_test(i));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BTESTBLOCK"],
+    start: start_btestblock,
+});
+
+fn start_bclosetestblock(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return Some(app.close_block_test(i));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BCLOSETESTBLOCK"],
+    start: start_bclosetestblock,
+});
+
+fn start_cal_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let expr = cmd
+        .split_once(char::is_whitespace)
+        .map(|x| x.1)
+        .unwrap_or("")
+        .trim();
+    if expr.is_empty() {
+        app.command_line.push_info(
+            crate::t!("Usage: CAL <expression>   e.g. CAL (2+3)*4").as_ref(),
+        );
+    } else {
+        app.cal_context.base_unit = crate::app::quick_calc::base_unit(&app.tabs[i]);
+        app.cal_context.sysvars = Some(crate::app::quick_calc::sysvars(&app.tabs[i]));
+        match crate::calc::evaluate(expr, &mut app.cal_context) {
+            Ok(v) => {
+                let v = v.display();
+                app.command_line.push_output(crate::tf!("= {v}").as_ref())
+            }
+            Err(e) => app
+                .command_line
+                .push_error(crate::tf!("CAL: {e}").as_ref()),
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CAL ",
+    start: start_cal_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "QUICKCALC ",
+    start: start_cal_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "QC ",
+    start: start_cal_args,
 });

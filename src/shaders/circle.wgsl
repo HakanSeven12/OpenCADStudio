@@ -23,8 +23,25 @@ struct Uniforms {
     highlight_widen:             f32,
     eye_low:             vec3<f32>,
     _pad_el:             f32,
+    // The shared Uniforms up to `view_tone`, whose w turns line smoothing
+    // off (LINESMOOTHING 0).
+    light_position_type: array<vec4<f32>, 4>,
+    light_direction_intensity: array<vec4<f32>, 4>,
+    light_color_hotspot: array<vec4<f32>, 4>,
+    light_attenuation: array<vec4<f32>, 4>,
+    lighting: vec4<f32>,
+    visual_style: vec4<f32>,
+    visual_style_color: vec4<f32>,
+    viewport_background: vec4<f32>,
+    view_tone: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
+
+// LINESMOOTHING off: a pixel is in the stroke or out of it, so a thin line
+// is one sharp pixel wide instead of shading its neighbours.
+fn line_coverage(c: f32) -> f32 {
+    return select(c, step(0.5, c), u.view_tone.w > 0.5);
+}
 
 const MODEL_LINEWEIGHT_BOOST: f32 = 2.0;
 const MODEL_LINEWEIGHT_MAX_PX: f32 = 10.0;
@@ -288,6 +305,7 @@ fn physical_per_logical(ndc: vec2<f32>) -> f32 {
         }
     }
 
+    alpha_cov = line_coverage(alpha_cov);
     if alpha_cov <= 0.0 {
         discard;
     }

@@ -188,6 +188,7 @@ impl OpenCADStudio {
             remembered.allow_exploding = state.allow_exploding;
             remembered.open_in_editor = state.open_in_editor;
         }
+        self.absorb_command_settings();
         self.block_dialogs.block_definition_open_editor =
             state.open_in_editor.then(|| state.name.trim().to_string());
         self.persist_settings_if_changed();
@@ -316,17 +317,7 @@ impl OpenCADStudio {
     pub(super) fn dispatch_blocks(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            // ADCENTER / CONTENTBROWSER — browse another drawing's named
-            // content and add it to this one.
-            "ADCENTER" | "CONTENTBROWSER" => self.open_design_center(),
-
-            // BLOCKSPALETTE opens the Blocks palette; BLOCKSPALETTECLOSE
-            // closes it. `_BLOCKSPALETTE <tab>` opens it on a tab.
-            "BLOCKPALETTE" | "BLOCKSPALETTE" => self.open_blocks_palette(None),
-
             cmd if self.dispatch_pdf_shx_text(cmd, i) => {}
-            #[cfg(not(target_arch = "wasm32"))]
-            "DOCXIMPORT" => return Some(self.pick_docx_import()),
             // PDFATTACH picks the file; -PDFATTACH asks for it on the command
             // line. A path after either names the file at once.
             cmd if matches!(
@@ -359,46 +350,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
 
-            cmd if cmd == "-WBLOCK"
-                || cmd == "-WB"
-                || cmd.starts_with("-WBLOCK ")
-                || cmd.starts_with("-WB ")
-                || cmd.starts_with("WBLOCK ")
-                || cmd.starts_with("WB ") =>
-            {
-                if self.lifecycle.read_only {
-                    self.command_line.push_error(
-                        crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let rest = if let Some(r) = cmd.strip_prefix("-WBLOCK") {
-                    r.trim()
-                } else if let Some(r) = cmd.strip_prefix("-WB") {
-                    r.trim()
-                } else if let Some(r) = cmd.strip_prefix("WBLOCK") {
-                    r.trim()
-                } else if let Some(r) = cmd.strip_prefix("WB") {
-                    r.trim()
-                } else {
-                    ""
-                };
-                if rest.is_empty() {
-                    // No argument: use selected entities (*) if any, else ask.
-                    let sel: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-                    if sel.is_empty() {
-                        self.command_line.push_error(
-                            crate::t!("WBLOCK  Select entities first, or: WBLOCK <block name>  or  WBLOCK *").as_ref(),
-                        );
-                    } else {
-                        return Some(Task::done(Message::Wblock(WblockMsg::Save("*".to_string()))));
-                    }
-                } else {
-                    return Some(Task::done(Message::Wblock(WblockMsg::Save(rest.to_string()))));
-                }
-            }
-
-            "EXTERNALREFERENCESCLOSE" => self.panels_shown.show_external_references = false,
             // ERSTATE (read only): whether the panel is open.
             cmd if cmd
                 .strip_prefix("SETVAR ")
@@ -1422,7 +1373,7 @@ fn start_pastespec(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Op
     app.sync_dyn_fields();
     let started = app.focus_cmd_input();
     let read = app.read_system_clipboard_formats();
-    return Some(Task::batch([started, read]));
+    Some(Task::batch([started, read]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1774,7 +1725,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_xattach(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     // Launch the file picker; XAttachPickResult will start the command.
-    return Some(Task::done(Message::AttachFile(AttachFileMsg::XAttachPick)));
+    Some(Task::done(Message::AttachFile(AttachFileMsg::XAttachPick)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1909,7 +1860,7 @@ fn start_xopen(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     let command = crate::modules::insert::xref_cmd::XOpenPickCommand::new(references);
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2374,7 +2325,7 @@ fn start_block(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     app.active_modal = Some(crate::app::ModalKind::BlockDefinition);
     app.refresh_block_definition_preview();
     // The Name field takes the keyboard when the dialog opens (232).
-    return Some(crate::ui::window::block_definition::focus_name());
+    Some(crate::ui::window::block_definition::focus_name())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2523,6 +2474,106 @@ fn start_pdfclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["PDFCLIP", "DWFCLIP", "DGNCLIP"],
     start: start_pdfclip,
+});
+
+/// ADCENTER / CONTENTBROWSER — browse another drawing's named
+/// content and add it to this one.
+fn start_adcenter(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_design_center();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ADCENTER", "CONTENTBROWSER"],
+    start: start_adcenter,
+});
+
+/// BLOCKSPALETTE opens the Blocks palette; BLOCKSPALETTECLOSE
+/// closes it. `_BLOCKSPALETTE <tab>` opens it on a tab.
+fn start_blockpalette(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_blocks_palette(None);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BLOCKPALETTE", "BLOCKSPALETTE"],
+    start: start_blockpalette,
+});
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_docximport(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.pick_docx_import())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DOCXIMPORT"],
+    start: start_docximport,
+});
+
+fn start_externalreferencesclose(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.panels_shown.show_external_references = false;
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXTERNALREFERENCESCLOSE"],
+    start: start_externalreferencesclose,
+});
+
+fn start_wblock_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.lifecycle.read_only {
+        app.command_line.push_error(
+            crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let rest = if let Some(r) = cmd.strip_prefix("-WBLOCK") {
+        r.trim()
+    } else if let Some(r) = cmd.strip_prefix("-WB") {
+        r.trim()
+    } else if let Some(r) = cmd.strip_prefix("WBLOCK") {
+        r.trim()
+    } else if let Some(r) = cmd.strip_prefix("WB") {
+        r.trim()
+    } else {
+        ""
+    };
+    if rest.is_empty() {
+        // No argument: use selected entities (*) if any, else ask.
+        let sel: Vec<_> = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        if sel.is_empty() {
+            app.command_line.push_error(
+                crate::t!("WBLOCK  Select entities first, or: WBLOCK <block name>  or  WBLOCK *").as_ref(),
+            );
+        } else {
+            return Some(Task::done(Message::Wblock(WblockMsg::Save("*".to_string()))));
+        }
+    } else {
+        return Some(Task::done(Message::Wblock(WblockMsg::Save(rest.to_string()))));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-WBLOCK ",
+    start: start_wblock_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-WB ",
+    start: start_wblock_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WBLOCK ",
+    start: start_wblock_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WB ",
+    start: start_wblock_args,
 });
 
 #[cfg(test)]

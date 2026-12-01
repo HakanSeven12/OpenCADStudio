@@ -22,20 +22,10 @@ pub const ALL_KINDS: [FrameKind; 7] = [
     FrameKind::PointCloudClip,
 ];
 
-thread_local! {
-    /// IMAGEFRAME of the user profile: what a drawing without its own image
-    /// variables shows, and what a new drawing starts with. Setting IMAGEFRAME
-    /// updates it, so it carries over to new drawings and later sessions.
-    static PROFILE_IMAGE_FRAME: std::cell::Cell<i16> = const { std::cell::Cell::new(1) };
-}
-
-pub fn profile_image_mode() -> i16 {
-    PROFILE_IMAGE_FRAME.get()
-}
-
-pub fn set_profile_image_mode(value: i16) {
-    PROFILE_IMAGE_FRAME.set(value.clamp(0, 2));
-}
+/// IMAGEFRAME's value in a new profile: what a drawing without its own
+/// image variables shows until the application hands its profile value
+/// (`DisplayOptions::image_frame`, `prefs.image_frame`).
+pub const DEFAULT_PROFILE_IMAGE_FRAME: i16 = 1;
 
 /// The image variables store the frame as bits: 1 shown, 2 not plotted, so
 /// "shown but not plotted" is 3. Any other value is not one the variable
@@ -101,7 +91,9 @@ fn drawing_mode(document: &Document, name: &str, default: i16) -> i16 {
         .clamp(0, 2)
 }
 
-pub fn mode(document: &Document, kind: FrameKind) -> i16 {
+/// The frame mode of `kind` in `document`; `profile_image` is the user
+/// profile's IMAGEFRAME, which a drawing without image variables shows.
+pub fn mode(document: &Document, kind: FrameKind, profile_image: i16) -> i16 {
     match kind {
         FrameKind::Image => raster_variables_handle(document)
             .and_then(|handle| match document.objects.get(&handle) {
@@ -110,7 +102,7 @@ pub fn mode(document: &Document, kind: FrameKind) -> i16 {
                 }
                 _ => None,
             })
-            .unwrap_or_else(profile_image_mode),
+            .unwrap_or(profile_image.clamp(0, 2)),
         FrameKind::Pdf => drawing_mode(document, "PDFFRAME", 1),
         FrameKind::Dwf => document.header.dwf_frame.clamp(0, 2),
         FrameKind::Dgn => document.header.dgn_frame.clamp(0, 2),
@@ -131,12 +123,12 @@ pub fn mode(document: &Document, kind: FrameKind) -> i16 {
     }
 }
 
-pub fn master_mode(document: &Document) -> i16 {
-    let first = mode(document, ALL_KINDS[0]);
+pub fn master_mode(document: &Document, profile_image: i16) -> i16 {
+    let first = mode(document, ALL_KINDS[0], profile_image);
     if ALL_KINDS
         .iter()
         .skip(1)
-        .all(|kind| mode(document, *kind) == first)
+        .all(|kind| mode(document, *kind, profile_image) == first)
     {
         first
     } else {
@@ -170,7 +162,6 @@ fn set_image_mode(document: &mut Document, value: i16) {
         variables.owner = owner;
         variables.display_image_frame = image_flags_from_mode(value);
     }
-    set_profile_image_mode(value);
     attach_root_entry(document, "ACAD_IMAGE_VARS", handle);
 }
 
@@ -209,10 +200,10 @@ pub fn set_mode(document: &mut Document, kind: FrameKind, value: i16) {
     }
 }
 
-pub fn set_master_mode(document: &mut Document, value: i16) {
+pub fn set_master_mode(document: &mut Document, value: i16, profile_image: i16) {
     let value = value.clamp(0, 2);
     for kind in ALL_KINDS {
-        if mode(document, kind) != value {
+        if mode(document, kind, profile_image) != value {
             set_mode(document, kind, value);
         }
     }

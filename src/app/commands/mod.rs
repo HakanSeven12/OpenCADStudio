@@ -151,6 +151,16 @@ pub(crate) struct AppCommandPrefix {
 
 inventory::collect!(AppCommandPrefix);
 
+/// An application command recognised by a test of its own rather than a
+/// name or a prefix (a family of generated names, such as the civil point
+/// commands' `Kind::of`): tried after the names and prefixes.
+pub(crate) struct AppCommandMatch {
+    pub matches: fn(&str) -> bool,
+    pub start: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+}
+
+inventory::collect!(AppCommandMatch);
+
 /// A point modifier a toolbar button sends (`_ENDP`, `_FROM`, ...): only
 /// these macro words, so a button running INSERT or INTERSECT stays a command.
 pub(in crate::app) fn is_point_modifier_token(cmd: &str) -> bool {
@@ -905,6 +915,14 @@ impl OpenCADStudio {
                 return Some(task);
             }
         }
+        // Application commands recognised by a test of their own.
+        for start in inventory::iter::<AppCommandMatch> {
+            if (start.matches)(cmd) {
+                if let Some(task) = (start.start)(self, cmd, i) {
+                    return Some(task);
+                }
+            }
+        }
         if let Some(t) = self.dispatch_text_layer(cmd, i) {
             return Some(t);
         }
@@ -960,9 +978,6 @@ impl OpenCADStudio {
             return Some(t);
         }
         if let Some(t) = self.dispatch_model_import(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_bricscad_visibility(cmd, i) {
             return Some(t);
         }
         if let Some(t) = self.dispatch_files_palette(cmd) {
@@ -1437,6 +1452,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "QUADWIDTH",
         "QUADCOMMANDLAUNCH",
         "CURSORSIZE",
+        "LINESMOOTHING",
         "PICKBOX",
         "APERTURE",
         "CURSORTYPE",

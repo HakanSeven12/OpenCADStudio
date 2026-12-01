@@ -151,3 +151,48 @@ fn a_reader_panic_fails_the_operation() {
         "{settled}"
     );
 }
+
+/// Embedding an image while a Paper Space layout is active places the
+/// Ole2Frame in that layout's block (not Model Space) so it renders and
+/// plots in Paper Space.
+#[test]
+fn embedded_image_in_paper_space_lands_in_active_layout() {
+    let mut app = fresh_drawing();
+    let i = app.active_tab;
+    let model_block = app.tabs[i].scene.current_layout_block_handle();
+    let document_id = app.tabs[i].id;
+    let (activate, task) = app.control_request(json!({
+        "protocol":1,"op":"layout_activate","request_id":"activate-layout1",
+        "document_id":document_id,"name":"Layout1",
+    }));
+    assert_eq!(activate["ok"], true, "{activate}");
+    let _ = app.drive_headless_task(task);
+
+    let layout_block = app.tabs[i].scene.current_layout_block_handle();
+    assert_ne!(layout_block, model_block, "Layout1 should be Paper Space");
+
+    let path = picture("paper-space");
+    let task = embed(&mut app, "embed-paper", &path);
+    app.drive_headless_task(task).expect("the operation's task");
+    let settled = settled(&app, "embed-paper");
+    assert_eq!(settled["ok"], true, "{settled}");
+    assert_eq!(settled["result"]["kind"], "Ole2Frame", "{settled}");
+
+    let handle_hex = settled["result"]["handle"].as_str().expect("handle");
+    let handle = document::Handle::new(u64::from_str_radix(handle_hex, 16).unwrap());
+    let entity = app.tabs[i]
+        .scene
+        .session
+        .document
+        .get_entity(handle)
+        .expect("embedded Ole2Frame exists");
+    assert_eq!(
+        entity.common().owner_handle,
+        layout_block,
+        "Ole2Frame should belong to Layout1, not Model Space"
+    );
+    assert!(
+        !app.tabs[i].scene.paper_plot_images().is_empty(),
+        "Paper Space plot images should include the embedded Ole2Frame"
+    );
+}

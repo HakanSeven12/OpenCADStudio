@@ -137,9 +137,6 @@ impl OpenCADStudio {
             quad_hover_delay_ms: crate::app::settings::clamp_quad_hover_delay_ms(
                 self.quad_menu.quad_hover_delay_ms,
             ),
-            field_display: self.display_options.field_display,
-            xref_fade: self.display_options.xref,
-            layer_lock_fade: self.display_options.layer_lock,
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
             otrack: self.snapper.otrack_enabled,
             disabled_plugins: {
@@ -181,7 +178,6 @@ impl OpenCADStudio {
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_default(),
             block_insert: self.block_dialogs.block_palette.options.clone(),
-            xfadectl: self.display_options.refedit as u8,
             count_color: self.palettes.count_palette.color,
             count_error_color: self.palettes.count_palette.error_color,
             count_service: self.palettes.count_palette.service,
@@ -263,9 +259,8 @@ impl OpenCADStudio {
             remembered.open_in_editor = s.block_open_in_editor;
             remembered.wblock_mode = bc::mode_from_code(s.wblock_object_mode);
         }
-        self.display_options.field_display = s.field_display;
-        self.display_options.xref = s.xref_fade.clamp(-90, 90);
-        self.display_options.layer_lock = s.layer_lock_fade.clamp(-90, 90);
+        self.prefs.xref_fade = s.xref_fade.clamp(-90, 90);
+        self.prefs.layer_lock_fade = s.layer_lock_fade.clamp(-90, 90);
         self.sync_display_options();
         self.ribbon.xref_fade = self.display_options.xref;
         crate::sys::set_file_dia(s.file_dia);
@@ -403,7 +398,7 @@ impl OpenCADStudio {
             .collect();
         self.prefs.block_mru_list = s.block_mru_list.min(100);
         self.prefs.block_redefine_mode = s.block_redefine_mode.min(2);
-        self.display_options.refedit = i32::from(s.xfadectl.min(90));
+        self.prefs.xfadectl = s.xfadectl.min(90);
         self.sync_display_options();
         self.palettes.count_palette.color = s.count_color;
         self.palettes.count_palette.error_color = s.count_error_color;

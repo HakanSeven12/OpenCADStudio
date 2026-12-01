@@ -2291,7 +2291,7 @@ fn setvar_fielddisplay(
     {
         Some(Some(mode)) => {
             if current != mode {
-                app.display_options.field_display = mode == 1;
+                app.prefs.field_display = mode == 1;
                 app.sync_display_options();
                 // A profile setting: redraw the fields of every open drawing.
                 for tab in &mut app.tabs {

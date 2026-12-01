@@ -127,7 +127,7 @@ impl OpenCADStudio {
                                 }
                             }
                             "XFADECTL" => {
-                                self.display_options.refedit = n.clamp(0, 90);
+                                self.prefs.xfadectl = n.clamp(0, 90) as u8;
                                 self.sync_display_options();
                                 self.persist_settings_if_changed();
                                 for tab in &mut self.tabs {

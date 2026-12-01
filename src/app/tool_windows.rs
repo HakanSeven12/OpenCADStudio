@@ -1767,6 +1767,42 @@ pub(in crate::app) mod tests {
         assert!(captured.is_none(), "a focused text field keeps Left");
     }
 
+    /// Left and Right reach the Point Style grid in its window of its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_point_style_grid_in_its_own_window_takes_left_and_right() {
+        use iced::event::Status;
+        use iced::keyboard::{key::Named, Modifiers};
+        let mut app = OpenCADStudio::new_for_test();
+        let main = iced::window::Id::unique();
+        app.main_window = Some(main);
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .header
+            .point_display_mode = 0;
+        app.begin_point_style_dialog();
+        let window = dialog_window(&mut app, ModalKind::PointStyle);
+        let press = |app: &mut OpenCADStudio, named| {
+            let event = arrow_event(named, Modifiers::empty());
+            if let Some(message) = crate::app::view::window_event_with_context(
+                event,
+                Status::Ignored,
+                window.id,
+                false,
+            ) {
+                let _ = app.update_root(message);
+            }
+        };
+        press(&mut app, Named::ArrowRight);
+        assert_eq!(app.point_mode_buf, Some(1));
+        press(&mut app, Named::ArrowDown);
+        assert_eq!(app.point_mode_buf, Some(33));
+        press(&mut app, Named::ArrowLeft);
+        assert_eq!(app.point_mode_buf, Some(32));
+    }
+
     /// Real events traverse the listener and both kinds of tool window.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

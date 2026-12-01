@@ -3905,6 +3905,8 @@ impl OpenCADStudio {
             Message::Snap(SnapMsg::DwellTick) => self.on_snap_dwell_tick(),
 
             Message::Background(BackgroundMsg::InteractionIndexReady {
+                document_generation,
+                model_space,
                 tab_id,
                 epoch,
                 source,
@@ -3918,11 +3920,15 @@ impl OpenCADStudio {
                 let installed = self
                     .tabs
                     .iter()
-                    .position(|tab| tab.id == tab_id)
+                    .position(|tab| {
+                        tab.id == tab_id && tab.document_generation == document_generation
+                    })
                     .is_some_and(|i| {
                         self.tabs[i]
                             .scene
-                            .install_prepared_interaction_index(epoch, source, wires, index)
+                            .install_prepared_interaction_index_for_space(
+                                epoch, source, wires, index, model_space,
+                            )
                     });
                 if crate::perf::enabled() {
                     crate::perf_record!(
@@ -3941,30 +3947,20 @@ impl OpenCADStudio {
                     let Some(i) = self.tabs.iter().position(|tab| tab.id == queued_tab) else {
                         continue;
                     };
-                    let stale = self.tabs[i].scene.epochs.geometry_epoch != queued_epoch
-                        || std::sync::Arc::as_ptr(&queued_wires) as usize != queued_source;
-                    let (wires, screen_height) = if stale {
-                        (
-                            self.tabs[i].scene.hit_test_wires(),
-                            self.tabs[i].scene.selection.borrow().view.vp_size.1,
-                        )
-                    } else {
-                        (queued_wires, screen_height)
+                    if self.tabs[i].scene.epochs.geometry_epoch != queued_epoch
+                        || queued_wires.as_ptr() as usize != queued_source
+                    {
+                        continue;
+                    }
+                    let Some(wires) = queued_wires.upgrade() else {
+                        continue;
                     };
                     if let Some(task) = self.prepare_interaction_index_task(i, wires, screen_height)
                     {
                         return task;
                     }
                 }
-                if self.interaction_index.active_interaction_index.is_none() && !self.tabs.is_empty() {
-                    let i = self.active_tab.min(self.tabs.len() - 1);
-                    let wires = self.tabs[i].scene.hit_test_wires();
-                    let screen_height = self.tabs[i].scene.selection.borrow().view.vp_size.1;
-                    self.prepare_interaction_index_task(i, wires, screen_height)
-                        .unwrap_or_else(Task::none)
-                } else {
-                    Task::none()
-                }
+                Task::none()
             }
 
             Message::BlockStatePick(BlockStatePickMsg::VisibilityPick(idx)) => {

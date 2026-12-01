@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 fn patch(handle: Handle, kind: ChangeKind, edit: WireIndexEdit) -> WireGpuPatch {
     WireGpuPatch {
+        preserve_hidden: false,
         changes: Arc::new(vec![(handle, kind)]),
         runs: Arc::new(rustc_hash::FxHashMap::default()),
         index_edits: Arc::new(vec![edit]),

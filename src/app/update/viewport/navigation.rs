@@ -91,7 +91,12 @@ impl OpenCADStudio {
                 .snapper
                 .snap(raw, p, wires, view_rot, eye, bounds, go, gr, None),
             None => {
-                let all_wires = self.tabs[i].scene.hit_test_wires();
+                let scene = &self.tabs[i].scene;
+                let all_wires = if bounds.contains(p) {
+                    scene.hit_test_wires()
+                } else {
+                    scene.whole_hit_test_wires()
+                };
                 let candidates = self.tabs[i].scene.interaction_candidates_near(
                     all_wires,
                     raw,

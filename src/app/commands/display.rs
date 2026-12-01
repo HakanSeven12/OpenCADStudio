@@ -4045,17 +4045,17 @@ mod tests {
 
     fn stale_mesh() -> crate::scene::model::mesh_model::MeshLodSet {
         crate::scene::model::mesh_model::MeshLodSet {
-            lods: Vec::new(),
+            lods: Default::default(),
             triangle_bvhs: Default::default(),
             effective_layer: None,
             material: None,
             face_materials: Default::default(),
             visual_style: None,
             complete: true,
-            edge_verts: Vec::new(),
-            edge_verts_low: Vec::new(),
+            edge_verts: Default::default(),
+            edge_verts_low: Default::default(),
             edge_vert_colors: Vec::new(),
-            curved_gens: Vec::new(),
+            curved_gens: Default::default(),
             metrics: Default::default(),
             world_aabb: [0.0; 4],
             z_aabb: [0.0; 2],

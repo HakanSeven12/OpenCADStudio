@@ -2259,6 +2259,8 @@ pub enum BackgroundMsg {
     ),
     /// Large projected interaction index finished preparing off the UI thread.
     InteractionIndexReady {
+        document_generation: u64,
+        model_space: Option<u64>,
         tab_id: u64,
         epoch: u64,
         source: usize,

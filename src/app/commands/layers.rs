@@ -25,7 +25,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn set_layer_on_from_command(&mut self, i: usize, layer: &str, on: bool) {
         // The current layer cannot be turned off: the next object drawn would
         // land on a hidden layer. `-LAYER` refuses the same request.
-        if !on && layer == self.tabs[i].scene.session.document.header.current_layer_name {
+        if !on && layer.eq_ignore_ascii_case(&self.tabs[i].scene.session.document.header.current_layer_name) {
             self.command_line.push_error(
                 crate::tf!("Cannot turn off layer \"{}\". It is the CURRENT layer.", layer)
                     .as_ref(),
@@ -33,6 +33,15 @@ impl OpenCADStudio {
             if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt()) {
                 self.command_line.push_info(&prompt);
             }
+            return;
+        }
+        if self.tabs[i]
+            .scene.session
+            .document
+            .layers
+            .get(layer)
+            .is_none_or(|record| record.flags.off != on)
+        {
             return;
         }
         let names = vec![layer.to_string()];
@@ -47,7 +56,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.invalidate_layer_visibility(&names);
         self.tabs[i].dirty = true;
         self.commit_layer_undo(i, undo);
-        self.refresh_layer_panel();
+        self.refresh_layer_on_flags(&names);
         if !on {
             self.command_line
                 .push_info(crate::t!("Layer(s) turned off.").as_ref());
@@ -71,22 +80,19 @@ impl OpenCADStudio {
             }
             // ── Layer object commands ──────────────────────────────────────
             "LAYOFF" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
+                let selected = self.tabs[i].scene.selected_entities();
+                if selected.is_empty() {
                     let cmd = crate::modules::draw::layers::layoff::LayerOffCommand::default();
                     self.command_line.push_info(&cmd.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(cmd));
+                    return Some(self.command_interaction_index_task());
                 } else {
-                    let layers: rustc_hash::FxHashSet<String> = self.tabs[i]
-                        .scene
-                        .selected_entities()
+                    let table = &self.tabs[i].scene.session.document.layers;
+                    let layers: rustc_hash::FxHashSet<String> = selected
                         .into_iter()
-                        .map(|(_, e)| e.common().layer.clone())
+                        .filter_map(|(_, entity)| table.get(&entity.common().layer))
+                        .filter(|layer| !layer.flags.off)
+                        .map(|layer| layer.name.clone())
                         .collect();
                     let current = self.tabs[i]
                         .scene
@@ -94,7 +100,7 @@ impl OpenCADStudio {
                         .header
                         .current_layer_name
                         .clone();
-                    if layers.contains(&current) {
+                    if layers.iter().any(|name| name.eq_ignore_ascii_case(&current)) {
                         self.command_line.push_error(
                             crate::tf!(
                                 "Cannot turn off layer \"{}\". It is the CURRENT layer.",
@@ -104,10 +110,12 @@ impl OpenCADStudio {
                         );
                     }
                     let names: Vec<String> = layers
-                        .iter()
-                        .filter(|name| name.as_str() != "0" && name.as_str() != current)
-                        .cloned()
+                        .into_iter()
+                        .filter(|name| !name.eq_ignore_ascii_case(&current))
                         .collect();
+                    if names.is_empty() {
+                        return Some(Task::none());
+                    }
                     let undo = self.begin_layer_undo(i, "LAYOFF", &names);
                     for name in &names {
                         if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
@@ -117,7 +125,7 @@ impl OpenCADStudio {
                     self.tabs[i].scene.invalidate_layer_visibility(&names);
                     self.tabs[i].dirty = true;
                     self.commit_layer_undo(i, undo);
-                    self.refresh_layer_panel();
+                    self.refresh_layer_on_flags(&names);
                     self.command_line
                         .push_info(crate::t!("Layer(s) turned off.").as_ref());
                 }
@@ -170,8 +178,15 @@ impl OpenCADStudio {
                     let names: Vec<String> = layers
                         .iter()
                         .filter(|name| name.as_str() != "0" && name.as_str() != current)
+                        .filter(|name| {
+                            self.tabs[i].scene.session.document.layers.get(name)
+                                .is_some_and(|record| !record.flags.frozen)
+                        })
                         .cloned()
                         .collect();
+                    if names.is_empty() {
+                        return Some(Task::none());
+                    }
                     let undo = self.begin_layer_undo(i, "LAYFRZ", &names);
                     for name in &names {
                         if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
@@ -679,18 +694,30 @@ impl OpenCADStudio {
                     .session.document
                     .layers
                     .iter()
-                    .map(|l| l.name.clone())
+                    .filter(|layer| layer.flags.off)
+                    .map(|layer| layer.name.clone())
                     .collect::<Vec<_>>();
+                if names.is_empty() {
+                    self.command_line
+                        .push_info(crate::t!("All layers turned on.").as_ref());
+                    return Some(Task::none());
+                }
                 let undo = self.begin_layer_undo(i, "LAYON", &names);
+                let mut shown = Vec::new();
                 for name in &names {
                     if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                         dl.turn_on();
+                        if !dl.flags.frozen {
+                            shown.push(name.clone());
+                        }
                     }
                 }
-                self.tabs[i].scene.invalidate_layer_visibility(&names);
+                if !shown.is_empty() {
+                    self.tabs[i].scene.invalidate_layer_visibility(&shown);
+                }
                 self.tabs[i].dirty = true;
                 self.commit_layer_undo(i, undo);
-                self.refresh_layer_panel();
+                self.refresh_layer_on_flags(&names);
                 self.command_line
                     .push_info(crate::t!("All layers turned on.").as_ref());
             }
@@ -701,8 +728,14 @@ impl OpenCADStudio {
                     .session.document
                     .layers
                     .iter()
-                    .map(|l| l.name.clone())
+                    .filter(|layer| layer.flags.frozen)
+                    .map(|layer| layer.name.clone())
                     .collect::<Vec<_>>();
+                if names.is_empty() {
+                    self.command_line
+                        .push_info(crate::t!("All layers thawed.").as_ref());
+                    return Some(Task::none());
+                }
                 let undo = self.begin_layer_undo(i, "LAYTHW", &names);
                 for name in &names {
                     if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
@@ -812,13 +845,22 @@ impl OpenCADStudio {
                     // Restore only fields that still have the value LAYISO
                     // wrote. This preserves independent edits made after
                     // LAYISO where the current and saved values differ.
-                    if restore_layiso_layer(current, saved, state.mode) {
+                    let previous = (current.flags.off, current.flags.locked);
+                    restore_layiso_layer(current, saved, state.mode);
+                    if previous != (current.flags.off, current.flags.locked) {
                         changed.push(saved.name.clone());
                     }
                 }
                 if !changed.is_empty() {
-                    self.tabs[i].scene.invalidate_layer_visibility(&changed);
-                    self.tabs[i].scene.invalidate_layer_dependencies(&changed);
+                    let scene = &mut self.tabs[i].scene;
+                    match state.mode {
+                        crate::app::tab_document::LayisoMode::Off => {
+                            scene.invalidate_layer_visibility(&changed);
+                        }
+                        crate::app::tab_document::LayisoMode::LockAndFade => {
+                            scene.invalidate_layer_dependencies(&changed);
+                        }
+                    }
                     self.tabs[i].dirty = true;
                 }
                 self.tabs[i].layiso_state = None;
@@ -1969,8 +2011,15 @@ impl OpenCADStudio {
         self.tabs[i].layiso_state = layiso_history_after.clone();
 
         if !names.is_empty() {
-            self.tabs[i].scene.invalidate_layer_visibility(&names);
-            self.tabs[i].scene.invalidate_layer_dependencies(&names);
+            let scene = &mut self.tabs[i].scene;
+            match mode {
+                crate::app::tab_document::LayisoMode::Off => {
+                    scene.invalidate_layer_visibility(&names);
+                }
+                crate::app::tab_document::LayisoMode::LockAndFade => {
+                    scene.invalidate_layer_dependencies(&names);
+                }
+            }
             self.tabs[i].dirty = true;
         }
         let history_len = self.tabs[i].history.undo_stack.len();

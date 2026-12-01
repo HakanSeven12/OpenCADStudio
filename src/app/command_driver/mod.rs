@@ -1996,6 +1996,11 @@ impl OpenCADStudio {
                 )
             })
             .collect();
+        let all_wires = if screen.iter().all(|point| bounds.contains(*point)) {
+            all_wires
+        } else {
+            self.tabs[i].scene.whole_hit_test_wires()
+        };
         self.tabs[i].scene.path_hit_handles(
             &screen,
             crossing,

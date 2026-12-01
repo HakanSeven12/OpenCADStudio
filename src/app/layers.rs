@@ -93,6 +93,34 @@ impl OpenCADStudio {
         }
     }
 
+    /// An on/off toggle keeps the table, counts, and per-viewport overrides
+    /// intact. Synchronize the flags in the two UI mirrors directly.
+    pub(super) fn refresh_layer_on_flags(&mut self, names: &[String]) {
+        let i = self.active_tab;
+        if self.tabs[i].layer_walk.is_some()
+            || self.prefs.ribbon_layers_follow_filter
+            || matches!(self.tabs[i].layers.sort_col, Some(ui::window::layers::LayerSortCol::On))
+        {
+            self.refresh_layer_panel();
+            return;
+        }
+        let tab = &mut self.tabs[i];
+        let flags: rustc_hash::FxHashMap<&str, bool> = names.iter()
+            .filter_map(|name| tab.scene.session.document.layers.get(name))
+            .map(|layer| (layer.name.as_str(), !layer.flags.off))
+            .collect();
+        for row in &mut tab.layers.layers {
+            if let Some(&visible) = flags.get(row.name.as_str()) {
+                row.visible = visible;
+            }
+        }
+        for layer in &mut self.ribbon.layer_infos {
+            if let Some(&visible) = flags.get(layer.name.as_str()) {
+                layer.visible = visible;
+            }
+        }
+    }
+
     /// Pick up layers an entity edit registered on the fly (`ensure_layer`).
     pub(super) fn sync_registered_layers(&mut self, tab: usize) {
         if !std::mem::take(&mut self.tabs[tab].scene.session.layer_table_dirty) {

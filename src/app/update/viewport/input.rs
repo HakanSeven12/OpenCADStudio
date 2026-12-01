@@ -1001,7 +1001,7 @@ impl OpenCADStudio {
                     tab_id,
                     epoch,
                     source,
-                    wires,
+                    Arc::downgrade(&wires),
                     screen_height_px,
                 ));
             }
@@ -1012,6 +1012,8 @@ impl OpenCADStudio {
             .mark_interaction_index_pending(epoch, source);
         self.interaction_index.active_interaction_index = Some(key);
         let weak = Arc::downgrade(&wires);
+        let document_generation = self.tabs[i].document_generation;
+        let model_space = self.tabs[i].scene.interaction_base_space_for(&wires);
         #[cfg(not(target_arch = "wasm32"))]
         let projected = self.tabs[i].scene.view_needs_projected_interaction();
         Some(Task::perform(
@@ -1025,6 +1027,8 @@ impl OpenCADStudio {
                     index.prepare_screen_in_background();
                 }
                 Message::Background(BackgroundMsg::InteractionIndexReady {
+                    document_generation,
+                    model_space,
                     tab_id,
                     epoch,
                     source,

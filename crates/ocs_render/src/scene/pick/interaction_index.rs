@@ -263,6 +263,9 @@ impl SpatialGrid {
         let cols = (((ext_x / cell).ceil() as u64) + 1).clamp(1, MAX_AXIS_CELLS as u64) as u32;
         let rows = (((ext_y / cell).ceil() as u64) + 1).clamp(1, MAX_AXIS_CELLS as u64) as u32;
         let cell_count = cols as usize * rows as usize;
+        if cell_count > 1_048_576 {
+            return Self::hierarchical(entries);
+        }
 
         let col_of = |x: f64| (((x - min[0]) / cell).floor()).clamp(0.0, (cols - 1) as f64) as u32;
         let row_of = |y: f64| (((y - min[1]) / cell).floor()).clamp(0.0, (rows - 1) as f64) as u32;
@@ -327,6 +330,14 @@ impl SpatialGrid {
             }
             (counts, oversized)
         };
+        // A long entity can be replicated into up to MAX_SPAN_CELLS cells.
+        // Use one tree entry per feature if that replication is too costly.
+        let memberships = counts
+            .iter()
+            .fold(0usize, |sum, count| sum.saturating_add(*count as usize));
+        if memberships > entries.len().saturating_mul(8).max(65_536) {
+            return Self::hierarchical(entries);
+        }
         let mut cell_offsets = Vec::with_capacity(cell_count + 1);
         cell_offsets.push(0);
         for count in counts {
@@ -406,6 +417,19 @@ impl SpatialGrid {
         }
     }
 
+    fn hierarchical<T>(entries: &[Entry3<T>]) -> Self {
+        let indices = (0..entries.len()).map(|index| index as u32).collect();
+        Self {
+            min: [0.0; 2],
+            cell: 1.0,
+            cols: 0,
+            rows: 0,
+            cell_offsets: Vec::new(),
+            cell_entries: Vec::new(),
+            oversized: SpatialBvh2::build(entries, indices),
+        }
+    }
+
     fn query_unordered<T: Copy>(&self, entries: &[Entry3<T>], query: [f64; 4]) -> Vec<T> {
         let mut indices = Vec::new();
         self.oversized.query(entries, query, &mut indices);
@@ -419,7 +443,8 @@ impl SpatialGrid {
 
         let grid_max_x = self.min[0] + self.cols as f64 * self.cell;
         let grid_max_y = self.min[1] + self.rows as f64 * self.cell;
-        if query[2] < self.min[0]
+        if self.cols == 0
+            || query[2] < self.min[0]
             || query[3] < self.min[1]
             || query[0] > grid_max_x
             || query[1] > grid_max_y
@@ -467,7 +492,8 @@ impl SpatialGrid {
         self.oversized.query(entries, query, &mut entry_indices);
         let grid_max_x = self.min[0] + self.cols as f64 * self.cell;
         let grid_max_y = self.min[1] + self.rows as f64 * self.cell;
-        if query[2] >= self.min[0]
+        if self.cols != 0
+            && query[2] >= self.min[0]
             && query[3] >= self.min[1]
             && query[0] <= grid_max_x
             && query[1] <= grid_max_y
@@ -518,6 +544,14 @@ impl<T: Copy + Ord + Sync> SpatialSet<T> {
             xy,
             xyz: std::sync::OnceLock::new(),
         }
+    }
+
+    fn estimated_bytes(&self) -> usize {
+        let grid = &self.xy;
+        self.entries.capacity() * std::mem::size_of::<Entry3<T>>()
+            + (grid.cell_offsets.capacity() + grid.cell_entries.capacity()) * 4
+            + grid.oversized.ids.capacity() * 96
+            + self.xyz.get().map_or(0, |_| self.entries.len() * 128)
     }
 
     fn query_xy(&self, aabb: [f64; 4]) -> Vec<T> {
@@ -866,6 +900,22 @@ impl InteractionHandleIndex {
 }
 
 impl InteractionIndex {
+    pub(in crate::scene) fn estimated_bytes(&self) -> usize {
+        self.wires.estimated_bytes()
+            + self.box_entities.estimated_bytes()
+            + self.box_anonymous_wires.estimated_bytes()
+            + self.segments.0.estimated_bytes()
+            + self.snap_points.estimated_bytes()
+            + self.key_vertices.estimated_bytes()
+            + self.key_segments.estimated_bytes()
+            + self.fill_triangles.estimated_bytes()
+            + self.pick_triangles.estimated_bytes()
+            + self.glyphs.estimated_bytes()
+            + self.box_entity_wires.capacity() * 48
+            + self.wire_handles.capacity() * std::mem::size_of::<Option<u64>>()
+            + self.wire_ordinals.capacity() * std::mem::size_of::<Option<u32>>()
+    }
+
     pub fn estimated_work(wires: &[WireModel]) -> usize {
         wires.iter().fold(0usize, |total, wire| {
             total

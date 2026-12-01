@@ -8,27 +8,10 @@
 //! annotative block reference asks once it is placed. Hatches and attribute
 //! definitions do not ask.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::window::anno_scale_prompt::{AnnoScaleMsg, AnnoScalePrompt};
-
-/// The question is asked (the user's setting).
-static ON: AtomicBool = AtomicBool::new(true);
-/// It was asked in this session.
-static ASKED: AtomicBool = AtomicBool::new(false);
-/// A running MLEADER asks once it has its first point.
-static AFTER_FIRST_POINT: AtomicBool = AtomicBool::new(false);
-
-pub(crate) fn annotation_scale_prompt() -> bool {
-    ON.load(Ordering::Relaxed)
-}
-
-pub(crate) fn set_annotation_scale_prompt(on: bool) {
-    ON.store(on, Ordering::Relaxed);
-}
 
 impl OpenCADStudio {
     /// The command just started makes an annotative object with the current
@@ -57,7 +40,7 @@ impl OpenCADStudio {
                         if style.is_annotative
                             && style.name.eq_ignore_ascii_case(&doc.header.current_mleader_style_name))
                 });
-                AFTER_FIRST_POINT.store(annotative, Ordering::Relaxed);
+                self.anno_scale_after_first_point = annotative;
                 false
             }
             _ => false,
@@ -70,18 +53,18 @@ impl OpenCADStudio {
     /// After a command result: the MLEADER waiting for its first point asks
     /// once it has it; a finished one stops waiting.
     pub(in crate::app) fn ask_annotation_scale_after_first_point(&mut self) {
-        if !AFTER_FIRST_POINT.load(Ordering::Relaxed) {
+        if !self.anno_scale_after_first_point {
             return;
         }
         let i = self.active_tab;
         match self.tabs[i].active_cmd.as_ref() {
             Some(command) if command.name() == "MLEADER" => {
                 if command.has_first_point() {
-                    AFTER_FIRST_POINT.store(false, Ordering::Relaxed);
+                    self.anno_scale_after_first_point = false;
                     self.ask_annotation_scale();
                 }
             }
-            _ => AFTER_FIRST_POINT.store(false, Ordering::Relaxed),
+            _ => self.anno_scale_after_first_point = false,
         }
     }
 
@@ -98,8 +81,8 @@ impl OpenCADStudio {
     /// turned off, or nobody can answer.
     fn ask_annotation_scale(&mut self) {
         let i = self.active_tab;
-        if !annotation_scale_prompt()
-            || ASKED.load(Ordering::Relaxed)
+        if !self.prefs.annotation_scale_prompt
+            || self.anno_scale_asked
             || self.active_modal.is_some()
             // A running script has nobody to answer it.
             || self.script_running
@@ -107,7 +90,7 @@ impl OpenCADStudio {
             return;
         }
         let doc = &self.tabs[i].scene.session.document;
-        ASKED.store(true, Ordering::Relaxed);
+        self.anno_scale_asked = true;
         let scales: Vec<String> = self.tabs[i]
             .scene
             .scale_list()
@@ -151,7 +134,7 @@ impl OpenCADStudio {
                     self.tabs[i].dirty = true;
                 }
                 if dont_ask {
-                    set_annotation_scale_prompt(false);
+                    self.prefs.annotation_scale_prompt = false;
                     self.save_config();
                 }
                 self.close_active_modal();

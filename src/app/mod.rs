@@ -746,6 +746,11 @@ pub(super) struct OpenCADStudio {
     table_cell_format: Option<crate::ui::window::table_cell_dialog::CellFormatState>,
     /// The annotation scale asked for before a session's first annotative text.
     anno_scale_prompt: Option<crate::ui::window::anno_scale_prompt::AnnoScalePrompt>,
+    /// The annotation scale was asked for in this session.
+    anno_scale_asked: bool,
+    /// A running MLEADER asks for the annotation scale once it has its
+    /// first point.
+    anno_scale_after_first_point: bool,
     /// The surface list a Create Points > Surface command opened.
     surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
     /// The windows of the Create Points tools.
@@ -2893,6 +2898,8 @@ impl OpenCADStudio {
             table_cell_block: None,
             table_cell_format: None,
             anno_scale_prompt: None,
+            anno_scale_asked: false,
+            anno_scale_after_first_point: false,
             surface_list: None,
             point_tools: Default::default(),
             surface_dialogs: Default::default(),

@@ -150,7 +150,6 @@ impl OpenCADStudio {
                 block_defaults.wblock_mode,
             ),
             field_display: crate::entities::field::display(),
-            annotation_scale_prompt: crate::app::commands::annotation_scale_prompt(),
             xref_fade: self.fades.xref,
             layer_lock_fade: self.fades.layer_lock,
             file_dia: crate::sys::file_dia(),
@@ -353,7 +352,6 @@ impl OpenCADStudio {
             remembered.wblock_mode = bc::mode_from_code(s.wblock_object_mode);
         }
         crate::entities::field::set_display(s.field_display);
-        crate::app::commands::set_annotation_scale_prompt(s.annotation_scale_prompt);
         self.fades.xref = s.xref_fade.clamp(-90, 90);
         self.fades.layer_lock = s.layer_lock_fade.clamp(-90, 90);
         self.sync_fades();

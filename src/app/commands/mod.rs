@@ -85,7 +85,6 @@ mod surface_list;
 pub(super) mod point_tools;
 pub(super) mod surfaces;
 mod hyperlink;
-pub(crate) use anno_scale_prompt::{annotation_scale_prompt, set_annotation_scale_prompt};
 mod inquiry;
 pub(crate) mod layer_file_reads;
 mod layerprops;

@@ -97,7 +97,7 @@ pub fn link_surface_sources(
             .chain(sections.iter().map(|handle| XDataValue::Handle(*handle)))
             .collect(),
     };
-    crate::scene::view::dispatch::set_entity_xdata(
+    crate::entities::dispatch::set_entity_xdata(
         document,
         surface,
         SURFACE_SOURCES_APP,

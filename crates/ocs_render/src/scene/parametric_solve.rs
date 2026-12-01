@@ -965,7 +965,7 @@ fn apply_spatial_concentric_constraints(
         let Some(mut entity) = current_entity(handle, results) else {
             continue;
         };
-        crate::scene::view::dispatch::apply_transform(
+        crate::entities::dispatch::apply_transform(
             &mut entity,
             &crate::entities::transform::EntityTransform::Translate(translation),
         );
@@ -4328,7 +4328,7 @@ mod tests {
 
     fn spatial_circle(center: Vector3, radius: f64) -> document::entities::Circle {
         let normal = Vector3::UNIT_Y;
-        let (x, y, z) = crate::scene::view::transform::wcs_point_to_ocs(
+        let (x, y, z) = crate::entities::transform::wcs_point_to_ocs(
             (center.x, center.y, center.z),
             (normal.x, normal.y, normal.z),
         );

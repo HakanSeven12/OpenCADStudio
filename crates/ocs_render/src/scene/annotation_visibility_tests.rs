@@ -183,7 +183,7 @@ fn block_with_retained_context(annotative: Option<bool>) -> (Scene, Handle, Hand
     ));
     // Imported references can have context dictionaries without an entity-level
     // flag. The effective definition carries the explicit annotation state.
-    super::view::dispatch::set_entity_xdata(&mut scene.session.document, insert, "AcadAnnotative", None);
+    crate::entities::dispatch::set_entity_xdata(&mut scene.session.document, insert, "AcadAnnotative", None);
     for object in scene.session.document.objects.values_mut() {
         if let ObjectType::ObjectContextData(context) = object {
             if let ObjectContextKind::BlkRef { insertion, .. } = &mut context.kind {
@@ -329,7 +329,7 @@ fn attributes_of_a_non_annotative_dynamic_block_ignore_obsolete_placement() {
         handle,
         displayed
     ));
-    super::view::dispatch::set_entity_xdata(&mut scene.session.document, handle, "AcadAnnotative", None);
+    crate::entities::dispatch::set_entity_xdata(&mut scene.session.document, handle, "AcadAnnotative", None);
     for object in scene.session.document.objects.values_mut() {
         if let ObjectType::ObjectContextData(context) = object {
             if let ObjectContextKind::MTextAttribute(context) = &mut context.kind {

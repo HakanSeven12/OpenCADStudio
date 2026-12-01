@@ -2942,7 +2942,7 @@ fn transform_matrix(transform: &EntityTransform) -> Option<glam::DMat4> {
             p2,
             working_normal,
         } => codec_matrix(
-            &crate::scene::view::transform::reflection_about_working_line(
+            &crate::entities::transform::reflection_about_working_line(
                 *p1,
                 *p2,
                 *working_normal,

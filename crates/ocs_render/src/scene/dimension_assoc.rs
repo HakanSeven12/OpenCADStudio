@@ -174,7 +174,7 @@ fn source_reference(entity: &EntityType, point: Vector3) -> Option<(i32, f64)> {
             Some(offset.dot(&axis_y).atan2(offset.dot(&axis_x)))
         }
         EntityType::Arc(arc) => {
-            let local = crate::scene::view::transform::wcs_point_to_ocs(
+            let local = crate::entities::transform::wcs_point_to_ocs(
                 (point.x, point.y, point.z),
                 (arc.normal.x, arc.normal.y, arc.normal.z),
             );
@@ -524,7 +524,7 @@ fn resolve_local_by_marker(
         };
     }
     if let EntityType::Circle(circle) = entity {
-        let stored = crate::scene::view::transform::wcs_point_to_ocs(
+        let stored = crate::entities::transform::wcs_point_to_ocs(
             (
                 reference.osnap_point.x,
                 reference.osnap_point.y,
@@ -580,7 +580,7 @@ fn dimension_inference_points(dimension: &Dimension) -> Vec<Option<Vector3>> {
 
 fn source_distance_squared(entity: &EntityType, point: Vector3) -> Option<f64> {
     if let EntityType::Circle(circle) = entity {
-        let point = crate::scene::view::transform::wcs_point_to_ocs(
+        let point = crate::entities::transform::wcs_point_to_ocs(
             (point.x, point.y, point.z),
             (circle.normal.x, circle.normal.y, circle.normal.z),
         );
@@ -637,7 +637,7 @@ fn point_on_radial_circle(radial: RadialSourceGeometry, radius: f64, angle: f64)
 }
 
 fn plane_from_normal(origin: Vector3, normal: Vector3) -> Plane {
-    let (x_axis, y_axis) = crate::scene::view::transform::ocs_axes((normal.x, normal.y, normal.z));
+    let (x_axis, y_axis) = crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
     Plane::from_axes(
         [origin.x, origin.y, origin.z],
         [x_axis.0, x_axis.1, x_axis.2],

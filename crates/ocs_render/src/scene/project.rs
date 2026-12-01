@@ -1270,7 +1270,7 @@ fn sample_polyline_clip_boundary(
         return Vec::new();
     }
     let to_wcs = |point: [f64; 2]| {
-        crate::scene::view::transform::ocs_point_to_wcs((point[0], point[1], elevation), normal)
+        crate::entities::transform::ocs_point_to_wcs((point[0], point[1], elevation), normal)
     };
     let mut output = Vec::new();
     let first = to_wcs(vertices[0].0);

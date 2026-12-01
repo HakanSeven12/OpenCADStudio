@@ -263,7 +263,7 @@ impl Scene {
                 let mut marker = EntityType::Point(document::entities::Point::at(
                     document::types::Vector3::new(world[0], world[1], world[2]),
                 ));
-                super::view::dispatch::apply_transform(&mut marker, transform);
+                crate::entities::dispatch::apply_transform(&mut marker, transform);
                 let EntityType::Point(marker) = marker else {
                     continue;
                 };

@@ -4976,7 +4976,7 @@ fn transform_tangent(tg: &TangentGeom, t: &Transform) -> Option<TangentGeom> {
             start_param,
             end_param,
         } => {
-            let (c, m, n, ratio, s, e) = crate::scene::view::transform::transform_ellipse_geometry(
+            let (c, m, n, ratio, s, e) = crate::entities::transform::transform_ellipse_geometry(
                 Vector3::new(center[0], center[1], center[2]),
                 Vector3::new(major_axis[0], major_axis[1], major_axis[2]),
                 Vector3::new(normal[0], normal[1], normal[2]),

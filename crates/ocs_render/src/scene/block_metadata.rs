@@ -85,7 +85,7 @@ pub fn set_hyperlink(
         .find(|record| record.handle == definition)
         .map(|record| record.block_entity_handle);
     if let Some(marker) = marker {
-        super::view::dispatch::set_entity_xdata(document, marker, "PE_URL", None);
+        crate::entities::dispatch::set_entity_xdata(document, marker, "PE_URL", None);
     }
 }
 
@@ -135,7 +135,7 @@ pub fn set_annotation_flags(
     if let Some(marker) = marker {
         if matches!(document.get_entity(marker), Some(EntityType::Block(_))) {
             for app in ["AcadAnnotative", "AcadAnnoPO"] {
-                super::view::dispatch::set_entity_xdata(document, marker, app, None);
+                crate::entities::dispatch::set_entity_xdata(document, marker, app, None);
             }
         }
     }

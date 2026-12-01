@@ -4826,7 +4826,7 @@ impl Scene {
     /// active layout changes; the file otherwise always reopened in Model.
     pub fn sync_active_space_to_document(&mut self) {
         self.session.document.header.show_model_space = self.session.current_layout == "Model";
-        crate::scene::drawing_vars::set_saved_active_layout(&mut self.session.document, &self.session.current_layout);
+        crate::entities::drawing_vars::set_saved_active_layout(&mut self.session.document, &self.session.current_layout);
     }
 
     /// Record the entered viewport (or the sheet, in paper space) as the

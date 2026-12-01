@@ -225,7 +225,7 @@ impl<'a> GroupBuilder<'a> {
             }
             EntityType::Circle(c) => {
                 let (axis_x, _axis_y) =
-                    crate::scene::view::transform::ocs_axes((c.normal.x, c.normal.y, c.normal.z));
+                    crate::entities::transform::ocs_axes((c.normal.x, c.normal.y, c.normal.z));
                 self.push_node(
                     node_id,
                     "AcConstrainedCircle",
@@ -244,7 +244,7 @@ impl<'a> GroupBuilder<'a> {
             }
             EntityType::Arc(a) => {
                 let (axis_x, _axis_y) =
-                    crate::scene::view::transform::ocs_axes((a.normal.x, a.normal.y, a.normal.z));
+                    crate::entities::transform::ocs_axes((a.normal.x, a.normal.y, a.normal.z));
                 let direction = Vector3::new(axis_x.0, axis_x.1, axis_x.2);
                 let start_point = a.center
                     + Vector3::new(axis_x.0, axis_x.1, axis_x.2) * (a.radius * a.start_angle.cos())
@@ -3045,7 +3045,7 @@ fn source_reads(
     // The region carries the step its edge names belong to; without it (and
     // without named edges in its modeler data) the reference cannot find
     // the edges again.
-    crate::scene::view::dispatch::set_entity_xdata(
+    crate::entities::dispatch::set_entity_xdata(
         document,
         source,
         "ACAD_STEPID",

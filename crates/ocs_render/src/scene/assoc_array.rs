@@ -1452,7 +1452,7 @@ pub fn create(
     };
     for entity in &mut entities {
         for transform in &to_block {
-            crate::scene::view::dispatch::apply_transform(entity, transform);
+            crate::entities::dispatch::apply_transform(entity, transform);
         }
     }
     register_array_classes(&mut scene.session.document);

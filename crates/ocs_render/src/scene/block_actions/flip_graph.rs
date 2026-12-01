@@ -223,7 +223,7 @@ impl Plan {
                     .iter()
                     .find(|p| p.handle == step.axis)
                     .unwrap();
-                point = super::super::view::transform::reflected_point(
+                point = crate::entities::transform::reflected_point(
                     point,
                     origin,
                     origin + (axis.end - axis.base),
@@ -276,7 +276,7 @@ impl Plan {
             let transform = crate::entities::transform::EntityTransform::Translate(shift);
             for member in authoring::members(evaluated, definition) {
                 let entity = evaluated.get_entity_mut(member).ok_or(FRAME_ERROR)?;
-                super::super::view::dispatch::apply_transform(entity, &transform);
+                crate::entities::dispatch::apply_transform(entity, &transform);
             }
         }
         Ok(())
@@ -539,7 +539,7 @@ impl Plan {
         if !axis.base.is_finite() || !axis.end.is_finite() || axis.base.distance(axis.end) < 1e-9 {
             return Err("The parameter direction is unavailable.");
         }
-        Ok(crate::scene::view::transform::reflected_point(
+        Ok(crate::entities::transform::reflected_point(
             point,
             axis.base,
             axis.end,
@@ -628,7 +628,7 @@ impl Plan {
                 X::Point3D(native(f.end)),
             ]);
         }
-        crate::scene::view::dispatch::set_entity_xdata(doc, insert, INPUTS, Some(data));
+        crate::entities::dispatch::set_entity_xdata(doc, insert, INPUTS, Some(data));
     }
     fn display_frames(
         &self,

@@ -1398,7 +1398,7 @@ impl Scene {
 
         let local = EntityTransform::Affine(options.world_to_block);
         for (old_handle, mut entity) in source_entities {
-            view::dispatch::apply_transform(&mut entity, &local);
+            crate::entities::dispatch::apply_transform(&mut entity, &local);
             entity = crate::scene::explode::normalize_entity_for_block(entity);
             if matches!(&entity, EntityType::Table(_)) {
                 Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
@@ -1577,7 +1577,7 @@ impl Scene {
     ) {
         use document::xdata::{ExtendedDataRecord, XDataValue as V};
         for app in ["AcadAnnotative", "AcadAnnoPO", "PE_URL"] {
-            view::dispatch::set_entity_xdata(&mut self.session.document, block_handle, app, None);
+            crate::entities::dispatch::set_entity_xdata(&mut self.session.document, block_handle, app, None);
             self.session.document.remove_object_xdata_record(br_handle, app);
         }
         let mut records = Vec::new();
@@ -1715,7 +1715,7 @@ impl Scene {
         let local = EntityTransform::Translate(-base);
         let mut entity_handles = Vec::with_capacity(entities.len());
         for mut entity in entities {
-            view::dispatch::apply_transform(&mut entity, &local);
+            crate::entities::dispatch::apply_transform(&mut entity, &local);
             let mut entity = crate::scene::explode::normalize_entity_for_block(entity);
             // An OLE frame's picture is sized by whether its owner is in view.
             entity.common_mut().owner_handle = br_handle;
@@ -2948,7 +2948,7 @@ impl Scene {
         // even on large UTM-scale drawings.
         let to_xy = |x: f64, y: f64| -> [f64; 2] {
             let (wx, wy, _) =
-                crate::scene::view::transform::ocs_point_to_wcs((x, y, dxf.elevation), normal);
+                crate::entities::transform::ocs_point_to_wcs((x, y, dxf.elevation), normal);
             [wx, wy]
         };
         if dxf.paths.is_empty() {

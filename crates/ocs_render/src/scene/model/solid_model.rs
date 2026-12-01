@@ -405,7 +405,7 @@ pub fn planar_face_ucs(body: &Brep, face: u32, pick: [f64; 3]) -> Option<documen
             (unit_x.length_squared() > 1e-6).then_some(unit_x)
         })
         .unwrap_or_else(|| {
-            let ((xx, xy, xz), _) = crate::scene::view::transform::ocs_axes((z.x, z.y, z.z));
+            let ((xx, xy, xz), _) = crate::entities::transform::ocs_axes((z.x, z.y, z.z));
             DVec3::new(xx, xy, xz)
         });
     let y = z.cross(x).normalize_or_zero();

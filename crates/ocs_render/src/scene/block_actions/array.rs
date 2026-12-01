@@ -233,7 +233,7 @@ impl Tags {
 
 pub(super) fn displaced(source: &EntityType, delta: DVec3) -> Result<EntityType, &'static str> {
     let mut copy = source.clone();
-    super::super::view::dispatch::apply_transform(
+    crate::entities::dispatch::apply_transform(
         &mut copy,
         &crate::entities::transform::EntityTransform::Translate(delta),
     );

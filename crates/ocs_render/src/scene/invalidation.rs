@@ -405,7 +405,7 @@ impl Scene {
         if changes.iter().any(|(handle, _)| {
             self.session.document.get_entity(*handle).is_some_and(|entity| {
                 crate::scene::centerline::entity_has_center_association(entity)
-                    || crate::scene::centermark::entity_has_center_association(entity)
+                    || crate::entities::centermark::entity_has_center_association(entity)
             })
         }) {
             self.content_hints.has_associative_centers.set(Some(true));
@@ -418,7 +418,7 @@ impl Scene {
         // again for this document.
         let any = self.session.document.entities().any(|entity| {
             crate::scene::centerline::entity_has_center_association(entity)
-                || crate::scene::centermark::entity_has_center_association(entity)
+                || crate::entities::centermark::entity_has_center_association(entity)
         });
         self.content_hints.has_associative_centers.set(Some(any));
         any

@@ -687,7 +687,7 @@ impl Scene {
     /// Set MSLTSCALE. The shader reads it every frame; complex linetypes have
     /// it baked into their wires, so those are re-tessellated.
     pub fn set_model_linetype_scaling(&mut self, on: bool) {
-        crate::scene::drawing_vars::set_drawing_variable(
+        crate::entities::drawing_vars::set_drawing_variable(
             &mut self.session.document,
             "MSLTSCALE",
             if on { "1" } else { "0" },
@@ -722,7 +722,7 @@ impl Scene {
         use document::xdata::{ExtendedDataRecord, XDataValue};
         if self.session.current_layout == "Model" {
             let value = if value { "1" } else { "0" };
-            crate::scene::drawing_vars::set_drawing_variable(&mut self.session.document, "ANNOALLVISIBLE", value);
+            crate::entities::drawing_vars::set_drawing_variable(&mut self.session.document, "ANNOALLVISIBLE", value);
             return;
         }
         if value {

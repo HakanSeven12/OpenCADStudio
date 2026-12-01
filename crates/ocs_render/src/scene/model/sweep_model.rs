@@ -460,7 +460,7 @@ fn embedded_in_place(entity: EmbeddedEntity, transform: &[f64; 16]) -> EmbeddedE
         return EmbeddedEntity::LwPolyline(polyline);
     }
     let normal = frame.z_axis.truncate().normalize();
-    let (x, y) = crate::scene::view::transform::ocs_axes((normal.x, normal.y, normal.z));
+    let (x, y) = crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
     let x_axis = glam::DVec3::new(x.0, x.1, x.2);
     let y_axis = glam::DVec3::new(y.0, y.1, y.2);
     for vertex in &mut polyline.vertices {

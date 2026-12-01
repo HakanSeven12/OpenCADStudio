@@ -106,7 +106,7 @@ impl Alignment {
             return Err("Specify a finite alignment point in the reference plane.");
         }
         let mut entity = EntityType::Insert(self.reference.clone());
-        super::view::dispatch::apply_transform(
+        crate::entities::dispatch::apply_transform(
             &mut entity,
             &EntityTransform::Rotate {
                 center: self.anchor,
@@ -114,7 +114,7 @@ impl Alignment {
                 angle_rad: angle,
             },
         );
-        super::view::dispatch::apply_transform(
+        crate::entities::dispatch::apply_transform(
             &mut entity,
             &EntityTransform::Translate(destination - self.anchor),
         );

@@ -86,7 +86,7 @@ pub fn set_attribute_annotative(
             if let Some(values) = marker.as_mut() {
                 values[3] = document::xdata::XDataValue::Integer16(i16::from(want));
             }
-            crate::scene::view::dispatch::replace_xdata_record(
+            crate::entities::dispatch::replace_xdata_record(
                 &mut attribute.common,
                 "AcadAnnotative",
                 app_handle,
@@ -561,7 +561,7 @@ pub fn transform_insert_attribute_contexts(
                 continue;
             }
             let mut entity = EntityType::AttributeEntity(placed);
-            crate::scene::view::dispatch::apply_transform(&mut entity, transform);
+            crate::entities::dispatch::apply_transform(&mut entity, transform);
             let EntityType::AttributeEntity(transformed) = entity else {
                 continue;
             };
@@ -1088,7 +1088,7 @@ pub fn transform_annotation_contexts(
     let mut changed = false;
     for (_, scale) in leaves {
         let mut placed = entity_for_annotation_context(doc, &base_entity, Some(scale)).into_owned();
-        crate::scene::view::dispatch::apply_transform(&mut placed, t);
+        crate::entities::dispatch::apply_transform(&mut placed, t);
 
         // The entity translator keeps the compatibility break list in sync,
         // while the complete per-segment list is a separate persisted field.

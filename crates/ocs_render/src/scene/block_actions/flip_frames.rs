@@ -159,7 +159,7 @@ impl Plan {
     }
 
     fn point(point: DVec3, axis: ParameterFrame) -> DVec3 {
-        crate::scene::view::transform::reflected_point(point, axis.base, axis.end, DVec3::Z)
+        crate::entities::transform::reflected_point(point, axis.base, axis.end, DVec3::Z)
     }
 
     pub fn reflect_frames(

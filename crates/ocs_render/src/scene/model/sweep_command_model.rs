@@ -397,7 +397,7 @@ fn placed_sweep_record(
         base.extend(1.0),
     );
     let mut moved = profile.clone();
-    crate::scene::view::dispatch::apply_transform(
+    crate::entities::dispatch::apply_transform(
         &mut moved,
         &crate::entities::transform::EntityTransform::Affine(transform),
     );
@@ -451,7 +451,7 @@ pub fn link_sweep_expressions(
             values.push(document::xdata::XDataValue::String(expression.clone()));
         }
     }
-    crate::scene::view::dispatch::set_entity_xdata(
+    crate::entities::dispatch::set_entity_xdata(
         document,
         handle,
         SWEEP_EXPRESSION_APP,
@@ -494,7 +494,7 @@ pub fn link_sweep_sources(
         values.push(XDataValue::String("BASE".to_string()));
         values.push(point(base));
     }
-    crate::scene::view::dispatch::set_entity_xdata(
+    crate::entities::dispatch::set_entity_xdata(
         document,
         surface,
         SWEEP_SOURCES_APP,

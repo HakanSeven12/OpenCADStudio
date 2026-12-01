@@ -336,7 +336,7 @@ fn transform_dimension_part(
     orient: Option<TextOrient>,
     t: &EntityTransform,
 ) {
-    view::dispatch::apply_transform(entity, t);
+    crate::entities::dispatch::apply_transform(entity, t);
     if let Some(orient) = orient {
         restore_text_orient(entity, &orient, t);
     }
@@ -648,7 +648,7 @@ impl Scene {
                 if let (EntityType::Table(table), Some(prepared)) = (&mut *entity, scaled_table) {
                     **table = prepared;
                 }
-                view::dispatch::apply_transform(entity, t);
+                crate::entities::dispatch::apply_transform(entity, t);
                 render_graph::clear_dim_picture_placement(entity);
                 if mirror_true {
                     mirror_true_text_flags(entity);
@@ -746,7 +746,7 @@ impl Scene {
                 .and_then(|entity| dimension_part_orient(entity, &self.session.document, t));
             if let Some(entity) = self.session.document.get_entity_mut(*h) {
                 if let Some(placement) = placement {
-                    view::dispatch::apply_transform(entity, placement);
+                    crate::entities::dispatch::apply_transform(entity, placement);
                 }
                 transform_dimension_part(entity, orient, t);
             }
@@ -886,7 +886,7 @@ impl Scene {
                 } else {
                     &dependent_transform
                 };
-                view::dispatch::apply_transform(entity, entity_transform);
+                crate::entities::dispatch::apply_transform(entity, entity_transform);
                 changed.push(handle);
             }
         }
@@ -1457,7 +1457,7 @@ impl Scene {
             .filter_map(|&sh| self.session.document.get_entity(sh).cloned())
             .map(|mut sub| {
                 if let Some(placement) = placement {
-                    view::dispatch::apply_transform(&mut sub, placement);
+                    crate::entities::dispatch::apply_transform(&mut sub, placement);
                 }
                 sub
             })
@@ -1639,7 +1639,7 @@ impl Scene {
                     **table = prepared;
                 }
             }
-            view::dispatch::apply_transform(&mut entity, t);
+            crate::entities::dispatch::apply_transform(&mut entity, t);
             render_graph::clear_dim_picture_placement(&mut entity);
             if let Some(o) = &text_orient {
                 restore_text_orient(&mut entity, o, t);
@@ -3360,7 +3360,7 @@ impl Scene {
             ))
         });
         if let Some(entity) = self.session.document.get_entity_mut(handle) {
-            view::dispatch::apply_grip(entity, grip_id, apply);
+            crate::entities::dispatch::apply_grip(entity, grip_id, apply);
         }
         if let Some((attribute, delta)) = context_move {
             crate::scene::annotative::translate_insert_attribute_contexts(
@@ -3407,7 +3407,7 @@ impl Scene {
                     }
 
                     if let Some(annotation) = self.session.document.get_entity_mut(annotation_handle) {
-                        view::dispatch::apply_transform(
+                        crate::entities::dispatch::apply_transform(
                             annotation,
                             &crate::entities::transform::EntityTransform::Translate(delta),
                         );

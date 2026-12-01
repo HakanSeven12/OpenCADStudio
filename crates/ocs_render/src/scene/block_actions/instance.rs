@@ -89,7 +89,7 @@ pub fn save_visibility_name(doc: &mut Document, insert: Handle, id: i32, name: &
 }
 
 pub fn clear_canonical_inputs(doc: &mut Document, insert: Handle) {
-    crate::scene::view::dispatch::set_entity_xdata(doc, insert, super::flip_graph::INPUTS, None);
+    crate::entities::dispatch::set_entity_xdata(doc, insert, super::flip_graph::INPUTS, None);
 }
 
 /// Evaluated definition-plane coordinates, independent of display grip locations.

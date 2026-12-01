@@ -2117,7 +2117,7 @@ fn evaluate_impl(
                     working_normal,
                 } => {
                     point =
-                        super::view::transform::reflected_point(point, *p1, *p2, *working_normal);
+                        crate::entities::transform::reflected_point(point, *p1, *p2, *working_normal);
                 }
                 _ => unreachable!(),
             }
@@ -2164,7 +2164,7 @@ fn evaluate_impl(
                 }
                 stretch::apply_polar_frame(entity, action, q.base, q.end, base, end)?;
             }
-            _ => super::view::dispatch::apply_transform(entity, transform),
+            _ => crate::entities::dispatch::apply_transform(entity, transform),
         }
         if matches!(kind, Kind::Rotate | Kind::Scale)
             && options::base(baseline, action_handle).is_some_and(|action| action.dependent)
@@ -2182,7 +2182,7 @@ fn evaluate_impl(
             } else {
                 base - q.base
             };
-            super::view::dispatch::apply_transform(
+            crate::entities::dispatch::apply_transform(
                 entity,
                 &crate::entities::transform::EntityTransform::Translate(translation),
             );

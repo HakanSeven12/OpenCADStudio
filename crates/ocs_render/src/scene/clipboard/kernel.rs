@@ -793,7 +793,7 @@ pub fn paste_entities_kernel(
             }
             let picture_placement = crate::scene::render_graph::dim_picture_placement(&entity);
             if let Some(t) = translate {
-                crate::scene::view::dispatch::apply_transform(&mut entity, t);
+                crate::entities::dispatch::apply_transform(&mut entity, t);
             }
             crate::scene::render_graph::clear_dim_picture_placement(&mut entity);
             // Same `*D`-block re-point as `finalize_paste` (#290, #161): the
@@ -811,7 +811,7 @@ pub fn paste_entities_kernel(
                         let mut subs = subs;
                         if let Some(placement) = &picture_placement {
                             for sub in &mut subs {
-                                crate::scene::view::dispatch::apply_transform(sub, placement);
+                                crate::entities::dispatch::apply_transform(sub, placement);
                             }
                         }
                         let bt = translate.cloned().unwrap_or(
@@ -1003,7 +1003,7 @@ pub fn define_transformed_block_doc(
     doc.add_entity(document::EntityType::Block(block)).ok()?;
     for sub in subs {
         let mut sub = sub.clone();
-        crate::scene::view::dispatch::apply_transform(&mut sub, t);
+        crate::entities::dispatch::apply_transform(&mut sub, t);
         add_entity_clone_doc_inner(doc, &mut sub, br_handle);
         let _ = doc.add_entity(sub);
     }

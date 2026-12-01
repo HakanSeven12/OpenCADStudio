@@ -60,7 +60,7 @@ impl Scene {
                 continue;
             }
             let mut paper_entity = entity;
-            crate::scene::view::dispatch::apply_transform(
+            crate::entities::dispatch::apply_transform(
                 &mut paper_entity,
                 &EntityTransform::Affine(viewport_model_to_paper_transform(&frame)),
             );
@@ -252,7 +252,7 @@ impl Scene {
                 continue;
             }
             let mut placed = child_entity.clone();
-            crate::scene::view::dispatch::apply_transform(
+            crate::entities::dispatch::apply_transform(
                 &mut placed,
                 &EntityTransform::Affine(combined),
             );
@@ -344,7 +344,7 @@ pub fn planar_pick_distance(entity: &EntityType, point: DVec3) -> Option<f64> {
         if let Some(mark) =
             document::entities::CenterMarkAssociation::read(&line.common.extended_data)
         {
-            return crate::scene::centermark::render_segments(&mark)
+            return crate::entities::centermark::render_segments(&mark)
                 .into_iter()
                 .map(|[a, b]| {
                     let (a, b, p) = (a.truncate(), b.truncate(), point.truncate());

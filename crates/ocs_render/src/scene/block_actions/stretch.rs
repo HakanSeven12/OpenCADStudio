@@ -465,7 +465,7 @@ pub fn apply(
         .iter()
         .find(|b| b.handle == e.common().handle && !b.indexes.is_empty())
     else {
-        crate::scene::view::dispatch::apply_transform(
+        crate::entities::dispatch::apply_transform(
             e,
             &crate::entities::transform::EntityTransform::Translate(delta),
         );
@@ -489,7 +489,7 @@ pub fn apply(
         | EntityType::MText(_)
         | EntityType::AttributeDefinition(_)
         | EntityType::Insert(_) => {
-            crate::scene::view::dispatch::apply_transform(
+            crate::entities::dispatch::apply_transform(
                 e,
                 &crate::entities::transform::EntityTransform::Translate(delta),
             );
@@ -689,7 +689,7 @@ pub fn apply_polar_frame(
         old_tip,
         pivot + (new_tip - new_pivot),
     )?;
-    super::super::view::dispatch::apply_transform(
+    crate::entities::dispatch::apply_transform(
         entity,
         &crate::entities::transform::EntityTransform::Translate(new_pivot - pivot),
     );
@@ -719,7 +719,7 @@ pub fn apply_polar(
     }
     let angle = old_vec.cross(new_vec).z.atan2(old_vec.dot(new_vec));
     if angle != 0. {
-        crate::scene::view::dispatch::apply_transform(
+        crate::entities::dispatch::apply_transform(
             e,
             &crate::entities::transform::EntityTransform::Rotate {
                 center: base,

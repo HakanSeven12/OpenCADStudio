@@ -9,7 +9,7 @@ pub use crate::perf::OpenTimings;
 //   view    — camera, transforms, viewport, render pipeline driver
 //   cache   — block-definition and property caches
 pub mod analysis;
-pub mod annotative;
+pub use ocs_session::annotative;
 pub mod assoc_array;
 pub mod assoc_array_grips;
 pub mod auto_constrain;
@@ -22,7 +22,7 @@ pub mod block_construction;
 pub mod block_distance_parameter;
 pub mod block_grips;
 pub mod block_lookup;
-pub mod block_metadata;
+pub use ocs_session::block_metadata;
 pub mod block_orientation_parameter;
 pub mod block_parameter_properties;
 pub mod block_parameters_manager;
@@ -129,7 +129,7 @@ mod sheet_underlay_tests;
 #[cfg(test)]
 mod sheet_paper_change_tests;
 pub mod table_content;
-pub mod table_fields;
+pub use ocs_session::table_fields;
 pub use modify::inverse_affine;
 pub use modify::remap_copied_reactors;
 pub use modify::remap_copied_viewport_clips;

@@ -6,6 +6,13 @@
 pub mod named_parameters;
 pub mod parametric_constraints;
 pub mod reference_only;
+pub mod annotative;
+pub mod table_fields;
+pub mod block_metadata;
+pub mod clipboard;
+pub mod block_authoring;
+pub mod copy_fixups;
+pub mod attributes;
 mod block_visibility;
 mod blocks;
 mod ucs_icon;

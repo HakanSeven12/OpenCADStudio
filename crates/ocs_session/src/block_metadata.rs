@@ -17,7 +17,7 @@ fn flag(data: Option<&ExtendedData>, app: &str) -> Option<bool> {
 
 fn link(data: Option<&ExtendedData>) -> Option<(String, String)> {
     let link =
-        super::hyperlink::Link::from_values(&data?.get_record(super::hyperlink::APP)?.values)?;
+        crate::entities::hyperlink::Link::from_values(&data?.get_record(crate::entities::hyperlink::APP)?.values)?;
     Some((link.url.trim().to_string(), link.text.trim().to_string()))
 }
 
@@ -60,12 +60,12 @@ pub fn set_hyperlink(
         // A named location the record already had stays.
         let current = document
             .object_xdata(definition)
-            .and_then(|data| data.get_record(super::hyperlink::APP))
-            .and_then(|record| super::hyperlink::Link::from_values(&record.values))
+            .and_then(|data| data.get_record(crate::entities::hyperlink::APP))
+            .and_then(|record| crate::entities::hyperlink::Link::from_values(&record.values))
             .unwrap_or_default();
         // `file#location` names the location too.
-        let (url, location) = super::hyperlink::Link::split_address(url);
-        let link = super::hyperlink::Link {
+        let (url, location) = crate::entities::hyperlink::Link::split_address(url);
+        let link = crate::entities::hyperlink::Link {
             url,
             text: description.trim().into(),
             location: if location.is_empty() {

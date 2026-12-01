@@ -1207,7 +1207,7 @@ pub fn set_text_style_orientation(doc: &mut Document, handle: Handle, on: bool) 
         return;
     }
     if on {
-        crate::scene::block_metadata::ensure_application(doc, "AcadAnnoPO");
+        crate::block_metadata::ensure_application(doc, "AcadAnnoPO");
         let mut record = document::xdata::ExtendedDataRecord::new("AcadAnnoPO");
         record.values = vec![document::xdata::XDataValue::Integer16(1)];
         doc.set_object_xdata_record(handle, record);
@@ -1229,7 +1229,7 @@ pub fn apply_style_orientation(doc: &mut Document, handle: Handle, style: &str) 
         return;
     };
     if text_style_orientation(doc, style) {
-        crate::scene::block_metadata::ensure_application(doc, "AcadAnnoPO");
+        crate::block_metadata::ensure_application(doc, "AcadAnnoPO");
         crate::entities::dispatch::set_entity_xdata(
             doc,
             handle,

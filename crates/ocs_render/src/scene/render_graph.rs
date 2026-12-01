@@ -24,6 +24,7 @@ pub use crate::entities::block_ref::{
     insert_transform_with_policy, BlockRole, BlockUse,
 };
 pub use crate::entities::dimension::{clear_dim_picture_placement, dimension_picture_placement};
+pub use ocs_session::copy_fixups::dim_picture_placement;
 
 pub type ResolvedStyle = ([f32; 4], f32, [f32; 8], f32, u8);
 
@@ -725,23 +726,6 @@ pub fn block_member_layer_hidden(
             || record.flags.off
             || walk.is_some_and(|walk| !walk.contains(&record.handle))
     })
-}
-
-/// A dimension's picture placement as a world-space edit, or None when it is
-/// the identity. Edits move the picture's sub-entities in world space, so a
-/// placed picture has its placement folded into the subs and the dimension's
-/// own placement cleared (`clear_dim_picture_placement`); a placement left on
-/// the dimension would be applied again on top of the moved subs.
-pub fn dim_picture_placement(
-    entity: &EntityType,
-) -> Option<crate::entities::transform::EntityTransform> {
-    let EntityType::Dimension(d) = entity else {
-        return None;
-    };
-    if d.base().block_name.trim().is_empty() {
-        return None;
-    }
-    dimension_picture_placement(d.base()).map(crate::entities::transform::EntityTransform::Affine)
 }
 
 pub fn insert_transform_at_scale(

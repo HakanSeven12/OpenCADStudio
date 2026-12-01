@@ -1,5 +1,6 @@
 // Auto-split from scene/mod.rs. Pure text-move; behaviour unchanged.
 use super::*;
+pub use ocs_session::copy_fixups::{remap_copied_reactors, remap_copied_viewport_clips};
 
 /// What a mirror needs to keep a text-like entity right-reading when MIRRTEXT
 /// (`header.mirror_text`) is off: its stored angles and the size of its box
@@ -3634,52 +3635,6 @@ mod leader_annotation_reactor_tests {
             .common()
             .reactors
             .contains(&leader));
-    }
-}
-
-/// A copy reacts only to what was copied with it: each reactor of the source
-/// that maps to a copy follows it there, and the rest (the source's dimension
-/// association, group, associative hatch) are dropped. The association and
-/// group copies add their own reactors afterwards.
-pub fn remap_copied_reactors(
-    document: &mut document::Document,
-    handle_map: &rustc_hash::FxHashMap<Handle, Handle>,
-) {
-    for &copy in handle_map.values() {
-        let Some(entity) = document.get_entity_mut(copy) else {
-            continue;
-        };
-        let reactors = &mut entity.common_mut().reactors;
-        *reactors = reactors
-            .iter()
-            .filter_map(|reactor| handle_map.get(reactor).copied())
-            .collect();
-    }
-}
-
-/// A copied clipped viewport is clipped by the copy of its boundary when that
-/// was copied with it, never by the source's boundary (which sits on the
-/// source viewport and would clip the copy somewhere else). With
-/// `drop_unmapped` (a paste, whose source handles may name anything in this
-/// drawing) a viewport whose boundary did not come along loses its clip.
-pub fn remap_copied_viewport_clips(
-    document: &mut document::Document,
-    handle_map: &rustc_hash::FxHashMap<Handle, Handle>,
-    drop_unmapped: bool,
-) {
-    for &copy in handle_map.values() {
-        let Some(EntityType::Viewport(viewport)) = document.get_entity_mut(copy) else {
-            continue;
-        };
-        if viewport.clip_boundary_handle.is_null() {
-            continue;
-        }
-        if let Some(&boundary) = handle_map.get(&viewport.clip_boundary_handle) {
-            viewport.clip_boundary_handle = boundary;
-        } else if drop_unmapped {
-            viewport.clip_boundary_handle = Handle::NULL;
-            viewport.status.non_rectangular_clipping = false;
-        }
     }
 }
 

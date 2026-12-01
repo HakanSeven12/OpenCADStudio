@@ -15,6 +15,7 @@ test-hooks = []
 workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 ocs_model = { path = "../ocs_model" }
 ocs_expr = { path = "../ocs_expr" }
 rustc-hash = "2"
@@ -22,3 +23,9 @@ glam = { version = "0.34", features = ["bytemuck"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_constraints = { path = "../ocs_constraints" }
 document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "ca0913f3d7fd57c2ad2e9d6c477b673a8aeb2738", features = ["serde", "mline-pilot"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+getrandom = "0.4"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }

@@ -11,7 +11,7 @@ fn pe_url_strings(entity: &EntityType) -> impl Iterator<Item = &str> {
     entity
         .common()
         .extended_data
-        .get_record(super::hyperlink::APP)
+        .get_record(crate::entities::hyperlink::APP)
         .into_iter()
         .flat_map(|record| record.values.iter())
         .filter_map(|value| match value {

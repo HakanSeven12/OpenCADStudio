@@ -8,6 +8,7 @@ use ocs_geom::geom2d::{
 
 use crate::entities::transform::WorkingPlane;
 use crate::par::prelude::*;
+pub use ocs_session::copy_fixups::remap_hatch_associations;
 
 #[derive(Clone)]
 pub struct BoundarySource {
@@ -1298,46 +1299,6 @@ pub fn boundary_entities_from_sources(
         .iter()
         .filter_map(|ring| boundary_polyline(ring, plane, sources, tolerance))
         .collect()
-}
-
-/// A duplicated associative hatch must follow the duplicated boundary, not the
-/// source one — otherwise editing the source regenerates the duplicate onto
-/// the source's outline and it seems to vanish. A path whose boundary was not
-/// duplicated along loses its association. `handle_map` maps source handles
-/// to their duplicates (COPY and paste both build one). (#1370)
-pub fn remap_hatch_associations(
-    doc: &mut document::Document,
-    handle_map: &rustc_hash::FxHashMap<Handle, Handle>,
-) -> bool {
-    let mut touched = false;
-    for &copy in handle_map.values() {
-        let Some(EntityType::Hatch(hatch)) = doc.get_entity_mut(copy) else {
-            continue;
-        };
-        if !hatch.is_associative {
-            continue;
-        }
-        for path in &mut hatch.paths {
-            if path
-                .boundary_handles
-                .iter()
-                .all(|source| handle_map.contains_key(source))
-            {
-                for source in &mut path.boundary_handles {
-                    *source = handle_map[source];
-                }
-            } else {
-                path.boundary_handles.clear();
-                path.flags.set_external(false);
-            }
-        }
-        hatch.is_associative = hatch
-            .paths
-            .iter()
-            .any(|path| !path.boundary_handles.is_empty());
-        touched = true;
-    }
-    touched
 }
 
 impl Scene {

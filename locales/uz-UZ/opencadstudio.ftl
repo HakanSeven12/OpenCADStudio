@@ -6921,6 +6921,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio plaginlari mahalliy paketlar bölib, brauzer içida işlay olmaydi. Plaginlarni körib çiqiş, örnatiş va işlatiş uçun kompyuter ilovasini yuklab oling.
     .paste-a-public-repository-url-compatible-relea = Oçiq repozitoriy URL manzilini joylang. Mos relizlar va README avtomatik ravişda aniqlanadi.
     .plugin-api-plugin-is-incompatible-with-this-bu = Plagin API  __ocs_arg_plugin__  uşbu yiğmaning API  __ocs_arg_build__  tasma ABI si bilan mos kelmaydi. Plaginni yangilang yoki qayta yiğing.
+    .plugin-wire-schema-mismatch = Bu plagin Open CAD Studio'ning boshqa versiyasi uchun yig'ilgan. Plaginni yangilang yoki qayta yig'ing.
     .plugin-details = Plagin tafsilotlari
     .plugin-registry-request-timed-out = Plaginlar reyestriga sörov vaqti tugadi
     .plugins = Plaginlar

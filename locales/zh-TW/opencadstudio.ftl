@@ -6915,6 +6915,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio 外掛程式是原生套件，無法在瀏覽器中執行。請下載桌面應用程式以瀏覽、安裝和使用外掛程式。
     .paste-a-public-repository-url-compatible-relea = 貼上公開的儲存庫 URL。將自動偵測相容的發行版本與 README。
     .plugin-api-plugin-is-incompatible-with-this-bu = 外掛程式 API __ocs_arg_plugin__ 與此版本的 API __ocs_arg_build__ 功能區 ABI 不相容。請更新或重新建置外掛程式。
+    .plugin-wire-schema-mismatch = 此外掛程式是為其他版本的 Open CAD Studio 建置的。請更新或重新建置外掛程式。
     .plugin-details = 外掛程式詳細資料
     .plugin-registry-request-timed-out = 外掛程式登錄檔要求逾時
     .plugins = 外掛程式

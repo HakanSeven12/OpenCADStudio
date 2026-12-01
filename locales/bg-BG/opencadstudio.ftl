@@ -6920,6 +6920,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Приставките на Open CAD Studio са нативни пакети и не могат да работят в браузър. Изтегли настолното приложение, за да разглеждаш, инсталираш и използваш приставки.
     .paste-a-public-repository-url-compatible-relea = Постави URL на публично хранилище. Съвместимите версии и README-то се засичат автоматично.
     .plugin-api-plugin-is-incompatible-with-this-bu = API на приставка  __ocs_arg_plugin__  е несъвместим с ABI на лентата за API на тази версия  __ocs_arg_build__ . Обнови или пресъздай приставката.
+    .plugin-wire-schema-mismatch = Тази приставка е създадена за друга версия на Open CAD Studio. Обнови или пресъздай приставката.
     .plugin-details = Подробности за приставка
     .plugin-registry-request-timed-out = Заявката към регистъра на приставки изтече
     .plugins = Приставки

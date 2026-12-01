@@ -6919,6 +6919,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio 플러그인은 기본 패키지이므로 브라우저 내에서 실행할 수 없습니다. 플러그인을 찾아보고 설치하고 사용하려면 데스크톱 앱을 다운로드하세요.
     .paste-a-public-repository-url-compatible-relea = 공개 저장소 URL를 붙여넣습니다. 호환 가능한 릴리스와 README가 자동으로 감지됩니다.
     .plugin-api-plugin-is-incompatible-with-this-bu = 플러그인 API __ocs_arg_plugin__는 이 빌드의 API __ocs_arg_build__ 리본 ABI와 호환되지 않습니다. 플러그인을 업데이트하거나 다시 빌드하세요.
+    .plugin-wire-schema-mismatch = 이 플러그인은 다른 버전의 Open CAD Studio용으로 빌드되었습니다. 플러그인을 업데이트하거나 다시 빌드하세요.
     .plugin-details = 플러그인 세부정보
     .plugin-registry-request-timed-out = 플러그인 레지스트리 요청 시간이 초과되었습니다.
     .plugins = 플러그인

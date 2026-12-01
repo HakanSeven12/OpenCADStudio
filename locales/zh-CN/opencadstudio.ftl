@@ -6896,6 +6896,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio 插件是原生程序包，无法在浏览器中运行。请下载桌面应用以浏览、安装和使用插件。
     .paste-a-public-repository-url-compatible-relea = 粘贴公开的仓库 URL。会自动检测兼容的发布版本和 README。
     .plugin-api-plugin-is-incompatible-with-this-bu = 插件 API  __ocs_arg_plugin__  与此构建的 API  __ocs_arg_build__  功能区 ABI 不兼容。请更新或重新构建插件。
+    .plugin-wire-schema-mismatch = 此插件是为其他版本的 Open CAD Studio 构建的。请更新或重新构建插件。
     .plugin-details = 插件详情
     .plugin-registry-request-timed-out = 插件注册表请求超时
     .plugins = 插件

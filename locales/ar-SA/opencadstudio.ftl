@@ -6932,6 +6932,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = إضافات Open CAD Studio حزم أصلية ولا يمكن تشغيلها داخل المتصفح. نزّل تطبيق سطح المكتب لتصفح الإضافات وتثبيتها واستخدامها.
     .paste-a-public-repository-url-compatible-relea = الصق رابط مستودع عام. تُكتشف الإصدارات المتوافقة وREADME تلقائيًا.
     .plugin-api-plugin-is-incompatible-with-this-bu = واجهة الإضافة __ocs_arg_plugin__ غير متوافقة مع واجهة __ocs_arg_build__ لهذا الإصدار. حدّث الإضافة أو أعد بناءها.
+    .plugin-wire-schema-mismatch = بُنيت هذه الإضافة لإصدار آخر من Open CAD Studio. حدّث الإضافة أو أعد بناءها.
     .plugin-details = تفاصيل الإضافة
     .plugin-registry-request-timed-out = انتهت مهلة طلب سجل الإضافات
     .plugins = الإضافات

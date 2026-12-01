@@ -292,3 +292,10 @@ mod tests {
         assert!(acadrust_sources_compatible(a, b));
     }
 }
+
+/// Whether a plugin's load error is its runner refusing a host of another
+/// wire schema (`runner::run_with_plugin`'s message, which plugins built
+/// against earlier hosts print too).
+pub fn is_wire_schema_mismatch(error: &str) -> bool {
+    error.contains("plugin reads codec types of wire schema") && error.contains("but the host writes")
+}

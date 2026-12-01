@@ -6920,6 +6920,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Τα πρόσθετα του Open CAD Studio είναι εγγενή πακέτα και δεν μπορούν να εκτελεστούν μέσα σε πρόγραμμα περιήγησης. Κατεβάστε την εφαρμογή για υπολογιστή για να περιηγηθείτε, να εγκαταστήσετε και να χρησιμοποιήσετε πρόσθετα.
     .paste-a-public-repository-url-compatible-relea = Επικολλήστε ένα δημόσιο URL αποθετηρίου. Οι συμβατές εκδόσεις και το README εντοπίζονται αυτόματα.
     .plugin-api-plugin-is-incompatible-with-this-bu = Το API προσθέτου  __ocs_arg_plugin__  δεν είναι συμβατό με το ABI κορδέλας του API  __ocs_arg_build__  αυτής της έκδοσης. Ενημερώστε ή επαναμεταγλωττίστε το πρόσθετο.
+    .plugin-wire-schema-mismatch = Αυτό το πρόσθετο δημιουργήθηκε για άλλη έκδοση του Open CAD Studio. Ενημερώστε ή επαναμεταγλωττίστε το πρόσθετο.
     .plugin-details = Λεπτομέρειες προσθέτου
     .plugin-registry-request-timed-out = Λήξη χρόνου αιτήματος προς το μητρώο προσθέτων
     .plugins = Πρόσθετα

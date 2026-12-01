@@ -4334,6 +4334,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Plot window: {x1:.2},{y1:.2} to {x2:.2},{y2:.2}" => Some(("common", "plot-window-x1-2-y1-2-to-x2-2-y2-2")),
         "Plugin '{id}' failed to load: {e}" => Some(("common", "plugin-id-failed-to-load-e")),
         "Plugin API  %{plugin}  is incompatible with this build's API  %{build}  ribbon ABI. Update or rebuild the plugin." => Some(("plugins", "plugin-api-plugin-is-incompatible-with-this-bu")),
+        "This plugin was built for another version of Open CAD Studio. Update or rebuild the plugin." => Some(("plugins", "plugin-wire-schema-mismatch")),
         "Plugin Manager" => Some(("common", "plugin-manager")),
         "Plugin details" => Some(("plugins", "plugin-details")),
         "Plugin registry request timed out" => Some(("plugins", "plugin-registry-request-timed-out")),

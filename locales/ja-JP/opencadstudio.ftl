@@ -6908,6 +6908,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio のプラグインはネイティブパッケージのためブラウザー内では動作しません。デスクトップアプリをご利用ください。
     .paste-a-public-repository-url-compatible-relea = 公開リポジトリの URL を貼り付けてください。互換リリースと README は自動検出されます。
     .plugin-api-plugin-is-incompatible-with-this-bu = プラグイン API __ocs_arg_plugin__ はこのビルドの API __ocs_arg_build__ と非互換です。更新または再ビルドしてください。
+    .plugin-wire-schema-mismatch = このプラグインは別のバージョンの Open CAD Studio 用にビルドされています。更新または再ビルドしてください。
     .plugin-details = プラグイン詳細
     .plugin-registry-request-timed-out = プラグインレジストリ要求がタイムアウトしました
     .plugins = プラグイン

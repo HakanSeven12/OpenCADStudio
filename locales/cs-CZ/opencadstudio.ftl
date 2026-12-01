@@ -6922,6 +6922,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Zásuvné moduly Open CAD Studio jsou nativní balíčky a v prohlížeči je nelze spustit. Chcete-li procházet, instalovat a používat zásuvné moduly, stáhněte si desktopovou aplikaci.
     .paste-a-public-repository-url-compatible-relea = Vložte URL veřejného repozitáře. Kompatibilní vydání a README se zjistí automaticky.
     .plugin-api-plugin-is-incompatible-with-this-bu = API zásuvného modulu __ocs_arg_plugin__ není kompatibilní s API __ocs_arg_build__ tohoto sestavení (ABI). Aktualizujte nebo znovu sestavte zásuvný modul.
+    .plugin-wire-schema-mismatch = Tento zásuvný modul byl sestaven pro jinou verzi Open CAD Studio. Aktualizujte nebo znovu sestavte zásuvný modul.
     .plugin-details = Podrobnosti o zásuvném modulu
     .plugin-registry-request-timed-out = Vypršel časový limit požadavku na registr zásuvných modulů
     .plugins = Zásuvné moduly

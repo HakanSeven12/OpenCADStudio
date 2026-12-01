@@ -6927,6 +6927,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Plugin của Open CAD Studio là gói gốc và không thể chạy trong trình duyệt. Hãy tải ứng dụng cho máy tính để duyệt, cài đặt và dùng plugin.
     .paste-a-public-repository-url-compatible-relea = Dán URL kho lưu trữ công cộng. Các bản phát hành tương thích và README được phát hiện tự động.
     .plugin-api-plugin-is-incompatible-with-this-bu = API plugin  __ocs_arg_plugin__  không tương thích với API  __ocs_arg_build__  ribbon ABI của bản dựng này. Hãy cập nhật hoặc dựng lại plugin.
+    .plugin-wire-schema-mismatch = Plugin này được dựng cho phiên bản Open CAD Studio khác. Hãy cập nhật hoặc dựng lại plugin.
     .plugin-details = Chi tiết plugin
     .plugin-registry-request-timed-out = Yêu cầu tới kho plugin đã hết thời gian chờ
     .plugins = Plugin

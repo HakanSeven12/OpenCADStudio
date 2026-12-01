@@ -6919,6 +6919,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio-laajennukset ovat natiivipaketteja, eivätkä ne voi toimia selaimessa. Lataa työpöytäsovellus selataksesi, asentaaksesi ja käyttääksesi laajennuksia.
     .paste-a-public-repository-url-compatible-relea = Liitä julkinen arkisto URL. Yhteensopivat julkaisut ja README tunnistetaan automaattisesti.
     .plugin-api-plugin-is-incompatible-with-this-bu = Plugin API __ocs_arg_plugin__ ei ole yhteensopiva tämän koontiversion API __ocs_arg_build__ -nauhan ABI kanssa. Päivitä tai rakenna laajennus uudelleen.
+    .plugin-wire-schema-mismatch = Tämä laajennus on käännetty toiselle Open CAD Studion versiolle. Päivitä tai käännä laajennus uudelleen.
     .plugin-details = Plugin tiedot
     .plugin-registry-request-timed-out = Laajennuksen rekisteripyyntö aikakatkaistiin
     .plugins = Plugins

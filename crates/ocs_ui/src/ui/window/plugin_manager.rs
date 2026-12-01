@@ -324,6 +324,8 @@ fn external_card<'a>(
                 plugin = p.api_version,
                 build = ocs_plugin_api::API_VERSION,
             )
+        } else if ocs_plugin_api::version_info::is_wire_schema_mismatch(error) {
+            t!("This plugin was built for another version of Open CAD Studio. Update or rebuild the plugin.")
         } else {
             t!("Load failed:  %{error}", error = error)
         };
@@ -552,6 +554,7 @@ impl InstalledStatus {
         } else if (p.acadrust_declared && !p.acadrust_compatible())
             || (ocs_plugin_api::version_info::uses_acadrust_gate(p.api_version)
                 && !p.rustc_compatible())
+            || load_error.is_some_and(ocs_plugin_api::version_info::is_wire_schema_mismatch)
         {
             Self::Incompatible
         } else if load_error.is_some_and(|e| e.starts_with("plugin_lockfile_error:")) {

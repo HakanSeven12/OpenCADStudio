@@ -6921,6 +6921,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = ປລັກອິນຂອງ Open CAD Studio ເປັນແພັກເກດແບບ Native ແລະ ບໍ່ສາມາດເຮັດວຽກໃນບຣາວເຊີໄດ້. ດາວໂຫຼດແອັບເດັສທັອບເພື່ອເລືອກເບິ່ງ, ຕິດຕັ້ງ ແລະ ໃຊ້ງານປລັກອິນ.
     .paste-a-public-repository-url-compatible-relea = ວາງ URL ຂອງຄັງເກັບສາທາລະນະ. ເວີຊັນທີ່ເຂົ້າກັນໄດ້ ແລະ README ຈະຖືກກວດພົບໂດຍອັດຕະໂນມັດ.
     .plugin-api-plugin-is-incompatible-with-this-bu = API ປລັກອິນ __ocs_arg_plugin__ ບໍ່ເຂົ້າກັນກັບ ribbon ABI ຂອງ API ຮຸ່ນ __ocs_arg_build__ ນີ້. ກະລຸນາອັບເດດ ຫຼື ສ້າງປລັກອິນໃໝ່.
+    .plugin-wire-schema-mismatch = ປລັກອິນນີ້ຖືກສ້າງສຳລັບ Open CAD Studio ຮຸ່ນອື່ນ. ກະລຸນາອັບເດດ ຫຼື ສ້າງປລັກອິນໃໝ່.
     .plugin-details = ລາຍລະອຽດປລັກອິນ
     .plugin-registry-request-timed-out = ຄຳຂໍໄປຍັງທະບຽນປລັກອິນໝົດເວລາ
     .plugins = ປລັກອິນ

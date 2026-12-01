@@ -6899,6 +6899,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Az Open CAD Studio bővítményei natív csomagok, amelyek böngészőben nem futtathatók. Böngészésükhöz, telepítésükhöz és használatukhoz töltse le az asztali alkalmazást.
     .paste-a-public-repository-url-compatible-relea = Illesszen be egy nyilvános adattár-URL-t. A rendszer automatikusan felismeri a kompatibilis kiadásokat és a README-t.
     .plugin-api-plugin-is-incompatible-with-this-bu = A bővítmény __ocs_arg_plugin__ API-ja nem kompatibilis e kiadás __ocs_arg_build__ API-jának szalag-ABI-jával. Frissítse vagy fordítsa újra a bővítményt.
+    .plugin-wire-schema-mismatch = Ez a bővítmény az Open CAD Studio egy másik verziójához készült. Frissítse vagy fordítsa újra a bővítményt.
     .plugin-details = A bővítmény részletei
     .plugin-registry-request-timed-out = A bővítményjegyzék lekérése túllépte az időkorlátot
     .plugins = Bővítmények

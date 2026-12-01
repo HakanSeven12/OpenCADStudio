@@ -6919,6 +6919,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Wtyczki Open CAD Studio są pakietami natywnymi i nie można ich uruchomić w przeglądarce. Pobierz aplikację komputerową, aby przeglądać, instalować i używać wtyczek.
     .paste-a-public-repository-url-compatible-relea = Wklej publiczne repozytorium URL. Kompatybilne wersje i README są wykrywane automatycznie.
     .plugin-api-plugin-is-incompatible-with-this-bu = Wtyczka API __ocs_arg_plugin__ jest niekompatybilna z wstążką API __ocs_arg_build__ ABI tej kompilacji. Zaktualizuj lub przebuduj wtyczkę.
+    .plugin-wire-schema-mismatch = Ta wtyczka została zbudowana dla innej wersji Open CAD Studio. Zaktualizuj lub przebuduj wtyczkę.
     .plugin-details = Szczegóły wtyczki
     .plugin-registry-request-timed-out = Upłynął limit czasu żądania rejestru wtyczki
     .plugins = Wtyczki

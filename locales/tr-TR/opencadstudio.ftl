@@ -6857,6 +6857,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio eklentileri yerel paketlerdir ve tarayıcı içinde çalışamaz. Eklentilere göz atmak, onları yüklemek ve kullanmak için masaüstü uygulamasını indirin.
     .paste-a-public-repository-url-compatible-relea = Herkese açık bir depo URL'si yapıştırın. Uyumlu sürümler ve README otomatik olarak algılanır.
     .plugin-api-plugin-is-incompatible-with-this-bu = __ocs_arg_plugin__ eklenti API'si, bu derlemenin __ocs_arg_build__ şerit API'siyle uyumsuz. Eklentiyi güncelleyin veya yeniden derleyin.
+    .plugin-wire-schema-mismatch = Bu eklenti Open CAD Studio'nun başka bir sürümü için derlenmiş. Eklentiyi güncelleyin veya yeniden derleyin.
     .plugin-details = Eklenti ayrıntıları
     .plugin-registry-request-timed-out = Eklenti kayıt hizmeti isteği zaman aşımına uğradı
     .plugins = Eklentiler

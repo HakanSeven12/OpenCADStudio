@@ -6908,6 +6908,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio प्लगइन्स मूल पैकेज हैं और ब्राउज़र के अंदर नहीं चल सकते हैं। प्लगइन्स ब्राउज़ करने, स्थापित करने और उपयोग करने के लिए डेस्कटॉप ऐप डाउनलोड करें।
     .paste-a-public-repository-url-compatible-relea = एक सार्वजनिक भंडार URL पेस्ट करें। संगत रिलीज और README स्वचालित रूप से पता लगाया जाता है।
     .plugin-api-plugin-is-incompatible-with-this-bu = प्लगइन API __ocs_arg_plugin__ इस निर्माण के API __ocs_arg_build__ रिबन ABI. अद्यतन या पुनर्निर्माण प्लगइन के साथ असंगत है।
+    .plugin-wire-schema-mismatch = यह प्लगइन Open CAD Studio के किसी अन्य संस्करण के लिए बनाया गया था। प्लगइन को अपडेट करें या फिर से बनाएँ।
     .plugin-details = प्लगइन विवरण
     .plugin-registry-request-timed-out = प्लगइन रजिस्ट्री अनुरोध समय पर बाहर
     .plugins = प्लगइन

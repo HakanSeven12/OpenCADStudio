@@ -6918,6 +6918,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Open CAD Studio Plugins sind native Pakete und können nicht in einem Browser ausgeführt werden.
     .paste-a-public-repository-url-compatible-relea = Fügen Sie die URL eines öffentlichen Repositorys ein. Kompatible Versionen und die README-Datei werden automatisch erkannt.
     .plugin-api-plugin-is-incompatible-with-this-bu = Plugin API __ocs_arg_plugin__ ist mit diesem Build inkompatibel API __ocs_arg_build__ Band ABI.
+    .plugin-wire-schema-mismatch = Dieses Plugin wurde für eine andere Version von Open CAD Studio erstellt. Aktualisieren Sie das Plugin oder erstellen Sie es neu.
     .plugin-details = Plugin Details
     .plugin-registry-request-timed-out = Plugin-Registrierungsanforderung zeitversetzt
     .plugins = Plugins

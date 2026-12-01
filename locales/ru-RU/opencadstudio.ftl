@@ -6921,6 +6921,7 @@ plugins =
     .open-cad-studio-plugins-are-native-packages-an = Плагины Open CAD Studio являются нативными пакетами и не работают в браузере. Загрузите настольное приложение для просмотра, установки и использования плагинов.
     .paste-a-public-repository-url-compatible-relea = Вставьте общедоступное хранилище URL.Совместимые выпуски и README обнаруживаются автоматически.
     .plugin-api-plugin-is-incompatible-with-this-bu = Плагин API __ocs_arg_plugin__ несовместим с этой сборкой API __ocs_arg_build__ лентой ABI. Обновить или перестроить плагин.
+    .plugin-wire-schema-mismatch = Этот плагин собран для другой версии Open CAD Studio. Обновите или пересоберите плагин.
     .plugin-details = Подробности плагина
     .plugin-registry-request-timed-out = Запрос на регистрацию плагина отложен
     .plugins = Модули

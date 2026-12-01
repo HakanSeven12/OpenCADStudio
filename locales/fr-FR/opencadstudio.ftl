@@ -461,8 +461,8 @@ clipboard =
     .unavailable = Le presse-papiers système n’est pas disponible.
     .occupied = Le presse-papiers système est en cours d’utilisation. Réessayez.
     .conversion-failed = Impossible de lire le texte du presse-papiers.
-    .copybase-specify-base-point = COPYBASE Spécifier le point de base:
-    .cutbase-specify-base-point = CUTBASE  Specify base point:
+    .copybase-specify-base-point = COPYBASE Spécifier le point de base :
+    .cutbase-specify-base-point = CUTBASE  Spécifier le point de base :
     .copy-to-clipboard = Copier dans Clipboard
     .cut = Couper
     .cut-to-clipboard = Couper sur le presse-papiers
@@ -1021,8 +1021,8 @@ common =
     .layout = Mise en page
     .layout-name-silindi = Présentation « __ocs_fmt_0__ » supprimée
     .layout-copied = Layout "__ocs_fmt_0__" copied as "__ocs_fmt_1__"
-    .layout-template-none = No layout in __ocs_fmt_0__ matches "__ocs_fmt_1__"
-    .layouts-inserted = Layouts inserted: __ocs_fmt_0__
+    .layout-template-none = Aucune présentation dans __ocs_fmt_0__ ne correspond à "__ocs_fmt_1__"
+    .layouts-inserted = Présentations insérées : __ocs_fmt_0__
     .layout-new-name-created-use-mview-to-add-a-vie = Présentation « __ocs_fmt_0__ » créée — utilisez MVIEW pour ajouter une fenêtre
     .layout-orig-new-name = Disposition "__ocs_fmt_0__" → "__ocs_fmt_1__"
     .layout-name-created = Mise en page '__ocs_fmt_0__' créée.
@@ -1537,8 +1537,8 @@ common =
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS : cette unité ne peut pas être utilisée dans ce dessin.
     .dwgunits-already-in = DWGUNITS : déjà en __ocs_fmt_0__.
     .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
-    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
-    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
+    .dwgunits-now-objects-not-scaled = DWGUNITS : maintenant __ocs_fmt_0__. Les objets n'ont pas été mis à l'échelle.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Mettre à l'échelle les objets du dessin actuel selon la nouvelle unité ? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS : unité désormais __ocs_fmt_0__. Aucune conversion : __ocs_fmt_1__ n’a pas de taille définie.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS : __ocs_fmt_0__ → __ocs_fmt_1__ ; __ocs_fmt_2__ objet(s) redimensionné(s) par __ocs_fmt_3__, __ocs_fmt_4__ fenêtre(s) recadrée(s).
     .laytrans-saved-mapping-s = LAYTRANS : __ocs_fmt_0__ correspondance(s) enregistrée(s).
@@ -1623,7 +1623,7 @@ common =
     .drafting-rotation-reset-to-world-at-0 = Rotation du dessin réinitialisée à 0° dans le repère général.
     .length-format-is-now = Le format de longueur est désormais __ocs_fmt_0__.
     .drawing-unit-is-now-geometry-unchanged-use-dwgunits-to-convert-it = L’unité du dessin est désormais __ocs_fmt_0__. Géométrie inchangée ; utilisez DWGUNITS pour la convertir.
-    .lengths-still-show-in-feet-and-inches-set-length-type-to-decimal-in-units = Lengths still show in feet and inches: set Length type to Decimal in UNITS.
+    .lengths-still-show-in-feet-and-inches-set-length-type-to-decimal-in-units = Les longueurs s'affichent toujours en pieds et pouces : réglez le type de longueur sur Décimal dans UNITS.
     .no-objects-are-available-in-this-scope = Aucun objet disponible dans cette portée.
     .this-operator-requires-a-numeric-property = Cet opérateur nécessite une propriété numérique.
     .enter-a-valid-number = Saisissez un nombre valide.
@@ -2634,7 +2634,7 @@ common =
     .object-snap-modes-2 = Modes d'accrochage aux objets
     .on-by-default-turn-off-to-show-just-the-constraint-glyph-in-the-viewport-enough-to-see-that-a-constraint-is-present-without-the-driven-value-or-named-parameter-text-covering-nearby-geometry = Activé par défaut. Désactivez pour n’afficher que le symbole de contrainte dans la fenêtre — suffisant pour indiquer la présence d’une contrainte — sans que la valeur ou le texte du paramètre nommé ne masque la géométrie proche.
     .one-or-more-parametric-constraints-conflict-or-are-redundant-click-to-remove-one-and-re-solve = Une ou plusieurs contraintes paramétriques sont en conflit ou redondantes
-        Click to remove one and re-solve
+        Cliquez pour en supprimer une et relancer le calcul
     .ortho-mode-f8 = Mode Ortho (F8)
     .output-data-to-external-file = Enregistrer les données dans un fichier externe
     .output-file = Fichier de sortie
@@ -3161,16 +3161,16 @@ inquiry =
     .radii-of-gyration-x-4-y-4-z-4 = Rayons de giration  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  Z=__ocs_fmt_2__
     .principal-moments-about-centroid-i-4-j-4-k-4 = Moments principaux au centre de gravité  I=__ocs_fmt_0__  J=__ocs_fmt_1__  K=__ocs_fmt_2__
     .measure-select-object-to-measure = MEASURE Sélectionnez l'objet à mesurer :
-    .measure-specify-segment-length = MEASURE Spécifier la longueur du segment:
+    .measure-specify-segment-length = MEASURE Spécifier la longueur du segment :
     .measuregeom-enter-an-option-distance-radius-an = MEASUREGEOM Saisissez une option [Quick/Distance/Radius/Angle/ARea] :
-    .measuregeom-select-arc-or-circle = MEASUREGEOM Sélectionner l'arc ou le cercle:
+    .measuregeom-select-arc-or-circle = MEASUREGEOM Sélectionner l'arc ou le cercle :
     .measuregeom-specify-first-corner-point-enter-t = MEASUREGEOM  Indiquez le premier point d'angle :
     .measuregeom-specify-first-point = MEASUREGEOM Préciser le premier point:
-    .measuregeom-specify-first-ray-point = MEASUREGEOM Spécifier le point du premier rayon:
+    .measuregeom-specify-first-ray-point = MEASUREGEOM Spécifier le point du premier rayon :
     .measuregeom-specify-next-point-n-picked-enter = MEASUREGEOM  Indiquez le point suivant :
-    .measuregeom-specify-second-point = MEASUREGEOM Préciser le deuxième point:
-    .measuregeom-specify-second-ray-point = MEASUREGEOM Spécifier le point de deuxième rayon:
-    .measuregeom-specify-vertex-point = MEASUREGEOM Spécifier le point sommet:
+    .measuregeom-specify-second-point = MEASUREGEOM Préciser le deuxième point :
+    .measuregeom-specify-second-ray-point = MEASUREGEOM Spécifier le point de deuxième rayon :
+    .measuregeom-specify-vertex-point = MEASUREGEOM Spécifier le point sommet :
     .measure-geometry = Mesurer la géométrie
     .qselect-no-matching-entities = QSELECT : aucune entité correspondante.
     .qselect-entity-ies-selected = QSELECT : objets sélectionnés : __ocs_fmt_0__.
@@ -3591,7 +3591,7 @@ draw =
     .arc-sub-radius = Indiquez le rayon de l'arc :
     .arc-sub-endpoint-angle = Indiquez l'extrémité de l'arc (maintenez la touche Ctrl enfoncée pour changer de direction) ou [Angle] :
     .arc-sub-boundary-option =
-        Enter an arc boundary option
+        Saisir une option de limite d'arc
         {"["}Angle/CEnter/CLose/Direction/Line/Radius/Second pt/Undo/Endpoint of arc] <Endpoint>:
     .arc-sub-start-point = Indiquez le point de départ :
     .arc-sub-line-length = Indiquez la longueur de la ligne :
@@ -4262,8 +4262,8 @@ annotate =
     .tcase-select-text-objects-first = TCASE : sélectionnez d'abord les objets texte.
     .tcase-updated-n-text-object-s = TCASE: mise à jour de l'objet texte __ocs_fmt_0__.
     .tcircle-prompt = TCIRCLE  [Circles / Slots / Rectangles] [offset factor] [Constant / Variable] <Circles 0.35 Variable>:
-    .tcircle-select-text-objects-first = TCIRCLE: select text objects first.
-    .tcircle-enclosed-n-text-object-s = TCIRCLE: enclosed __ocs_fmt_0__ text object(s).
+    .tcircle-select-text-objects-first = TCIRCLE : sélectionnez d'abord des objets texte.
+    .tcircle-enclosed-n-text-object-s = TCIRCLE : __ocs_fmt_0__ objet(s) texte entouré(s).
     .usage-tcircle = Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]
     .tcount-starting-number-enter-for-1 = TCOUNT  Numéro de départ (Entrer pour 1):
     .tcount-numbered-text-object-s-from-start = TCOUNT : __ocs_fmt_0__ objet(s) texte numérotés à partir de __ocs_fmt_1__.
@@ -4499,39 +4499,39 @@ insert =
     .pdfui-pdf-import = Importation de fichiers PDF
     .pdfui-pdf-layers = Calques PDF
     .pdfui-import-as-objects =
-        Import As
-        Objects
+        Importer comme
+        Objets
     .pdfui-edit-layers =
-        Edit
-        Layers
+        Modifier
+        les calques
     .pdfui-external-references =
-        External
-        References
+        Références
+        Externes
     .pdfui-enable-snap =
-        Enable
-        Snap
+        Activer
+        l'accrochage
     .pdfui-show-underlay =
-        Show
-        Underlay
+        Afficher
+        la sous-couche
     .pdfui-remove-clipping =
-        Remove
-        Clipping
+        Supprimer
+        le découpage
     .pdfui-create-clipping-boundary =
-        Create Clipping
-        Boundary
+        Créer une limite
+        de découpage
     .pdfui-display-in-monochrome =
-        Display in
+        Afficher en
         Monochrome
     .select-pdf-file = Selectionner un fichier PDF
     .refui-requires-int-90 = Nécessite un nombre entier compris entre -90 et 90.
     .refui-xref-fading = Estompage des XREF
     .refui-edit-reference = Modifier la référence
     .refui-edit-reference-in-place =
-        Edit Reference
-        In-Place
+        Modifier la référence
+        Sur place
     .refui-open-reference =
-        Open
-        Reference
+        Ouvrir
+        Référence
     .refui-snap-to-underlays-off = Accrochage sur les sous calques OFF
     .refui-snap-to-underlays-on = Accrochage sur les sous calques ON
     .refui-snap-to-underlays = Accrochage sur les sous calques
@@ -4650,11 +4650,11 @@ insert =
     .sweep-select-path-line-arc-lwpolyline = SWEEP Sélectionner le chemin (ligne, arc, lwpolyline) :
     .sweep-select-profile-to-sweep = SWEEP Sélectionnez le profil à balayer :
     .set-base-point =
-        Set Base
-        Point de départ
+        Définir le
+        point de base
     .snap-to-underlays =
-        Déclenchez-vous
-        Sous-positions
+        Accrocher aux
+        sous-couches
     .synchronize = Synchroniser
     .underlay-layers =
         Sous-couche
@@ -4895,23 +4895,23 @@ insert =
     .wblock-specify-insertion-base-point = WBLOCK  Spécifiez le point de base d'insertion :
     .ul-attach-point-cloud = Joindre un nuage de points
     .pc-rect-crop =
-        Rectangular
-        Crop
+        Recadrage
+        rectangulaire
     .pc-poly-crop =
-        Polygonal
-        Crop
+        Recadrage
+        polygonal
     .pc-circ-crop =
-        Circular
-        Crop
+        Recadrage
+        circulaire
     .pc-show-crop =
-        Show
-        Cropping
+        Afficher le
+        recadrage
     .pc-invert-crop =
-        Invert
-        Cropping
+        Inverser le
+        recadrage
     .pc-uncrop =
-        Remove All
-        Cropping
+        Supprimer tout
+        le recadrage
     .pc-data = Données :
     .pc-size = Taille :
     .pc-unit = Unités :
@@ -5407,97 +5407,97 @@ view =
     .ss-description-optional = Description ( facultative ) :
     .ss-store-sheet-set-data-file-dst-here = Enregistrez ici le fichier de données du jeu de feuilles (.dst) :
     .ss-choose-layouts = Choisissez une mise en page
-    .ss-confirm = Confirm
-    .ss-default-value = Default value:
-    .ss-owner = Owner
-    .ss-custom-properties = Custom Properties
-    .ss-sheet-title = Sheet title
-    .ss-folder-path = Folder path
-    .ss-sheet-template = Sheet template
-    .ss-subset-name = Subset name
-    .ss-new-sheet-location = New sheet location
-    .ss-remove-subset = Remove Subset
-    .ss-rename-subset = Rename Subset...
-    .ss-content-model-space = Content cannot be placed into model space. Please switch to paper space and try again.
-    .ss-cannot-read = cannot be read
-    .ss-rename-renumber-view = Rename & Renumber View
-    .ss-list-of-blocks = List of Blocks
-    .ss-select-block = Select Block
-    .ss-set-category = Set category
-    .ss-place-callout-block = Place Callout Block
-    .ss-place-view-label-block = Place View Label Block
-    .ss-place-on-sheet = Place on Sheet
-    .ss-see-model-space-views = See Model Space Views
-    .ss-view-title = View title
-    .ss-add-x = Add...
-    .ss-blocks-associated = The following blocks are associated with this sheet set:
-    .ss-enter-drawing-file-name = Enter the drawing file name:
-    .ss-enter-drawing-file-name-msg = Enter the drawing file name.
-    .ss-select-drawing-as-block = Select the drawing file as a block
-    .ss-choose-blocks-in-drawing = Choose blocks in the drawing file:
-    .ss-preview = preview
-    .ss-open-sheet-to-place = Open a sheet of this sheet set at its layout to place a view on it.
-    .ss-open-view-sheet = Open the view's sheet at its layout to place a block on it.
-    .ss-no-label-block = The sheet set has no label block for views.
-    .ss-no-view-to-place = __ocs_fmt_0__: no view to place.
-    .ss-cannot-be-read = __ocs_fmt_0__: cannot be read.
-    .ss-layout-already-part = This layout is already part of a sheet set - not available for import.
-    .ss-layout-may-belong = Warning: this layout may belong to another sheet set.
-    .ss-status-missing = missing
-    .ss-status-open = open
-    .ss-view-by-category = View by category
+    .ss-confirm = Confirmer
+    .ss-default-value = Valeur par défaut :
+    .ss-owner = Propriétaire
+    .ss-custom-properties = Propriétés personnalisées
+    .ss-sheet-title = Titre de la feuille
+    .ss-folder-path = Chemin d'accès au dossier
+    .ss-sheet-template = Modèle de feuille
+    .ss-subset-name = Nom du sous-ensemble
+    .ss-new-sheet-location = Emplacement de la nouvelle feuille
+    .ss-remove-subset = Supprimer le sous-ensemble
+    .ss-rename-subset = Renommer le sous-ensemble...
+    .ss-content-model-space = Le contenu ne peut pas être placé dans l'espace modèle. Passer à l'espace papier et réessayer
+    .ss-cannot-read = ne peut pas être lu
+    .ss-rename-renumber-view = Renommer et renuméroter la vue
+    .ss-list-of-blocks = Liste des blocs
+    .ss-select-block = Sélectionner un bloc
+    .ss-set-category = Définir la catégorie
+    .ss-place-callout-block = Placer un bloc de légende
+    .ss-place-view-label-block = Placer le bloc d'étiquette de vue
+    .ss-place-on-sheet = Disposer sur une feuille
+    .ss-see-model-space-views = Voir les vues de l'espace modèle
+    .ss-view-title = Titre de la vue
+    .ss-add-x = Ajouter...
+    .ss-blocks-associated = Les blocs suivants sont associés à cet jeu de feuilles :
+    .ss-enter-drawing-file-name = Entrez le nom du fichier de dessin :
+    .ss-enter-drawing-file-name-msg = Entrez le nom du fichier de dessin.
+    .ss-select-drawing-as-block = Sélectionnez le fichier de dessin en tant que bloc
+    .ss-choose-blocks-in-drawing = Sélectionnez des blocs dans le fichier de dessin :
+    .ss-preview = aperçu
+    .ss-open-sheet-to-place = Ouvrez une feuille de ce jeu de feuilles sur sa présentation pour y placer une vue.
+    .ss-open-view-sheet = Ouvrez la feuille de la vue au niveau de sa présentation pour y placer un bloc.
+    .ss-no-label-block = Le jeu de feuilles ne comporte pas de bloc d'étiquettes pour les vues.
+    .ss-no-view-to-place = __ocs_fmt_0__ : aucune vue à placer.
+    .ss-cannot-be-read = __ocs_fmt_0__ : ne peut pas être lu.
+    .ss-layout-already-part = Cette présentation fait déjà partie d'un jeu de feuilles ; elle ne peut pas être importée.
+    .ss-layout-may-belong = Attention : cette présentation fait peut-être partie d'un autre jeu de feuilles.
+    .ss-status-missing = manquant
+    .ss-status-open = ouvert
+    .ss-view-by-category = Vues par catégorie
     .ss-view-by-sheet = View by sheet
-    .ss-import-layouts-as-sheets = Import Layouts as Sheets
-    .ss-remove-sheets = Remove Sheets
-    .ss-view-category = View Category
-    .ss-new-view-category = New View Category...
-    .ss-add-new-location = Add New Location...
-    .ss-remove-location = Remove Location
-    .ss-publish-by-sheet = Publish by Sheet 'Include for Publish' Setting
-    .ss-do-not-publish-sheets = Do Not Publish Sheets
-    .ss-open-in-drawing-editor = Open in drawing editor
-    .ss-create-folder-hierarchy = Create folder hierarchy
-    .ss-publish-sheets-in-subset = Publish sheets in subset
-    .ss-rename-options = Rename options
-    .ss-rename-layout-to-match = Rename layout to match:
-    .ss-prefix-with-sheet-number = Prefix with sheet number
-    .ss-rename-drawing-file-to-match = Rename drawing file to match:
-    .ss-available-for-import = Available for import
+    .ss-import-layouts-as-sheets = Importer des présentations en tant que feuilles
+    .ss-remove-sheets = Retirer les feuilles
+    .ss-view-category = Catégorie de vues
+    .ss-new-view-category = Nouvelle catégorie de vues...
+    .ss-add-new-location = Ajouter un nouvel emplacement...
+    .ss-remove-location = Supprimer l'emplacement
+    .ss-publish-by-sheet = Publier par feuille Paramètre « Inclure pour la publication »
+    .ss-do-not-publish-sheets = Ne pas publier ces feuilles
+    .ss-open-in-drawing-editor = Ouvrir dans l'éditeur de dessin
+    .ss-create-folder-hierarchy = Créer une hiérarchie de dossiers
+    .ss-publish-sheets-in-subset = Publier des feuilles dans un sous-ensemble
+    .ss-rename-options = Options de renommage
+    .ss-rename-layout-to-match = Renommer la présentation en conséquence :
+    .ss-prefix-with-sheet-number = Préfixer avec le numéro de feuille
+    .ss-rename-drawing-file-to-match = Renommez le fichier de dessin en conséquence :
+    .ss-available-for-import = Disponible à l'importation
     .ss-drawings = Dessins
-    .ss-select-drawing-files-containing-layouts = Select drawing files containing layouts
-    .ss-browse-for-drawings = Browse for Drawings...
-    .ss-a-layout-can-belong-to-only-one-sheet-set = A layout can belong to only one sheet set. If a layout already belongs to a sheet set, you must create a copy of the layout to import it.
-    .ss-prefix-sheet-titles-with-file-name = Prefix sheet titles with file name
-    .ss-import-checked = Import Checked
-    .ss-template = Template
-    .ss-drawing-template-file-name = Drawing template file name
-    .ss-select-a-layout-to-create-new-sheets = Select a layout to create new sheets
-    .ss-category-name = Category name
-    .ss-select-the-callout-blocks = Select the callout blocks to be used in this category
-    .ss-selected-blocks-will-be-available = Selected blocks will be available for selection when you insert a callout block from the view tab.
-    .ss-add-blocks = Add Blocks...
-    .ss-layout-and-drawing-not-deleted = (The layout and the drawing file will not be deleted.)
-    .ss-remove-sheet-question = Are you sure that you want to remove __ocs_fmt_0__ Sheet from __ocs_fmt_1__ Sheet Set?
-    .ss-drawing-open-cannot-rename = The drawing is open; close it to rename its file.
-    .ss-category-name-empty = The category name cannot be empty.
-    .ss-associate-hyperlink = Associate hyperlink
-    .ss-remove-sheet = Remove Sheet
-    .ss-lets-you-specify-one-or-more-folders-containing-drawings-the = Lets you specify one or more folders containing drawings. The layouts from these drawings can be automatically imported into the sheet set.
-    .ss-creates-a-sheet-set-with-no-subsets-or-sheets = Creates a sheet set with no subsets or sheets.
-    .ss-open-sheet-set = Open Sheet Set
-    .ss-sheet-set-dst = Sheet Set (*.dst)
-    .ss-browse-for-folder = Browse for Folder
-    .ss-select-layout-as-sheet-template = Select Layout as Sheet Template
-    .ss-drawing-template-dwt = Drawing Template (*.dwt)
+    .ss-select-drawing-files-containing-layouts = Sélectionner les fichiers de dessin contenant des présentations
+    .ss-browse-for-drawings = Rechercher des dessins...
+    .ss-a-layout-can-belong-to-only-one-sheet-set = Une présentation ne peut appartenir qu'à un seul jeu de feuilles. Si elle appartient déjà à un jeu de feuilles, créez-en une copie pour l'importer.
+    .ss-prefix-sheet-titles-with-file-name = Faire précéder les titres des feuilles du nom du fichier
+    .ss-import-checked = Importer la sélection
+    .ss-template = Modèle
+    .ss-drawing-template-file-name = Nom du fichier modèle de dessin
+    .ss-select-a-layout-to-create-new-sheets = Sélectionnez une présentation pour créer de nouvelles feuilles
+    .ss-category-name = Nom de la catégorie
+    .ss-select-the-callout-blocks = Sélectionnez les blocs de légende à utiliser dans cette catégorie
+    .ss-selected-blocks-will-be-available = Les blocs sélectionnés seront disponibles lorsque vous insérerez un bloc de légende à partir de l'onglet Vue.
+    .ss-add-blocks = Ajouter des blocs...
+    .ss-layout-and-drawing-not-deleted = (La présentation et le fichier de dessin ne seront pas supprimés.)
+    .ss-remove-sheet-question = Voulez-vous vraiment retirer la feuille __ocs_fmt_0__ du jeu de feuilles __ocs_fmt_1__ ?
+    .ss-drawing-open-cannot-rename = Le dessin est ouvert ; fermez-le pour renommer son fichier.
+    .ss-category-name-empty = Le nom de la catégorie ne peut pas être vide.
+    .ss-associate-hyperlink = Associer un lien hypertexte
+    .ss-remove-sheet = Retirer la feuille
+    .ss-lets-you-specify-one-or-more-folders-containing-drawings-the = Permet de spécifier un ou plusieurs dossiers contenant des dessins. Les présentations de ces dessins peuvent être automatiquement importées dans le jeu de feuilles.
+    .ss-creates-a-sheet-set-with-no-subsets-or-sheets = Crée un jeu de feuilles sans sous-ensemble ni feuille.
+    .ss-open-sheet-set = Ouvrir un jeu de feuilles
+    .ss-sheet-set-dst = Jeu de feuilles (*.dst)
+    .ss-browse-for-folder = Rechercher un dossier
+    .ss-select-layout-as-sheet-template = Sélectionner la présentation comme modèle de feuille
+    .ss-drawing-template-dwt = Modèle de dessin (*.dwt)
     .ss-drawing-dwg = Dessin (*.dwg)
-    .ss-the-name-cannot-be-empty = The name cannot be empty.
-    .ss-a-custom-property-with-this-name-already-exists = A custom property with this name already exists.
-    .ss-sheet-sets-organize-layouts-from-several-drawings-into-one-n = Sheet sets organize layouts from several drawings into one named set of sheets.
-    .ss-default-new-drawing = (default new drawing)
-    .ss-select-drawing = Select Drawing
-    .ss-the-sheet-set-name-cannot-be-empty = The sheet set name cannot be empty.
-    .ss-the-folder-for-the-sheet-set-data-file-does-not-exist = The folder for the sheet set data file does not exist.
-    .ss-the-drawing-has-no-layout-to-use-as-a-sheet-template = The drawing has no layout to use as a sheet template.
+    .ss-the-name-cannot-be-empty = Le nom ne doit pas être vide.
+    .ss-a-custom-property-with-this-name-already-exists = Une propriété personnalisée portant ce nom existe déjà.
+    .ss-sheet-sets-organize-layouts-from-several-drawings-into-one-n = Les jeux de feuilles regroupent les présentations de plusieurs dessins en un jeu de feuilles nommé.
+    .ss-default-new-drawing = (nouveau dessin par défaut)
+    .ss-select-drawing = Sélectionner un dessin
+    .ss-the-sheet-set-name-cannot-be-empty = Le nom de l'jeu de feuilles ne peut pas être vide.
+    .ss-the-folder-for-the-sheet-set-data-file-does-not-exist = Le dossier contenant le fichier de données du jeu de feuilles n'existe pas.
+    .ss-the-drawing-has-no-layout-to-use-as-a-sheet-template = Le dessin ne comporte pas de présentation pouvant servir de modèle de feuille.
     .ss-the-subset-name-cannot-be-empty = The subset name cannot be empty.
     .ss-the-drawing-has-no-layout-to-import = The drawing has no layout to import.
     .ss-the-layout-is-already-a-sheet-of-this-sheet-set = The layout is already a sheet of this sheet set.
@@ -7254,8 +7254,8 @@ ui =
     .window-paused = Paused
     .window-enable-spacemouse = Activer la SpaceMouse
     .window-navigation = Navigation
-    .window-reverse-pan-direction = Reverse pan direction
-    .window-pan-speed = Pan speed
+    .window-reverse-pan-direction = Inverser la direction du panoramique
+    .window-pan-speed = Vitesse du panoramique
     .window-resume-spacemouse = Resume SpaceMouse
     .window-configure-3d-navigation-buttons-and-radial-menus = Configurez la navigation 3D, les boutons et les menus radiaux dans les paramètres 3Dconnexion. Les modes « Panoramique uniquement » et « Panoramique et zoom » partagent la configuration pression/inclinaison et les paramètres de panoramique présentés ici.
     .window-connection-details = Détails de connexion

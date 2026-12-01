@@ -156,7 +156,6 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             plot_styles_folder: None,
             attach_filter: crate::sys::attach_filter(),
-            ucs_ortho: crate::modules::view::view_cmd::ucs_ortho(),
             ucs_view: crate::modules::view::view_cmd::ucs_view(),
             pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
             dgn_import: crate::modules::insert::dgn_import::settings(),
@@ -320,7 +319,6 @@ impl OpenCADStudio {
         }
         crate::sys::set_attach_filter(s.attach_filter);
         self.set_surface_associativity(s.surface_associativity);
-        crate::modules::view::view_cmd::set_ucs_ortho(s.ucs_ortho);
         crate::modules::view::view_cmd::set_ucs_view(s.ucs_view);
         self.set_layout_create_viewport(s.layout_create_viewport);
         self.set_pick_locked(s.pick_locked);

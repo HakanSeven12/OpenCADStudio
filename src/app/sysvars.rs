@@ -2115,7 +2115,7 @@ fn setvar_ucsortho(
 ) -> Option<Task<Message>> {
     use crate::modules::view::view_cmd;
     let current = i16::from(if name == "UCSORTHO" {
-        view_cmd::ucs_ortho()
+        app.prefs.ucs_ortho
     } else {
         view_cmd::ucs_view()
     });
@@ -2126,7 +2126,7 @@ fn setvar_ucsortho(
         Some(Some(mode)) => {
             if current != mode {
                 if name == "UCSORTHO" {
-                    view_cmd::set_ucs_ortho(mode == 1);
+                    app.prefs.ucs_ortho = mode == 1;
                 } else {
                     view_cmd::set_ucs_view(mode == 1);
                 }

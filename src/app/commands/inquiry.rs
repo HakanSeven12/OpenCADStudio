@@ -973,7 +973,8 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_qselect,
 });
 
-/// COMMANDHISTORY shows or hides the Command History pallet.
+/// COMMANDHISTORY (and TEXTSCR, the text window) shows or hides the
+/// Command History pallet.
 fn start_commandhistory(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     let id = crate::ui::dock::PanelId::CommandHistory;
     let open = !app.dock_panel_wanted(id);
@@ -984,7 +985,7 @@ fn start_commandhistory(app: &mut OpenCADStudio, _command_text: &str, _i: usize)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["COMMANDHISTORY"],
+    names: &["COMMANDHISTORY", "TEXTSCR"],
     start: start_commandhistory,
 });
 

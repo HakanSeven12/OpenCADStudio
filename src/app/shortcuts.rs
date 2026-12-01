@@ -51,6 +51,9 @@ pub(super) fn default_bindings() -> BTreeMap<String, String> {
     [
         ("F1".to_string(), "HELP"),
         ("F2".to_string(), "COMMANDHISTORY"),
+        // The text window: the Command History pallet, which can go into a
+        // window of its own.
+        ("CTRL+F2".to_string(), "TEXTSCR"),
         ("F3".to_string(), "TOGGLEOSNAP"),
         ("F4".to_string(), "TOGGLE3DOSNAP"),
         ("F5".to_string(), "ISOPLANE"),

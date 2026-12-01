@@ -1401,6 +1401,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "QC",
         "ASSISTANT",
         "COMMANDHISTORY",
+        "TEXTSCR",
         "HYPERLINK",
         "XOPEN",
         "REGION",

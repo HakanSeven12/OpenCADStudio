@@ -231,7 +231,7 @@ const MENUS: &[(&str, &[Entry])] = &[
                 &[
                     Cmd("UCS Icon", "UCSICON", ""),
                     Cmd("Attribute Display", "ATTDISP", ""),
-                    Cmd("Text Window", "TEXTSCR", "F2"),
+                    Cmd("Text Window", "TEXTSCR", "Ctrl+F2"),
                 ],
             ),
             Sub("Toolbars", TOOLBARS),

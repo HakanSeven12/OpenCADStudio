@@ -704,7 +704,7 @@ impl Scene {
         // would drop it; a page setup that does not bump (a plugin's) would
         // keep drawing the old sheet.
         self.caches.paper_sheet_render_cache.borrow_mut().remove(name);
-        self.display_plot_style_cache
+        self.memos.display_plot_style_cache
             .borrow_mut()
             .retain(|(layout_name, _), _| layout_name != name);
         self.caches.styled_wire_cache.borrow_mut().clear();
@@ -714,7 +714,7 @@ impl Scene {
     }
 
     pub fn invalidate_display_plot_style(&self) {
-        self.display_plot_style_cache.borrow_mut().clear();
+        self.memos.display_plot_style_cache.borrow_mut().clear();
         self.caches.styled_wire_cache.borrow_mut().clear();
         self.caches.styled_hatch_cache.borrow_mut().clear();
         self.caches.styled_wire_fill_cache.borrow_mut().clear();

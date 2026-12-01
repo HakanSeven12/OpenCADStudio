@@ -1204,7 +1204,7 @@ fn patched_hatch_models_match_a_full_rebuild() {
 
     // Reference: the same scene rebuilt from nothing.
     s.caches.hatch_cache.borrow_mut().clear();
-    s.hatch_hosts.borrow_mut().clear();
+    s.memos.hatch_hosts.borrow_mut().clear();
     let full = s.hatch_models_arc();
 
     let signature = |models: &[HatchModel]| {

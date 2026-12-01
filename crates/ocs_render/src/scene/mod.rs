@@ -2475,6 +2475,8 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// Per-drawing memos the scene keeps between frames (`DrawingMemos`).
+    pub memos: DrawingMemos,
     /// The drawing session (`Session`).
     pub session: Session,
     /// How layouts made in this session are set up on first opening (`LayoutSetup`).
@@ -2508,6 +2510,11 @@ pub struct Scene {
     /// The caches the renderer and the pickers derive from the drawing;
     /// none of them is part of the drawing (`RenderCaches`).
     pub caches: RenderCaches,
+    pub selection: std::sync::Arc<std::cell::RefCell<SelectionState>>,
+}
+
+/// Per-drawing memos the scene keeps between frames: SDF text runs, hatch hosts, plot styles, the block visibility edit, whether annotations move wires, the centre-line source index and background images.
+pub struct DrawingMemos {
     /// Cache of the gathered SDF text vertex list for one viewport, keyed on
     /// the wire-buffer content id. The glyph quads ride on each entity's wire
     /// (built by the tessellator); this caches the per-viewport gather so it is
@@ -2519,7 +2526,6 @@ pub struct Scene {
     /// id — one slot would thrash between them every frame.
     sdf_text_cache:
         RefCell<HashMap<u64, std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>>>,
-    pub selection: std::sync::Arc<std::cell::RefCell<SelectionState>>,
     /// Layer visibility changes since a `block_epoch` (`from`, `to`, and the
     /// definitions they touched): a cache built at `from` is brought to `to`
     /// by rebuilding only those definitions, not all of them (#2696).
@@ -2545,6 +2551,21 @@ pub struct Scene {
     background_image_cache:
         RefCell<HashMap<String, Option<crate::scene::model::image_model::DecodedImage>>>,
 }
+
+impl DrawingMemos {
+    fn new() -> Self {
+        Self {
+            sdf_text_cache: RefCell::new(HashMap::default()),
+            block_visibility_edits: None,
+            hatch_hosts: RefCell::new(HashMap::default()),
+            display_plot_style_cache: RefCell::new(HashMap::default()),
+            annotation_affects_wires: std::cell::Cell::new(None),
+            associative_centerline_source_cache: RefCell::new(None),
+            background_image_cache: RefCell::new(HashMap::default()),
+        }
+    }
+}
+
 
 
 /// How layouts made in this session are set up on first opening: which have
@@ -3882,6 +3903,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            memos: DrawingMemos::new(),
             session: Session::new(),
             layout_setup: LayoutSetup::new(),
             annotation_edits: AnnotationEdits::new(),
@@ -3898,14 +3920,7 @@ impl Scene {
             view_state: ViewState::new(),
             previews: Previews::new(),
             caches: RenderCaches::new(),
-            sdf_text_cache: RefCell::new(HashMap::default()),
             selection: std::sync::Arc::new(std::cell::RefCell::new(SelectionState::default())),
-            block_visibility_edits: None,
-            hatch_hosts: RefCell::new(HashMap::default()),
-            display_plot_style_cache: RefCell::new(HashMap::default()),
-            annotation_affects_wires: std::cell::Cell::new(None),
-            associative_centerline_source_cache: RefCell::new(None),
-            background_image_cache: RefCell::new(HashMap::default()),
         }
     }
 
@@ -4154,7 +4169,7 @@ impl Scene {
         // Only layers were switched since this cache was built: rebuild the
         // definitions that hold their objects, keep the rest.
         if let (Some((epoch, old)), Some((from, to, names))) =
-            (stale, self.block_visibility_edits.as_ref())
+            (stale, self.memos.block_visibility_edits.as_ref())
         {
             if epoch == *from && *to == self.epochs.block_epoch {
                 let started = crate::perf::enabled().then(iced::time::Instant::now);
@@ -4810,7 +4825,7 @@ impl Scene {
     }
 
     pub fn load_current_layout_state(&mut self) {
-        self.display_plot_style_cache
+        self.memos.display_plot_style_cache
             .borrow_mut()
             .retain(|(layout, _), _| layout != &self.session.current_layout);
         self.caches.styled_wire_cache.borrow_mut().clear();
@@ -6360,7 +6375,7 @@ impl Scene {
             (*epoch, Arc::clone(arc))
         };
         let hosts = {
-            let held = self.hatch_hosts.borrow();
+            let held = self.memos.hatch_hosts.borrow();
             let (weak, hosts) = held.get(key)?;
             if !weak
                 .upgrade()
@@ -6491,7 +6506,7 @@ impl Scene {
             key.clone(),
             (self.epochs.geometry_epoch, sel_sig, Arc::clone(&arc)),
         );
-        self.hatch_hosts
+        self.memos.hatch_hosts
             .borrow_mut()
             .insert(key.clone(), (Arc::downgrade(&arc), Arc::new(new_hosts)));
         if let Some(started) = started {
@@ -6551,7 +6566,7 @@ impl Scene {
                                         // An INSERT that drew fills before
                                         // the edit (repointed to a plain
                                         // block) still changes the list.
-                                        || self.hatch_hosts.borrow().get(&key).is_some_and(
+                                        || self.memos.hatch_hosts.borrow().get(&key).is_some_and(
                                             |(_, hosts)| hosts.contains(&h),
                                         )
                                 },
@@ -6591,7 +6606,7 @@ impl Scene {
             tint_selected,
         );
         let arc = Arc::new(models);
-        self.hatch_hosts
+        self.memos.hatch_hosts
             .borrow_mut()
             .insert(key.clone(), (Arc::downgrade(&arc), Arc::new(hosts)));
         let build_ms = crate::perf::elapsed_ms(build_started);
@@ -13143,7 +13158,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // Entity additions, erasures, in-place restores (undo/redo replays
         // entity images) and plugin edits can add, drop or re-point a centre
         // association without naming a line as modified.
-        self.associative_centerline_source_cache.borrow_mut().take();
+        self.memos.associative_centerline_source_cache.borrow_mut().take();
         self.caches.associative_centermark_source_cache.borrow_mut().take();
     }
 

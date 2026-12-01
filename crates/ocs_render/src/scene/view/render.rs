@@ -3357,11 +3357,11 @@ impl Scene {
         if reference.is_empty() {
             return None;
         }
-        if let Some(cached) = self.background_image_cache.borrow().get(reference) {
+        if let Some(cached) = self.memos.background_image_cache.borrow().get(reference) {
             return cached.clone();
         }
         let image = self.resolve_background_image_uncached(reference);
-        self.background_image_cache
+        self.memos.background_image_cache
             .borrow_mut()
             .insert(reference.to_string(), image.clone());
         image
@@ -3909,7 +3909,7 @@ impl Scene {
             self.session.current_layout.clone(),
             settings.current_style_sheet.to_ascii_lowercase(),
         );
-        if let Some(style) = self.display_plot_style_cache.borrow().get(&key) {
+        if let Some(style) = self.memos.display_plot_style_cache.borrow().get(&key) {
             return style.clone();
         }
         let base = crate::entities::common::drawing_dir(&self.session.document);
@@ -3919,7 +3919,7 @@ impl Scene {
         )
         .ok()
         .map(Arc::new);
-        self.display_plot_style_cache
+        self.memos.display_plot_style_cache
             .borrow_mut()
             .insert(key, style.clone());
         style
@@ -4675,7 +4675,7 @@ impl Scene {
     ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
         use std::sync::Arc;
         {
-            let cache = self.sdf_text_cache.borrow();
+            let cache = self.memos.sdf_text_cache.borrow();
             if let Some(verts) = cache.get(&wire_content_id) {
                 return verts.clone();
             }
@@ -4701,7 +4701,7 @@ impl Scene {
                 }
             };
             if let Some(arc) = reuse {
-                self.sdf_text_cache
+                self.memos.sdf_text_cache
                     .borrow_mut()
                     .insert(wire_content_id, arc.clone());
                 self.tessellation.last_sdf_text
@@ -4741,7 +4741,7 @@ impl Scene {
         };
         let verts = Arc::new(out);
         {
-            let mut cache = self.sdf_text_cache.borrow_mut();
+            let mut cache = self.memos.sdf_text_cache.borrow_mut();
             // Ids change on rebuild, so old keys die naturally; cap bounds churn.
             if cache.len() > 8 {
                 cache.clear();
@@ -6689,14 +6689,14 @@ mod layer0_inherit_tests {
         // Empty reference returns None immediately without caching
         assert!(scene.background_image("").is_none());
         assert!(scene.background_image("   ").is_none());
-        assert!(scene.background_image_cache.borrow().is_empty());
+        assert!(scene.memos.background_image_cache.borrow().is_empty());
 
         // Non-existent file returns None and is cached to avoid repeated disk checks
         let missing = "non_existent_background_image_test_file.png";
         assert!(scene.background_image(missing).is_none());
-        assert!(scene.background_image_cache.borrow().contains_key(missing));
+        assert!(scene.memos.background_image_cache.borrow().contains_key(missing));
         assert!(scene
-            .background_image_cache
+            .memos.background_image_cache
             .borrow()
             .get(missing)
             .unwrap()
@@ -6707,7 +6707,7 @@ mod layer0_inherit_tests {
 
         // Invalidation clears background image cache
         scene.invalidate_render_environment_cache();
-        assert!(scene.background_image_cache.borrow().is_empty());
+        assert!(scene.memos.background_image_cache.borrow().is_empty());
     }
 
     #[test]

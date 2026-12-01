@@ -17,7 +17,7 @@ impl Scene {
     /// annotative entity. PSLTSCALE no longer participates because dash scaling
     /// is applied in the wire shader from the viewport uniform.
     pub fn annotation_affects_wires(&self) -> bool {
-        if let Some((epoch, v)) = self.annotation_affects_wires.get() {
+        if let Some((epoch, v)) = self.memos.annotation_affects_wires.get() {
             if epoch == self.epochs.geometry_epoch {
                 return v;
             }
@@ -30,7 +30,7 @@ impl Scene {
                     .map(|e| crate::scene::annotative::is_annotative(&self.session.document, e))
                     .unwrap_or(false)
             }) {
-                self.annotation_affects_wires
+                self.memos.annotation_affects_wires
                     .set(Some((self.epochs.geometry_epoch, v)));
                 return v;
             }
@@ -48,7 +48,7 @@ impl Scene {
                 v
             );
         }
-        self.annotation_affects_wires
+        self.memos.annotation_affects_wires
             .set(Some((self.epochs.geometry_epoch, v)));
         v
     }

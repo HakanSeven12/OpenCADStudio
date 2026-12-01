@@ -765,7 +765,7 @@ impl Scene {
             .borrow()
             .values()
             .any(|(epoch, _)| *epoch == from);
-        self.block_visibility_edits = match self.block_visibility_edits.take() {
+        self.memos.block_visibility_edits = match self.memos.block_visibility_edits.take() {
             Some((base, to, mut existing)) if to == from && !rebuilt_at_from => {
                 existing.extend(touched);
                 Some((base, self.epochs.block_epoch, existing))
@@ -1029,7 +1029,7 @@ impl Scene {
             .iter()
             .any(|(_, kind)| matches!(kind, ChangeKind::Added | ChangeKind::Removed))
         {
-            self.associative_centerline_source_cache.borrow_mut().take();
+            self.memos.associative_centerline_source_cache.borrow_mut().take();
             self.caches.associative_centermark_source_cache.borrow_mut().take();
         }
         let bump_started = crate::perf::enabled().then(iced::time::Instant::now);
@@ -1638,7 +1638,7 @@ impl Scene {
         // layer visibility without naming the affected handles.
         self.caches.lighting_cache.borrow_mut().clear();
         *self.caches.document_render_env_cache.borrow_mut() = None;
-        self.background_image_cache.borrow_mut().clear();
+        self.memos.background_image_cache.borrow_mut().clear();
         self.content_hints.has_underlays.set(None);
         self.content_hints.has_ole_frames.set(None);
         self.content_hints.has_face3d.set(None);
@@ -1778,7 +1778,7 @@ impl Scene {
         self.invalidate_projection_bounds();
         self.caches.lighting_cache.borrow_mut().clear();
         *self.caches.document_render_env_cache.borrow_mut() = None;
-        self.background_image_cache.borrow_mut().clear();
+        self.memos.background_image_cache.borrow_mut().clear();
         self.content_hints.has_underlays.set(None);
         self.content_hints.has_ole_frames.set(None);
         self.content_hints.has_face3d.set(None);
@@ -1791,7 +1791,7 @@ impl Scene {
     /// Invalidate the cached document render environment (fog parameters and image).
     pub fn invalidate_render_environment_cache(&self) {
         *self.caches.document_render_env_cache.borrow_mut() = None;
-        self.background_image_cache.borrow_mut().clear();
+        self.memos.background_image_cache.borrow_mut().clear();
     }
 
     /// Mark the hover / box-preview / constraint / filter highlight set dirty

@@ -2781,6 +2781,154 @@ fn cancel_stops_the_scan_and_clears_the_list() {
     assert_eq!(drawing_state(&app, &objects), before);
 }
 
+fn escape(app: &mut OpenCADStudio) {
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+}
+
+fn is_selected(app: &OpenCADStudio, handle: Handle) -> bool {
+    app.tabs[app.active_tab]
+        .scene
+        .session
+        .selection_set
+        .selected
+        .contains(&handle)
+}
+
+#[test]
+fn escape_stops_the_scan_as_cancel_does_and_keeps_the_selection() {
+    let (mut app, i) = app();
+    let objects = errors_drawing(&mut app);
+    open_and_scan(&mut app, &objects);
+    let before = drawing_state(&app, &objects);
+    in_background(&mut app);
+    cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
+    let late = job_result(&app);
+    app.tabs[i].scene.select_entity(objects[0], true);
+    escape(&mut app);
+    assert!(app.geometry_cleanup.job.is_none(), "the scan is stopped");
+    assert!(app.geometry_cleanup.scan.is_none(), "the list is cleared");
+    assert!(app.geometry_cleanup.show, "the palette stays open");
+    assert!(
+        is_selected(&app, objects[0]),
+        "this Escape only stops the scan"
+    );
+    cleanup_msg(&mut app, late);
+    assert!(app.geometry_cleanup.scan.is_none());
+    assert_eq!(drawing_state(&app, &objects), before);
+    escape(&mut app);
+    assert!(!is_selected(&app, objects[0]), "the next Escape deselects");
+}
+
+#[test]
+fn escape_ends_a_running_command_first_and_the_scan_goes_on() {
+    let (mut app, i) = app();
+    let objects = errors_drawing(&mut app);
+    open_and_scan(&mut app, &objects);
+    in_background(&mut app);
+    cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
+    let _ = app.run_command_line("LINE");
+    assert!(app.tabs[i].active_cmd.is_some());
+    escape(&mut app);
+    assert!(app.tabs[i].active_cmd.is_none(), "the command ends");
+    assert!(app.geometry_cleanup.job.is_some(), "the scan goes on");
+}
+
+#[test]
+fn escape_clears_typed_text_first_and_the_scan_goes_on() {
+    let (mut app, _) = app();
+    let objects = errors_drawing(&mut app);
+    open_and_scan(&mut app, &objects);
+    in_background(&mut app);
+    cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
+    app.command_line.input = "LIN".into();
+    escape(&mut app);
+    assert!(app.command_line.input.is_empty());
+    assert!(app.geometry_cleanup.job.is_some(), "the scan goes on");
+}
+
+#[test]
+fn escape_in_another_drawing_deselects_there_and_the_scan_goes_on() {
+    let (mut app, _) = app();
+    let objects = errors_drawing(&mut app);
+    open_and_scan(&mut app, &objects);
+    in_background(&mut app);
+    cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
+    app.push_test_document();
+    app.active_tab = app.tabs.len() - 1;
+    let other = line(&mut app, [0.0, 0.0], [10.0, 0.0]);
+    let i = app.active_tab;
+    app.tabs[i].scene.select_entity(other, true);
+    escape(&mut app);
+    assert!(
+        !is_selected(&app, other),
+        "Escape deselects in this drawing"
+    );
+    assert!(
+        app.geometry_cleanup.job.is_some(),
+        "the scan of the other drawing, not shown here, goes on"
+    );
+}
+
+#[test]
+fn escape_after_the_palette_is_closed_by_its_x_deselects() {
+    let (mut app, i) = app();
+    let objects = errors_drawing(&mut app);
+    open_and_scan(&mut app, &objects);
+    in_background(&mut app);
+    cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
+    let _ = app.update(Message::Dock(crate::ui::dock::DockMsg::Close(
+        PanelId::GeometryCleanup,
+    )));
+    assert!(!app.geometry_cleanup.show, "the palette is closed");
+    app.tabs[i].scene.select_entity(objects[0], true);
+    escape(&mut app);
+    assert!(
+        !is_selected(&app, objects[0]),
+        "a scan the palette does not show does not take Escape"
+    );
+}
+
+#[test]
+fn escape_drops_a_selection_window_first() {
+    let (mut app, i) = app();
+    let objects = errors_drawing(&mut app);
+    open_and_scan(&mut app, &objects);
+    in_background(&mut app);
+    cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
+    app.tabs[i].scene.selection.borrow_mut().gesture.box_anchor =
+        Some(iced::Point::new(10.0, 10.0));
+    escape(&mut app);
+    assert!(
+        app.tabs[i]
+            .scene
+            .selection
+            .borrow()
+            .gesture
+            .box_anchor
+            .is_none(),
+        "the window is dropped"
+    );
+    assert!(app.geometry_cleanup.job.is_some(), "the scan goes on");
+    escape(&mut app);
+    assert!(
+        app.geometry_cleanup.job.is_none(),
+        "the next Escape stops it"
+    );
+}
+
+#[test]
+fn escape_with_no_scan_running_deselects_and_keeps_the_list() {
+    let (mut app, i) = app();
+    let objects = errors_drawing(&mut app);
+    open_and_scan(&mut app, &objects);
+    assert!(app.geometry_cleanup.job.is_none());
+    let listed = findings(&app).len();
+    app.tabs[i].scene.select_entity(objects[0], true);
+    escape(&mut app);
+    assert!(!is_selected(&app, objects[0]));
+    assert_eq!(findings(&app).len(), listed, "the list stays");
+}
+
 #[test]
 fn a_newer_scan_replaces_one_that_runs() {
     let (mut app, _) = app();

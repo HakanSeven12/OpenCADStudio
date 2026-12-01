@@ -82,8 +82,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `viewport_create` joined execute for declarative Paper Space viewport creation.
 /// `block_import` joined execute for importing block definitions from external DWG/DXF files.
 /// `takeoff` and `check_clearances` joined `ocs_read` for quantity takeoff and spatial overlap checks.
+/// `plugin_reload` joined execute for hot-reloading shadow-copied native plugins.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "c6ecfef28da636ca68cbecb2e2ea3aa78085be32c1eafd73c7c44d0738f1a9a5";
+const TOOL_SCHEMA_DIGEST: &str = "17f6b4ad987a0f07b9fa28a2e893242fe0f17e2e758bd395b18889a80f298d70";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -186,6 +187,7 @@ const EXECUTE_OPS: &[&str] = &[
     "close",
     "sysvar",
     "plugin_call",
+    "plugin_reload",
     "layout_create",
     "layout_rename",
     "layout_activate",

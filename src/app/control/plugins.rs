@@ -245,4 +245,31 @@ impl OpenCADStudio {
             Err(error) => Err(failure("plugin_error", error.to_string())),
         }
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn control_plugin_reload(&mut self, req: &Value) -> Result<Task<Message>, Value> {
+        let plugin = super::string(req, "plugin")?.trim().to_string();
+        if plugin.is_empty() {
+            return Err(failure("plugin_required", "Supply a plugin id to reload"));
+        }
+        match crate::plugin::external::reload_plugin(&plugin, self) {
+            Ok(id) => {
+                self.plugins.plugin_load_errors.remove(&id);
+                self.plugin_ui.loaded_plugin_ids.insert(id.clone());
+                self.plugin_ui.external_plugins = crate::plugin::external::discover();
+                self.refresh_plugin_tools();
+                self.set_control_result(json!({
+                    "plugin": id,
+                    "reloaded": true,
+                }));
+                Ok(Task::none())
+            }
+            Err(error) => {
+                self.plugins
+                    .plugin_load_errors
+                    .insert(plugin.clone(), error.clone());
+                Err(failure("reload_failed", error))
+            }
+        }
+    }
 }

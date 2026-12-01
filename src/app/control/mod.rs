@@ -1556,6 +1556,8 @@ impl OpenCADStudio {
             "sysvar" => self.control_sysvar(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "plugin_call" => self.control_plugin_call(req)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            "plugin_reload" => self.control_plugin_reload(req)?,
             "layout_create" => self.control_layout_create(req)?,
             "layout_rename" => self.control_layout_rename(req)?,
             "layout_activate" => self.control_layout_activate(req)?,

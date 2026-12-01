@@ -165,6 +165,15 @@ impl PluginManager {
     /// the runner's self-declared manifest id must match (the transport stays
     /// the verified identity), the id must not collide with an already-loaded
     /// plugin, and the spawn bootstrap's declaration window carries it.
+    /// Unload a running plugin by id (case-insensitive), shutting down its
+    /// runner subprocess and removing its shadow-copied binary.
+    pub fn unload(&mut self, id: &str) -> bool {
+        let before = self.plugins.len();
+        self.plugins
+            .retain(|p| !p.process.id().eq_ignore_ascii_case(id));
+        self.plugins.len() != before
+    }
+
     pub fn load_with_expected_id(
         &mut self,
         cdylib_path: &Path,

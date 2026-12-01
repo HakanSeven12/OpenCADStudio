@@ -1083,6 +1083,20 @@ pub static PLUGIN_CALL: OpDef = OpDef {
     example: r#"{"op":"plugin_call","plugin":"opencad.example","tool":"hello","arguments":{}}"#,
 };
 
+pub static PLUGIN_RELOAD: OpDef = OpDef {
+    name: "plugin_reload",
+    doc: "Hot-reload an installed native plugin by id using a fresh shadow-copied binary without restarting OpenCADStudio.",
+    batchable: false,
+    params: &[req(
+        "plugin",
+        Ty::Str,
+        "Plugin id to reload (as listed by op: plugins).",
+    )],
+    rules: &[],
+    rest_envelope: false,
+    example: r#"{"op":"plugin_reload","plugin":"opencad.example"}"#,
+};
+
 pub static BLOCK_IMPORT: OpDef = OpDef {
     name: "block_import",
     doc: "Import a named block definition (with transitive nested blocks, layers, linetypes, and styles) from an external DWG/DXF file.",
@@ -1916,6 +1930,7 @@ pub static OPS: &[&OpDef] = &[
     &CLOSE,
     &SYSVAR,
     &PLUGIN_CALL,
+    &PLUGIN_RELOAD,
     &LAYOUT_CREATE,
     &LAYOUT_RENAME,
     &LAYOUT_ACTIVATE,

@@ -202,3 +202,111 @@ fn a_plugin_layer_is_refused_a_linetype_nobody_defines() {
     assert!(host.document().layers.get("SITE").is_none());
     assert_eq!(host.document().line_types.iter().count(), before);
 }
+
+/// LayerViewportColor writes the VPLAYER colour override for every layer the
+/// patterns match, in the floating viewports of the layouts named, minus the
+/// exceptions, and refuses without writing anything when it cannot.
+#[test]
+fn layer_viewport_color_overrides_many_layers_and_viewports_at_once() {
+    use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+    use document::types::Color;
+    use ocs_plugin_api::host::TableOperation;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut next_id = 2;
+    let mut viewport = |app: &mut OpenCADStudio, layout: &str| {
+        let scene = &mut app.tabs[0].scene;
+        if scene.add_layout(layout).is_ok() {
+            scene.initialize_layout_page_setup(layout);
+        }
+        let mut vp = document::entities::Viewport::new();
+        vp.width = 100.0;
+        vp.height = 80.0;
+        vp.id = next_id;
+        next_id += 1;
+        vp.status = document::entities::ViewportStatusFlags::default_on();
+        scene
+            .session
+            .document
+            .add_entity_to_layout(document::EntityType::Viewport(Box::new(vp)), layout)
+            .expect("the layout accepts a viewport")
+    };
+    let p1a = viewport(&mut app, "P1");
+    let p1b = viewport(&mut app, "P1");
+    let p2a = viewport(&mut app, "P2");
+    let p2b = viewport(&mut app, "P2");
+    let mut layer = |name: &str| {
+        let doc = &mut app.tabs[0].scene.session.document;
+        let mut l = document::tables::Layer::new(name);
+        l.handle = doc.allocate_handle();
+        let handle = l.handle;
+        doc.layers.add(l).unwrap();
+        handle
+    };
+    let run01 = layer("Run - R01");
+    let run02 = layer("Run - R02");
+    let run_ab = layer("Run - RAB");
+    let frame = layer("Frame");
+    let mut host = HostSession::new(&mut app, 0);
+    let grey = Value::Int32(0xC300_0008u32 as i32);
+    let overridden = |host: &HostSession, layer| {
+        let mut vps: Vec<_> = host
+            .document()
+            .layer_viewport_overrides(layer, Kind::LayerViewportColorOverride)
+            .into_iter()
+            .map(|(vp, value)| {
+                assert_eq!(value, grey);
+                vp
+            })
+            .collect();
+        vps.sort();
+        vps
+    };
+
+    // Every layout, `#` = digit, one viewport excepted.
+    host.table_operation(TableOperation::LayerViewportColor {
+        layers: "run - r##".into(),
+        layout: None,
+        viewports: vec![],
+        except: vec![p2b],
+        color: Color::Index(8),
+    })
+    .expect("pattern over every layout");
+    let mut want = vec![p1a, p1b, p2a];
+    want.sort();
+    assert_eq!(overridden(&host, run01), want);
+    assert_eq!(overridden(&host, run02), want);
+    assert!(overridden(&host, run_ab).is_empty(), "`#` matches digits only");
+    assert!(overridden(&host, frame).is_empty());
+
+    // One layout, a comma list.
+    host.table_operation(TableOperation::LayerViewportColor {
+        layers: "Frame, NoSuchLayer".into(),
+        layout: Some("p2".into()),
+        viewports: vec![],
+        except: vec![],
+        color: Color::Index(8),
+    })
+    .expect("one layout");
+    let mut want = vec![p2a, p2b];
+    want.sort();
+    assert_eq!(overridden(&host, frame), want);
+
+    // Refusals write nothing.
+    for (layers, layout, viewports) in [
+        ("Nothing*", None, vec![]),
+        ("Frame", Some("P9"), vec![]),
+        ("Run - RAB", Some("P1"), vec![p2a]),
+    ] {
+        let refused = host.table_operation(TableOperation::LayerViewportColor {
+            layers: layers.into(),
+            layout: layout.map(str::to_owned),
+            viewports,
+            except: vec![],
+            color: Color::Index(8),
+        });
+        assert!(refused.is_err(), "{layers} {layout:?} must be refused");
+    }
+    assert!(overridden(&host, run_ab).is_empty());
+}

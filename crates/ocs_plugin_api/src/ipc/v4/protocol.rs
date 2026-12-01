@@ -292,6 +292,13 @@ mod tests {
             TableOperation::CustomPropertiesSet {
                 properties: vec![("Job".into(), "42".into())],
             },
+            TableOperation::LayerViewportColor {
+                layers: "String - Sir##,Frame*".into(),
+                layout: Some("A3".into()),
+                viewports: vec![],
+                except: vec![document::Handle::new(0x2A)],
+                color: document::types::Color::Index(8),
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

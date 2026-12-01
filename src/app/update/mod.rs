@@ -1643,7 +1643,7 @@ impl OpenCADStudio {
             self.refresh_properties();
             return task;
         }
-        self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+        self.apply_appearance_property_op(i, &handles, |app, handle| {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                 crate::scene::view::dispatch::apply_named_color(entity, color, name.clone());
             }

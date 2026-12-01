@@ -638,7 +638,7 @@ pub fn match_properties_kernel(
     dst: &mut document::EntityType,
     opts: &MatchOpts,
 ) {
-    let common = src.common().clone();
+    let common = src.common();
     if opts.has(MatchOpts::LAYER) {
         dst.as_entity_mut().set_layer(common.layer.clone());
     }

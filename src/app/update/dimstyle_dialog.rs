@@ -1378,6 +1378,7 @@ impl OpenCADStudio {
                 self.style_dialogs.dsd.pick = None;
                 self.style_dialogs.dsd.open_list = None;
             }
+            DsMsg::Open => return self.on_dim_style_dialog_open(),
         }
         Task::none()
     }

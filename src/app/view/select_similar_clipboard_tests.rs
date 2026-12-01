@@ -7,6 +7,7 @@ use iced_test::runtime::user_interface::{Cache, UserInterface};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 fn apply_focus_task(
     app: &OpenCADStudio,
@@ -175,9 +176,9 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
 #[test]
 fn context_menu_select_similar_copies_via_iced_keyboard() {
     check_copy_after(
-        Some(Message::ContextMenuPick(
+        Some(Message::ContextMenu(ContextMenuMsg::Pick(
             crate::ui::popup::context_menu::MenuAction::SelectSimilar,
-        )),
+        ))),
         "",
         2,
     );
@@ -187,9 +188,9 @@ fn context_menu_select_similar_copies_via_iced_keyboard() {
 fn context_menu_invert_selection_copies_via_iced_keyboard() {
     // One of the two lines is selected; inverting leaves the other one.
     check_copy_after(
-        Some(Message::ContextMenuPick(
+        Some(Message::ContextMenu(ContextMenuMsg::Pick(
             crate::ui::popup::context_menu::MenuAction::InvertSelection,
-        )),
+        ))),
         "",
         1,
     );

@@ -3322,6 +3322,8 @@ pub enum RibbonMsg {
     MLeaderLayer(String),
     /// Annotate > Centerlines: CENTERLAYER picked (empty: Use Current).
     CenterLayer(String),
+    /// Ribbon key tips: Alt, typed codes and Esc.
+    KeyTip(KeyTipInput),
 }
 
 #[cfg(test)]

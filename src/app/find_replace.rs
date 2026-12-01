@@ -161,6 +161,7 @@ impl OpenCADStudio {
             }
             FindMsg::Dismiss => self.dialogs.find_replace.notice = None,
             FindMsg::Answer(answer) => return self.find_answer(answer),
+            FindMsg::Open => return self.open_find_replace(),
         }
         Task::none()
     }

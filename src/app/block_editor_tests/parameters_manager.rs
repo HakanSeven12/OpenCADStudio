@@ -6,6 +6,7 @@ use crate::ui::window::parameters_manager::ParametersMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::BlockWindowsMsg;
 
 /// A definition the manager is open on, left in the editor so a test can answer
 /// a cell the way the panel does.
@@ -1403,7 +1404,7 @@ fn the_manager_stays_open_while_the_authoring_palettes_switch_tabs() {
         Tab::Constraints,
         Tab::Parameters,
     ] {
-        let _ = app.update(Message::AuthoringPaletteTabSelected(tab));
+        let _ = app.update(Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(tab)));
         assert!(
             app.dock_panel_visible(PanelId::ParametersManager),
             "switching the authoring palette to {:?} leaves the manager open",

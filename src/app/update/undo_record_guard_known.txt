@@ -26,7 +26,7 @@ GeometryCleanup(Keep)
 # (`finish_live_entity_history`, `push_entity_group_history`).
 CommandInput during PLINE
 CommandLine(OptionPick) during PLINE
-ContextMenuPick(Grip)
+ContextMenu(Pick)
 Grip(MenuPick)
 SetModifiers
 Viewport(LeftPressAt) during PLINE
@@ -68,7 +68,7 @@ Linetype(Delete)
 Linetype(New)
 Linetype(SaveToLibrary)
 Linetype(Select)
-LinetypeLoaded(Some)
+Linetype(Loaded)
 StyleRename(Commit)
 StyleRename(Start)
 TableStyle(DialogOpen)
@@ -87,10 +87,9 @@ Layer(Menu)
 Options(CloseDiscard)
 Plot(Dlg)
 Ribbon(ToolClick)
-SetRenderMode(FlatShaded)
-SetRenderMode(GouraudShaded)
+RenderMenu(SetRenderMode)
 Shortcut(Pressed)
-SyncViewportAnnotationScale
+Viewport(SyncViewportAnnotationScale)
 Tab(Switch)
 automation:run INSUNITS
 automation:run MSLTSCALE

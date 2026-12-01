@@ -3,6 +3,7 @@ use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
 use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::style::mleaderstyle::MLeaderMsg;
+use crate::ui::style::dimstyle::DsMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_layerprops(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
@@ -2223,7 +2224,7 @@ fn start_dimstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     match sub.as_str() {
         // No sub-command or "DIALOG" → open the DimStyle Manager dialog
         "" | "DIALOG" | "UI" => {
-            return Some(Task::done(Message::DimStyleDialogOpen));
+            return Some(Task::done(Message::DimStyleDlg(DsMsg::Open)));
         }
         "LIST" | "?" => {
             let styles: Vec<String> = app.tabs[i]

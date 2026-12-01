@@ -385,6 +385,7 @@ use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::TextInlineMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::BackgroundMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]
@@ -2055,7 +2056,7 @@ impl OpenCADStudio {
             }
             // The open right-click menu turns into its editor.
             "context_menu_customize" => {
-                Message::ContextMenuPick(crate::ui::popup::context_menu::MenuAction::Customize)
+                Message::ContextMenu(ContextMenuMsg::Pick(crate::ui::popup::context_menu::MenuAction::Customize))
             }
             // The Plot dialog's Plot / Export button.
             "plot_commit" => {
@@ -5175,10 +5176,10 @@ impl OpenCADStudio {
                 }
                 let spec = string(req, "value")?;
                 match spec {
-                    "update" => Message::ExtractionOutdated(C::Update),
-                    "update_all" => Message::ExtractionOutdated(C::UpdateAll),
-                    "skip" => Message::ExtractionOutdated(C::Skip),
-                    "skip_all" => Message::ExtractionOutdated(C::SkipAll),
+                    "update" => Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(C::Update)),
+                    "update_all" => Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(C::UpdateAll)),
+                    "skip" => Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(C::Skip)),
+                    "skip_all" => Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(C::SkipAll)),
                     "close" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
                 }

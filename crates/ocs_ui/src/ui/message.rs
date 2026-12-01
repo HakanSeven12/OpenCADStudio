@@ -43,8 +43,6 @@ pub enum Message {
     Clipboard(crate::ui::messages::ClipboardMsg),
     /// Changing the selection from the keyboard and menus: select all, similar, invert, delete, draw order.
     SelectionEdit(crate::ui::messages::SelectionEditMsg),
-    /// Open the shared Find and Replace dialog (Ctrl/Cmd+F).
-    FindReplaceOpen,
     Find(crate::ui::window::find_replace::FindMsg),
     /// The OVERKILL dialog.
     Overkill(crate::ui::window::overkill::OverkillMsg),
@@ -92,9 +90,6 @@ pub enum Message {
     Layer(crate::ui::window::layers::LayerMsg),
     /// The keyboard shortcuts panel and its list exports.
     ShortcutsPanel(crate::ui::messages::ShortcutsPanelMsg),
-    /// Set the active tab's render mode — one of the seven visual styles, and
-    /// the only way a style is ever set.
-    SetRenderMode(document::entities::ViewportRenderMode),
     /// The visual style flyout's preview and dismissal, and the projection switch.
     RenderMenu(crate::ui::messages::RenderMenuMsg),
     /// The ribbon's right-click menu.
@@ -113,8 +108,6 @@ pub enum Message {
     RibbonSearch(crate::ui::ribbon::SearchMsg),
     /// A floating ribbon panel: pressed, moved, released.
     RibbonFloat(crate::ui::ribbon::FloatMsg),
-    /// Ribbon key tips: Alt, typed codes and Esc.
-    KeyTip(crate::ui::ribbon::KeyTipInput),
     /// Plugin dialogs.
     PluginDialog(crate::ui::window::plugin_dialog::PluginDialogMsg),
     /// Plugin panels.
@@ -194,7 +187,6 @@ pub enum Message {
     FramePulse(crate::ui::messages::FramePulseMsg),
     /// The polar picker's custom angle.
     PolarCustom(crate::ui::messages::PolarCustomMsg),
-    SyncViewportAnnotationScale,
     /// The Edit Drawing Scales manager.
     ScaleManager(crate::ui::style::scale_manager::ScaleManagerMsg),
     /// The object's annotation scales list.
@@ -260,8 +252,6 @@ pub enum Message {
     Attr(crate::ui::window::attribute_editor::AttrMsg),
     /// Dragging, resizing and measuring the modal windows.
     Modal(crate::ui::messages::ModalMsg),
-    /// Enable (`true`) or disable (`false`) the plugin with this id.
-    SetPluginEnabled(String, bool),
     /// The point style dialog.
     PointStyle(crate::ui::messages::PointStyleMsg),
     /// Keyboard modifier state changed — tracks whether Shift is held so the
@@ -271,15 +261,8 @@ pub enum Message {
         ctrl: bool,
         alt: bool,
     },
-    // ── Viewport right-click context menu ───────────────────────────────
-    /// A context-menu row was picked (mouse or keyboard). Closes the menu and
-    /// runs the row's action through the same message the equivalent typed
-    /// input / shortcut would have produced.
-    ContextMenuPick(crate::ui::popup::context_menu::MenuAction),
-    /// Expand / collapse an accordion submenu of the open context menu.
-    ContextMenuSubmenuToggle(crate::ui::popup::context_menu::SubmenuId),
-    /// Keyboard navigation inside the open context menu.
-    ContextMenuNavigate(ContextMenuNav),
+    /// The canvas context menu: a picked action, an opened submenu and keyboard navigation.
+    ContextMenu(crate::ui::messages::ContextMenuMsg),
     // ── Quad cursor menu ──────────────────────────────────────────────────
     /// A quad cursor menu interaction (toggle / expand / tab / pick / close)
     /// from the overlay or the keyboard while the quad is open.
@@ -316,17 +299,11 @@ pub enum Message {
     Plot(crate::ui::window::plot::PlotMsg),
     /// Printing to a printer and the Print All dialog.
     Print(crate::ui::window::print_all::PrintMsg),
-    /// The answer to the outdated extraction table window.
-    ExtractionOutdated(crate::ui::window::extraction_outdated::OutdatedChoice),
     /// An edit inside the docked Insert Block panel.
     BlockPalette(crate::ui::window::block_palette::BlockPaletteMsg),
     /// A dock chrome interaction (grab/resize/pin/hover/dock move) on a side
     /// panel.
     Dock(crate::ui::dock::DockMsg),
-    AuthoringPaletteTabSelected(crate::ui::window::authoring_palettes::Tab),
-    /// LINETYPE Load: the picked `.lin` file's text, `None` when cancelled.
-    /// A picked `.lin`: its folder (native only) and text.
-    LinetypeLoaded(Option<(Option<std::path::PathBuf>, String)>),
     /// The Text Style dialog.
     TextStyle(crate::ui::style::textstyle::TextStyleMsg),
     /// Importing styles from another drawing.
@@ -347,8 +324,6 @@ pub enum Message {
     MLeader(crate::ui::style::mleaderstyle::MLeaderMsg),
     /// The manager's list, faces and choosers.
     MLeaderStyleDlg(crate::ui::style::mleaderstyle::MlsMsg),
-    // ── DimStyle Dialog ───────────────────────────────────────────────────
-    DimStyleDialogOpen,
     /// Interaction in the dimension style window.
     DimStyleDlg(crate::ui::style::dimstyle::DsMsg),
     /// The shared colour picker window and its colour books.

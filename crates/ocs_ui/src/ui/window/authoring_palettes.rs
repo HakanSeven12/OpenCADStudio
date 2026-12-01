@@ -9,6 +9,7 @@ use crate::ui::style::kit_metrics as km;
 use iced::widget::{Space, button, column, container, row, stack, text};
 use iced::{Element, Fill};
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::BlockWindowsMsg;
 
 /// Size of a tool's icon in the catalog, and the height of its row.
 const TOOL_ICON: f32 = 24.0;
@@ -425,7 +426,7 @@ pub fn view(
         container(kit::side_tab(
             &crate::t!(category.label()),
             category == selected_tab,
-            Message::AuthoringPaletteTabSelected(category),
+            Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(category)),
         ))
         .id(category.widget_id())
         .into()

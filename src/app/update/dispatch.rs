@@ -94,6 +94,11 @@ use crate::ui::messages::DocumentFileMsg;
 use crate::ui::messages::ChromeMsg;
 use crate::ui::messages::RenderMenuMsg;
 use crate::ui::messages::ScriptMsg;
+use crate::ui::window::find_replace::FindMsg;
+use crate::ui::style::linetype::LinetypeMsg;
+use crate::ui::style::dimstyle::DsMsg;
+use crate::ui::window::annotation_data::DataExtractionMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -1771,7 +1776,6 @@ impl OpenCADStudio {
                 .finish_picture_import(tab_id, generation, path.as_deref(), format, prompt, read),
 
             Message::Save(SaveMsg::File) => self.on_save_file(),
-            Message::ExtractionOutdated(choice) => self.on_extraction_outdated(choice),
 
             Message::Save(SaveMsg::As) => {
                 if self.lifecycle.read_only {
@@ -1840,7 +1844,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SetRenderMode(mode) => {
+            Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode)) => {
                 self.render_menu.render_mode_menu_open = false;
                 self.render_menu.render_mode_preview = None;
                 self.on_set_render_mode(mode)
@@ -1916,7 +1920,6 @@ impl OpenCADStudio {
             Message::QuickCalc(message) => self.on_quick_calc(message),
             Message::Assistant(message) => self.on_assistant(message),
             Message::SheetSet(message) => self.on_sheet_set(message),
-            Message::KeyTip(input) => self.on_keytip(input),
             Message::Ribbon(msg) => self.update_ribbon(msg),
             Message::RibbonMinimize(msg) => {
                 if self.ribbon.on_minimize(msg, iced::time::Instant::now()) {
@@ -4329,7 +4332,7 @@ impl OpenCADStudio {
                 };
                 Task::none()
             }
-            Message::SyncViewportAnnotationScale => {
+            Message::Viewport(ViewportMsg::SyncViewportAnnotationScale) => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     if tab.scene.sync_viewport_annotation_scale() {
                         tab.dirty = true;
@@ -6004,7 +6007,6 @@ impl OpenCADStudio {
                     self.dispatch_command("SELECTALL")
                 }
             }
-            Message::FindReplaceOpen => self.open_find_replace(),
             Message::Find(message) => self.on_find_message(message),
             Message::Overkill(OverkillMsg::SettingsChanged(settings)) => {
                 if let Some(state) = &mut self.dialogs.overkill_dialog {
@@ -6055,9 +6057,9 @@ impl OpenCADStudio {
                 self.post_editor_closed(committed)
             }
 
-            Message::ContextMenuPick(action) => self.on_context_menu_pick(action),
-            Message::ContextMenuSubmenuToggle(id) => self.on_context_menu_submenu_toggle(id),
-            Message::ContextMenuNavigate(nav) => self.on_context_menu_navigate(nav),
+            Message::ContextMenu(ContextMenuMsg::Pick(action)) => self.on_context_menu_pick(action),
+            Message::ContextMenu(ContextMenuMsg::SubmenuToggle(id)) => self.on_context_menu_submenu_toggle(id),
+            Message::ContextMenu(ContextMenuMsg::Navigate(nav)) => self.on_context_menu_navigate(nav),
 
             // Quad cursor menu interactions and display options
             // (docs/quad-menu.md); the glue lives next to the context-menu
@@ -7520,7 +7522,7 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::SetPluginEnabled(id, enabled) => {
+            Message::Plugin(PluginMsg::SetPluginEnabled(id, enabled)) => {
                 if enabled {
                     self.plugin_ui.disabled_plugins.remove(&id);
                 } else {
@@ -8461,7 +8463,7 @@ impl OpenCADStudio {
             Message::ToolPalettes(m) => self.on_tool_palettes(m),
             Message::GraphicAttributes(m) => self.on_graphic_attributes(m),
             Message::Dock(m) => self.on_dock(m),
-            Message::AuthoringPaletteTabSelected(tab) => {
+            Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(tab)) => {
                 if self.dock_panel_visible(crate::ui::dock::PanelId::AuthoringPalettes) {
                     self.palettes.authoring_palette_tab = tab;
                 }
@@ -8606,51 +8608,6 @@ impl OpenCADStudio {
             // ── Print to system printer ───────────────────────────────────────
 
             // ── Plot Style Table ──────────────────────────────────────────────
-            Message::LinetypeLoaded(Some((lin_dir, source))) => {
-                let i = self.active_tab;
-                // In the open Linetype Manager a load is staged like its
-                // other changes: Apply keeps it, Close drops it.
-                let staged = self.linetypes_are_staged();
-                let before_names: rustc_hash::FxHashSet<String> = if staged {
-                    rustc_hash::FxHashSet::default()
-                } else {
-                    self.tabs[i]
-                        .scene
-                        .session.document
-                        .line_types
-                        .iter()
-                        .map(|lt| lt.name.to_ascii_uppercase())
-                        .collect()
-                };
-                if !staged {
-                    self.push_undo_snapshot(i, "LINETYPE");
-                }
-                let added = crate::io::linetypes::populate_document_from_source(
-                    &mut self.tabs[i].scene.session.document,
-                    &source,
-                    lin_dir.as_deref(),
-                );
-                if staged {
-                    self.load_linetype_bufs(i);
-                } else if added > 0 {
-                    let added_names: Vec<String> = self.tabs[i]
-                        .scene
-                        .session.document
-                        .line_types
-                        .iter()
-                        .filter(|lt| !before_names.contains(&lt.name.to_ascii_uppercase()))
-                        .map(|lt| lt.name.clone())
-                        .collect();
-                    self.tabs[i].dirty = true;
-                    self.tabs[i]
-                        .scene
-                        .invalidate_linetype_dependencies(&added_names);
-                }
-                self.command_line
-                    .push_output(crate::tf!("{added} linetype(s) loaded.").as_ref());
-                Task::none()
-            }
-            Message::LinetypeLoaded(None) => Task::none(),
             Message::Plot(PlotMsg::StyleLoad) => {
                 let tab = &self.tabs[self.active_tab];
                 let id = tab.id;
@@ -9161,7 +9118,6 @@ impl OpenCADStudio {
             Message::MLeaderStyleDlg(message) => self.on_mleader_style_dlg(message),
 
             // ── DimStyle Dialog ───────────────────────────────────────────────
-            Message::DimStyleDialogOpen => self.on_dim_style_dialog_open(),
             Message::DimStyleDlg(message) => self.on_dim_style_dlg(message),
             Message::ColorWindow(ColorWindowMsg::OpenColorWindow(target, color)) => {
                 if matches!(

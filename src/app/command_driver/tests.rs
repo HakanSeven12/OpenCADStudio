@@ -8,6 +8,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::app::update::qselect::QSelectMsg;
+use crate::ui::messages::ViewportMsg;
 
 /// All command-line history text joined by newlines. Kept at module scope so
 /// the behaviour suites below do not each carry a copy.
@@ -1162,7 +1163,7 @@ mod viewport_annotation_sync_tests {
             handle
         };
 
-        let _ = app.update(crate::app::Message::SyncViewportAnnotationScale);
+        let _ = app.update(crate::app::Message::Viewport(crate::ui::messages::ViewportMsg::SyncViewportAnnotationScale));
 
         let scene = &mut app.tabs[app.active_tab].scene;
         let stored = scene.session.document.viewport_annotation_scale(handle);

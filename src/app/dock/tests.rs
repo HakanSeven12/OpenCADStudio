@@ -2411,14 +2411,14 @@ fn authoring_palettes_selected_page_survives_test_block_and_close_and_ignores_hi
     use crate::ui::window::authoring_palettes::Tab;
     let mut app = authoring_app();
     let _ = app.dispatch_command("BAUTHORPALETTE");
-    let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::ParameterSets));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(Tab::ParameterSets)));
     let _ = app.dispatch_command("BTESTBLOCK");
-    let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::Constraints));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(Tab::Constraints)));
     assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
     assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BAUTHORPALETTECLOSE");
-    let _ = app.update(Message::AuthoringPaletteTabSelected(Tab::Actions));
+    let _ = app.update(Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(Tab::Actions)));
     assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);
     let _ = app.dispatch_command("BAUTHORPALETTE");
     assert_eq!(app.palettes.authoring_palette_tab, Tab::ParameterSets);

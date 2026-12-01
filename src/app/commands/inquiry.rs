@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::update::qselect::QSelectMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::window::find_replace::FindMsg;
 
 impl OpenCADStudio {
     /// Align every selected object or complete group by one edge or center.
@@ -2183,7 +2184,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// FIND <search> REPLACE <rep> — replace first occurrence (case-insensitive)
 /// FINDALL <search> REPLACE <rep> — replace all occurrences
 fn start_find(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::FindReplaceOpen));
+    return Some(Task::done(Message::Find(FindMsg::Open)));
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

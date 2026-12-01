@@ -30,6 +30,7 @@ use crate::ui::messages::TableMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::TextInlineMsg;
 use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 pub(super) fn position_canvas_overlay<'a>(
     anchor: iced::Point,
@@ -2026,7 +2027,7 @@ pub(super) fn viewport_context_menu_overlay(
                         context_menu_row_style(theme, status, is_hl)
                     });
                 if enabled {
-                    btn = btn.on_press(Message::ContextMenuSubmenuToggle(*id));
+                    btn = btn.on_press(Message::ContextMenu(ContextMenuMsg::SubmenuToggle(*id)));
                 }
                 items.push(btn.into());
                 sel_idx += 1;
@@ -2260,7 +2261,7 @@ fn context_menu_row(item: &MenuItem, indent: f32, highlighted: bool) -> Element<
         .height(Length::Fixed(MENU_ROW_H))
         .style(move |theme: &Theme, status| context_menu_row_style(theme, status, highlighted));
     if enabled {
-        btn = btn.on_press(Message::ContextMenuPick(item.action.clone()));
+        btn = btn.on_press(Message::ContextMenu(ContextMenuMsg::Pick(item.action.clone())));
     }
     btn.into()
 }

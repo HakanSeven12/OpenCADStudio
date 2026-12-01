@@ -1552,7 +1552,7 @@ fn start_vscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     let label = crate::t!(visual_style::label_for(mode));
     app.command_line
         .push_output(crate::tf!("Visual style: {label}.").as_ref());
-    return Some(Task::done(Message::SetRenderMode(mode)));
+    return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode))));
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {

@@ -165,6 +165,7 @@ impl OpenCADStudio {
                 self.ribbon.layer_filter = f;
                 Task::none()
             }
+            RibbonMsg::KeyTip(input) => self.on_keytip(input),
         }
     }
 }

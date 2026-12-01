@@ -30,6 +30,7 @@ use crate::ui::messages::WindowMsg;
 use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::SelectionEditMsg;
 use crate::ui::messages::ScriptMsg;
+use crate::ui::window::find_replace::FindMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -71,7 +72,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::Save(SaveMsg::As)
             | Message::History(HistoryMsg::Undo)
             | Message::History(HistoryMsg::Redo)
-            | Message::FindReplaceOpen
+            | Message::Find(FindMsg::Open)
     )
 }
 

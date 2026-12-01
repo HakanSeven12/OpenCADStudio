@@ -9,6 +9,7 @@ use crate::ui::messages::UpdateMsg;
 use crate::ui::window::about::AboutMsg;
 use crate::ui::messages::ShortcutsPanelMsg;
 use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -1945,7 +1946,7 @@ fn start_visualstyles_args(app: &mut OpenCADStudio, command_text: &str, _i: usiz
     use crate::modules::view::visual_style;
     let name = cmd.strip_prefix("VISUALSTYLES").unwrap_or("").trim();
     match visual_style::mode_for_keyword(name) {
-        Some(mode) => return Some(Task::done(Message::SetRenderMode(mode))),
+        Some(mode) => return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode)))),
         // Listed from the table, so the names offered are the names
         // that work.
         None => app
@@ -2529,9 +2530,9 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 /// HIDE — hidden-line view of the active viewport.
 fn start_hide(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    return Some(Task::done(Message::SetRenderMode(
+    return Some(Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(
         document::entities::ViewportRenderMode::HiddenLine,
-    )));
+    ))));
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

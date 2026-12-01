@@ -37,6 +37,7 @@ use crate::ui::window::about::AboutMsg;
 use crate::ui::messages::SpaceMsg;
 use crate::ui::messages::ChromeMsg;
 use crate::ui::window::drafting_settings::DraftingMsg;
+use crate::ui::messages::ViewportMsg;
 
 /// Height of one status-bar row. Matches the drawing-tab strip above it so the
 /// three horizontal strips — tabs, status bar, command line — line up, and it
@@ -595,7 +596,7 @@ impl StatusBar {
                     toggle_pill(
                         ST_VP_SCALE_SYNC,
                         synced,
-                        Message::SyncViewportAnnotationScale,
+                        Message::Viewport(ViewportMsg::SyncViewportAnnotationScale),
                     ),
                     t!("Viewport / Annotation Scale Sync"),
                 ));

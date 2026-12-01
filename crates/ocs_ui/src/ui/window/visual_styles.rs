@@ -9,6 +9,7 @@ use iced::{
     widget::{Space, button, checkbox, column, container, row, text, text_input},
 };
 use crate::ui::window::options::OptionsMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 /// What the window shows: the active viewport's style and the live edge
 /// settings, plus the crease angle being typed.
@@ -25,7 +26,7 @@ pub fn view_window(v: View<'_>) -> Element<'_, Message> {
         let label = text(crate::t!(style.label)).size(12);
         let b = button(label)
             .width(Fill)
-            .on_press(Message::SetRenderMode(style.mode));
+            .on_press(Message::RenderMenu(RenderMenuMsg::SetRenderMode(style.mode)));
         styles = styles.push(if style.mode == v.current {
             b.style(button::primary)
         } else {

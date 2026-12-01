@@ -24,6 +24,7 @@ use crate::ui::messages::SnapMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::SelectionEditMsg;
+use crate::ui::messages::ContextMenuMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.
@@ -1628,7 +1629,7 @@ mod tests {
             start(&mut app, "PLINE", &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]);
             right_click(&mut app);
             assert!(menu_open(&app));
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Option("C".into())));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Option("C".into()))));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), None);
             let closed = app.tabs[0].scene.session.document.entities().any(|e| {
@@ -1647,7 +1648,7 @@ mod tests {
             right_click(&mut app); // Enter → LINE ends
             right_click(&mut app); // idle → menu
             assert!(menu_open(&app));
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Command("LINE".into())));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Command("LINE".into()))));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), Some("LINE"));
             assert!(
@@ -1679,13 +1680,13 @@ mod tests {
             let mut app = app();
             start(&mut app, "LINE", &[(0.0, 0.0), (10.0, 0.0)]);
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuNavigate(ContextMenuNav::Down)); // Enter row
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Navigate(ContextMenuNav::Down))); // Enter row
             assert_eq!(
                 app.tabs[0].scene.selection.borrow().menu.ui.highlighted,
                 Some(0)
             );
-            let _ = app.update(Message::ContextMenuNavigate(ContextMenuNav::Down)); // Cancel
-            let _ = app.update(Message::ContextMenuNavigate(ContextMenuNav::Enter));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Navigate(ContextMenuNav::Down))); // Cancel
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Navigate(ContextMenuNav::Enter)));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), None);
         });
@@ -1737,12 +1738,12 @@ mod tests {
             assert_eq!(app.command_line.recent_inputs, vec!["10,10".to_string()]);
             let _ = app.feed_active_cmd("20,0");
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuSubmenuToggle(SubmenuId::RecentInput));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::SubmenuToggle(SubmenuId::RecentInput)));
             let acts = menu_actions(&app);
             assert!(acts.contains(&MenuAction::FeedInput("10,10".into())));
-            let _ = app.update(Message::ContextMenuPick(MenuAction::FeedInput(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::FeedInput(
                 "10,10".into(),
-            )));
+            ))));
             assert!(!menu_open(&app));
             let lines = app.tabs[0]
                 .scene
@@ -1774,7 +1775,7 @@ mod tests {
             let acts = menu_actions(&app);
             assert!(acts.contains(&MenuAction::DeleteSelected));
             assert!(acts.contains(&MenuAction::Command("ROTATE".into())));
-            let _ = app.update(Message::ContextMenuPick(MenuAction::DeleteSelected));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::DeleteSelected)));
             assert!(!menu_open(&app));
             let lines = app.tabs[0]
                 .scene
@@ -1856,9 +1857,9 @@ mod tests {
         with_stack(|| {
             let (mut app, _) = grip_app();
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::Move,
-            )));
+            ))));
             assert!(!menu_open(&app));
             assert!(app.tabs[0].active_grip.is_none());
             assert_eq!(active(&app), Some("MOVE"));
@@ -1884,9 +1885,9 @@ mod tests {
                 "drag applied"
             );
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::Exit,
-            )));
+            ))));
             assert!(app.tabs[0].active_grip.is_none());
             let (x, y) = line_start(&app, handle);
             assert!(
@@ -1902,9 +1903,9 @@ mod tests {
             let (mut app, handle) = grip_app();
             move_cursor_to(&mut app, DVec3::new(3.0, 4.0, 0.0));
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::Undo,
-            )));
+            ))));
             let (x, y) = line_start(&app, handle);
             assert!(x.abs() < 1e-9 && y.abs() < 1e-9);
             let grip = app.tabs[0].active_grip.as_ref().expect("grip still hot");
@@ -1917,9 +1918,9 @@ mod tests {
         with_stack(|| {
             let (mut app, handle) = grip_app();
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::CopyToggle,
-            )));
+            ))));
             assert!(app.tabs[0].grip_copy);
             move_cursor_to(&mut app, DVec3::new(3.0, 4.0, 0.0));
             let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
@@ -1959,9 +1960,9 @@ mod tests {
         with_stack(|| {
             let (mut app, handle) = grip_app();
             right_click(&mut app);
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Grip(
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Grip(
                 GripMenuCmd::BasePoint,
-            )));
+            ))));
             assert!(app.tabs[0].grip_base_pending);
             move_cursor_to(&mut app, DVec3::new(1.0, 1.0, 0.0));
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
@@ -2007,7 +2008,7 @@ mod transparent_tests {
     fn transparent_pan_keeps_the_command_running() {
         with_stack(|| {
             let mut app = line_app();
-            let _ = app.update(Message::ContextMenuPick(MenuAction::Command("'PAN".into())));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::Command("'PAN".into()))));
             assert!(app.tabs[0].pan_mode);
             assert_eq!(active(&app), Some("LINE"));
             // Esc leaves pan mode; the line is still being drawn.
@@ -2074,7 +2075,7 @@ mod transparent_tests {
         with_stack(|| {
             let mut app = line_app();
             app.snapper.snap_enabled = true;
-            let _ = app.update(Message::ContextMenuPick(MenuAction::SnapOverrideNone));
+            let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(MenuAction::SnapOverrideNone)));
             assert!(!app.snapper.snap_enabled);
             app.snapper.clear_override();
             assert!(app.snapper.snap_enabled);

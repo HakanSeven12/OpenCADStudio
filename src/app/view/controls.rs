@@ -287,7 +287,7 @@ pub(super) fn viewport_controls<'a>(
             mouse_area(option)
                 .interaction(iced::mouse::Interaction::Pointer)
                 .on_enter(Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(choice.0)))
-                .on_press(Message::SetRenderMode(choice.0)),
+                .on_press(Message::RenderMenu(RenderMenuMsg::SetRenderMode(choice.0))),
         );
     }
     let popup = container(choices)

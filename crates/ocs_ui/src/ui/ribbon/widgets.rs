@@ -31,6 +31,7 @@ use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::DocumentFileMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 /// Live on/off state of every ribbon toggle button. Passed as a single value
 /// through the render path so adding a new toggle only touches `is_active_tool`
@@ -1845,7 +1846,7 @@ pub fn module_event_to_message(event: ModuleEvent) -> Message {
         ModuleEvent::ClearModels => Message::DocumentFile(DocumentFileMsg::ClearScene),
         ModuleEvent::SetVisualStyle(name) => {
             match crate::modules::view::visual_style::mode_for_keyword(&name) {
-                Some(mode) => Message::SetRenderMode(mode),
+                Some(mode) => Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode)),
                 // Report through the command line rather than silently doing
                 // nothing, so a plugin author sees the typo.
                 None => Message::Command(format!("VISUALSTYLES {name}")),

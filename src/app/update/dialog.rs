@@ -26,6 +26,7 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::RenderMenuMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -174,7 +175,7 @@ impl OpenCADStudio {
             ModuleEvent::SetVisualStyle(name) => {
                 use crate::modules::view::visual_style;
                 match visual_style::mode_for_keyword(&name) {
-                    Some(mode) => return Task::done(Message::SetRenderMode(mode)),
+                    Some(mode) => return Task::done(Message::RenderMenu(RenderMenuMsg::SetRenderMode(mode))),
                     None => {
                         // Name the styles that do exist, from the same
                         // list every other caller reads.

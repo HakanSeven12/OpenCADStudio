@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::style::linetype::LinetypeMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -2163,7 +2164,7 @@ fn start_linetype_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         "LOAD" | "L" => {
             return Some(Task::perform(
                 crate::io::pick_linetype_file(),
-                Message::LinetypeLoaded,
+                |v0| Message::Linetype(LinetypeMsg::Loaded(v0)),
             ));
         }
         "" | "LIST" | "?" => {

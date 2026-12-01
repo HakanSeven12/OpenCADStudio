@@ -205,15 +205,15 @@ pub fn key_pressed(
         return None;
     }
     Some(match key {
-        Key::Named(Named::Escape) => Some(Message::KeyTip(KeyTipInput::Escape)),
-        Key::Named(Named::Enter) => Some(Message::KeyTip(KeyTipInput::Enter)),
+        Key::Named(Named::Escape) => Some(Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Escape))),
+        Key::Named(Named::Enter) => Some(Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Enter))),
         Key::Character(value) if !modifiers.control() && !modifiers.alt() => value
             .chars()
             .next()
             .filter(|ch| ch.is_alphanumeric())
             // A dotted capital I (Turkish layouts) types the code letter I.
             .map(|ch| if ch == 'İ' { 'I' } else { ch })
-            .map(|ch| Message::KeyTip(KeyTipInput::Char(ch.to_uppercase().collect()))),
+            .map(|ch| Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Char(ch.to_uppercase().collect())))),
         _ => None,
     })
 }
@@ -232,7 +232,7 @@ pub fn key_released(key: &Key) -> Option<Message> {
         }
         // Key tips only open on an intentional, quick tap of lone Alt (<= 500ms).
         if pressed_at > 0 && now_ms.saturating_sub(pressed_at) <= 500 {
-            return Some(Message::KeyTip(KeyTipInput::AltTap));
+            return Some(Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::AltTap)));
         }
     }
     None

@@ -551,7 +551,7 @@ pub(crate) fn window_event_with_context(
             if crate::ui::ribbon::keytips_active() =>
         {
             crate::ui::ribbon::keytip_pointer_pressed();
-            Some(Message::KeyTip(crate::ui::ribbon::KeyTipInput::Hide))
+            Some(Message::Ribbon(RibbonMsg::KeyTip(crate::ui::ribbon::KeyTipInput::Hide)))
         }
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
             crate::ui::ribbon::keytip_pointer_pressed();

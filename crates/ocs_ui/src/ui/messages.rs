@@ -1058,6 +1058,7 @@ pub enum ViewportMsg {
     HighlightOpacity(u8),
     /// The pointer entered (true) or left the viewport chip's outline switch.
     OutlineSwitchHover(bool),
+    SyncViewportAnnotationScale,
 }
 
 /// The split panes' pointer events, resizing and moves: the messages it sends the application.
@@ -1386,6 +1387,8 @@ pub enum PluginMsg {
     LockfileReset,
     /// Keep unapproved third-party plugins blocked and dismiss the consent prompt.
     ConsentDismiss,
+    /// Enable (`true`) or disable (`false`) the plugin with this id.
+    SetPluginEnabled(String, bool),
 }
 
 /// Object snaps: the override menu, the marker and angle options and the snap list: the messages it sends the application.
@@ -2401,6 +2404,7 @@ pub enum BlockWindowsMsg {
     Visibility(crate::ui::window::block_visibility::Action),
     Lookup(crate::ui::window::block_lookup::Action),
     PropertiesTable(crate::ui::window::block_properties_table::Action),
+    AuthoringPaletteTabSelected(crate::ui::window::authoring_palettes::Tab),
 }
 
 /// Changing the selection from the keyboard and menus: select all, similar, invert, delete, draw order: the messages it sends the application.
@@ -2464,6 +2468,9 @@ pub enum RenderMenuMsg {
     PreviewRenderMode(document::entities::ViewportRenderMode),
     /// Switch camera projection: true = Orthographic, false = Perspective.
     SetProjection(bool),
+    /// Set the active tab's render mode — one of the seven visual styles, and
+    /// the only way a style is ever set.
+    SetRenderMode(document::entities::ViewportRenderMode),
 }
 
 /// Command scripts: a line to run, the next queued line and the picked file: the messages it sends the application.
@@ -2479,4 +2486,18 @@ pub enum ScriptMsg {
     /// browser dialog was cancelled.
     #[cfg(target_arch = "wasm32")]
     FilePicked(Option<(String, String)>),
+}
+
+/// The canvas context menu: a picked action, an opened submenu and keyboard navigation: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ContextMenuMsg {
+    // ── Viewport right-click context menu ───────────────────────────────
+    /// A context-menu row was picked (mouse or keyboard). Closes the menu and
+    /// runs the row's action through the same message the equivalent typed
+    /// input / shortcut would have produced.
+    Pick(crate::ui::popup::context_menu::MenuAction),
+    /// Expand / collapse an accordion submenu of the open context menu.
+    SubmenuToggle(crate::ui::popup::context_menu::SubmenuId),
+    /// Keyboard navigation inside the open context menu.
+    Navigate(ContextMenuNav),
 }

@@ -87,6 +87,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             DataExtractionMsg::SaveResult(_, None) => Task::none(),
+            DataExtractionMsg::ExtractionOutdated(choice) => self.on_extraction_outdated(choice),
         }
     }
 }

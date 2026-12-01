@@ -737,14 +737,12 @@ impl OpenCADStudio {
     /// Group selection: a pick or window of a gathering prompt takes every
     /// member of each selectable group it touches, when removing too, and
     /// the report counts those groups. Group by name is reported without.
-    fn apply_group_pick(&mut self, input: StepInput) -> StepInput {
+    fn apply_group_pick(&mut self) -> bool {
         self.point_input.last_pick_groups = 0;
         let named = std::mem::take(&mut self.selection_ui.selection_group_named);
         let i = self.active_tab;
-        let (StepInput::SelectionComplete(_), Some((picked, remove))) =
-            (&input, self.point_input.last_pick.as_ref())
-        else {
-            return input;
+        let Some((picked, remove)) = self.point_input.last_pick.as_ref() else {
+            return false;
         };
         if named
             || !self.tabs[i]
@@ -752,18 +750,14 @@ impl OpenCADStudio {
                 .as_ref()
                 .is_some_and(|c| c.is_selection_gathering())
         {
-            return input;
+            return false;
         }
         let remove = *remove;
-        let groups = self.tabs[i].scene.session.selectable_groups_touching(picked);
+        let (expanded, groups) = self.tabs[i].scene.expand_selectable_group_pick(picked);
         if groups == 0 {
-            return input;
+            return false;
         }
-        let expanded: Vec<Handle> = self.tabs[i]
-            .scene
-            .handles_expanded_for_selectable_groups(picked)
-            .into_iter()
-            .collect();
+        let expanded: Vec<_> = expanded.into_iter().collect();
         if remove {
             self.tabs[i].scene.deselect_entities(&expanded);
         } else {
@@ -771,15 +765,8 @@ impl OpenCADStudio {
         }
         self.point_input.last_pick = Some((expanded, remove));
         self.point_input.last_pick_groups = groups;
-        self.refresh_properties();
-        StepInput::SelectionComplete(
-            self.tabs[i]
-                .scene
-                .selected_entities()
-                .into_iter()
-                .map(|(h, _)| h)
-                .collect(),
-        )
+        self.queue_properties_refresh(i);
+        true
     }
 
     fn report_selection_found(&mut self, input: &StepInput) -> Option<usize> {
@@ -796,42 +783,46 @@ impl OpenCADStudio {
         if std::mem::take(&mut self.selection_ui.selection_undoing) {
             return Some(key);
         }
-        // The first count of a prompt has no total; every later one has,
-        // even when the set has emptied.
-        let first = !matches!(&self.selection_ui.selection_report, Some((k, _)) if *k == key);
-        let previous: rustc_hash::FxHashSet<Handle> = match &self.selection_ui.selection_report {
-            Some((k, previous)) if *k == key => previous.iter().copied().collect(),
-            _ => Default::default(),
-        };
+        let report = self.selection_ui.selection_report.as_ref()
+            .filter(|report| report.command == key);
+        let empty = rustc_hash::FxHashSet::default();
+        let previous = report.map_or(&empty, |report| &report.handles);
         let now: rustc_hash::FxHashSet<Handle> = handles.iter().copied().collect();
-        let total = now.len();
-        // What the step picked: its own objects when the pick says so, else
-        // what the selection gained or lost.
-        let (picked, remove) = match last_pick {
+        // The report counts the picked objects, including duplicates and misses.
+        let (picked, remove): (rustc_hash::FxHashSet<_>, _) = match last_pick {
             Some((picked, remove)) => (picked.into_iter().collect(), remove),
             None => {
-                let lost: rustc_hash::FxHashSet<Handle> =
-                    previous.difference(&now).copied().collect();
+                let lost: rustc_hash::FxHashSet<_> = previous.difference(&now).copied().collect();
                 if lost.is_empty() {
-                    (now.difference(&previous).copied().collect(), false)
+                    (now.difference(previous).copied().collect(), false)
                 } else {
                     (lost, true)
                 }
             }
         };
-        let found = picked.len();
-        let known = picked.intersection(&previous).count();
+        let undo = picked.iter().copied()
+            .filter(|handle| previous.contains(handle) == remove)
+            .collect();
+        self.record_selection_pick(
+            key, picked.len(), now.len(), report.is_none(), remove, undo,
+        );
+        Some(key)
+    }
+
+    fn record_selection_pick(
+        &mut self,
+        key: usize,
+        found: usize,
+        total: usize,
+        first: bool,
+        remove: bool,
+        undo: Vec<Handle>,
+    ) {
+        let known = if remove { undo.len() } else { found - undo.len() };
         if self.selection_ui.selection_undo.0 != key {
             self.selection_ui.selection_undo = (key, Vec::new());
         }
-        self.selection_ui.selection_undo.1.push((
-            picked
-                .iter()
-                .copied()
-                .filter(|handle| previous.contains(handle) == remove)
-                .collect(),
-            remove,
-        ));
+        self.selection_ui.selection_undo.1.push((undo, remove));
         let groups = std::mem::take(&mut self.point_input.last_pick_groups);
         let line = if groups > 0 && found > 0 {
             let groups = if groups == 1 {
@@ -859,7 +850,118 @@ impl OpenCADStudio {
         };
         self.command_line.push_info(line.as_ref());
         self.selection_ui.selection_reprompt = true;
-        Some(key)
+    }
+
+    pub(in crate::app) fn feed_viewport_selection_complete(
+        &mut self,
+        selection_before: (u64, usize),
+    ) -> Task<Message> {
+        self.feed_command_inner(StepInput::SelectionComplete(Vec::new()), Some(selection_before)).0
+    }
+
+    /// The previous report matches the set at the start of this pointer event.
+    /// Check all touched members, including linked entities, before accepting an
+    /// additive or subtractive pick. Replacement and mixed toggles use a snapshot.
+    fn report_viewport_selection_delta(&mut self, (generation_before, count_before): (u64, usize)) -> bool {
+        if self.selection_ui.selection_undoing {
+            return false;
+        }
+        let tab = &self.tabs[self.active_tab];
+        let Some(command) = tab.active_cmd.as_ref().filter(|c| c.can_defer_viewport_selection()) else {
+            return false;
+        };
+        let key = &**command as *const dyn crate::command::CadCommand as *const () as usize;
+        let report = self.selection_ui.selection_report.as_ref()
+            .filter(|report| report.command == key);
+        let empty = rustc_hash::FxHashSet::default();
+        let previous = match report {
+            Some(report) if report.generation == generation_before && report.handles.len() == count_before => &report.handles,
+            None if count_before == 0 => &empty,
+            _ => return false,
+        };
+        let first = report.is_none();
+        let Some((picked, remove)) = self.point_input.last_pick.as_ref() else {
+            return false;
+        };
+        let remove = *remove;
+        let selected = &tab.scene.session.selection_set;
+        let mut changed = tab.scene.handles_expanded_for_leader_annotations(picked);
+        changed.retain(|handle| {
+            if remove {
+                previous.contains(handle) && !selected.selected.contains(handle)
+            } else {
+                !previous.contains(handle) && selected.selected.contains(handle)
+            }
+        });
+        let total = selected.selected.len();
+        let expected = if remove {
+            previous.len() - changed.len()
+        } else {
+            previous.len() + changed.len()
+        };
+        if expected != total
+            || (!remove && changed.iter().any(|handle| {
+                tab.scene.session.document.get_entity(*handle).is_none_or(|entity| {
+                    command.selection_options().is_some_and(|options| {
+                        options.selection_drops_locked_point_clouds()
+                            && crate::scene::is_locked_point_cloud(entity)
+                    })
+                })
+            }))
+        {
+            return false;
+        }
+        let picked: rustc_hash::FxHashSet<_> = picked.iter().copied().collect();
+        let undo = picked.iter().copied()
+            .filter(|handle| previous.contains(handle) == remove)
+            .collect();
+        let report = if first {
+            self.selection_ui.selection_report.insert(crate::app::SelectionReport {
+                command: key,
+                generation: generation_before,
+                handles: rustc_hash::FxHashSet::default(),
+                deferred: false,
+            })
+        } else {
+            self.selection_ui.selection_report.as_mut().expect("matched command selection report")
+        };
+        if remove {
+            for handle in changed {
+                report.handles.remove(&handle);
+            }
+        } else {
+            report.handles.extend(changed);
+        }
+        report.generation = selected.membership_generation;
+        report.deferred = true;
+        self.point_input.last_pick = None;
+        self.record_selection_pick(key, picked.len(), total, first, remove, undo);
+        true
+    }
+
+    fn command_selection_handles(&self) -> Vec<Handle> {
+        let scene = &self.tabs[self.active_tab].scene;
+        scene.selected_handles_in_order().into_iter()
+            .filter(|handle| scene.session.document.get_entity(*handle).is_some())
+            .collect()
+    }
+
+    fn sync_deferred_viewport_selection(&mut self) {
+        let i = self.active_tab;
+        let Some(command) = self.tabs[i].active_cmd.as_ref() else {
+            return;
+        };
+        let key = &**command as *const dyn crate::command::CadCommand as *const () as usize;
+        let Some(report) = self.selection_ui.selection_report.as_mut()
+            .filter(|report| report.command == key && report.deferred)
+        else {
+            return;
+        };
+        report.deferred = false;
+        let handles = self.command_selection_handles();
+        if let Some(command) = self.tabs[i].active_cmd.as_mut() {
+            let _ = command.on_selection_complete(handles);
+        }
     }
 
     /// Dynamic UCS: a command's first point picked on a planar solid face sets
@@ -937,6 +1039,14 @@ impl OpenCADStudio {
         &mut self,
         input: StepInput,
     ) -> (Task<Message>, bool) {
+        self.feed_command_inner(input, None)
+    }
+
+    fn feed_command_inner(
+        &mut self,
+        input: StepInput,
+        viewport_selection_before: Option<(u64, usize)>,
+    ) -> (Task<Message>, bool) {
         if matches!(input, StepInput::Point(_)) {
             let _ = self.apply_dynamic_ucs(None);
         }
@@ -949,7 +1059,22 @@ impl OpenCADStudio {
         if let Some((_, first)) = self.point_input.typed_window_corner.take() {
             self.close_typed_window_box(self.active_tab, first);
         }
-        let input = self.apply_group_pick(input);
+        let input = if matches!(&input, StepInput::SelectionComplete(_)) {
+            let grouped = self.apply_group_pick();
+            if viewport_selection_before.is_some_and(|before| self.report_viewport_selection_delta(before)) {
+                return (self.apply_cmd_result(CmdResult::NeedPoint), true);
+            }
+            if grouped || viewport_selection_before.is_some() {
+                StepInput::SelectionComplete(self.command_selection_handles())
+            } else {
+                input
+            }
+        } else {
+            if matches!(&input, StepInput::Enter | StepInput::Text(_) | StepInput::EntityPick(..)) {
+                self.sync_deferred_viewport_selection();
+            }
+            input
+        };
         let gathering = self.report_selection_found(&input);
         // A command that takes associative dimensions only keeps just those:
         // the rest leave the selection and the count of what went is reported,
@@ -960,7 +1085,13 @@ impl OpenCADStudio {
         let input = self.filter_locked_layer_selection(input);
         let input = self.filter_command_entity_selection(input);
         if let (Some(key), StepInput::SelectionComplete(kept)) = (gathering, &input) {
-            self.selection_ui.selection_report = Some((key, kept.clone()));
+            let scene = &self.tabs[self.active_tab].scene;
+            self.selection_ui.selection_report = Some(crate::app::SelectionReport {
+                command: key,
+                generation: scene.session.selection_set.membership_generation,
+                handles: kept.iter().copied().collect(),
+                deferred: false,
+            });
         }
         // XCLIP / CLIP learn which chosen references carry a clip already.
         {
@@ -1080,7 +1211,12 @@ impl OpenCADStudio {
                 }
             }
         }
-        if let StepInput::SelectionComplete(handles) = &input {
+        let selection_entities = match &input {
+            StepInput::SelectionComplete(handles)
+                if self.tabs[i].active_cmd.as_ref().is_some_and(|command| command.needs_selection_entities()) => Some(handles),
+            _ => None,
+        };
+        if let Some(handles) = selection_entities {
             let exclude_locked = self.tabs[i]
                 .active_cmd
                 .as_ref()

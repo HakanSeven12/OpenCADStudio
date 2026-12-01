@@ -47,6 +47,7 @@ impl OpenCADStudio {
                     .unwrap_or_default(),
             );
         }
+        self.prefs.log_file_mode = on;
         set_log_file_mode(on);
         self.save_config();
         if on {
@@ -100,10 +101,12 @@ impl OpenCADStudio {
                 self.pending.pending_setvar = Some("LOGFILEPATH".to_string());
             }
             Some(".") => {
+                self.prefs.log_file_path.clear();
                 set_log_file_folder("");
                 self.save_config();
             }
             Some(folder) => {
+                self.prefs.log_file_path = folder.trim_matches('"').trim().to_string();
                 set_log_file_folder(folder.trim_matches('"'));
                 self.save_config();
             }

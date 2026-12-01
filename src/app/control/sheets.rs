@@ -40,6 +40,29 @@ pub(super) fn canonical_layout_name(scene: &crate::scene::Scene, name: &str) -> 
         .ok_or_else(|| failure("layout_missing", format!("Layout '{name}' does not exist")))
 }
 
+/// Resolve an optional `"layout"` field on a control request to its canonical
+/// layout name and owning block-record handle without changing the active tab.
+pub(crate) fn optional_layout_target(
+    scene: &crate::scene::Scene,
+    req: &Value,
+) -> Result<Option<(String, document::Handle)>, Value> {
+    let Some(raw) = req.get("layout").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let raw_str = raw
+        .as_str()
+        .ok_or_else(|| failure("invalid_request", "layout must be a string"))?;
+    let name = canonical_layout_name(scene, raw_str)?;
+    let block_handle = scene.layout_block_handle(&name);
+    if block_handle.is_null() {
+        return Err(failure(
+            "layout_missing",
+            format!("Layout '{name}' has no owning block record"),
+        ));
+    }
+    Ok(Some((name, block_handle)))
+}
+
 fn page_is_landscape(ps: &document::objects::PlotSettings) -> bool {
     use document::objects::PlotRotation;
     let natural_landscape = ps.paper_width > ps.paper_height;

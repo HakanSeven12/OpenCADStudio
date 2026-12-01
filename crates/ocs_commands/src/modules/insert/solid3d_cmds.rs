@@ -459,6 +459,10 @@ impl CadCommand for ExtrudeCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.ucs_z = plane.z;
     }
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if self.step != ExtrudeStep::Pick {
             return;
@@ -692,6 +696,10 @@ impl CadCommand for ThickenCommand {
 
     fn is_selection_gathering(&self) -> bool {
         self.step == ThickenStep::Pick
+    }
+
+    fn needs_selection_entities(&self) -> bool {
+        true
     }
 
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
@@ -1721,6 +1729,10 @@ impl CadCommand for RevolveCommand {
     fn is_selection_gathering(&self) -> bool {
         self.step == RevolveStep::Pick
     }
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if self.step != RevolveStep::Pick {
             return;
@@ -2297,6 +2309,10 @@ impl CadCommand for SweepCommand {
 
     fn is_selection_gathering(&self) -> bool {
         self.step == SweepStep::PickProfiles
+    }
+
+    fn needs_selection_entities(&self) -> bool {
+        true
     }
 
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {

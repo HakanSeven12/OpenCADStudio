@@ -456,6 +456,10 @@ impl CadCommand for SurfaceCommand {
         self.asking.is_none() && matches!(self.step(), Some(Step::Objects { .. }))
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if let Some(Step::Objects { filter, slot, .. }) = self.step() {
             let keeps = filter.keeps();

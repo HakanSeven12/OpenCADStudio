@@ -10746,6 +10746,7 @@ civil-cmd =
     .points-group-label-style = Nokta etiket stili:
     .points-group-point-groups = Nokta Grupları
     .points-menu-no-groups = Çizimde nokta grubu yok
+    .points-menu-group-properties = Nokta grubu özellikleri
     .points-group-raw-matching = Ham Açıklama Eşleştirme
     .points-group-code = Kod
     .points-group-include = Dahil Et

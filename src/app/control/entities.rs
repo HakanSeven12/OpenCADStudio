@@ -234,6 +234,7 @@ impl OpenCADStudio {
         }
 
         let i = self.active_tab;
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
         self.push_undo_snapshot(i, "ENTITIESCREATE");
         // Auto-create missing layers (Catalog §1.4: "create layer if missing")
         // after the undo snapshot, so undo removes them together with the
@@ -257,10 +258,19 @@ impl OpenCADStudio {
         }
         let handles: Vec<String> = {
             let scene = &mut self.tabs[i].scene;
-            built
-                .into_iter()
-                .map(|entity| format!("{:X}", scene.add_entity(entity).value()))
-                .collect()
+            if let Some((ref layout_name, _)) = target_layout {
+                scene.with_transient_layout(layout_name, |scene| {
+                    built
+                        .into_iter()
+                        .map(|entity| format!("{:X}", scene.add_entity(entity).value()))
+                        .collect()
+                })
+            } else {
+                built
+                    .into_iter()
+                    .map(|entity| format!("{:X}", scene.add_entity(entity).value()))
+                    .collect()
+            }
         };
         self.post_ref_op(i);
         let created = handles.len();
@@ -296,6 +306,7 @@ impl OpenCADStudio {
                     | "linetype_scale"
                     | "invisible"
                     | "label"
+                    | "layout"
                     | "op"
                     | "request_id"
                     | "document_id"
@@ -339,6 +350,7 @@ impl OpenCADStudio {
         }
 
         let i = self.active_tab;
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
         let document = &self.tabs[i].scene.session.document;
         let layer = req
             .get("layer")
@@ -384,6 +396,22 @@ impl OpenCADStudio {
             .unwrap_or_else(|| "ENTITIESSET".to_string());
 
         require_existing(document, &handles)?;
+        if let Some((ref layout_name, block_handle)) = target_layout {
+            for &handle in &handles {
+                if document
+                    .get_entity(handle)
+                    .is_some_and(|e| e.common().owner_handle != block_handle)
+                {
+                    return Err(failure(
+                        "wrong_layout",
+                        format!(
+                            "Entity {:X} does not belong to layout '{layout_name}'",
+                            handle.value()
+                        ),
+                    ));
+                }
+            }
+        }
         for &handle in &handles {
             let scene = &self.tabs[i].scene;
             if scene.is_layer_locked(handle) {
@@ -522,7 +550,25 @@ impl OpenCADStudio {
         let mut seen = std::collections::HashSet::new();
         handles.retain(|h| seen.insert(*h));
         let i = self.active_tab;
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
         require_existing(&self.tabs[i].scene.session.document, &handles)?;
+        if let Some((ref layout_name, block_handle)) = target_layout {
+            let document = &self.tabs[i].scene.session.document;
+            for &handle in &handles {
+                if document
+                    .get_entity(handle)
+                    .is_some_and(|e| e.common().owner_handle != block_handle)
+                {
+                    return Err(failure(
+                        "wrong_layout",
+                        format!(
+                            "Entity {:X} does not belong to layout '{layout_name}'",
+                            handle.value()
+                        ),
+                    ));
+                }
+            }
+        }
         self.push_undo_snapshot(i, "ENTITIESDELETE");
         self.tabs[i].scene.erase_entities(&handles);
         // What the erase left in the drawing, and why.
@@ -565,7 +611,25 @@ impl OpenCADStudio {
             .trim()
             .to_ascii_lowercase();
         let i = self.active_tab;
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
         require_existing(&self.tabs[i].scene.session.document, &handles)?;
+        if let Some((ref layout_name, block_handle)) = target_layout {
+            let document = &self.tabs[i].scene.session.document;
+            for &handle in &handles {
+                if document
+                    .get_entity(handle)
+                    .is_some_and(|e| e.common().owner_handle != block_handle)
+                {
+                    return Err(failure(
+                        "wrong_layout",
+                        format!(
+                            "Entity {:X} does not belong to layout '{layout_name}'",
+                            handle.value()
+                        ),
+                    ));
+                }
+            }
+        }
         if !matches!(
             action.as_str(),
             "move" | "copy" | "rotate" | "scale" | "mirror" | "array"
@@ -677,6 +741,17 @@ impl OpenCADStudio {
         let scene = &mut self.tabs[i].scene;
         let mut created: Vec<String> = Vec::new();
         let affected;
+        let copy_in_target = |scene: &mut crate::scene::Scene, t: &EntityTransform| -> Vec<String> {
+            let new_handles = if let Some((ref layout_name, _)) = target_layout {
+                scene.with_transient_layout(layout_name, |scene| scene.copy_entities(&handles, t))
+            } else {
+                scene.copy_entities(&handles, t)
+            };
+            new_handles
+                .into_iter()
+                .map(|h| format!("{:X}", h.value()))
+                .collect()
+        };
         match action.as_str() {
             "move" | "rotate" | "scale" => {
                 let t = transform(req)?;
@@ -686,11 +761,7 @@ impl OpenCADStudio {
             "mirror" => {
                 let t = transform(req)?;
                 if req["copy"].as_bool().unwrap_or(false) {
-                    created = scene
-                        .copy_entities(&handles, &t)
-                        .into_iter()
-                        .map(|h| format!("{:X}", h.value()))
-                        .collect();
+                    created = copy_in_target(scene, &t);
                 } else {
                     scene.transform_entities(&handles, &t);
                 }
@@ -698,11 +769,7 @@ impl OpenCADStudio {
             }
             "copy" => {
                 let t = transform(req)?;
-                created = scene
-                    .copy_entities(&handles, &t)
-                    .into_iter()
-                    .map(|h| format!("{:X}", h.value()))
-                    .collect();
+                created = copy_in_target(scene, &t);
                 affected = movable;
             }
             "array" => {
@@ -720,12 +787,7 @@ impl OpenCADStudio {
                             row as f64 * row_spacing,
                             0.0,
                         ));
-                        created.extend(
-                            scene
-                                .copy_entities(&handles, &t)
-                                .into_iter()
-                                .map(|h| format!("{:X}", h.value())),
-                        );
+                        created.extend(copy_in_target(scene, &t));
                     }
                 }
                 affected = movable;

@@ -167,6 +167,7 @@ pub(super) const NAMES: &[&str] = &[
     "mleader_style_dialog",
     "dimstyle_dialog",
     "anno_scale_prompt",
+    "points_pallet",
     "points_tool_dialog",
     "surface_list_dialog",
     "surface_dialog",
@@ -493,6 +494,7 @@ impl OpenCADStudio {
 
         let layer_name = req["layer"].as_str().filter(|l| !l.is_empty());
         let lock_layer = req["lock_layer"].as_bool().unwrap_or(false);
+        let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
 
         if req["linked"].as_bool().unwrap_or(false) {
             self.push_undo_snapshot(i, "IMAGEATTACH");
@@ -521,9 +523,14 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                let handle = self.tabs[i]
-                    .scene
-                    .add_entity(document::EntityType::RasterImage(entity));
+                let entity = document::EntityType::RasterImage(entity);
+                let handle = if let Some((ref layout_name, _)) = target_layout {
+                    self.tabs[i]
+                        .scene
+                        .with_transient_layout(layout_name, |scene| scene.add_entity(entity))
+                } else {
+                    self.tabs[i].scene.add_entity(entity)
+                };
                 if handle.is_null() {
                     return Err(failure("embed_failed", "Could not add image"));
                 }
@@ -549,15 +556,14 @@ impl OpenCADStudio {
         }
 
         self.push_undo_snapshot(i, "IMAGEEMBED");
-        let handle = crate::io::ole_embed::add_embedded_image(
-            &mut self.tabs[i].scene.session.document,
-            image,
+        let (upper_left, lower_right) = crate::io::ole_embed::corners_from_placement(
             final_at,
             final_width,
-        )
-        .map_err(|e| failure("embed_failed", e))?;
-
+            image.aspect(),
+        );
+        let mut ole = crate::io::ole_embed::build_embedded_ole(image, upper_left, lower_right);
         if let Some(l_name) = layer_name {
+            ole.common.layer = l_name.to_string();
             let document = &mut self.tabs[i].scene.session.document;
             if !document.layers.contains(l_name) {
                 let mut layer_record = document::tables::Layer::new(l_name.to_string());
@@ -571,9 +577,19 @@ impl OpenCADStudio {
                     l.flags.locked = true;
                 }
             }
-            if let Some(ent) = document.get_entity_mut(handle) {
-                ent.common_mut().layer = l_name.to_string();
-            }
+        }
+        let entity = document::EntityType::Ole2Frame(Box::new(ole));
+        let handle = if let Some((ref layout_name, _)) = target_layout {
+            self.tabs[i]
+                .scene
+                .with_transient_layout(layout_name, |scene| scene.add_entity(entity))
+        } else {
+            self.tabs[i].scene.add_entity(entity)
+        };
+        if handle.is_null() {
+            return Err(failure("embed_failed", "Could not add embedded image"));
+        }
+        if layer_name.is_some() {
             self.refresh_layer_panel();
         }
 
@@ -3832,6 +3848,37 @@ impl OpenCADStudio {
                     "pick_in_drawing" => Message::SurfaceList(S::FromDrawing),
                     "cancel" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
+                }
+            }
+            // The Create Points pallet: "expand=<n>" folds command group n
+            // open or shut, "groups" drops the point group list down or
+            // closes it, "close_groups" closes it, "select=<name>" picks a
+            // group, "properties" opens the picked group's Point Group
+            // Properties, "tools" folds the tools, "float" floats the docked
+            // pallet and "dock=left|right" docks it again.
+            "points_pallet" => {
+                use crate::ui::dock::{DockMsg, PanelId};
+                use crate::ui::points_menu::PointsMenuMsg as P;
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                match key {
+                    "expand" => Message::PointsMenu(P::Expand(value.parse().map_err(|_| bad())?)),
+                    "groups" => Message::PointsMenu(P::ToggleGroups),
+                    "close_groups" => Message::PointsMenu(P::CloseGroups),
+                    "select" => Message::PointsMenu(P::SelectGroup(value.to_string())),
+                    "properties" => Message::PointsMenu(P::GroupProperties),
+                    "tools" => Message::PointsMenu(P::ToggleTools),
+                    "float" => Message::Dock(DockMsg::FloatOut(PanelId::CreatePoints)),
+                    "dock" => Message::Dock(DockMsg::DockTo(
+                        PanelId::CreatePoints,
+                        match value {
+                            "left" => crate::app::config::DockSide::Left,
+                            "right" => crate::app::config::DockSide::Right,
+                            _ => return Err(bad()),
+                        },
+                    )),
+                    _ => return Err(bad()),
                 }
             }
             // The windows of the Create Points tools, one "key=value" per

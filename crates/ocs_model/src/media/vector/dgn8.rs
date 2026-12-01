@@ -984,6 +984,7 @@ fn read_run(run: &[&[u8]], styles: &Styles, xf: &Xf) -> Raw {
             filled: matches!(kind(e), 6 | 14)
                 && e.windows(4).any(|w| w == [0x07, 0x10, 0x41, 0x00]),
             construction: false,
+            invisible: u32_at(e, 40).is_some_and(|v| v & 0x0080 != 0),
         };
         let stroke = Some((color, -1.0));
         let d3 = is_3d(e);

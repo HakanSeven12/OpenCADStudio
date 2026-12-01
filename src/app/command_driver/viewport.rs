@@ -352,95 +352,28 @@ impl OpenCADStudio {
         thaw: Vec<String>,
     ) {
         let i = self.active_tab;
-        // Resolve layer names → handles, then update frozen_layers on the viewport(s).
-        // vp_handle == Handle::NULL means "apply to all viewports in current layout".
-        let freeze_handles: Vec<Handle> = freeze
-            .iter()
-            .filter_map(|name| {
-                self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .iter()
-                    .find(|l| l.name.eq_ignore_ascii_case(name))
-                    .map(|l| l.handle)
-            })
-            .collect();
-        let thaw_handles: Vec<Handle> = thaw
-            .iter()
-            .filter_map(|name| {
-                self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .iter()
-                    .find(|l| l.name.eq_ignore_ascii_case(name))
-                    .map(|l| l.handle)
-            })
-            .collect();
-
-        let mut frozen_count = 0usize;
-        let mut thawed_count = 0usize;
-
-        // Collect target viewport handles
-        let target_handles: Vec<Handle> = if vp_handle == document::Handle::NULL {
-            // All viewports in current layout block
-            let block_handle = self.tabs[i].scene.current_layout_block_handle_pub();
-            self.tabs[i]
-                .scene
-                .session.document
-                .entities()
-                .filter(|e| {
-                    e.common().owner_handle == block_handle
-                        && matches!(e, document::EntityType::Viewport(_))
-                })
-                .map(|e| e.common().handle)
-                .collect()
+        let scene = &self.tabs[i].scene;
+        let resolve = |names: Vec<String>| {
+            names.iter().filter_map(|name| scene.session.document.layers.get(name)
+                .map(|layer| layer.handle)).collect::<Vec<_>>()
+        };
+        let freeze = resolve(freeze);
+        let thaw = resolve(thaw);
+        let targets = if vp_handle.is_null() {
+            scene.owned_layout_viewport_handles()
         } else {
             vec![vp_handle]
         };
-
-        for &target_handle in &target_handles {
-            if let Some(document::EntityType::Viewport(vp)) =
-                self.tabs[i].scene.session.document.get_entity_mut(target_handle)
-            {
-                for h in &freeze_handles {
-                    if !vp.frozen_layers.contains(h) {
-                        vp.frozen_layers.push(*h);
-                        frozen_count += 1;
-                    }
-                }
-                for h in &thaw_handles {
-                    let before = vp.frozen_layers.len();
-                    vp.frozen_layers.retain(|fh| fh != h);
-                    if vp.frozen_layers.len() < before {
-                        thawed_count += 1;
-                    }
-                }
-            }
+        let (frozen_count, thawed_count) = self.update_viewport_layer_freeze(&targets, &freeze, &thaw);
+        if frozen_count > 0 {
+            self.command_line.push_info(
+                crate::tf!("VPLAYER: {frozen_count} layer(s) frozen in viewport.").as_ref(),
+            );
         }
-
-        if frozen_count > 0 || thawed_count > 0 {
-            self.push_undo_snapshot(i, "VPLAYER");
-            self.tabs[i].dirty = true;
-            // Per-viewport visibility lives in the resident assembly.
-            self.tabs[i].scene.bump_geometry_no_blocks();
-            if frozen_count > 0 {
-                self.command_line.push_info(
-                    crate::tf!("VPLAYER: {frozen_count} layer(s) frozen in viewport.").as_ref(),
-                );
-            }
-            if thawed_count > 0 {
-                self.command_line.push_info(
-                    crate::tf!("VPLAYER: {thawed_count} layer(s) thawed in viewport.").as_ref(),
-                );
-            }
-            // Sync layer panel so VP freeze columns update immediately.
-            let doc_layers = self.tabs[i].scene.session.document.layers.clone();
-            let vp_info = self.tabs[i].scene.viewport_list();
-            self.tabs[i]
-                .layers
-                .sync_with_viewports(&doc_layers, vp_info);
+        if thawed_count > 0 {
+            self.command_line.push_info(
+                crate::tf!("VPLAYER: {thawed_count} layer(s) thawed in viewport.").as_ref(),
+            );
         }
 
         // Show updated prompt (command stays active for more operations).
@@ -448,6 +381,82 @@ impl OpenCADStudio {
         if let Some(p) = prompt {
             self.command_line.push_info(&p);
         }
+    }
+
+    /// Apply one layer-freeze operation to the named viewports. Capture each
+    /// viewport before touching it, and leave a repeated freeze/thaw alone.
+    pub(in crate::app) fn update_viewport_layer_freeze(
+        &mut self,
+        targets: &[Handle],
+        freeze: &[Handle],
+        thaw: &[Handle],
+    ) -> (usize, usize) {
+        let i = self.active_tab;
+        let scene = &self.tabs[i].scene;
+        let thaw: rustc_hash::FxHashSet<_> = thaw.iter().copied().collect();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let freeze: Vec<_> = freeze.iter().copied()
+            .filter(|layer| !thaw.contains(layer) && seen.insert(*layer))
+            .collect();
+        let mut edits = Vec::new();
+        let mut frozen_count = 0;
+        let mut thawed_count = 0;
+        for &handle in targets {
+            let Some(document::EntityType::Viewport(viewport)) = scene.session.document.get_entity(handle) else {
+                continue;
+            };
+            let before: rustc_hash::FxHashSet<_> = viewport.frozen_layers.iter().copied().collect();
+            let added: rustc_hash::FxHashSet<_> = freeze.iter().copied()
+                .filter(|layer| !before.contains(layer)).collect();
+            let removed: rustc_hash::FxHashSet<_> = thaw.intersection(&before).copied().collect();
+            if added.is_empty() && removed.is_empty() {
+                continue;
+            }
+            let mut after = viewport.frozen_layers.clone();
+            after.retain(|layer| !removed.contains(layer));
+            after.extend(freeze.iter().copied().filter(|layer| added.contains(layer)));
+            frozen_count += added.len();
+            thawed_count += removed.len();
+            edits.push((handle, after, added, removed));
+        }
+        if edits.is_empty() {
+            return (0, 0);
+        }
+
+        let undo = self.begin_undo(i, "VPLAYER", edits.len(), true);
+        let tab = &mut self.tabs[i];
+        for (handle, after, _, _) in &mut edits {
+            let before = tab.scene.session.document.get_entity_arc(*handle);
+            tab.scene.record_undo_before(*handle, before);
+            if let Some(document::EntityType::Viewport(viewport)) = tab.scene.session.document.get_entity_mut(*handle) {
+                viewport.frozen_layers = std::mem::take(after);
+            }
+        }
+        // Update the affected cells in place, keeping the layer panel's rows,
+        // selection and per-viewport style overrides.
+        for (handle, _, added, removed) in edits {
+            let Some(column) = tab.layers.vp_cols.iter().position(|col| col.handle == handle) else {
+                continue;
+            };
+            for row in &mut tab.layers.layers {
+                let Some(layer) = tab.scene.session.document.layers.get(&row.name) else {
+                    continue;
+                };
+                if let Some(cell) = row.vp_frozen.get_mut(column) {
+                    if added.contains(&layer.handle) {
+                        *cell = true;
+                    } else if removed.contains(&layer.handle) {
+                        *cell = false;
+                    }
+                }
+            }
+        }
+        tab.scene.invalidate_view_visibility();
+        tab.dirty = true;
+        if let Some(undo) = undo {
+            self.commit_undo_delta(i, undo);
+        }
+        (frozen_count, thawed_count)
     }
 
     pub(super) fn handle_vp_layer_override(

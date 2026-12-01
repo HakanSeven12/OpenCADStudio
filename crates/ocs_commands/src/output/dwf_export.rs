@@ -718,7 +718,7 @@ fn emit_wire_fills(stream: &mut Stream, wire: &WireModel, context: &Context) {
                 screening = table.resolve_screening(wire.aci);
             }
         }
-        if !color_overridden {
+        if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
             [r, g, b] = adapt_to_paper([r, g, b]);
         }
         [r, g, b] = plotted_color([r, g, b], a, screening, context.options);
@@ -1277,7 +1277,13 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
         }
     }
     let plotted = |[r, g, b, a]: [f32; 4]| {
-        let rgb = style_color.unwrap_or_else(|| adapt_to_paper([r, g, b]));
+        let rgb = style_color.unwrap_or_else(|| {
+            if wire.aci != 0 || [r, g, b] == [1.0; 3] {
+                adapt_to_paper([r, g, b])
+            } else {
+                [r, g, b]
+            }
+        });
         rgb_bytes(plotted_color(rgb, a, screening, context.options))
     };
 

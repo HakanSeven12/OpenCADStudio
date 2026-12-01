@@ -339,6 +339,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::KeypadDecimalPointChanged(enabled) => {
+                self.prefs.keypad_decimal_point = enabled;
                 crate::app::view::set_keypad_decimal_point(enabled);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -470,12 +471,20 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             OptionsMsg::FolderChosen(folder, path) => {
                 use crate::ui::window::options::MovableFolder;
+                let shown = path.as_ref().map(|p| p.display().to_string());
                 match folder {
-                    MovableFolder::Fonts => crate::io::font_repo::set_fonts_folder(path),
+                    MovableFolder::Fonts => {
+                        self.prefs.fonts_folder = shown;
+                        crate::io::font_repo::set_fonts_folder(path)
+                    }
                     MovableFolder::PlotStyles => {
+                        self.prefs.plot_styles_folder = shown;
                         crate::io::plot_style::set_plot_styles_folder(path)
                     }
-                    MovableFolder::Support => crate::io::font_repo::set_support_folder(path),
+                    MovableFolder::Support => {
+                        self.prefs.support_folder = shown;
+                        crate::io::font_repo::set_support_folder(path)
+                    }
                 }
                 self.save_config();
                 Task::none()
@@ -486,6 +495,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::ScalePickModeChanged(mode) => {
+                self.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);
                 self.persist_settings_if_changed();
                 Task::none()

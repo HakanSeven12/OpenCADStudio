@@ -5149,3 +5149,92 @@ fn legacy_automation_op_blocks_mutations_when_disabled() {
     let read_resp = app.automation_op(r#"{"op":"layers"}"#);
     assert_eq!(read_resp["ok"], true, "{read_resp}");
 }
+
+#[test]
+fn layout_targeting_isolates_reads_and_writes_without_switching_tabs() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    assert_eq!(
+        app.tabs[app.active_tab].scene.session.current_layout,
+        "Model"
+    );
+
+    // Create overlapping entities in Model and Layout1 without switching active layout.
+    let m_create = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"lt-m1","document_id":{doc},"layout":"Model","entities":[{"type":"Circle","center":[10,10],"radius":5},{"type":"Text","position":[10,10],"height":2,"value":"SHARED_TAG"}]}"#,
+    );
+    assert_eq!(m_create["ok"], true, "{m_create}");
+    let p_create = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"lt-p1","document_id":{doc},"layout":"Layout1","entities":[{"type":"Circle","center":[10,10],"radius":3},{"type":"Text","position":[10,10],"height":2,"value":"SHARED_TAG"}]}"#,
+    );
+    assert_eq!(p_create["ok"], true, "{p_create}");
+    assert_eq!(
+        app.tabs[app.active_tab].scene.session.current_layout,
+        "Model",
+        "layout-targeted entities_create must not switch the active tab"
+    );
+
+    let p_circle = p_create["result"]["handles"][0].as_str().unwrap().to_string();
+
+    // Query with overlapping bounds + layout returns only Layout1 entities.
+    let q = app.automation_op(
+        r#"{"op":"query","layout":"Layout1","type":"Circle","bounds":[0,0,20,20],"detail":"geometry"}"#,
+    );
+    assert_eq!(q["ok"], true, "{q}");
+    assert_eq!(q["count"], 1, "{q}");
+    assert_eq!(q["entities"][0]["handle"], p_circle);
+
+    // text_search with layout returns only Layout1 text.
+    let ts = app.automation_op(r#"{"op":"text_search","find":"SHARED_TAG","layout":"Layout1"}"#);
+    assert_eq!(ts["ok"], true, "{ts}");
+    assert_eq!(ts["count"], 1, "{ts}");
+    assert_eq!(
+        ts["matches"][0]["handle"],
+        p_create["result"]["handles"][1]
+    );
+
+    // entities_set, entities_transform, and set_properties reject wrong_layout.
+    let bad_set = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"entities_set","request_id":"lt-bs","document_id":{{doc}},"layout":"Model","handles":["{p_circle}"],"color":1}}"#
+        ),
+    );
+    assert_eq!(bad_set["ok"], false, "{bad_set}");
+    assert_eq!(bad_set["code"], "wrong_layout", "{bad_set}");
+
+    let bad_xform = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"entities_transform","request_id":"lt-bx","document_id":{{doc}},"layout":"Model","handles":["{p_circle}"],"action":"move","vector":[5,0]}}"#
+        ),
+    );
+    assert_eq!(bad_xform["ok"], false, "{bad_xform}");
+    assert_eq!(bad_xform["code"], "wrong_layout", "{bad_xform}");
+
+    let bad_props = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"set_properties","request_id":"lt-bp","document_id":{{doc}},"collection":"entities","layout":"Model","handle":"{p_circle}","updates":[{{"path":"/radius","value":4.0}}]}}"#
+        ),
+    );
+    assert_eq!(bad_props["ok"], false, "{bad_props}");
+    assert_eq!(bad_props["code"], "wrong_layout", "{bad_props}");
+
+    // entities_transform copy in Layout1 while Model is active places the copy in Layout1.
+    let copy = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"entities_transform","request_id":"lt-cp","document_id":{{doc}},"layout":"Layout1","handles":["{p_circle}"],"action":"copy","vector":[10,0]}}"#
+        ),
+    );
+    assert_eq!(copy["ok"], true, "{copy}");
+    assert_eq!(
+        app.tabs[app.active_tab].scene.session.current_layout,
+        "Model"
+    );
+    let q_after = app.automation_op(r#"{"op":"query","layout":"Layout1","type":"Circle"}"#);
+    assert_eq!(q_after["count"], 2, "{q_after}");
+}

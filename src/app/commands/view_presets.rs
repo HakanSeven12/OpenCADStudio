@@ -130,7 +130,7 @@ impl OpenCADStudio {
                     .expect("the cube has corners")
             }
         };
-        if view_cmd::ucs_ortho() && self.tabs[i].active_block_edit.is_none() {
+        if self.prefs.ucs_ortho && self.tabs[i].active_block_edit.is_none() {
             if let Some((name, x, y, ortho)) = view_cmd::orthographic_ucs(preset) {
                 // The top view's UCS is the world one.
                 self.tabs[i].active_ucs = (ortho != 1).then(|| {
@@ -297,6 +297,7 @@ impl OpenCADStudio {
                 settings_again = true;
             }
             "UCSVIEW" => {
+                self.prefs.ucs_view = arg == "1";
                 view_cmd::set_ucs_view(arg == "1");
                 self.save_config();
                 settings_again = true;

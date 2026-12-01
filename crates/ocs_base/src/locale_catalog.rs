@@ -381,6 +381,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Point label style:" => Some(("civil-cmd", "points-group-label-style")),
         "Point Groups" => Some(("civil-cmd", "points-group-point-groups")),
         "No point groups in the drawing" => Some(("civil-cmd", "points-menu-no-groups")),
+        "Point group properties" => Some(("civil-cmd", "points-menu-group-properties")),
         "Raw Desc Matching" => Some(("civil-cmd", "points-group-raw-matching")),
         "Code" => Some(("civil-cmd", "points-group-code")),
         "Include" => Some(("civil-cmd", "points-group-include")),

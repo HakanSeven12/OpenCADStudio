@@ -1325,6 +1325,7 @@ impl OpenCADStudio {
                 if let Some(s) = &self.dialogs.matchprop_dialog {
                     let mode = s.mode;
                     if mode != crate::entities::match_props::match_mode() {
+                        self.prefs.match_mode = mode;
                         crate::entities::match_props::set_match_mode(mode);
                         self.save_config();
                     }

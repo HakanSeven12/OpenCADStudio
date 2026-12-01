@@ -465,10 +465,16 @@ impl Scene {
                 return h;
             }
         }
-        // Locate the Layout object for the active layout name.
+        self.layout_block_handle(&self.session.current_layout)
+    }
+
+    /// Resolve the block-record handle owning entities for `layout_name`
+    /// (`"Model"` or a Paper Space layout name), independent of the active tab.
+    pub fn layout_block_handle(&self, layout_name: &str) -> Handle {
+        // Locate the Layout object for the requested layout name.
         let layout = self.session.document.objects.values().find_map(|obj| {
             if let ObjectType::Layout(l) = obj {
-                if l.name == self.session.current_layout {
+                if l.name == layout_name {
                     Some(l)
                 } else {
                     None
@@ -485,7 +491,7 @@ impl Scene {
             }
 
             // Fallback: resolve via conventional DXF block-record name.
-            let br_name: String = if self.session.current_layout == "Model" {
+            let br_name: String = if layout_name == "Model" {
                 "*Model_Space".into()
             } else {
                 // tab_order 1 → "*Paper_Space",  2 → "*Paper_Space0", etc.
@@ -503,7 +509,7 @@ impl Scene {
 
             // Last resort: match by position among paper layouts when tab_order
             // is unreliable (some exporters set it to 0 for all layouts).
-            if self.session.current_layout != "Model" {
+            if layout_name != "Model" {
                 let mut ps_brs: Vec<_> = self
                     .session.document
                     .block_records
@@ -532,7 +538,7 @@ impl Scene {
 
                 if let Some(pos) = paper_layouts
                     .iter()
-                    .position(|(_, n)| *n == self.session.current_layout)
+                    .position(|(_, n)| *n == layout_name)
                 {
                     if let Some(br) = ps_brs.get(pos) {
                         return br.handle;

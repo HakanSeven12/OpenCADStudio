@@ -2112,6 +2112,7 @@ fn setvar_pdfshxlayer(
                     _ => s.show_settings = v,
                 }
                 set_settings(s);
+                app.prefs.pdf_shx_text = crate::modules::insert::pdf_shx_text::settings();
                 app.save_config();
             }
         }
@@ -2203,6 +2204,7 @@ fn setvar_dgnimportmode(
             if current != mode {
                 s.mode = mode;
                 set_settings(s);
+                app.prefs.dgn_import = crate::modules::insert::dgn_import::settings();
                 app.save_config();
             }
         }

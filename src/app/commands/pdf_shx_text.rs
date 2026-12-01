@@ -26,6 +26,7 @@ impl OpenCADStudio {
         if settings.show_settings {
             settings.show_settings = false;
             shx::set_settings(settings);
+            self.prefs.pdf_shx_text = shx::settings();
             self.save_config();
             self.tabs[i].scene.session.deselect_all();
             self.open_pdf_shx_settings(i);
@@ -209,6 +210,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 shx::set_settings(state.settings);
+                self.prefs.pdf_shx_text = shx::settings();
                 self.save_config();
                 self.close_active_modal();
                 let i = self.active_tab;
@@ -337,6 +339,8 @@ impl OpenCADStudio {
             OPEN_SETTINGS => self.open_pdf_shx_settings(i),
             shx::RESUME => self.start_pdf_shx_gather(i),
             shx::SAVE_SETTINGS => {
+                // The command changed its settings; the profile keeps them.
+                self.prefs.pdf_shx_text = shx::settings();
                 self.save_config();
                 self.start_pdf_shx_settings_prompt(i);
             }

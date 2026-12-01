@@ -916,6 +916,7 @@ impl OpenCADStudio {
                     existing_reference: s.existing_reference,
                     code_page: s.code_page,
                 });
+                self.prefs.dgn_import = dgn_import::settings();
                 self.save_config();
                 self.close_active_modal();
                 return self.run_dgn_import(i, request);

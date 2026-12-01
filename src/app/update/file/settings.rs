@@ -137,8 +137,6 @@ impl OpenCADStudio {
             trim_extend_quick: crate::modules::draw::modify::trim::quick_mode(),
             measuregeom_quick: crate::modules::draw::inquiry::measuregeom::quick_default(),
             revcloud_create_mode: crate::entities::revcloud::create_mode(),
-            pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
-            dgn_import: crate::modules::insert::dgn_import::settings(),
             otrack: self.snapper.otrack_enabled,
             disabled_plugins: {
                 let mut v: Vec<String> = self.plugin_ui.disabled_plugins.iter().cloned().collect();
@@ -303,6 +301,8 @@ impl OpenCADStudio {
         self.set_pick_locked(s.pick_locked);
         crate::modules::insert::pdf_shx_text::set_settings(s.pdf_shx_text.clone());
         crate::modules::insert::dgn_import::set_settings(s.dgn_import);
+        self.prefs.pdf_shx_text = crate::modules::insert::pdf_shx_text::settings();
+        self.prefs.dgn_import = crate::modules::insert::dgn_import::settings();
         self.crosshair_color_input = s
             .crosshair_color
             .map(crate::app::config::rgb_to_hex)

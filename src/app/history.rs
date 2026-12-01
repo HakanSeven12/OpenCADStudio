@@ -1176,14 +1176,19 @@ impl OpenCADStudio {
     /// with extension dictionaries deep-clone object trees. All need a
     /// structure snapshot so undo can remove those new records.
     pub(super) fn delta_copy_safe(&self, i: usize, handles: &[Handle]) -> bool {
-        let doc = &self.tabs[i].scene.session.document;
-        !handles
-            .iter()
-            .any(|h| match doc.get_entity(*h) {
+        let scene = &self.tabs[i].scene;
+        let doc = &scene.session.document;
+        !scene.handles_expanded_for_leader_annotations(handles)
+            .into_iter()
+            .any(|handle| match doc.get_entity(handle) {
                 Some(EntityType::Dimension(_) | EntityType::Table(_)) => true,
                 Some(entity) => {
                     entity.common().xdictionary_handle.is_some()
-                        || matches!(entity, EntityType::Insert(insert) if insert.attributes.iter().any(|attribute| attribute.common.xdictionary_handle.is_some()))
+                        || matches!(entity, EntityType::Insert(insert) if
+                            insert.attributes.iter().any(|attribute| attribute.common.xdictionary_handle.is_some())
+                            || insert.common.reactors.iter().any(|reactor| matches!(
+                                doc.objects.get(reactor), Some(document::objects::ObjectType::Associative(_))
+                            )))
                 }
                 None => false,
             })

@@ -1582,36 +1582,18 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         glam::DVec3::from_array(storage.x_axis),
         glam::DVec3::from_array(storage.y_axis),
     );
+    let selected = app.tabs[i].scene.selected_handles_in_order();
     let sources_started = crate::perf::enabled().then(iced::time::Instant::now);
-    let boundary_sources = app.tabs[i].scene.boundary_sources_on_screen(plane, 1.0e-6);
+    let boundary_sources = app.tabs[i].scene.boundary_sources_for_selection(plane, 1.0e-6, &selected);
     let sources_ms = crate::perf::elapsed_ms(sources_started);
-    let (source_count, segment_count, curve_count) = if perf_hatch {
-        (
-            boundary_sources.len(),
-            boundary_sources
-                .values()
-                .map(|source| source.segments.len())
-                .sum::<usize>(),
-            boundary_sources
-                .values()
-                .map(|source| source.curves.len())
-                .sum::<usize>(),
-        )
-    } else {
-        (0, 0, 0)
-    };
-    let selected = app.tabs[i]
-        .scene
-        .selected_entities()
-        .into_iter()
-        .map(|(handle, _)| handle)
-        .collect::<Vec<_>>();
+    let source_count = boundary_sources.len();
     let inherited = selected.iter().find_map(|handle| {
         let model = app.tabs[i].scene.models.hatches.get(handle)?.clone();
         let common = app.tabs[i].scene.session.document.get_entity(*handle)?.common();
         Some((model, common.color, common.transparency))
     });
     let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
+        .with_deferred_screen_sources()
         .with_origin(app.tabs[i].scene.session.document.hatch_origin())
         .with_associative(app.prefs.hatch_associative)
         .with_gap_tolerance(app.prefs.hatch_gap_tolerance)
@@ -1627,7 +1609,7 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     let total_ms = crate::perf::elapsed_ms(hatch_start);
     if perf_hatch && total_ms >= 1.0 {
         crate::perf_record!(
-            "[perf] hatch-command-start total={total_ms:.1}ms sources={source_count} segments={segment_count} curves={curve_count} source-query={sources_ms:.1}ms"
+            "[perf] hatch-command-start total={total_ms:.1}ms sources={source_count} source-query={sources_ms:.1}ms"
         );
     }
     Some(app.finish_dispatch(command_text))

@@ -1893,6 +1893,7 @@ impl OpenCADStudio {
                     }
                     handled
                 } else {
+                    self.prepare_hatch_boundaries(i, &crate::command::StepInput::Point(world_pt));
                     self.tabs[i]
                         .active_cmd
                         .as_mut()

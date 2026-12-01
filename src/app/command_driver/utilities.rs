@@ -1042,6 +1042,30 @@ impl OpenCADStudio {
         self.feed_command_inner(input, None)
     }
 
+    pub(in crate::app) fn prepare_hatch_boundaries(&mut self, i: usize, input: &StepInput) {
+        let tab = &mut self.tabs[i];
+        let Some(panel) = tab.active_cmd.as_mut().and_then(|command| command.hatch_panel_mut()) else {
+            return;
+        };
+        let Some(plane) = panel.hatch_boundary_plane(input) else {
+            return;
+        };
+        match input {
+            StepInput::Point(_) => {
+                let sources = tab.scene.boundary_sources_on_screen(plane, 1.0e-6);
+                panel.add_hatch_boundary_sources(sources, true);
+            }
+            StepInput::SelectionComplete(handles) => {
+                let missing: Vec<_> = handles.iter().copied()
+                    .filter(|&handle| panel.hatch_boundary_source_missing(handle))
+                    .collect();
+                let sources = tab.scene.boundary_sources_for_selection(plane, 1.0e-6, &missing);
+                panel.add_hatch_boundary_sources(sources, false);
+            }
+            _ => {}
+        }
+    }
+
     fn feed_command_inner(
         &mut self,
         input: StepInput,
@@ -1249,6 +1273,7 @@ impl OpenCADStudio {
         self.refresh_command_point_pick_context(i);
         let ctrl = self.keys.ctrl_down;
         let shift = self.keys.shift_down;
+        self.prepare_hatch_boundaries(i, &input);
         let picked_handle = if let StepInput::EntityPick(h, _) = &input {
             Some(*h)
         } else {

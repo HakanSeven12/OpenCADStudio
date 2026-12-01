@@ -897,17 +897,17 @@ impl OpenCADStudio {
             tab.scene.set_command_preview_hatches(preview.hatches);
             (preview.wires, preview.hidden)
         } else if let Some(wires) = dimension_preview {
-            (wires, parent.preview_hidden_handles().to_vec())
+            (wires, parent.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()).to_vec())
         } else {
             let mut wires = crate::command::preview_with_tangent(&mut **parent, cursor, tangent);
-            wires.extend(parent.persistent_preview_wires());
-            if !parent.preview_wires_replace_entities() {
-                let entities = parent.preview_entities(&tab.scene.session.document, cursor);
+            wires.extend(parent.preview_extras().map_or(vec![], |c| c.persistent_preview_wires()));
+            if !parent.preview_extras().is_some_and(|c| c.preview_wires_replace_entities()) {
+                let entities = parent.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, cursor));
                 wires.extend(tab.scene.wires_for_entities(&entities));
             }
-            (wires, parent.preview_hidden_handles().to_vec())
+            (wires, parent.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()).to_vec())
         };
-        hidden.extend_from_slice(modifier.preview_hidden_handles());
+        hidden.extend_from_slice(modifier.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()));
         // Draw construction guides after the parent's ghosts and rubber band.
         wires.extend(crate::command::preview_with_tangent(&mut **modifier, cursor, tangent));
         Some((wires, hidden))
@@ -984,9 +984,9 @@ impl OpenCADStudio {
                         c.set_world_per_pixel(f64::from(world_per_pixel));
                     }
                     let mut wires = c.on_preview_wires(cur);
-                    wires.extend(c.persistent_preview_wires());
-                    if !c.preview_wires_replace_entities() {
-                        let entities = c.preview_entities(&tab.scene.session.document, cur);
+                    wires.extend(c.preview_extras().map_or(vec![], |c| c.persistent_preview_wires()));
+                    if !c.preview_extras().is_some_and(|c| c.preview_wires_replace_entities()) {
+                        let entities = c.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, cur));
                         wires.extend(tab.scene.wires_for_entities(&entities));
                     }
                     wires
@@ -1036,7 +1036,7 @@ impl OpenCADStudio {
             self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|command| command.preview_hidden_handles().to_vec())
+                .map(|command| command.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()).to_vec())
                 .unwrap_or_default()
         });
         self.tabs[i]
@@ -1248,6 +1248,17 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+                Some(self)
+            }
+
+            fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::PreviewExtras for Parent {
             fn preview_hidden_handles(&self) -> &[document::Handle] {
                 &self.hidden
             }

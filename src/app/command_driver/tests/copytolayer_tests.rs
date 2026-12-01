@@ -259,7 +259,7 @@ mod copytolayer_tests {
             .collect();
         feed(&mut app, StepInput::Point(DVec3::new(2.0, 3.0, 0.0)));
         let cmd = app.tabs[i].active_cmd.as_mut().unwrap();
-        assert_eq!(cmd.preview_hidden_handles(), &[copy]);
+        assert_eq!(cmd.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()), &[copy]);
         let preview = cmd.on_preview_wires(DVec3::new(7.0, 9.0, 0.0));
         assert!(preview.len() > 1, "copied geometry plus COPY rubber band");
         feed(&mut app, StepInput::Point(DVec3::new(7.0, 9.0, 0.0)));

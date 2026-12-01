@@ -1,4 +1,4 @@
-use crate::command::{DocumentFeedback, DragSelection, HoverEntity};
+use crate::command::{DocumentFeedback, DragSelection, HoverEntity, PreviewExtras};
 use super::*;
 use std::f64::consts::PI;
 use crate::command::result::DocumentEdit;

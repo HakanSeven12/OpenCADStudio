@@ -425,12 +425,6 @@ impl CadCommand for ActionSetCommand {
         }
         None
     }
-    fn wants_point_pick_context(&self) -> bool {
-        self.chosen.is_none()
-    }
-    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
-        self.context = context;
-    }
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         if self.chosen.is_none() {
             let Some(c) = self.context else {
@@ -539,6 +533,23 @@ impl CadCommand for ActionSetCommand {
 
     fn selection_markers_mut(&mut self) -> Option<&mut dyn crate::command::SelectionMarkers> {
         Some(self)
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for ActionSetCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        self.chosen.is_none()
+    }
+    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
+        self.context = context;
     }
 }
 

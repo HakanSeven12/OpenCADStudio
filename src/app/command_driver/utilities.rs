@@ -480,7 +480,7 @@ impl OpenCADStudio {
         if self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.wants_point_pick_context())
+            .is_some_and(|command| command.scene_placement().is_some_and(|c| c.wants_point_pick_context()))
         {
             let scene = &self.tabs[i].scene;
             let size = scene.selection.borrow().view.vp_size;
@@ -513,7 +513,7 @@ impl OpenCADStudio {
             };
             let tab = &mut self.tabs[i];
             if let Some(command) = tab.active_cmd.as_mut() {
-                command.set_point_pick_context(context);
+                command.scene_placement_mut().map(|c| c.set_point_pick_context(context));
                 command.insert_placement_mut().map(|c| c.refresh_point_pick_scene(&tab.scene));
             }
         }

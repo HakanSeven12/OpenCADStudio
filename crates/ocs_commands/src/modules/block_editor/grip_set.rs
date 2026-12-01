@@ -150,12 +150,6 @@ impl CadCommand for GripSetCommand {
             )
         })
     }
-    fn wants_point_pick_context(&self) -> bool {
-        self.selected.is_none()
-    }
-    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
-        self.context = context;
-    }
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         if self.selected.is_some() {
             return CmdResult::ReportError(
@@ -192,5 +186,22 @@ impl CadCommand for GripSetCommand {
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for GripSetCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        self.selected.is_none()
+    }
+    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
+        self.context = context;
     }
 }

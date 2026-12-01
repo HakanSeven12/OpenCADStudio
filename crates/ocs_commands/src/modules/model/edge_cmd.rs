@@ -748,10 +748,6 @@ impl CadCommand for SolidEdgeCommand {
         wires
     }
 
-    fn preview_hidden_handles(&self) -> &[Handle] {
-        &self.preview_hidden
-    }
-
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
@@ -762,6 +758,20 @@ impl CadCommand for SolidEdgeCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for SolidEdgeCommand {
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        &self.preview_hidden
     }
 }
 

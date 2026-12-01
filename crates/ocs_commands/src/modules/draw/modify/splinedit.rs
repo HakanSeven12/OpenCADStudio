@@ -761,19 +761,6 @@ impl CadCommand for SplineditCommand {
         }
         Some(CmdResult::NeedPoint)
     }
-    fn wants_point_pick_context(&self) -> bool {
-        matches!(
-            self.step,
-            Step::Delete
-                | Step::SelectVertex { .. }
-                | Step::FitDelete
-                | Step::FitSelectMove
-                | Step::FitAddPick
-        )
-    }
-    fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
-        self.pick_context = context;
-    }
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         if !point.is_finite() {
             return CmdResult::NeedPoint;
@@ -1009,6 +996,30 @@ impl CadCommand for SplineditCommand {
 
     fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
         Some(self)
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for SplineditCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        matches!(
+            self.step,
+            Step::Delete
+                | Step::SelectVertex { .. }
+                | Step::FitDelete
+                | Step::FitSelectMove
+                | Step::FitAddPick
+        )
+    }
+    fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
+        self.pick_context = context;
     }
 }
 

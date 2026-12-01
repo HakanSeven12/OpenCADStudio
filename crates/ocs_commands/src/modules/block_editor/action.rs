@@ -649,12 +649,6 @@ impl CadCommand for ActionCommand {
         }
         None
     }
-    fn wants_point_pick_context(&self) -> bool {
-        self.parameter.is_none()
-    }
-    fn set_point_pick_context(&mut self, c: Option<PointPickContext>) {
-        self.context = c;
-    }
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         if self.override_input.is_some() {
             return CmdResult::ReportError(
@@ -840,6 +834,23 @@ impl CadCommand for ActionCommand {
     fn selection_markers_mut(&mut self) -> Option<&mut dyn crate::command::SelectionMarkers> {
         Some(self)
     }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for ActionCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        self.parameter.is_none()
+    }
+    fn set_point_pick_context(&mut self, c: Option<PointPickContext>) {
+        self.context = c;
+    }
 }
 
 impl crate::command::SelectionMarkers for ActionCommand {
@@ -994,15 +1005,6 @@ impl TestParameterCommand {
     }
 }
 impl CadCommand for TestParameterCommand {
-    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
-        let input = self.grip_input.as_ref()?;
-        let normal =
-            actions::v(input.to_world.apply_rotation(actions::native(DVec3::Z))).try_normalize()?;
-        Some((
-            normal,
-            actions::v(input.to_world.apply(actions::native(input.frame.base))),
-        ))
-    }
     fn name(&self) -> &'static str {
         if self.insert.is_some() {
             "BLOCKPARAMETERGRIP"
@@ -1049,6 +1051,22 @@ impl CadCommand for TestParameterCommand {
 
     fn block_parameter_test(&self) -> Option<&dyn crate::command::BlockParameterTest> {
         Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        Some(self)
+    }
+}
+
+impl crate::command::CursorConstraint for TestParameterCommand {
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        let input = self.grip_input.as_ref()?;
+        let normal =
+            actions::v(input.to_world.apply_rotation(actions::native(DVec3::Z))).try_normalize()?;
+        Some((
+            normal,
+            actions::v(input.to_world.apply(actions::native(input.frame.base))),
+        ))
     }
 }
 

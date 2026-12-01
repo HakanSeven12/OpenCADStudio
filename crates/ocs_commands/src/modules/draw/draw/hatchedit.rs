@@ -267,16 +267,6 @@ impl CadCommand for HatcheditCommand {
         "HATCHEDIT"
     }
 
-    /// The panel's edit draws in place of the hatch, so the original hides.
-    fn preview_hidden_handles(&self) -> &[Handle] {
-        match (&self.step, &self.panel) {
-            (HatcheditStep::EditOptions { handle, .. }, Some((before, after))) if before != after => {
-                std::slice::from_ref(handle)
-            }
-            _ => &[],
-        }
-    }
-
     fn prompt(&self) -> String {
         if let Some(input) = self.input {
             if input == "style" {
@@ -943,6 +933,26 @@ impl CadCommand for HatcheditCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for HatcheditCommand {
+    /// The panel's edit draws in place of the hatch, so the original hides.
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        match (&self.step, &self.panel) {
+            (HatcheditStep::EditOptions { handle, .. }, Some((before, after))) if before != after => {
+                std::slice::from_ref(handle)
+            }
+            _ => &[],
+        }
     }
 }
 

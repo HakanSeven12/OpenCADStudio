@@ -121,14 +121,14 @@ fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
                 .active_cmd
                 .as_mut()
                 .unwrap()
-                .preview_entities(&before, destination);
+                .preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&before, destination));
             assert_eq!(preview.len(), 1);
             assert_eq!(
                 app.tabs[i]
                     .active_cmd
                     .as_ref()
                     .unwrap()
-                    .preview_hidden_handles(),
+                    .preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()),
                 &[insert]
             );
             assert_eq!(app.tabs[i].scene.session.document, before);
@@ -222,7 +222,7 @@ fn block_alignment_runtime_off_target_flip_preview_and_history() {
     let destination = DVec3::new(100., 80., 0.);
     let command = app.tabs[i].active_cmd.as_mut().unwrap();
     assert!(command.on_text_input("Flip").is_some());
-    let preview = command.preview_entities(&before, cursor);
+    let preview = command.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&before, cursor));
     assert_eq!(preview.len(), 1);
     let mut preview_doc = before.clone();
     *preview_doc.get_entity_mut(reference).unwrap() = preview[0].clone();

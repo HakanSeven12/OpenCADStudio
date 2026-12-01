@@ -80,11 +80,20 @@ impl CadCommand for ArrayGripCommand {
         ))
     }
 
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for ArrayGripCommand {
     fn preview_entities(&mut self, document: &document::Document, pt: DVec3) -> Vec<EntityType> {
         let changes = self.drag.changes(pt, self.ctrl);
         crate::scene::assoc_array_grips::preview(document, &self.array, &changes)
     }
-
     fn preview_hidden_handles(&self) -> &[Handle] {
         &self.hidden
     }

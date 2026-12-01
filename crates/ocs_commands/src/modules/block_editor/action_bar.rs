@@ -125,12 +125,6 @@ impl CadCommand for ActionBarCommand {
             )
         }
     }
-    fn wants_point_pick_context(&self) -> bool {
-        self.mode.is_some()
-    }
-    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
-        self.context = context;
-    }
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         if self.mode.is_none() {
             return CmdResult::ReportError(crate::t!("Choose Show, Hide or Reset.").into_owned());
@@ -158,5 +152,22 @@ impl CadCommand for ActionBarCommand {
                     crate::t!("Pick a parameter endpoint or choose All.").into_owned(),
                 )
             })
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for ActionBarCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        self.mode.is_some()
+    }
+    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
+        self.context = context;
     }
 }

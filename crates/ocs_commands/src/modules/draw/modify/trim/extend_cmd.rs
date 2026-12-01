@@ -276,17 +276,6 @@ impl CadCommand for ExtendCommand {
         }
     }
 
-    fn persistent_preview_wires(&self) -> Vec<WireModel> {
-        if !matches!(self.mode, TrimMode::SelectEdges) {
-            return Vec::new();
-        }
-        self.edge_set
-            .iter()
-            .filter_map(|handle| self.entity_index.get(&self.all_entities, *handle))
-            .flat_map(|entity| trim_edge_glow(entity, false))
-            .collect()
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match &mut self.mode {
             TrimMode::Fence(pick) => {
@@ -412,6 +401,27 @@ impl CadCommand for ExtendCommand {
 
     fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
         Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for ExtendCommand {
+    fn persistent_preview_wires(&self) -> Vec<WireModel> {
+        if !matches!(self.mode, TrimMode::SelectEdges) {
+            return Vec::new();
+        }
+        self.edge_set
+            .iter()
+            .filter_map(|handle| self.entity_index.get(&self.all_entities, *handle))
+            .flat_map(|entity| trim_edge_glow(entity, false))
+            .collect()
     }
 }
 

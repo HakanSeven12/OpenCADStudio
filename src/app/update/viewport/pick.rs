@@ -523,7 +523,7 @@ impl OpenCADStudio {
             self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .and_then(|command| command.cursor_plane())
+                .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_plane()))
                 .or_else(|| {
                     Some(match self.tabs[i].active_ucs.as_ref() {
                         Some(ucs) => (
@@ -755,7 +755,7 @@ impl OpenCADStudio {
             && self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_none_or(|c| c.cursor_plane().is_none());
+                .is_none_or(|c| c.cursor_constraint().and_then(|c| c.cursor_plane()).is_none());
         let index = eligible
             .then(|| {
                 self.tabs[i]

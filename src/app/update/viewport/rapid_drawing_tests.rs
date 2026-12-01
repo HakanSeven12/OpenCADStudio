@@ -738,6 +738,13 @@ fn throttle_axis_command_matches_authoritative_move() {
         fn on_point(&mut self, _: glam::DVec3) -> crate::command::CmdResult {
             crate::command::CmdResult::NeedPoint
         }
+
+        fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+            Some(self)
+        }
+    }
+
+    impl crate::command::CursorConstraint for AxisCommand {
         fn cursor_axis(&self) -> Option<(glam::DVec3, glam::DVec3)> {
             Some((glam::DVec3::ZERO, glam::DVec3::X))
         }

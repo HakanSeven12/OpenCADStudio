@@ -115,44 +115,7 @@ impl CadCommand for DimReassociateCommand {
     }
 
     fn on_preview_wires(&mut self, _pt: DVec3) -> Vec<WireModel> {
-        self.persistent_preview_wires()
-    }
-
-    /// An X on the definition point being asked.
-    fn persistent_preview_wires(&self) -> Vec<WireModel> {
-        if self.picks_object() {
-            return Vec::new();
-        }
-        let Some(points) = self.points.get(self.item) else {
-            return Vec::new();
-        };
-        let Some(&at) = points.get(self.step) else {
-            return Vec::new();
-        };
-        // A fixed screen size; without a view scale, a twentieth of the
-        // dimension's own extent.
-        let half = if self.world_per_pixel > 0.0 {
-            X_HALF_PX * self.world_per_pixel
-        } else {
-            let extent = points
-                .iter()
-                .flat_map(|a| points.iter().map(move |b| a.distance(*b)))
-                .fold(0.0_f64, f64::max);
-            (extent / 20.0).max(1.0e-6)
-        };
-        let corner = |dx: f64, dy: f64| [at.x + dx * half, at.y + dy * half, at.z];
-        vec![WireModel::solid_f64(
-            "dimreassociate_x".into(),
-            vec![
-                corner(-1.0, -1.0),
-                corner(1.0, 1.0),
-                [f64::NAN, f64::NAN, f64::NAN],
-                corner(-1.0, 1.0),
-                corner(1.0, -1.0),
-            ],
-            [4.0 / 255.0, 116.0 / 255.0, 230.0 / 255.0, 1.0],
-            false,
-        )]
+        self.preview_extras().map_or(vec![], |c| c.persistent_preview_wires())
     }
 
     fn prompt(&self) -> String {
@@ -284,5 +247,52 @@ impl CadCommand for DimReassociateCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for DimReassociateCommand {
+    /// An X on the definition point being asked.
+    fn persistent_preview_wires(&self) -> Vec<WireModel> {
+        if self.picks_object() {
+            return Vec::new();
+        }
+        let Some(points) = self.points.get(self.item) else {
+            return Vec::new();
+        };
+        let Some(&at) = points.get(self.step) else {
+            return Vec::new();
+        };
+        // A fixed screen size; without a view scale, a twentieth of the
+        // dimension's own extent.
+        let half = if self.world_per_pixel > 0.0 {
+            X_HALF_PX * self.world_per_pixel
+        } else {
+            let extent = points
+                .iter()
+                .flat_map(|a| points.iter().map(move |b| a.distance(*b)))
+                .fold(0.0_f64, f64::max);
+            (extent / 20.0).max(1.0e-6)
+        };
+        let corner = |dx: f64, dy: f64| [at.x + dx * half, at.y + dy * half, at.z];
+        vec![WireModel::solid_f64(
+            "dimreassociate_x".into(),
+            vec![
+                corner(-1.0, -1.0),
+                corner(1.0, 1.0),
+                [f64::NAN, f64::NAN, f64::NAN],
+                corner(-1.0, 1.0),
+                corner(1.0, -1.0),
+            ],
+            [4.0 / 255.0, 116.0 / 255.0, 230.0 / 255.0, 1.0],
+            false,
+        )]
     }
 }

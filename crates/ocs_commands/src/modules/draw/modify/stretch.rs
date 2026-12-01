@@ -655,56 +655,6 @@ impl CadCommand for StretchCommand {
         self.shift_down = shift;
     }
 
-    fn preview_entities(
-        &mut self,
-        document: &document::Document,
-        pt: DVec3,
-    ) -> Vec<document::EntityType> {
-        // The base-point step already has the final windows: resolve what
-        // moves there, so the drag starts with only those objects hidden.
-        if matches!(self.step, Step::Base | Step::Target { .. }) && self.moving.is_none() {
-            let moving: Vec<Handle> = self
-                .handles
-                .iter()
-                .copied()
-                .filter(|handle| {
-                    document.get_entity(*handle).is_some_and(|entity| {
-                        let mut probe = entity.clone();
-                        let (windows, excluded) = (&self.windows, &self.excluded_points);
-                        stretch_entity_except(&mut probe, *handle, windows, excluded, DVec3::X)
-                    })
-                })
-                .collect();
-            self.wire_models.retain(|wire| {
-                crate::scene::Scene::handle_from_wire_name(&wire.name)
-                    .is_some_and(|handle| moving.contains(&handle))
-            });
-            self.moving = Some(moving);
-        }
-        let Step::Target { base } = &self.step else {
-            return Vec::new();
-        };
-        let delta = pt - *base;
-        self.moving
-            .iter()
-            .flatten()
-            .filter_map(|handle| document.get_entity(*handle).map(|entity| (*handle, entity)))
-            .map(|(handle, entity)| {
-                let mut entity = entity.clone();
-                let excluded = &self.excluded_points;
-                stretch_entity_except(&mut entity, handle, &self.windows, excluded, delta);
-                entity
-            })
-            .collect()
-    }
-
-    fn preview_hidden_handles(&self) -> &[Handle] {
-        match self.step {
-            Step::Target { .. } => self.moving.as_deref().unwrap_or(&self.handles),
-            _ => &[],
-        }
-    }
-
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
         match &self.step {
             // The crossing-window rectangle is drawn as a filled selection
@@ -755,6 +705,65 @@ impl CadCommand for StretchCommand {
 
     fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
         Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for StretchCommand {
+    fn preview_entities(
+        &mut self,
+        document: &document::Document,
+        pt: DVec3,
+    ) -> Vec<document::EntityType> {
+        // The base-point step already has the final windows: resolve what
+        // moves there, so the drag starts with only those objects hidden.
+        if matches!(self.step, Step::Base | Step::Target { .. }) && self.moving.is_none() {
+            let moving: Vec<Handle> = self
+                .handles
+                .iter()
+                .copied()
+                .filter(|handle| {
+                    document.get_entity(*handle).is_some_and(|entity| {
+                        let mut probe = entity.clone();
+                        let (windows, excluded) = (&self.windows, &self.excluded_points);
+                        stretch_entity_except(&mut probe, *handle, windows, excluded, DVec3::X)
+                    })
+                })
+                .collect();
+            self.wire_models.retain(|wire| {
+                crate::scene::Scene::handle_from_wire_name(&wire.name)
+                    .is_some_and(|handle| moving.contains(&handle))
+            });
+            self.moving = Some(moving);
+        }
+        let Step::Target { base } = &self.step else {
+            return Vec::new();
+        };
+        let delta = pt - *base;
+        self.moving
+            .iter()
+            .flatten()
+            .filter_map(|handle| document.get_entity(*handle).map(|entity| (*handle, entity)))
+            .map(|(handle, entity)| {
+                let mut entity = entity.clone();
+                let excluded = &self.excluded_points;
+                stretch_entity_except(&mut entity, handle, &self.windows, excluded, delta);
+                entity
+            })
+            .collect()
+    }
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        match self.step {
+            Step::Target { .. } => self.moving.as_deref().unwrap_or(&self.handles),
+            _ => &[],
+        }
     }
 }
 
@@ -1003,9 +1012,9 @@ mod shift_stretch_tests {
             StretchCommand::with_windows(vec![moved, crossing], vec![], vec![window], vec![]);
         assert!(matches!(cmd.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(cmd.on_point(DVec3::ZERO), CmdResult::NeedPoint));
-        let preview = cmd.preview_entities(&document, DVec3::new(0.0, 3.0, 0.0));
+        let preview = cmd.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&document, DVec3::new(0.0, 3.0, 0.0)));
         assert_eq!(preview.len(), 1);
-        assert_eq!(cmd.preview_hidden_handles(), &[moved]);
+        assert_eq!(cmd.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()), &[moved]);
     }
 
     #[test]

@@ -453,9 +453,6 @@ impl CadCommand for ExtrudeCommand {
             _ => CmdResult::Cancel,
         }
     }
-    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
-        (self.step == ExtrudeStep::Height).then_some((self.anchor, self.profile_direction?))
-    }
     fn is_selection_gathering(&self) -> bool {
         self.step == ExtrudeStep::Pick
     }
@@ -515,6 +512,16 @@ impl CadCommand for ExtrudeCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        Some(self)
+    }
+}
+
+impl crate::command::CursorConstraint for ExtrudeCommand {
+    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
+        (self.step == ExtrudeStep::Height).then_some((self.anchor, self.profile_direction?))
     }
 }
 
@@ -1031,14 +1038,6 @@ impl CadCommand for PresspullCommand {
         (!self.targets.is_empty()).then(|| self.undo_selection())
     }
 
-    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
-        if self.needs_entity_pick() {
-            return None;
-        }
-        let target = self.targets.last()?;
-        Some((target.anchor, target.direction))
-    }
-
     fn resolved_anchor(&self) -> Option<DVec3> {
         self.targets.last().map(|target| target.anchor)
     }
@@ -1091,6 +1090,20 @@ impl CadCommand for PresspullCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        Some(self)
+    }
+}
+
+impl crate::command::CursorConstraint for PresspullCommand {
+    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
+        if self.needs_entity_pick() {
+            return None;
+        }
+        let target = self.targets.last()?;
+        Some((target.anchor, target.direction))
     }
 }
 
@@ -1204,7 +1217,7 @@ impl crate::command::Presspull for PresspullCommand {
 
 impl crate::command::DynamicInput for PresspullCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        let (anchor, _) = self.cursor_axis()?;
+        let (anchor, _) = self.cursor_constraint().and_then(|c| c.cursor_axis())?;
         Some(crate::command::DynSpec {
             anchor: crate::command::DynAnchor::Point(anchor),
             fields: vec![crate::command::DynFieldSpec::new(
@@ -1743,15 +1756,6 @@ impl CadCommand for RevolveCommand {
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         self.preview_wires(cursor)
     }
-    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
-        if !matches!(self.step, RevolveStep::Angle | RevolveStep::StartAngle) {
-            return None;
-        }
-        Some((
-            (self.axis_end - self.axis_start).try_normalize()?,
-            self.angle_anchor()?,
-        ))
-    }
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
@@ -1763,6 +1767,22 @@ impl CadCommand for RevolveCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        Some(self)
+    }
+}
+
+impl crate::command::CursorConstraint for RevolveCommand {
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        if !matches!(self.step, RevolveStep::Angle | RevolveStep::StartAngle) {
+            return None;
+        }
+        Some((
+            (self.axis_end - self.axis_start).try_normalize()?,
+            self.angle_anchor()?,
+        ))
     }
 }
 
@@ -3358,7 +3378,7 @@ mod revolve_tests {
         let angle = command.cursor_angle(displaced_along_axis, false).unwrap();
         assert!((angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
 
-        let (normal, origin) = command.cursor_plane().unwrap();
+        let (normal, origin) = command.cursor_constraint().and_then(|c| c.cursor_plane()).unwrap();
         assert!((normal - DVec3::Y).length_squared() < 1e-24);
         assert!((origin - anchor).length_squared() < 1e-24);
     }

@@ -116,10 +116,10 @@ mod tests {
 
         assert!(app.start_array_grip(insert, id));
         let command = app.tabs[i].active_cmd.as_mut().unwrap();
-        assert_eq!(command.preview_hidden_handles(), &[insert]);
+        assert_eq!(command.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()), &[insert]);
         let cursor = arrow + DVec3::new(60.0, 0.0, 0.0);
         // Preview: 6 columns x 2 rows, nothing written yet.
-        assert_eq!(command.preview_entities(&before, cursor).len(), 12);
+        assert_eq!(command.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&before, cursor)).len(), 12);
         let result = command.on_point(cursor);
         let _ = app.apply_cmd_result(result);
 

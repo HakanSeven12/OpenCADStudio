@@ -312,7 +312,7 @@ impl OpenCADStudio {
         let mut preview_hidden = self.tabs[i]
             .active_cmd
             .as_ref()
-            .map(|command| command.preview_hidden_handles().to_vec())
+            .map(|command| command.preview_extras().map_or(&[][..], |c| c.preview_hidden_handles()).to_vec())
             .unwrap_or_default();
         if let Some(cell) = self
             .table_edit_ui.table_cell_editor

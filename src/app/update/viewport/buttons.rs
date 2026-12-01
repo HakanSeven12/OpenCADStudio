@@ -1225,7 +1225,7 @@ impl OpenCADStudio {
                 let uses_command_cursor_plane = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.cursor_plane())
+                    .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_plane()))
                     .is_some();
                 let clamp_world_xy = self.tabs[i].active_ucs.is_none()
                     && !uses_command_cursor_plane
@@ -1303,7 +1303,7 @@ impl OpenCADStudio {
                 pt = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.cursor_axis())
+                    .and_then(|command| command.cursor_constraint().and_then(|c| c.cursor_axis()))
                     .and_then(|(origin, direction)| {
                         command_axis_point(snap_hit, p, bounds, view_rot, eye, origin, direction)
                     })

@@ -2281,14 +2281,8 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Constrain the cursor to a construction axis for this step.
-    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
-        None
-    }
-
-    /// Override the model-space plane onto which viewport cursor rays are
-    /// projected for this command step.
-    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+    /// An axis or plane a command holds the cursor to.
+    fn cursor_constraint(&self) -> Option<&dyn CursorConstraint> {
         None
     }
 
@@ -2303,13 +2297,15 @@ pub trait CadCommand: Send {
     /// Called when the user left-clicks in the viewport (point pick).
     fn on_point(&mut self, pt: DVec3) -> CmdResult;
 
-    /// Opt in only while a point input selects an existing point feature.
-    fn wants_point_pick_context(&self) -> bool {
-        false
+    /// Commands that place against the scene: whether they want the point-pick context and receive it.
+    fn scene_placement(&self) -> Option<&dyn ScenePlacement> {
+        None
     }
 
-    /// Refreshed for each point input so zoom and viewport changes are reflected.
-    fn set_point_pick_context(&mut self, _context: Option<PointPickContext>) {}
+    /// [`Self::scene_placement`], for the steps that change the command.
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn ScenePlacement> {
+        None
+    }
 
     /// Placing a block: the scene the placement measures against and the insertion anchor Ctrl cycles.
     fn insert_placement_mut(&mut self) -> Option<&mut dyn InsertPlacement> {
@@ -2469,11 +2465,14 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Preview wires that must survive generic command-preview refreshes such
-    /// as snap-dwell ticks. Transient hover candidates remain supplied by
-    /// `on_hover_entity` on viewport moves.
-    fn persistent_preview_wires(&self) -> Vec<WireModel> {
-        vec![]
+    /// Previews beyond the rubber band: wires kept between steps, entities drawn as they would commit, and handles hidden meanwhile.
+    fn preview_extras(&self) -> Option<&dyn PreviewExtras> {
+        None
+    }
+
+    /// [`Self::preview_extras`], for the steps that change the command.
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn PreviewExtras> {
+        None
     }
 
     /// Every change the command makes while it runs is one undo step: the
@@ -2537,26 +2536,6 @@ pub trait CadCommand: Send {
             }
         }
         self.on_preview_wires(pt)
-    }
-
-    /// Entities the host draws as the live preview, tessellated like the
-    /// drawing's own (arcs, text, linetypes and all). Commands whose preview
-    /// changes an entity's shape return edited copies of it here.
-    fn preview_entities(&mut self, _document: &document::Document, _pt: DVec3) -> Vec<EntityType> {
-        Vec::new()
-    }
-
-    /// True when `on_preview_wires` already supplies the transformed geometry
-    /// for `preview_entities`, so the host can skip re-tessellating them.
-    fn preview_wires_replace_entities(&self) -> bool {
-        false
-    }
-
-    /// Source entities replaced by the current live preview. The host removes
-    /// these from the resident render until the command commits or cancels.
-    /// Commands such as COPY keep their sources visible and use the default.
-    fn preview_hidden_handles(&self) -> &[Handle] {
-        &[]
     }
 
     /// What kind of input the current step expects from the command line.
@@ -2789,6 +2768,59 @@ pub trait CadCommand: Send {
         None
     }
 
+}
+
+/// Previews beyond the rubber band: wires kept between steps, entities drawn as they would commit, and handles hidden meanwhile.
+/// A command without it answers `None` from [`CadCommand::preview_extras`].
+pub trait PreviewExtras {
+    /// Preview wires that must survive generic command-preview refreshes such
+    /// as snap-dwell ticks. Transient hover candidates remain supplied by
+    /// `on_hover_entity` on viewport moves.
+    fn persistent_preview_wires(&self) -> Vec<WireModel> {
+        vec![]
+    }
+    /// Entities the host draws as the live preview, tessellated like the
+    /// drawing's own (arcs, text, linetypes and all). Commands whose preview
+    /// changes an entity's shape return edited copies of it here.
+    fn preview_entities(&mut self, _document: &document::Document, _pt: DVec3) -> Vec<EntityType> {
+        Vec::new()
+    }
+    /// True when `on_preview_wires` already supplies the transformed geometry
+    /// for `preview_entities`, so the host can skip re-tessellating them.
+    fn preview_wires_replace_entities(&self) -> bool {
+        false
+    }
+    /// Source entities replaced by the current live preview. The host removes
+    /// these from the resident render until the command commits or cancels.
+    /// Commands such as COPY keep their sources visible and use the default.
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        &[]
+    }
+}
+
+/// An axis or plane a command holds the cursor to.
+/// A command without it answers `None` from [`CadCommand::cursor_constraint`].
+pub trait CursorConstraint {
+    /// Constrain the cursor to a construction axis for this step.
+    fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
+        None
+    }
+    /// Override the model-space plane onto which viewport cursor rays are
+    /// projected for this command step.
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        None
+    }
+}
+
+/// Commands that place against the scene: whether they want the point-pick context and receive it.
+/// A command without it answers `None` from [`CadCommand::scene_placement`].
+pub trait ScenePlacement {
+    /// Opt in only while a point input selects an existing point feature.
+    fn wants_point_pick_context(&self) -> bool {
+        false
+    }
+    /// Refreshed for each point input so zoom and viewport changes are reflected.
+    fn set_point_pick_context(&mut self, _context: Option<PointPickContext>) {}
 }
 
 /// What the host tells a running command about its results once they are in the drawing: replaced and committed handles, a PEDIT applied, an undone step, a live entity's handle.

@@ -745,14 +745,6 @@ impl CadCommand for AlignmentPointCommand {
         self.needs_entity_pick()
     }
 
-    fn wants_point_pick_context(&self) -> bool {
-        matches!(self.step, Step::Profile)
-    }
-
-    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
-        self.context = context;
-    }
-
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.picked = Some(entity);
     }
@@ -1081,6 +1073,23 @@ impl CadCommand for AlignmentPointCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn scene_placement(&self) -> Option<&dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+
+    fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::ScenePlacement for AlignmentPointCommand {
+    fn wants_point_pick_context(&self) -> bool {
+        matches!(self.step, Step::Profile)
+    }
+    fn set_point_pick_context(&mut self, context: Option<PointPickContext>) {
+        self.context = context;
     }
 }
 

@@ -1228,6 +1228,7 @@ pub fn typed_formula_to_field_with_format(
     if content.field_handle.is_some() {
         return false;
     }
+    let typed = content.clone();
     let raw = format_cell_value(&content.value);
     let Some(body) = raw.trim().strip_prefix('=').map(str::trim) else {
         return false;
@@ -1246,7 +1247,7 @@ pub fn typed_formula_to_field_with_format(
         }
         None => (format!("\\AcExpr ({body})"), shown),
     };
-    document
+    if document
         .set_table_cell_field(
             table,
             row,
@@ -1254,7 +1255,41 @@ pub fn typed_formula_to_field_with_format(
             "%<\\_FldIdx 0>%",
             vec![document::fields::NewField::new(code, shown)],
         )
-        .is_some()
+        .is_none()
+    {
+        return false;
+    }
+    // The field is a new content; it keeps the format the typed one had.
+    if let Some(document::EntityType::Table(target)) = document.get_entity_mut(table) {
+        if let Some(field) = target
+            .cell_mut(row, column)
+            .and_then(|cell| cell.contents.first_mut())
+        {
+            keep_content_format(&typed, field);
+        }
+    }
+    true
+}
+
+/// A content that takes another's place (text typed over a field, a typed
+/// formula turned into its field) keeps the format the old one had: text
+/// height and style, colour, rotation, alignment, data type and picture,
+/// with the flags that say which of them the content sets.
+pub fn keep_content_format(
+    from: &document::entities::table::CellContent,
+    to: &mut document::entities::table::CellContent,
+) {
+    to.text_height = from.text_height;
+    to.text_style_handle = from.text_style_handle;
+    to.text_style_name = from.text_style_name.clone();
+    to.color = from.color;
+    to.rotation = from.rotation;
+    to.alignment = from.alignment;
+    to.format_override_flags = from.format_override_flags;
+    to.format_property_flags = from.format_property_flags;
+    to.format_value_data_type = from.format_value_data_type;
+    to.format_value_unit_type = from.format_value_unit_type;
+    to.value_format = from.value_format.clone();
 }
 
 /// A formula cell's formula ("=A1+C1") and the text after it (its number
@@ -6184,6 +6219,26 @@ mod tests {
         assert_eq!(entered_value_type("{\\C1;2}"), entered_value_type("2"));
     }
 
+    /// A formula fits a cell of any data type: it is stored as a formula
+    /// field, and the type is for the value it shows. One colour over the
+    /// whole formula is the cell's text colour; a code inside the formula,
+    /// or text that is not a formula, has to read as the type.
+    #[test]
+    fn a_formula_fits_a_cell_of_any_data_type() {
+        use document::entities::table::{CellStyle, CellStylePropertyFlags as P};
+        let document = document::Document::new();
+        let mut table = sample_table();
+        let mut style = CellStyle::default();
+        style.property_flags.insert(P::DATA_TYPE);
+        style.value_data_type = 2;
+        table.cell_mut(0, 0).unwrap().style = Some(style);
+        assert!(typed_text_fits(&document, &table, 0, 0, "=B1*2"));
+        assert!(typed_text_fits(&document, &table, 0, 0, "=B1"));
+        assert!(typed_text_fits(&document, &table, 0, 0, "{\\C1;=B1*2}"));
+        assert!(!typed_text_fits(&document, &table, 0, 0, "=B1{\\C1;*2}"));
+        assert!(!typed_text_fits(&document, &table, 0, 0, "=B1*"));
+    }
+
     /// Delimiters located independently (`find('(')` forward, `rfind(')')`
     /// backward) must not produce a reversed slice: `=)(` used to build
     /// `&body[2..0]` — `slice index starts at 2 but ends at 0` — killing the
@@ -7834,12 +7889,21 @@ pub fn typed_text_fits(
     column: usize,
     text: &str,
 ) -> bool {
+    let typed = text;
     let text = strip_inline_format_codes(text);
     let text = text.as_str();
     let Some((kind, picture)) = cell_data_kind(table, row, column) else {
         return true;
     };
     if matches!(kind, 4 | 7) || text.trim().is_empty() {
+        return true;
+    }
+    // A formula is stored as a formula field whatever the cell's type; the
+    // type and picture are for the value it shows. One colour over the whole
+    // formula is the cell's text colour; any other code makes it plain text,
+    // which has to read as the type.
+    let formula = whole_text_formula_color(typed).map_or(typed, |(formula, _)| formula);
+    if evaluate_table_formula(table, formula).is_some() {
         return true;
     }
     // Numbers apart by commas are a point, never a number.
@@ -7917,6 +7981,37 @@ pub fn entered_value_type(text: &str) -> (i32, i32, String) {
 /// another unit (`$12` in a Decimal cell shows `%lu6`, `12` in a Currency
 /// cell the currency picture), and keeps its picture otherwise. `None`
 /// leaves the cell's type as it is.
+/// A formula with one colour over its whole text, as the cell editor writes
+/// it when a colour is picked for all of it: `{\C1;=A1*2}`, `\C1;=A1*2` or
+/// the true-colour `\c<rgb>;` form. Returns the formula and the colour; a
+/// colour on part of the text, or any other code, gives None.
+pub fn whole_text_formula_color(text: &str) -> Option<(&str, document::types::Color)> {
+    let body = match text.strip_prefix('{') {
+        Some(inner) => inner.strip_suffix('}')?,
+        None => text,
+    };
+    let rest = body.strip_prefix('\\')?;
+    let true_color = rest.starts_with('c');
+    let rest = rest.strip_prefix(['C', 'c'])?;
+    let end = rest.find(';')?;
+    let value: u32 = rest[..end].trim().parse().ok()?;
+    let formula = &rest[end + 1..];
+    if !formula.trim_start().starts_with('=') || formula.contains(['{', '}', '\\']) {
+        return None;
+    }
+    let color = if true_color {
+        // The editor writes `\c` red in the low byte (r | g << 8 | b << 16).
+        document::types::Color::Rgb {
+            r: (value & 0xFF) as u8,
+            g: (value >> 8 & 0xFF) as u8,
+            b: (value >> 16 & 0xFF) as u8,
+        }
+    } else {
+        document::types::Color::from_index(i16::try_from(value).ok().filter(|i| *i <= 257)?)
+    };
+    Some((formula, color))
+}
+
 pub fn typed_entry_type(
     table: &Table,
     row: usize,

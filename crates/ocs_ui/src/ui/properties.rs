@@ -1284,20 +1284,7 @@ impl PropertiesPanel {
         // entity's main colour. Used by hatch gradient colours and the dim-line
         // colour override (Leader / Dimension). Dim colours legitimately take
         // ByLayer / ByBlock; gradient colours do not.
-        if matches!(
-            field,
-            "gradient_color_1"
-                | "gradient_color_2"
-                | "dim_line_color"
-                | "dim_ext_line_color"
-                | "dim_text_color"
-                | "dim_text_fill_color"
-                | "line_color"
-                | "text_color"
-                | "block_content_color"
-                | "background_fill_color"
-                | "indicator_fill_color"
-        ) {
+        if is_field_color(field) {
             let open = self.open_color_field.as_deref() == Some(field) && self.picker_here();
             let fsel = field.to_string();
             let full_palette_field = field.to_string();
@@ -1308,7 +1295,10 @@ impl PropertiesPanel {
                     ..Default::default()
                 }
             } else if field.starts_with("dim_")
-                || matches!(field, "line_color" | "text_color" | "block_content_color")
+                || matches!(
+                    field,
+                    "line_color" | "text_color" | "block_content_color" | "tbl_cell_content_color"
+                )
             {
                 crate::ui::color_select::ColorExtras {
                     by_layer: true,
@@ -2583,6 +2573,27 @@ fn hint_text_style(theme: &Theme) -> iced::widget::text::Style {
     }
 }
 
+/// A colour row that sets its own field, not the entity's colour: gradient,
+/// dimension and multileader colour overrides, and a table cell's text and
+/// background colour (a cell's colour must not recolour the whole table).
+pub fn is_field_color(field: &str) -> bool {
+    matches!(
+        field,
+        "gradient_color_1"
+            | "gradient_color_2"
+            | "dim_line_color"
+            | "dim_ext_line_color"
+            | "dim_text_color"
+            | "dim_text_fill_color"
+            | "line_color"
+            | "text_color"
+            | "block_content_color"
+            | "background_fill_color"
+            | "indicator_fill_color"
+            | "tbl_cell_content_color"
+            | "tbl_cell_background_color"
+    )
+}
 
 /// The Properties palette: the messages it sends the application.
 #[derive(Debug, Clone)]

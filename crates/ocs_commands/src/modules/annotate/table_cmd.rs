@@ -1520,7 +1520,13 @@ impl CadCommand for TableCellEditCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        use document::entities::table::CellStateFlags;
+        use document::entities::table::{CellStateFlags, CellStylePropertyFlags};
+        // A colour over a whole formula is the cell's text colour: the
+        // formula stays a formula instead of becoming coloured text.
+        let (text, formula_color) = match crate::entities::table::whole_text_formula_color(text) {
+            Some((formula, color)) => (formula, Some(color)),
+            None => (text, None),
+        };
         // Typed text sets a General cell's type, or a number cell's picture.
         if let Some((data_type, unit_type, picture)) =
             crate::entities::table::typed_entry_type(&self.table, self.row, self.column, text)
@@ -1548,6 +1554,17 @@ impl CadCommand for TableCellEditCommand {
             content.field_handle = None;
         }
         cell.set_text(&formatted);
+        if let Some(color) = formula_color.filter(|_| {
+            !cell
+                .state
+                .intersects(CellStateFlags::FORMAT_LOCKED | CellStateFlags::FORMAT_READ_ONLY)
+        }) {
+            let style = cell.style.get_or_insert_with(Default::default);
+            style.content_color = color;
+            style
+                .property_flags
+                .insert(CellStylePropertyFlags::CONTENT_COLOR);
+        }
         self.table.block_record_handle = None;
         Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
             vec![(
@@ -1789,6 +1806,63 @@ mod tabledit_tests {
                 }
             }
             _ => panic!("expected ReplaceMany"),
+        }
+    }
+
+    /// A colour picked for the whole text of a formula cell (the editor
+    /// wraps it as `{\C1;=...}`) leaves the formula a formula and becomes
+    /// the cell's text colour.
+    #[test]
+    fn a_colour_on_a_whole_formula_is_the_cells_text_colour() {
+        use document::entities::table::CellStylePropertyFlags;
+        let handle = document::Handle::new(42);
+        for (typed, color) in [
+            (
+                "{\\C1;=(A1*455)/1000}",
+                document::types::Color::from_index(1),
+            ),
+            ("\\C3;=A1+A2", document::types::Color::from_index(3)),
+            (
+                // As the editor writes a true colour: red in the low byte.
+                "{\\c255;=A1*2}",
+                document::types::Color::Rgb { r: 255, g: 0, b: 0 },
+            ),
+        ] {
+            let mut table = table_2x2();
+            table.set_cell_text(1, 0, "2");
+            let mut edit_cmd = TableCellEditCommand::new(handle, &table, 0, 1);
+            let Some(CmdResult::Edit(crate::command::result::DocumentEdit::ReplaceMany(repl, _))) =
+                edit_cmd.on_text_input(typed)
+            else {
+                panic!("expected ReplaceMany");
+            };
+            let document::EntityType::Table(t) = &repl[0].1[0] else {
+                panic!("expected Table entity");
+            };
+            let formula = typed[typed.find(';').unwrap() + 1..].trim_end_matches('}');
+            assert_eq!(t.cell_text(0, 1).unwrap(), formula, "{typed}");
+            let style = t.cell(0, 1).unwrap().style.as_ref().expect("a cell style");
+            assert!(
+                style
+                    .property_flags
+                    .contains(CellStylePropertyFlags::CONTENT_COLOR),
+                "{typed}"
+            );
+            assert_eq!(style.content_color, color, "{typed}");
+        }
+        // A colour on part of the text, or on plain text, stays in the text.
+        for typed in ["{\\C1;=A1}+2", "{\\C1;abc}", "=A1{\\C1;*2}"] {
+            let table = table_2x2();
+            let mut edit_cmd = TableCellEditCommand::new(handle, &table, 0, 1);
+            let Some(CmdResult::Edit(crate::command::result::DocumentEdit::ReplaceMany(repl, _))) =
+                edit_cmd.on_text_input(typed)
+            else {
+                panic!("expected ReplaceMany");
+            };
+            let document::EntityType::Table(t) = &repl[0].1[0] else {
+                panic!("expected Table entity");
+            };
+            assert_eq!(t.cell_text(0, 1).unwrap(), typed);
         }
     }
 

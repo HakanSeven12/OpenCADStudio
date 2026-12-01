@@ -1920,20 +1920,7 @@ impl OpenCADStudio {
                 let color = control_color(raw)?;
                 if p.field == "background_color" {
                     self.update(Message::Prop(PropMsg::BgColorChanged(color)))
-                } else if matches!(
-                    p.field,
-                    "gradient_color_1"
-                        | "gradient_color_2"
-                        | "dim_line_color"
-                        | "dim_ext_line_color"
-                        | "dim_text_color"
-                        | "dim_text_fill_color"
-                        | "line_color"
-                        | "text_color"
-                        | "block_content_color"
-                        | "background_fill_color"
-                        | "indicator_fill_color"
-                ) {
+                } else if crate::ui::properties::is_field_color(p.field) {
                     self.update(Message::Prop(PropMsg::ColorFieldChanged {
                         field: p.field.into(),
                         color,

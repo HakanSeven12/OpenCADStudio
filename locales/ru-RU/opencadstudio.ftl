@@ -7180,6 +7180,7 @@ ui =
     .send-to-back = Отправить назад
     .show-annotation-objects = Показывать объекты аннотаций
     .show-lineweight = Показать линейный вес
+    .smooth-lines = Сглаживание линий
     .show-lineweight-lwdisplay =
         Показывать толщину линий
         LWDISPLAY

@@ -3081,6 +3081,9 @@ pub struct DisplaySettings {
     pub transparency_display: bool,
     /// User-adjustable model-space lineweight preview multiplier.
     pub model_lineweight_scale: f32,
+    /// LINESMOOTHING: soft line edges; off draws them with sharp pixels (a
+    /// uniform toggle, no retessellate).
+    pub line_smoothing: bool,
     /// Dense model-space cluster half-span used for viewport recovery.
     pub local_extent_max: f32,
     /// Dense model-space cluster median used for viewport recovery.
@@ -3115,6 +3118,7 @@ impl DisplaySettings {
             selection_effect: true,
             transparency_display: true,
             model_lineweight_scale: 1.0,
+            line_smoothing: true,
             local_extent_max: 1e9,
             local_center: [0.0, 0.0],
             annotation_scale: 1.0,

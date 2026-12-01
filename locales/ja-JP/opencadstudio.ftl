@@ -7167,6 +7167,7 @@ ui =
     .send-to-back = 最背面へ
     .show-annotation-objects = 注釈オブジェクトを表示
     .show-lineweight = 線の太さを表示
+    .smooth-lines = 線のスムージング
     .show-lineweight-lwdisplay =
         線の太さを表示
         LWDISPLAY

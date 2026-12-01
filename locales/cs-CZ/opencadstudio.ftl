@@ -7181,6 +7181,7 @@ ui =
     .send-to-back = Přesunout do pozadí
     .show-annotation-objects = Zobrazit poznámkové objekty
     .show-lineweight = Zobrazit tloušťku čáry
+    .smooth-lines = Vyhlazování čar
     .show-lineweight-lwdisplay =
         Zobrazit tloušťku čáry
         LWDISPLAY

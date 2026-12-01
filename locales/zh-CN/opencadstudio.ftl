@@ -7155,6 +7155,7 @@ ui =
     .send-to-back = 置于最后
     .show-annotation-objects = 显示注释对象
     .show-lineweight = 显示线宽
+    .smooth-lines = 线条平滑
     .show-lineweight-lwdisplay =
         显示线宽
         LWDISPLAY

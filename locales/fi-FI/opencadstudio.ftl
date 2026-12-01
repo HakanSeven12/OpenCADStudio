@@ -7176,6 +7176,7 @@ ui =
     .send-to-back = Lähetä takaisin
     .show-annotation-objects = Näytä huomautusobjektit
     .show-lineweight = Näytä linjan paksuus
+    .smooth-lines = Viivojen pehmennys
     .show-lineweight-lwdisplay =
         Näytä linjan paksuus
         LWDISPLAY

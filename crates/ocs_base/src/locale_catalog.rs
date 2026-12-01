@@ -4918,6 +4918,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Show History" => Some(("properties", "show-history")),
         "Show Intensity" => Some(("properties", "show-intensity")),
         "Show Lineweight" => Some(("ui", "show-lineweight")),
+        "Smooth lines" => Some(("ui", "smooth-lines")),
         "Show Lineweight\nLWDISPLAY" => Some(("ui", "show-lineweight-lwdisplay")),
         "Show Transparency" => Some(("ui", "show-transparency")),
         "Show Transparency\nForce opaque when off" => Some(("ui", "show-transparency-force-opaque-when-off")),

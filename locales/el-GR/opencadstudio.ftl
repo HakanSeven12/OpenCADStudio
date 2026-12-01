@@ -7179,6 +7179,7 @@ ui =
     .send-to-back = Αποστολή πίσω
     .show-annotation-objects = Εμφάνιση αντικειμένων επισημείωσης
     .show-lineweight = Εμφάνιση πάχους γραμμής
+    .smooth-lines = Εξομάλυνση γραμμών
     .show-lineweight-lwdisplay =
         Εμφάνιση πάχους γραμμής
         LWDISPLAY

@@ -7167,6 +7167,7 @@ ui =
     .send-to-back = वापस भेजें
     .show-annotation-objects = एनोटेशन ऑब्जेक्ट दिखाएँ
     .show-lineweight = लाइनवेट
+    .smooth-lines = रेखाएँ चिकनी करें
     .show-lineweight-lwdisplay =
         लाइनवेट
         LWDISPLAY

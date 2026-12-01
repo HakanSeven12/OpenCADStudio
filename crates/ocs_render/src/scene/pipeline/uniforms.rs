@@ -75,7 +75,8 @@ pub struct Uniforms {
     /// background object, rather than the application canvas, supplies it.
     pub viewport_background: [f32; 4],
     /// x/y = normalized linear brightness/contrast in the documented
-    /// -10..10 viewport range; z/w are reserved for exposure controls.
+    /// -10..10 viewport range; z is reserved for exposure controls; w = 1
+    /// draws lines with sharp pixels (LINESMOOTHING off).
     pub view_tone: [f32; 4],
     pub background_top: [f32; 4],
     pub background_middle: [f32; 4],

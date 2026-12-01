@@ -7178,6 +7178,7 @@ ui =
     .send-to-back = Wyślij do tyłu
     .show-annotation-objects = Pokaż obiekty adnotacji
     .show-lineweight = Pokaż szerokość linii
+    .smooth-lines = Wygładzanie linii
     .show-lineweight-lwdisplay =
         Pokaż szerokość linii
         LWDISPLAY

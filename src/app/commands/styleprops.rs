@@ -203,6 +203,7 @@ impl OpenCADStudio {
                                         | "QUADWIDTH"
                                         | "QUADCOMMANDLAUNCH"
                                         | "CURSORSIZE"
+                                        | "LINESMOOTHING"
                                         | "PICKADD"
                                         | "PICKAUTO"
                                         | "PICKBOX"

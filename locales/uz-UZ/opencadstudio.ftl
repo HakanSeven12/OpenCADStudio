@@ -7180,6 +7180,7 @@ ui =
     .send-to-back = Orqaga yuboriş
     .show-annotation-objects = Annotatsiya obyektlarini körsatiş
     .show-lineweight = Çiziq qalinligini körsatiş
+    .smooth-lines = Chiziqlarni silliqlash
     .show-lineweight-lwdisplay =
         Çiziq qalinligini körsatiş
         LWDISPLAY

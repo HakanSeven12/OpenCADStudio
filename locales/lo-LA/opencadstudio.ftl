@@ -7180,6 +7180,7 @@ ui =
     .send-to-back = ສົ່ງໄປຫຼັງສຸດ
     .show-annotation-objects = ສະແດງວັດຖຸຄຳອະທິບາຍ
     .show-lineweight = ສະແດງຄວາມໜາເສັ້ນ
+    .smooth-lines = ເຮັດໃຫ້ເສັ້ນລຽບ
     .show-lineweight-lwdisplay =
         ສະແດງຄວາມໜາເສັ້ນ
         LWDISPLAY

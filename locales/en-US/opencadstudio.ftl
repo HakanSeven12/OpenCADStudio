@@ -7180,6 +7180,7 @@ ui =
     .send-to-back = Send to Back
     .show-annotation-objects = Show Annotation Objects
     .show-lineweight = Show Lineweight
+    .smooth-lines = Smooth lines
     .show-lineweight-lwdisplay =
         Show Lineweight
         LWDISPLAY

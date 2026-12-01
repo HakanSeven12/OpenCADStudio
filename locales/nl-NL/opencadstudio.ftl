@@ -7177,6 +7177,7 @@ ui =
     .send-to-back = Breng omlaag
     .show-annotation-objects = Annotatieobjecten tonen
     .show-lineweight = Lijndiktes tonen
+    .smooth-lines = Lijnen vloeiend weergeven
     .show-lineweight-lwdisplay =
         Lijndikte weergeven
         LWDISPLAY

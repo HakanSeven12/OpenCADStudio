@@ -7197,6 +7197,7 @@ ui =
     .send-to-back = Háttérbe
     .show-annotation-objects = Feliratozási objektumok megjelenítése
     .show-lineweight = Vonalvastagság mutatása
+    .smooth-lines = Vonalsimítás
     .show-lineweight-lwdisplay =
         Vonalvastagság megjelenítése
         LWDISPLAY

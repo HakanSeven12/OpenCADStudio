@@ -7179,6 +7179,7 @@ ui =
     .send-to-back = Изпрати най-отзад
     .show-annotation-objects = Покажи анотационни обекти
     .show-lineweight = Покажи дебелина на линия
+    .smooth-lines = Изглаждане на линиите
     .show-lineweight-lwdisplay =
         Покажи дебелина на линия
         LWDISPLAY

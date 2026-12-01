@@ -7191,6 +7191,7 @@ ui =
     .send-to-back = إرسال إلى الخلف
     .show-annotation-objects = إظهار كائنات التعليق التوضيحي
     .show-lineweight = إظهار سمك الخط
+    .smooth-lines = تنعيم الخطوط
     .show-lineweight-lwdisplay =
         إظهار سمك الخط
         LWDISPLAY

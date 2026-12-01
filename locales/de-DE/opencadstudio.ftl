@@ -7177,6 +7177,7 @@ ui =
     .send-to-back = Senden Sie zurück
     .show-annotation-objects = Beschriftungsobjekte anzeigen
     .show-lineweight = Liniengewicht anzeigen
+    .smooth-lines = Linien glätten
     .show-lineweight-lwdisplay =
         Linienstärken anzeigen
         LWDISPLAY

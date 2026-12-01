@@ -7186,6 +7186,7 @@ ui =
     .send-to-back = Gửi về phía sau
     .show-annotation-objects = Hiển thị đối tượng chú thích
     .show-lineweight = Hiển thị độ dày nét
+    .smooth-lines = Làm mịn đường nét
     .show-lineweight-lwdisplay =
         Hiển thị độ dày nét
         LWDISPLAY

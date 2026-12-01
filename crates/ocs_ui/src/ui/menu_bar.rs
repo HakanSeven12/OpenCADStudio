@@ -340,7 +340,7 @@ const MENUS: &[(&str, &[Entry])] = &[
                 ],
             ),
             Sub("Toolbars", TOOLBARS),
-            Cmd("Command Line", "COMMANDLINE", "Ctrl+9"),
+            Cmd("Command Line", "COMMANDLINETOGGLE", "Ctrl+9"),
             Cmd("Clean Screen", "CLEANSCREEN", "Ctrl+0"),
             Sep,
             Cmd("Spelling", "SPELL", ""),

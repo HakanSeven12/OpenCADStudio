@@ -8083,6 +8083,7 @@ ole-props =
     .render-failed = 포함할 수 없음: LibreOffice에서 열 수 없습니다.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = 포함된 파일 { $name }을(를) 여시겠습니까? 해당 형식의 프로그램에서 열리며 이 컴퓨터에서 코드를 실행할 수 있습니다. 이 도면을 신뢰하는 경우에만 여십시오. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

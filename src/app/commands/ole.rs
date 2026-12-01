@@ -16,7 +16,37 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["MSOLESCALE",
 
 #[cfg(not(target_arch = "wasm32"))]
 impl OpenCADStudio {
-    /// A double-clicked OLE package: its file is unpacked and opened in the
+    /// A double-clicked OLE package: asks first, since the packaged file can
+    /// be a program and the drawing may come from anyone. Enter answers No;
+    /// Yes runs `OLEOPEN <handle>`. `None` for an object that packages no file.
+    pub(in crate::app) fn ask_open_ole_package(
+        &mut self,
+        i: usize,
+        handle: Handle,
+    ) -> Option<Task<Message>> {
+        let Some(EntityType::Ole2Frame(ole)) = self.tabs[i].scene.session.document.get_entity(handle)
+        else {
+            return None;
+        };
+        let file = crate::io::ole_embed::packaged_file(ole)?;
+        let prompt = crate::tr!("ole-props", "open-package", name = file.name.clone());
+        let flow: crate::command::PromptFlow = Box::new(move |answers| {
+            let mut q = crate::command::PromptAnswers::new(answers);
+            match q.yes_no(prompt.clone(), false) {
+                Ok(true) => crate::command::PromptStep::Run(format!("OLEOPEN {:X}", handle.value())),
+                Ok(false) => crate::command::PromptStep::Finish,
+                Err(step) => step,
+            }
+        });
+        use crate::command::CadCommand as _;
+        let c = crate::command::ScriptPromptCommand::new("OLEOPEN", flow);
+        self.command_line.push_info(&c.prompt());
+        self.command_line.set_step_options(c.options());
+        self.tabs[i].active_cmd = Some(Box::new(c));
+        Some(Task::none())
+    }
+
+    /// The OLE package confirmed: its file is unpacked and opened in the
     /// program for its type, then watched; each save there embeds it again.
     /// `None` for an object that packages no file.
     pub(in crate::app) fn edit_ole_package(
@@ -138,6 +168,12 @@ impl OpenCADStudio {
             return None;
         }
         match verb.as_str() {
+            // The Yes of the double-click prompt (`ask_open_ole_package`).
+            #[cfg(not(target_arch = "wasm32"))]
+            "OLEOPEN" => {
+                let handle = u64::from_str_radix(rest, 16).ok().map(Handle::new)?;
+                Some(self.edit_ole_package(i, handle).unwrap_or_else(Task::none))
+            }
             "INSERTOBJ" => Some(Task::perform(
                 crate::io::pick_insert_object(),
                 |v0| Message::FileImport(FileImportMsg::InsertObjectResult(v0)),

@@ -8007,6 +8007,7 @@ ole-props =
     .render-failed = gömülemiyor: LibreOffice dosyayı açamadı.
     .create-new = yeni nesne kendi uygulamasını gerektirir; Dosyadan Oluştur'u seçin.
     .preview-unavailable = Sayfa önizlemesi yok
+    .open-package = Gömülü { $name } dosyası açılsın mı? Dosya türünün programında açılır ve bu bilgisayarda kod çalıştırabilir; yalnızca bu çizime güveniyorsanız açın. [Yes/No] <No>:
 docx-drop =
     .title = Word Belgesi Ekle
     .import = Sayfayı içe aktar

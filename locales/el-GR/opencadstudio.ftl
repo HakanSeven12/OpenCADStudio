@@ -8084,6 +8084,7 @@ ole-props =
     .render-failed = δεν μπορεί να ενσωματωθεί: το LibreOffice δεν μπόρεσε να το ανοίξει.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Άνοιγμα του ενσωματωμένου αρχείου { $name }; Ανοίγει στο πρόγραμμα του τύπου του και μπορεί να εκτελέσει κώδικα σε αυτόν τον υπολογιστή· ανοίξτε το μόνο αν εμπιστεύεστε αυτό το σχέδιο. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

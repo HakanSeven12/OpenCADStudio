@@ -8082,6 +8082,7 @@ ole-props =
     .render-failed = kann nicht eingebettet werden: LibreOffice konnte es nicht öffnen.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Die eingebettete Datei { $name } öffnen? Sie wird im Programm für ihren Typ geöffnet und kann Code auf diesem Computer ausführen; öffnen Sie sie nur, wenn Sie dieser Zeichnung vertrauen. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

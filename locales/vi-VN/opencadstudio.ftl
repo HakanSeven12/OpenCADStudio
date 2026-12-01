@@ -8091,6 +8091,7 @@ ole-props =
     .render-failed = không thể nhúng: LibreOffice không mở được tệp.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Mở tệp nhúng { $name }? Tệp sẽ mở trong chương trình cho loại của nó và có thể chạy mã trên máy tính này; chỉ mở nếu bạn tin tưởng bản vẽ này. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

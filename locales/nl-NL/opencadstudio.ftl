@@ -8082,6 +8082,7 @@ ole-props =
     .render-failed = kan niet worden ingesloten: LibreOffice kon het niet openen.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Het ingesloten bestand { $name } openen? Het opent in het programma voor het bestandstype en kan code op deze computer uitvoeren; open het alleen als u deze tekening vertrouwt. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

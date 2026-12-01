@@ -8072,6 +8072,7 @@ ole-props =
     .render-failed = 埋め込めません: LibreOffice で開けませんでした。
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = 埋め込みファイル { $name } を開きますか? その種類のプログラムで開かれ、このコンピューターでコードを実行できます。この図面を信頼できる場合にのみ開いてください。 [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

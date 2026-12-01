@@ -8081,6 +8081,7 @@ ole-props =
     .render-failed = ei voi upottaa: LibreOffice ei voinut avata sitä.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Avataanko upotettu tiedosto { $name }? Se avautuu tyyppinsä ohjelmassa ja voi suorittaa koodia tällä tietokoneella; avaa se vain, jos luotat tähän piirustukseen. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

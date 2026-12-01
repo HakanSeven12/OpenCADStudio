@@ -8085,6 +8085,7 @@ ole-props =
     .render-failed = невозможно внедрить: LibreOffice не смог его открыть.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Открыть внедрённый файл { $name }? Он откроется в программе для своего типа и может выполнить код на этом компьютере; открывайте его, только если доверяете этому чертежу. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

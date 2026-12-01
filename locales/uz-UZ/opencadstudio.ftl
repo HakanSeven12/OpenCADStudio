@@ -8085,6 +8085,7 @@ ole-props =
     .render-failed = örnatib bölmaydi: LibreOffice uni oça olmadi.
     .create-new = yangi obyekt uçun öz ilovasi kerak; Fayldan yaratiş ni tanlang.
     .preview-unavailable = Page preview unavailable
+    .open-package = Ichki { $name } fayli ochilsinmi? U oʻz turi uchun dasturda ochiladi va bu kompyuterda kod ishga tushirishi mumkin; faqat bu chizmaga ishonsangiz oching. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

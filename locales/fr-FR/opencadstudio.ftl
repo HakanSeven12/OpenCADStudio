@@ -8084,6 +8084,7 @@ ole-props =
     .render-failed = impossible à incorporer : LibreOffice n'a pas pu l'ouvrir.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Ouvrir le fichier incorporé { $name } ? Il s’ouvre dans le programme associé à son type et peut exécuter du code sur cet ordinateur ; ne l’ouvrez que si vous faites confiance à ce dessin. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

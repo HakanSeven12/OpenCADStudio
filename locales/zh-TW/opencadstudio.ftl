@@ -8079,6 +8079,7 @@ ole-props =
     .render-failed = 無法內嵌：LibreOffice 無法開啟它。
     .create-new = 新物件需要專屬的應用程式；請選取「從檔案建立」。
     .preview-unavailable = Page preview unavailable
+    .open-package = 開啟內嵌的檔案 { $name }？它會在對應類型的程式中開啟，並可能在此電腦上執行程式碼；僅在信任此圖面時開啟。 [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

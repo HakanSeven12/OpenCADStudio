@@ -8086,6 +8086,7 @@ ole-props =
     .render-failed = nelze vložit: LibreOffice jej nedokázal otevřít.
     .create-new = nový objekt vyžaduje vlastní aplikaci; zvolte Vytvořit ze souboru.
     .preview-unavailable = Page preview unavailable
+    .open-package = Otevřít vložený soubor { $name }? Otevře se v programu pro svůj typ a může na tomto počítači spustit kód; otevřete jej, jen pokud tomuto výkresu důvěřujete. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

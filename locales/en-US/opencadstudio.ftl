@@ -8085,6 +8085,7 @@ ole-props =
     .render-failed = cannot be embedded: LibreOffice could not open it.
     .create-new = a new object needs its own application; choose Create from File.
     .preview-unavailable = Page preview unavailable
+    .open-package = Open the embedded file { $name }? It opens in the program for its type and can run code on this computer; open it only if you trust this drawing. [Yes/No] <No>:
 docx-drop =
     .title = Add Word Document
     .import = Import page

@@ -23,6 +23,7 @@ fn overlay_sim(ed: &MTextEditorState, size: Size) -> Simulator<'_, Message> {
             Vector::ZERO,
             Vector::ZERO,
             None,
+            true,
         ),
     )
 }

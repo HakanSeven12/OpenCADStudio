@@ -3611,7 +3611,12 @@ bg={bg_ms:.1}ms n={view_count}"
                     (self.mtext_editor.as_ref(), self.table_cell_canvas())
                 {
                     viewport_stack =
-                        viewport_stack.push(overlay::table_cell_editor_overlay(ed, cell, canvas));
+                        viewport_stack.push(overlay::table_cell_editor_overlay(
+                            ed,
+                            cell,
+                            canvas,
+                            self.display_options.field_display,
+                        ));
                 }
                 if let Some(ed) = self
                     .mtext_editor
@@ -3705,6 +3710,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 canvas,
                                 self.mtext_toolbar_shown(),
                                 self.prefs.mtext_toolbar == 1,
+                                self.display_options.field_display,
                                 command_line_inset,
                             ));
                     } else {
@@ -3714,6 +3720,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             self.modal_frame.modal_offset,
                             self.modal_frame.modal_resize,
                             self.modal_frame.modal_content_size,
+                            self.display_options.field_display,
                         ));
                     }
                 }

@@ -311,7 +311,7 @@ pub fn place_block_wires(
     anno_scale: f32,
     world_per_pixel: Option<f32>,
     bg_color: [f32; 4],
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let s = if scale_divisor.abs() > 1e-9 {
         1.0 / scale_divisor
@@ -354,7 +354,7 @@ pub fn place_block_wires(
                 world_per_pixel,
                 bg_color,
                 false,
-                fades,
+                display_options,
             ));
         },
     );

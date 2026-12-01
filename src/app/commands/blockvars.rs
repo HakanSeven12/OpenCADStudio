@@ -85,7 +85,7 @@ impl OpenCADStudio {
                     "BLOCKMRULIST" => (self.block_dialogs.block_mru_list as i32, 100),
                     "BLOCKREDEFINEMODE" => (self.block_dialogs.block_redefine_mode as i32, 2),
                     "XEDIT" => (self.tabs[i].scene.session.document.header.xedit as i32, 1),
-                    "XFADECTL" => (self.fades.refedit, 90),
+                    "XFADECTL" => (self.display_options.refedit, 90),
                     _ => (explmode(&self.tabs[i].scene.session.document) as i32, 1),
                 };
                 let ask = |app: &mut Self, name: String| {
@@ -127,8 +127,8 @@ impl OpenCADStudio {
                                 }
                             }
                             "XFADECTL" => {
-                                self.fades.refedit = n.clamp(0, 90);
-                                self.sync_fades();
+                                self.display_options.refedit = n.clamp(0, 90);
+                                self.sync_display_options();
                                 self.persist_settings_if_changed();
                                 for tab in &mut self.tabs {
                                     if !tab.is_start {

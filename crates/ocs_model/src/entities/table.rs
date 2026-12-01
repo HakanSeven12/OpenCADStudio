@@ -2251,6 +2251,8 @@ pub fn tessellate_table(
     // annotative table renders at the current annotation scale. 1.0 for a
     // non-annotative table (its geometry is already at model size).
     anno_scale: f32,
+    // FIELDDISPLAY: fields show on a gray box.
+    field_display: bool,
 ) -> Vec<crate::display::wire_model::WireModel> {
     use crate::display::tess_util::aci_to_rgba;
     use crate::display::wire_model::WireModel;
@@ -2881,7 +2883,7 @@ pub fn tessellate_table(
                     };
                     // FIELDDISPLAY boxes come from this same layout's cells.
                     let field_boxes =
-                        content.field_handle.is_some() && crate::entities::field::display();
+                        content.field_handle.is_some() && field_display;
                     let layout = layout_mtext(&MTextRenderOpts {
                         layer_color: None,
                         columns: Default::default(),
@@ -5456,7 +5458,7 @@ mod tests {
         let drawn = |row: usize| {
             let mut table = table.clone();
             table.set_cell_text(row, 0, "H");
-            let wires = tessellate_table(&table, &document, false, [1.0; 4], 1.0, 1.0);
+            let wires = tessellate_table(&table, &document, false, [1.0; 4], 1.0, 1.0, true);
             let text = wires
                 .iter()
                 .find(|wire| !wire.text_verts.is_empty())
@@ -5568,7 +5570,7 @@ mod tests {
             .get_or_insert_with(Default::default);
         style.alignment = 4;
         style.property_flags.insert(P::ALIGNMENT);
-        let wires = tessellate_table(&table, &document, false, [1.0; 4], 1.0, 1.0);
+        let wires = tessellate_table(&table, &document, false, [1.0; 4], 1.0, 1.0, true);
         let text = wires
             .iter()
             .find(|wire| !wire.text_verts.is_empty())
@@ -5594,7 +5596,7 @@ mod tests {
         table.rows[0].height = 0.1;
         table.set_cell_text(0, 0, &"l ".repeat(40));
         assert!(settle_table(&mut table, &document));
-        let wires = tessellate_table(&table, &document, false, [1.0; 4], 1.0, 1.0);
+        let wires = tessellate_table(&table, &document, false, [1.0; 4], 1.0, 1.0, true);
         let text = wires
             .iter()
             .find(|wire| !wire.text_verts.is_empty())

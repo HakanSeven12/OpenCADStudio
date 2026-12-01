@@ -751,8 +751,8 @@ pub(super) struct OpenCADStudio {
     /// objects they were made from. A profile setting (`set_surface_associativity`).
     surface_associativity: bool,
     /// LAYLOCKFADECTL, XDWGFADECTL and XFADECTL, profile settings each
-    /// drawing's scene gets a copy of (`sync_fades`).
-    fades: crate::scene::cache::block_cache::Fades,
+    /// drawing's scene gets a copy of (`sync_display_options`).
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
     /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
     /// cost and the shared performance trace on the active viewport. Toggled
     /// by the `PERF` command.
@@ -3309,7 +3309,7 @@ impl OpenCADStudio {
             pick_auto: 5,
             pick_locked: true,
             surface_associativity: true,
-            fades: Default::default(),
+            display_options: Default::default(),
             perf_hud: false,
             cycle_candidates: None,
             pre_cmd_tangent: None,

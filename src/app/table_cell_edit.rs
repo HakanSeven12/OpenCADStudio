@@ -181,7 +181,7 @@ impl OpenCADStudio {
                 None,
                 &Default::default(),
                 &excluded,
-                scene.display_settings.fades,
+                scene.display_settings.display_options,
             );
             crate::scene::tessellate_entity(
                 &scene.session.document,
@@ -209,6 +209,7 @@ impl OpenCADStudio {
                 [0.92, 0.92, 0.92, 1.0],
                 1.0,
                 1.0,
+                scene.display_settings.display_options.field_display,
             )
         } else {
             Vec::new()

@@ -7081,7 +7081,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Prompt lines" => Some(("common", "prompt-lines")),
         "Temporary prompt lines shown above the command window (CLIPROMPTLINES)." => Some(("common", "temporary-prompt-lines-shown-above-the-command-window-clipromptlines")),
         "History fade time" => Some(("common", "history-fade-time")),
-        "How long overlay history lines stay visible; 0 means never fade (COMMANDLINEFADETIME)." => Some(("common", "how-long-overlay-history-lines-stay-visible-0-never-fades-commandlinefadetime")),
+        "How long overlay history lines stay visible; 0 means never fade (COMMANDLINEFADETIME)." => Some(("common", "how-long-overlay-history-lines-stay-visible-0-never-display_options-commandlinefadetime")),
         "Never" => Some(("common", "never")),
         "Clicking overlapping objects opens a picker" => Some(("common", "clicking-overlapping-objects-opens-a-picker")),
         "Block Edit" => Some(("common", "block-edit")),

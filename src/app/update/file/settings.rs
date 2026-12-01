@@ -149,9 +149,9 @@ impl OpenCADStudio {
             wblock_object_mode: crate::modules::insert::block_cmdline::mode_code(
                 block_defaults.wblock_mode,
             ),
-            field_display: crate::entities::field::display(),
-            xref_fade: self.fades.xref,
-            layer_lock_fade: self.fades.layer_lock,
+            field_display: self.display_options.field_display,
+            xref_fade: self.display_options.xref,
+            layer_lock_fade: self.display_options.layer_lock,
             file_dia: crate::sys::file_dia(),
             ole_hide: crate::entities::ole2frame::hide_mode(),
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
@@ -259,7 +259,7 @@ impl OpenCADStudio {
             block_redefine_mode: self.block_dialogs.block_redefine_mode,
             block_editor: self.block_dialogs.block_editor_preferences.clone(),
             refedit: self.refedit_options.clone(),
-            xfadectl: self.fades.refedit as u8,
+            xfadectl: self.display_options.refedit as u8,
             count_color: self.count_palette.color,
             count_error_color: self.count_palette.error_color,
             count_service: self.count_palette.service,
@@ -351,11 +351,11 @@ impl OpenCADStudio {
             remembered.open_in_editor = s.block_open_in_editor;
             remembered.wblock_mode = bc::mode_from_code(s.wblock_object_mode);
         }
-        crate::entities::field::set_display(s.field_display);
-        self.fades.xref = s.xref_fade.clamp(-90, 90);
-        self.fades.layer_lock = s.layer_lock_fade.clamp(-90, 90);
-        self.sync_fades();
-        self.ribbon.xref_fade = self.fades.xref;
+        self.display_options.field_display = s.field_display;
+        self.display_options.xref = s.xref_fade.clamp(-90, 90);
+        self.display_options.layer_lock = s.layer_lock_fade.clamp(-90, 90);
+        self.sync_display_options();
+        self.ribbon.xref_fade = self.display_options.xref;
         crate::sys::set_file_dia(s.file_dia);
         crate::entities::ole2frame::set_hide_mode(s.ole_hide);
         self.prefs.ole_quality = s.ole_quality.clamp(0, 3);
@@ -498,8 +498,8 @@ impl OpenCADStudio {
         self.block_dialogs.block_mru_list = s.block_mru_list.min(100);
         self.block_dialogs.block_redefine_mode = s.block_redefine_mode.min(2);
         self.block_dialogs.block_editor_preferences = s.block_editor.clone();
-        self.fades.refedit = i32::from(s.xfadectl.min(90));
-        self.sync_fades();
+        self.display_options.refedit = i32::from(s.xfadectl.min(90));
+        self.sync_display_options();
         self.refedit_options = s.refedit.clone();
         self.count_palette.color = s.count_color;
         self.count_palette.error_color = s.count_error_color;
@@ -682,7 +682,7 @@ impl OpenCADStudio {
         tab.scene.display_settings.selection_anno_display = self.selection_ui.selection_anno_display;
         tab.scene.display_settings.anno_monitor = self.anno_scale.anno_monitor;
         tab.scene.display_settings.pick_locked = self.pick_locked;
-        tab.scene.display_settings.fades = self.fades;
+        tab.scene.display_settings.display_options = self.display_options;
         tab.scene.layout_setup.create_viewport = self.layout_ui.layout_create_viewport;
         tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {

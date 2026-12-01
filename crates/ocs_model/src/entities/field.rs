@@ -514,18 +514,6 @@ pub fn os_date_locale() -> document::fields::DateLocale {
     document::fields::DateLocale::default()
 }
 
-/// FIELDDISPLAY: whether fields show on a gray background (not plotted).
-/// A profile setting, so one value for every drawing.
-static FIELD_DISPLAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-pub fn display() -> bool {
-    FIELD_DISPLAY.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_display(on: bool) {
-    FIELD_DISPLAY.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// FIELDDISPLAY box extent around a line of field text, in text heights:
 /// from a third of the height below the baseline to 1.19 heights above it
 /// (the reference's box, measured at 2.5 and 10 unit text).

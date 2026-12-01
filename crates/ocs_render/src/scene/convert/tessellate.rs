@@ -1075,7 +1075,7 @@ pub fn tessellate(
     // draws those strokes on a 2D canvas that can't run the SDF shader; every
     // other caller passes false and gets the normal SDF-only text.
     force_text_strokes: bool,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let mut wires = tessellate_wires(
         document,
@@ -1091,7 +1091,7 @@ pub fn tessellate(
         world_per_pixel,
         bg_color,
         force_text_strokes,
-        fades,
+        display_options,
     );
     // A path split over several wires has no one pattern to close.
     let mut drawn = wires.iter_mut().filter(|wire| !wire.points.is_empty());
@@ -1125,7 +1125,7 @@ fn tessellate_wires(
     world_per_pixel: Option<f32>,
     bg_color: [f32; 4],
     force_text_strokes: bool,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let color = if selected {
         WireModel::SELECTED
@@ -1672,7 +1672,7 @@ fn tessellate_wires(
                 // FIELDDISPLAY: a field shows on a gray box behind its glyphs,
                 // on screen only — for SDF glyphs and shaped stroke text alike.
                 let mut field_background: Option<WireModel> = None;
-                if crate::entities::field::display()
+                if display_options.field_display
                     && crate::entities::field::hosts_field(document, entity)
                 {
                     let runs =
@@ -2978,7 +2978,7 @@ fn tessellate_wires(
                 world_per_pixel,
                 bg_color,
                 force_text_strokes,
-                fades,
+                display_options,
             );
             for wire in &mut boundary {
                 // The mesh still owns display and plotting. Exact boundary

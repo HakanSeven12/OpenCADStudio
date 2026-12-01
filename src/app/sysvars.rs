@@ -1892,9 +1892,9 @@ fn setvar_xdwgfadectl(
 ) -> Option<Task<Message>> {
     let locked = name == "LAYLOCKFADECTL";
     let current = if locked {
-        app.fades.layer_lock
+        app.display_options.layer_lock
     } else {
-        app.fades.xref
+        app.display_options.xref
     };
     if let Some(value) = &value {
         match value.parse::<i32>().ok().filter(|v| (-90..=90).contains(v)) {
@@ -2251,14 +2251,15 @@ fn setvar_fielddisplay(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = i16::from(crate::entities::field::display());
+    let current = i16::from(app.display_options.field_display);
     match value
         .as_deref()
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
     {
         Some(Some(mode)) => {
             if current != mode {
-                crate::entities::field::set_display(mode == 1);
+                app.display_options.field_display = mode == 1;
+                app.sync_display_options();
                 // A profile setting: redraw the fields of every open drawing.
                 for tab in &mut app.tabs {
                     let changes: Vec<_> = tab

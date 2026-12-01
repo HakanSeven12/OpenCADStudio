@@ -3115,7 +3115,7 @@ pub struct DisplaySettings {
     /// and snappable.
     pub pick_locked: bool,
     /// The profile's fade ratios (`block_cache::Fades`).
-    pub fades: crate::scene::cache::block_cache::Fades,
+    pub display_options: crate::scene::cache::block_cache::DisplayOptions,
 }
 
 impl DisplaySettings {
@@ -3134,7 +3134,7 @@ impl DisplaySettings {
             selection_anno_display: 1,
             anno_monitor: -2,
             pick_locked: true,
-            fades: Default::default(),
+            display_options: Default::default(),
         }
     }
 }
@@ -4184,7 +4184,7 @@ impl Scene {
                     viewport,
                     &self.draw_depth_map(),
                     &solid_snaps,
-                    self.display_settings.fades,
+                    self.display_settings.display_options,
                 );
                 if self.constraint_shading_active() {
                     built.disable_prototypes();
@@ -4217,7 +4217,7 @@ impl Scene {
             viewport,
             &self.draw_depth_map(),
             &solid_snaps,
-            self.display_settings.fades,
+            self.display_settings.display_options,
         );
         if self.constraint_shading_active() {
             built.disable_prototypes();
@@ -4512,7 +4512,7 @@ impl Scene {
                             material.diffuse = crate::scene::cache::block_cache::refedit_fade(
                                 material.diffuse,
                                 bg,
-                                self.display_settings.fades,
+                                self.display_settings.display_options,
                             );
                         }
                     }
@@ -4609,7 +4609,7 @@ impl Scene {
                         .is_some_and(|keep| !keep.contains(&handle))
                     {
                         material.diffuse =
-                            crate::scene::cache::block_cache::refedit_fade(material.diffuse, bg, self.display_settings.fades);
+                            crate::scene::cache::block_cache::refedit_fade(material.diffuse, bg, self.display_settings.display_options);
                     }
                     if self.models.meshes.contains_key(&handle) {
                         material.diffuse = self.count_color(handle, material.diffuse, bg);
@@ -4799,7 +4799,7 @@ impl Scene {
                 });
             let keep_bright = dwf_page || handle.is_some_and(|h| keep.contains(&h));
             if !keep_bright {
-                w.color = crate::scene::cache::block_cache::refedit_fade(w.color, bg, self.display_settings.fades);
+                w.color = crate::scene::cache::block_cache::refedit_fade(w.color, bg, self.display_settings.display_options);
             }
         }
     }
@@ -8906,7 +8906,7 @@ impl Scene {
         };
         if let Some(keep) = &self.session.visibility.refedit_keep {
             if !keep.contains(&h) {
-                c = crate::scene::cache::block_cache::refedit_fade(c, self.current_bg(), self.display_settings.fades);
+                c = crate::scene::cache::block_cache::refedit_fade(c, self.current_bg(), self.display_settings.display_options);
             }
         }
         Some(c)

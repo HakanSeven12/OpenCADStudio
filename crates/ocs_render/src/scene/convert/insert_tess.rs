@@ -27,7 +27,7 @@ pub fn append_insert_attribute_wires(
     pslt_factor: f32,
     anno_scale: f32,
     annotation_scale_handle: Option<Handle>,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) {
     let attributes = insert_attribute_entities(
         document,
@@ -79,7 +79,7 @@ pub fn append_insert_attribute_wires(
             };
             let sub_color = render::adapt_to_bg(sub_color, bg_color);
             let sub_color = if is_xref && !sel {
-                block_cache::xref_fade(sub_color, bg_color, fades)
+                block_cache::xref_fade(sub_color, bg_color, display_options)
             } else {
                 sub_color
             };
@@ -108,7 +108,7 @@ pub fn append_insert_attribute_wires(
                 None,
                 bg_color,
                 false,
-                fades,
+                display_options,
             );
             let effective_layer = if render::is_effective_layer_zero(&attr.layer)
                 && !render::is_effective_layer_zero(&ins.common.layer)

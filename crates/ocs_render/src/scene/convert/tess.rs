@@ -13,10 +13,10 @@ fn fade_if_locked(
     e: &EntityType,
     color: [f32; 4],
     bg: [f32; 4],
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> [f32; 4] {
     if view::render::layer_locked(document, e) {
-        crate::scene::cache::block_cache::layer_lock_fade(color, bg, fades)
+        crate::scene::cache::block_cache::layer_lock_fade(color, bg, display_options)
     } else {
         color
     }
@@ -395,7 +395,7 @@ pub fn expand_block_object(
     world_per_pixel: Option<f32>,
     pslt_factor: f32,
     options: BlockObjectOptions,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> ExpandedBlockObject {
     let style = block_object_style(document, insert, active_viewport, bg_color);
     let fallback_depths = rustc_hash::FxHashMap::default();
@@ -413,7 +413,7 @@ pub fn expand_block_object(
                 bg_color,
                 active_viewport,
                 &fallback_depths,
-                fades,
+                display_options,
             );
             let cache_ref = fallback_cache.insert(built);
             let Some(defn) = cache_ref.defn(&insert.block_name) else {
@@ -451,7 +451,7 @@ pub fn expand_block_object(
         options.scale_policy,
         options.suppress_root_points,
         options.complex_lt_anno.unwrap_or(1.0),
-        fades,
+        display_options,
     )
     .unwrap_or_default();
 
@@ -794,7 +794,7 @@ fn proxy_preview_wires(
     active_viewport: Option<Handle>,
     bg_color: [f32; 4],
     sel: bool,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     use crate::scene::convert::proxy_graphics::{ProxyColor, ProxyStyle, LT_BYBLOCK, LT_BYLAYER};
     use std::collections::BTreeMap;
@@ -814,7 +814,7 @@ fn proxy_preview_wires(
             e,
             view::render::adapt_to_bg(c, bg_color),
             bg_color,
-            fades,
+            display_options,
         )
     };
     // (colour, aci, pattern length, pattern, lineweight px) of a style.
@@ -987,7 +987,7 @@ pub fn tessellate_entity_dim_text(
     world_per_pixel: Option<f32>,
     text_color: [f32; 4],
     reference_only: &HashSet<Handle>,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let mut wires = tessellate_entity(
         document,
@@ -1002,7 +1002,7 @@ pub fn tessellate_entity_dim_text(
         world_per_pixel,
         None,
         reference_only,
-        fades,
+        display_options,
     );
     for w in &mut wires {
         // Synth dim text carries no real entity colour — paint everything
@@ -1029,7 +1029,7 @@ pub fn tessellate_entity(
     world_per_pixel: Option<f32>,
     viewport_lt: Option<f32>,
     reference_only: &HashSet<Handle>,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let mut wires = tessellate_entity_inner(
         document,
@@ -1044,7 +1044,7 @@ pub fn tessellate_entity(
         world_per_pixel,
         viewport_lt,
         reference_only,
-        fades,
+        display_options,
     );
 
     let layer_plottable = document
@@ -1101,7 +1101,7 @@ fn tessellate_entity_inner(
     // `WireModel::reference_only` stamp for dimensions' synthesis paths that
     // bypass the wrapper's post-stamp.
     reference_only: &HashSet<Handle>,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let contextual = crate::scene::annotative::entity_for_annotation_context(
         document,
@@ -1196,7 +1196,7 @@ fn tessellate_entity_inner(
                                     active_viewport,
                                 );
                             let entity_color = view::render::adapt_to_bg(entity_color, bg_color);
-                            let entity_color = fade_if_locked(document, e, entity_color, bg_color, fades);
+                            let entity_color = fade_if_locked(document, e, entity_color, bg_color, display_options);
                             if is_3d_entity {
                                 // `ab` is already in the local frame
                                 // (entity_aabb subtracted world_offset
@@ -1270,7 +1270,7 @@ fn tessellate_entity_inner(
             world_per_pixel,
             bg_color,
             false,
-            fades,
+            display_options,
         );
         let ab = entity_aabb_in(document, e);
         for w in &mut wires {
@@ -1283,7 +1283,7 @@ fn tessellate_entity_inner(
         view::render::render_style_for_viewport(document, e, active_viewport);
     let contrast_bg = convert::tessellate::text_contrast_background(e, bg_color);
     let entity_color = view::render::adapt_to_bg(entity_color, contrast_bg);
-    let entity_color = fade_if_locked(document, e, entity_color, bg_color, fades);
+    let entity_color = fade_if_locked(document, e, entity_color, bg_color, display_options);
     let lt_scale = document.header.linetype_scale as f32 * e.common().linetype_scale as f32;
     let lt_name = view::render::linetype_name_for_viewport(document, e, active_viewport);
     // Paper-space linetype scaling belongs to the viewport uniform. Keeping
@@ -1326,7 +1326,7 @@ fn tessellate_entity_inner(
                     active_viewport,
                     bg_color,
                     sel,
-                    fades,
+                    display_options,
                 );
             }
         }
@@ -1341,7 +1341,7 @@ fn tessellate_entity_inner(
             line_weight_px,
         };
         let wires =
-            proxy_preview_wires(document, e, &dec, inherited, active_viewport, bg_color, sel, fades);
+            proxy_preview_wires(document, e, &dec, inherited, active_viewport, bg_color, sel, display_options);
         if !wires.is_empty() {
             return wires;
         }
@@ -1467,7 +1467,7 @@ fn tessellate_entity_inner(
                     )),
                     ..BlockObjectOptions::default()
                 },
-                fades,
+                display_options,
             )
             .wires;
             if !wires.is_empty() {
@@ -1498,7 +1498,7 @@ fn tessellate_entity_inner(
             view_aabb,
             world_per_pixel,
             reference_only,
-            fades,
+            display_options,
         );
         for w in &mut wires {
             w.aci = aci;
@@ -1531,7 +1531,7 @@ fn tessellate_entity_inner(
             world_per_pixel,
             bg_color,
             complex_linetype_anno(document, linetype_anno, viewport_lt),
-            fades,
+            display_options,
         );
         for w in &mut wires {
             w.aci = aci;
@@ -1584,7 +1584,7 @@ fn tessellate_entity_inner(
                     )),
                     ..BlockObjectOptions::default()
                 },
-                fades,
+                display_options,
             )
             .wires;
             if !wires.is_empty() {
@@ -1606,6 +1606,7 @@ fn tessellate_entity_inner(
             entity_color,
             line_weight_px,
             table_anno,
+            display_options.field_display,
         );
         for block_use in
             crate::scene::render_graph::entity_render_block_uses(document, e, table_anno)
@@ -1637,7 +1638,7 @@ fn tessellate_entity_inner(
                         )),
                         ..BlockObjectOptions::default()
                     },
-                    fades,
+                    display_options,
                 )
                 .wires,
             );
@@ -1712,7 +1713,7 @@ fn tessellate_entity_inner(
                 complex_lt_anno: Some(complex_linetype_anno(document, linetype_anno, viewport_lt)),
                 ..BlockObjectOptions::default()
             },
-            fades,
+            display_options,
         );
         let style = expanded.style;
         let is_xref = expanded.is_xref;
@@ -1735,7 +1736,7 @@ fn tessellate_entity_inner(
             pslt_factor,
             anno_scale,
             annotation_scale_handle,
-            fades,
+            display_options,
         );
         wires.push(marker);
         return wires;
@@ -1761,7 +1762,7 @@ fn tessellate_entity_inner(
         world_per_pixel,
         bg_color,
         false,
-        fades,
+        display_options,
     );
     let frame_mode =
         crate::scene::frame::entity_kind(e).map(|kind| crate::scene::frame::mode(document, kind));
@@ -1807,7 +1808,7 @@ fn tessellate_entity_inner(
                 e,
                 view::render::adapt_to_bg(color, bg_color),
                 bg_color,
-                fades,
+                display_options,
             );
             b.pattern_length = pattern_length;
             b.pattern = pattern;
@@ -2017,7 +2018,7 @@ fn tessellate_entity_inner(
                             world_per_pixel,
                             bg_color,
                             false,
-                            fades,
+                            display_options,
                         );
                         for x in &mut w {
                             x.aci = aci;
@@ -2051,7 +2052,7 @@ fn tessellate_entity_inner(
                     anno_scale,
                     world_per_pixel,
                     bg_color,
-                    fades,
+                    display_options,
                 );
                 // The symbol wires come back named after the anonymous block's
                 // internal entity handle. Re-key them to the host entity (like the

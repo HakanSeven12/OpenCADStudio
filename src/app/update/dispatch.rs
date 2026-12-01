@@ -5216,7 +5216,7 @@ impl OpenCADStudio {
             }
             // The text goes to Find and Replace, which lists where it occurs.
             Message::Xref(XrefMsg::FadeToggle) => {
-                let fade = self.fades.xref;
+                let fade = self.display_options.xref;
                 self.set_xref_fade(if fade == 0 { 50 } else { -fade });
                 Task::none()
             }

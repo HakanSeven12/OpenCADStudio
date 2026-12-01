@@ -27,7 +27,7 @@ fn expand_block_mtext(
     font_file: &str,
     mtext_at: Vector3,
     insert_at: Vector3,
-    fades: OpenCADStudio::scene::cache::block_cache::Fades,
+    display_options: OpenCADStudio::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let mut doc = Document::new();
 
@@ -58,7 +58,7 @@ fn expand_block_mtext(
         [0.0, 0.0, 0.0, 1.0],
         None,
         &Default::default(),
-        fades,
+        display_options,
     );
     expand_insert(
         &doc,
@@ -92,7 +92,7 @@ fn expand_block_mtext(
         OpenCADStudio::scene::BlockScalePolicy::FromInsert,
         false,
         1.0,
-        fades,
+        display_options,
     )
     .expect("block defn is cached")
 }

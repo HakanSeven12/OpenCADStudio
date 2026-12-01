@@ -275,9 +275,9 @@ impl OpenCADStudio {
 
     /// Gives every drawing's scene the profile's fade ratios. The callers
     /// redraw what the change affects.
-    pub(crate) fn sync_fades(&mut self) {
+    pub(crate) fn sync_display_options(&mut self) {
         for tab in &mut self.tabs {
-            tab.scene.display_settings.fades = self.fades;
+            tab.scene.display_settings.display_options = self.display_options;
         }
     }
 

@@ -8,7 +8,7 @@
 //! `RevcloudProps` xdata (1070 0, 1040 arc length), as the reference writes
 //! it, and the path is read back from the vertices for grip edits.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use document::entities::{LwPolyline, LwVertex};
 use document::xdata::{ExtendedDataRecord, XDataValue};
@@ -29,36 +29,44 @@ pub fn arc_bulge() -> f64 {
     27.5_f64.to_radians().tan()
 }
 
-static CREATE_MODE: AtomicU8 = AtomicU8::new(1);
-static ARC_VARIANCE: AtomicBool = AtomicBool::new(true);
-static GRIPS: AtomicBool = AtomicBool::new(true);
+thread_local! {
+
+    static CREATE_MODE: std::cell::Cell<u8> = const { std::cell::Cell::new(1) };
+
+}
+thread_local! {
+    static ARC_VARIANCE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+thread_local! {
+    static GRIPS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
 
 /// REVCLOUDCREATEMODE: 0 Freehand, 1 Rectangular, 2 Polygonal.
 pub fn create_mode() -> u8 {
-    CREATE_MODE.load(Ordering::Relaxed).min(2)
+    CREATE_MODE.get().min(2)
 }
 
 pub fn set_create_mode(mode: u8) {
-    CREATE_MODE.store(mode.min(2), Ordering::Relaxed);
+    CREATE_MODE.set(mode.min(2));
 }
 
 /// REVCLOUDARCVARIANCE: chords of random length (on) or all one length.
 pub fn arc_variance() -> bool {
-    ARC_VARIANCE.load(Ordering::Relaxed)
+    ARC_VARIANCE.get()
 }
 
 pub fn set_arc_variance(on: bool) {
-    ARC_VARIANCE.store(on, Ordering::Relaxed);
+    ARC_VARIANCE.set(on);
 }
 
 /// REVCLOUDGRIPS: a cloud shows the grips of its path (on) or of every
 /// vertex.
 pub fn grips_on() -> bool {
-    GRIPS.load(Ordering::Relaxed)
+    GRIPS.get()
 }
 
 pub fn set_grips_on(on: bool) {
-    GRIPS.store(on, Ordering::Relaxed);
+    GRIPS.set(on);
 }
 
 /// The shortest and longest chord for an arc length.

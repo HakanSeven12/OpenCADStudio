@@ -687,7 +687,7 @@ impl BlockCache {
         // Scene draw-depth map ([depth, half] per handle) — source of each
         // block child's in-block rank, shared by cached wires and graph leaves.
         depth_map: &HashMap<u64, [f32; 2]>,
-        fades: crate::scene::cache::block_cache::Fades,
+        display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         Self::build_with_solid_snaps(
             doc,
@@ -698,7 +698,7 @@ impl BlockCache {
             viewport,
             depth_map,
             &HashMap::default(),
-            fades,
+            display_options,
         )
     }
 
@@ -714,7 +714,7 @@ impl BlockCache {
         viewport: Option<Handle>,
         depth_map: &HashMap<u64, [f32; 2]>,
         solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
-        fades: crate::scene::cache::block_cache::Fades,
+        display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         use crate::par::prelude::*;
         let perf = crate::perf::enabled();
@@ -754,7 +754,7 @@ impl BlockCache {
                         &empty_excluded,
                         complex_possible,
                         *is_prototype,
-                        fades,
+                        display_options,
                     )),
                 )
             })
@@ -797,7 +797,7 @@ impl BlockCache {
         bg_color: [f32; 4],
         viewport: Option<Handle>,
         depth_map: &HashMap<u64, [f32; 2]>,
-        fades: crate::scene::cache::block_cache::Fades,
+        display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         Self::build_for_block_excluding(
             doc,
@@ -809,7 +809,7 @@ impl BlockCache {
             viewport,
             depth_map,
             &HashSet::default(),
-            fades,
+            display_options,
         )
     }
 
@@ -829,7 +829,7 @@ impl BlockCache {
         viewport: Option<Handle>,
         depth_map: &HashMap<u64, [f32; 2]>,
         solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
-        fades: crate::scene::cache::block_cache::Fades,
+        display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         use crate::par::prelude::*;
         let _owners = crate::scene::block_authoring::DictionaryOwners::publish(doc);
@@ -883,7 +883,7 @@ impl BlockCache {
                         &HashSet::default(),
                         complex_possible,
                         is_prototype,
-                        fades,
+                        display_options,
                     )),
                 )
             })
@@ -930,7 +930,7 @@ impl BlockCache {
         viewport: Option<Handle>,
         depth_map: &HashMap<u64, [f32; 2]>,
         excluded: &HashSet<Handle>,
-        fades: crate::scene::cache::block_cache::Fades,
+        display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Self {
         use crate::par::prelude::*;
         let _owners = crate::scene::block_authoring::DictionaryOwners::publish(doc);
@@ -957,7 +957,7 @@ impl BlockCache {
                         excluded,
                         complex_possible,
                         false,
-                        fades,
+                        display_options,
                     )),
                 )
             })
@@ -1279,7 +1279,7 @@ fn build_defn(
     excluded: &HashSet<Handle>,
     complex_possible: bool,
     is_prototype: bool,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> BlockDefn {
     let Some(br) = crate::scene::render_graph::block_record_by_name(doc, block_name) else {
         return BlockDefn::default();
@@ -1297,7 +1297,7 @@ fn build_defn(
         excluded,
         complex_possible,
         is_prototype,
-        fades,
+        display_options,
     )
 }
 
@@ -1315,7 +1315,7 @@ fn build_defn_from_record(
     excluded: &HashSet<Handle>,
     complex_possible: bool,
     is_prototype: bool,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> BlockDefn {
     use crate::par::prelude::*;
 
@@ -1359,7 +1359,7 @@ fn build_defn_from_record(
                         solid_snaps,
                         complex_possible,
                         &mut local,
-                        fades,
+                        display_options,
                     );
                     counts.push((local.len() - before) as u32);
                 }
@@ -1387,7 +1387,7 @@ fn build_defn_from_record(
                 solid_snaps,
                 complex_possible,
                 &mut subs,
-                fades,
+                display_options,
             );
             produced.push((subs.len() - before) as u32);
         }
@@ -1538,7 +1538,7 @@ fn append_defn_entity(
     solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
     complex_possible: bool,
     subs: &mut Vec<LocalSub>,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) {
     if !excluded.is_empty() && excluded.contains(&eh) {
         return;
@@ -1610,7 +1610,7 @@ fn append_defn_entity(
                 viewport,
                 depth_map,
                 complex_possible,
-                fades,
+                display_options,
             );
             nested.suppress_root_points = block_use.suppress_root_points;
             subs.push(LocalSub::Nested(nested));
@@ -1668,7 +1668,7 @@ fn append_defn_entity(
                 viewport,
                 depth_map,
                 complex_possible,
-                fades,
+                display_options,
             ) {
                 // A solid's shell wire carries its corner snaps, as at
                 // the top level; its box grows to hold them.
@@ -1711,7 +1711,7 @@ fn build_nested_ref(
     viewport: Option<Handle>,
     depth_map: &HashMap<u64, [f32; 2]>,
     complex_possible: bool,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> NestedRef {
     // Bake the XCLIP boundary (parent-defn-local) so the nested insert keeps
     // its clip when the parent block is expanded — the spatial filter object
@@ -1742,7 +1742,7 @@ fn build_nested_ref(
         .flat_map(|attribute| {
             tessellate_sub_local(
                 doc, &attribute, 1.0, None, bg_color, viewport, depth_map, false,
-                fades,
+                display_options,
             )
         })
         .collect()
@@ -1776,7 +1776,7 @@ fn tessellate_sub_local(
     viewport: Option<Handle>,
     depth_map: &HashMap<u64, [f32; 2]>,
     complex_possible: bool,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<LocalWire> {
     let h = sub.common().handle;
 
@@ -1842,7 +1842,7 @@ fn tessellate_sub_local(
             None,
             None,
             &HashSet::default(),
-            fades,
+            display_options,
         )
     } else {
         tessellate::tessellate(
@@ -1859,7 +1859,7 @@ fn tessellate_sub_local(
             None,
             bg_color,
             false,
-            fades,
+            display_options,
         )
     };
     if wires_out.is_empty() {
@@ -2243,7 +2243,7 @@ pub fn expand_insert(
     // The annotation ratio a child's complex linetype bakes in
     // (`tess::complex_linetype_anno`).
     complex_lt_anno: f32,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Option<Vec<WireModel>> {
     let defn = cache.defn(&ins.block_name)?;
     expand_insert_with_defn(
@@ -2270,7 +2270,7 @@ pub fn expand_insert(
         scale_policy,
         suppress_root_points,
         complex_lt_anno,
-        fades,
+        display_options,
     )
 }
 
@@ -2300,7 +2300,7 @@ pub fn expand_insert_with_defn(
     scale_policy: crate::scene::BlockScalePolicy,
     suppress_root_points: bool,
     complex_lt_anno: f32,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Option<Vec<WireModel>> {
     // What this INSERT hands its children for ByBlock and layer-0 ByLayer.
     let (ins_complex, l0_complex) = if cache.complex_possible {
@@ -2458,7 +2458,7 @@ pub fn expand_insert_with_defn(
         world_per_pixel: None,
         is_xref,
         bg_color,
-        fades,
+        display_options,
         insert_layer_locked,
         ins_complex,
         l0_complex,
@@ -2624,7 +2624,7 @@ struct ExpandCtx<'a> {
     is_xref: bool,
     bg_color: [f32; 4],
     /// The profile's fade ratios (XDWGFADECTL for `is_xref`).
-    fades: Fades,
+    display_options: DisplayOptions,
     /// True when the current INSERT is on a locked layer.
     insert_layer_locked: bool,
     /// The linetypes this INSERT's children inherit when they are complex:
@@ -2717,18 +2717,21 @@ pub fn fade_toward_bg(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
 /// background: LAYLOCKFADECTL for objects on locked layers, XDWGFADECTL for
 /// referenced drawings and XFADECTL for what is outside the REFEDIT working
 /// set. Zero or negative fades nothing (a negative value keeps the amount for
-/// when it is turned on again). Each scene holds its copy
-/// (`display_settings.fades`), which the application sets.
+/// when it is turned on again. With them FIELDDISPLAY, whether fields show on
+/// a gray box. Each scene holds its copy (`display_settings.display_options`),
+/// which the application sets; tessellation takes it down with the
+/// background colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Fades {
+pub struct DisplayOptions {
     pub layer_lock: i32,
     pub xref: i32,
     pub refedit: i32,
+    pub field_display: bool,
 }
 
-impl Default for Fades {
+impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 50, refedit: 70 }
+        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true }
     }
 }
 
@@ -2743,18 +2746,18 @@ fn fade(color: [f32; 4], bg: [f32; 4], percent: i32) -> [f32; 4] {
 }
 
 /// A colour of an object on a locked layer, faded by LAYLOCKFADECTL.
-pub fn layer_lock_fade(color: [f32; 4], bg: [f32; 4], fades: Fades) -> [f32; 4] {
-    fade(color, bg, fades.layer_lock)
+pub fn layer_lock_fade(color: [f32; 4], bg: [f32; 4], display_options: DisplayOptions) -> [f32; 4] {
+    fade(color, bg, display_options.layer_lock)
 }
 
 /// A colour outside the REFEDIT working set, faded by XFADECTL.
-pub fn refedit_fade(color: [f32; 4], bg: [f32; 4], fades: Fades) -> [f32; 4] {
-    fade(color, bg, fades.refedit)
+pub fn refedit_fade(color: [f32; 4], bg: [f32; 4], display_options: DisplayOptions) -> [f32; 4] {
+    fade(color, bg, display_options.refedit)
 }
 
 /// A referenced drawing's colour faded by XDWGFADECTL.
-pub fn xref_fade(color: [f32; 4], bg: [f32; 4], fades: Fades) -> [f32; 4] {
-    fade(color, bg, fades.xref)
+pub fn xref_fade(color: [f32; 4], bg: [f32; 4], display_options: DisplayOptions) -> [f32; 4] {
+    fade(color, bg, display_options.xref)
 }
 
 /// Style fingerprint used to group local wires into a single GPU buffer.
@@ -3278,7 +3281,7 @@ fn expand_defn(
                     world_per_pixel: ctx.world_per_pixel,
                     is_xref: ctx.is_xref,
                     bg_color: ctx.bg_color,
-                    fades: ctx.fades,
+                    display_options: ctx.display_options,
                     insert_layer_locked: ctx.insert_layer_locked || nref.layer_locked,
                     ins_complex,
                     l0_complex,
@@ -3532,7 +3535,7 @@ fn resolve_wire_color(lw: &LocalWire, ctx: &ExpandCtx) -> [f32; 4] {
         };
     }
     if ctx.is_xref && !ctx.selected {
-        color = xref_fade(color, ctx.bg_color, ctx.fades);
+        color = xref_fade(color, ctx.bg_color, ctx.display_options);
     }
     // ByBlock and layer-0 colours may already inherit the faded INSERT style.
     // Do not fade those a second time; an explicitly coloured child still

@@ -742,8 +742,11 @@ fn ed_marks(ed: &super::super::mtext_editor::MTextEditorState) -> Vec<(usize, us
 }
 
 /// The fields the editor shades, when FIELDDISPLAY is on.
-fn ed_fields(ed: &super::super::mtext_editor::MTextEditorState) -> Vec<(usize, usize)> {
-    if crate::entities::field::display() {
+fn ed_fields(
+    ed: &super::super::mtext_editor::MTextEditorState,
+    field_display: bool,
+) -> Vec<(usize, usize)> {
+    if field_display {
         ed.field_shading()
     } else {
         Vec::new()
@@ -850,6 +853,7 @@ pub(super) fn table_cell_editor_overlay(
     ed: &super::super::mtext_editor::MTextEditorState,
     cell: super::super::table_cell_edit::CellCanvas,
     size: (f32, f32),
+    field_display: bool,
 ) -> Element<'static, Message> {
     let angle = ed.rotation_input_value().unwrap_or(0.0) as f32;
     let prog = MTextPreview {
@@ -869,7 +873,7 @@ pub(super) fn table_cell_editor_overlay(
         inplace: false,
         translucent: false,
         marks: ed_marks(ed),
-        fields: ed_fields(ed),
+        fields: ed_fields(ed, field_display),
         highlight: ed_highlight(),
         background: false,
     };
@@ -930,6 +934,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
     size: (f32, f32),
     show_toolbar: bool,
     toolbar_setting_on: bool,
+    field_display: bool,
     bottom_inset: f32,
 ) -> Element<'a, Message> {
     let angle = editor_angle(ed);
@@ -966,7 +971,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
         // A multileader owns additional graphics and cannot be hidden whole.
         translucent: ed.editing.is_none() || ed.hidden_source_tab.is_some(),
         marks: ed_marks(ed),
-        fields: ed_fields(ed),
+        fields: ed_fields(ed, field_display),
         highlight: ed_highlight(),
         background: crate::app::mtext_prefs::prefs().show_background,
     };
@@ -1008,7 +1013,14 @@ pub(super) fn mtext_inplace_overlay<'a>(
     let toolbar = container(
         row![
             drag_handle,
-            mtext_editor_content(ed, &styles, crate::ui::modal::ModalSizing::FILL, 0.0, true,)
+            mtext_editor_content(
+                ed,
+                &styles,
+                crate::ui::modal::ModalSizing::FILL,
+                0.0,
+                true,
+                field_display,
+            )
         ]
         .spacing(2),
     )
@@ -1054,6 +1066,7 @@ pub(super) fn mtext_editor_overlay<'a>(
     modal_offset: iced::Vector,
     modal_resize: iced::Vector,
     modal_content_size: Option<iced::Size>,
+    field_display: bool,
 ) -> Element<'a, Message> {
     let writing_area_px = modal_content_size
         .map(|size| size.width - 2.0 * MTEXT_PREVIEW_PAD)
@@ -1065,6 +1078,7 @@ pub(super) fn mtext_editor_overlay<'a>(
         crate::ui::modal::ModalSizing::INTRINSIC,
         (writing_area_px * 0.5).max(1.0),
         false,
+        field_display,
     );
     let content = mtext_editor_content(
         ed,
@@ -1072,6 +1086,7 @@ pub(super) fn mtext_editor_overlay<'a>(
         crate::ui::modal::ModalSizing::FILL,
         (writing_area_px * 0.5).max(1.0),
         false,
+        field_display,
     );
     let content = crate::ui::modal::intrinsic_with_min(
         measurement,
@@ -1112,6 +1127,7 @@ fn mtext_editor_content<'a>(
     sizing: crate::ui::modal::ModalSizing,
     intrinsic_preview_height: f32,
     toolbar_only: bool,
+    field_display: bool,
 ) -> Element<'a, Message> {
     let width = sizing.width;
     let height = sizing.height;
@@ -1516,7 +1532,7 @@ fn mtext_editor_content<'a>(
             inplace: false,
             translucent: false,
             marks: ed_marks(ed),
-            fields: ed_fields(ed),
+            fields: ed_fields(ed, field_display),
             highlight: ed_highlight(),
             background: false,
         };

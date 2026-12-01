@@ -509,19 +509,20 @@ pub fn match_layer_kernel(
     Ok(count)
 }
 
-/// MATCHMODE: which properties MATCHPROP transfers, one bit each. A
-/// profile value, kept here so the kernel, the hover preview and the
-/// command read the same one.
-static MATCH_MODE: std::sync::atomic::AtomicU32 =
-    std::sync::atomic::AtomicU32::new(MatchOpts::DEFAULT_MODE);
+thread_local! {
+    /// MATCHMODE: which properties MATCHPROP transfers, one bit each. A
+    /// profile value, kept here so the kernel, the hover preview and the
+    /// command read the same one.
+    static MATCH_MODE: std::cell::Cell<u32> = const { std::cell::Cell::new(MatchOpts::DEFAULT_MODE) };
+}
 
 pub fn match_mode() -> u32 {
-    MATCH_MODE.load(std::sync::atomic::Ordering::Relaxed)
+    MATCH_MODE.get()
 }
 
 /// Kept as given: bits with no property of their own are stored too.
 pub fn set_match_mode(mode: u32) {
-    MATCH_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
+    MATCH_MODE.set(mode);
 }
 
 /// MATCHPROP transfer switches: the MATCHMODE bitmask. The entity-level

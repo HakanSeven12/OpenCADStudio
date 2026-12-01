@@ -133,7 +133,7 @@ impl Scene {
             bg,
             self.session.active_viewport,
             depths.as_ref(),
-            self.display_settings.fades,
+            self.display_settings.display_options,
         );
         let wires = tessellate_entity(
             document,

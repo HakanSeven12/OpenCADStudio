@@ -26,7 +26,7 @@ pub trait DimensionTess {
         view_aabb: Option<[f32; 4]>,
         world_per_pixel: Option<f32>,
         reference_only: &rustc_hash::FxHashSet<document::Handle>,
-        fades: crate::scene::cache::block_cache::Fades,
+        display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Vec<WireModel>;
 }
 
@@ -46,7 +46,7 @@ impl DimensionTess for Dimension {
         view_aabb: Option<[f32; 4]>,
         world_per_pixel: Option<f32>,
         reference_only: &rustc_hash::FxHashSet<document::Handle>,
-        fades: crate::scene::cache::block_cache::Fades,
+        display_options: crate::scene::cache::block_cache::DisplayOptions,
     ) -> Vec<WireModel> {
         tessellate_dimension_inner(
             document,
@@ -62,7 +62,7 @@ impl DimensionTess for Dimension {
             view_aabb,
             world_per_pixel,
             reference_only,
-            fades,
+            display_options,
         )
     }
 }
@@ -85,7 +85,7 @@ pub fn tessellate_dimension_inner(
     view_aabb: Option<[f32; 4]>,
     world_per_pixel: Option<f32>,
     reference_only: &rustc_hash::FxHashSet<document::Handle>,
-    fades: crate::scene::cache::block_cache::Fades,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     if let Dimension::Arc(arc) = dim {
         if let Some((local_arc, normal)) = arc_dimension_in_ocs(arc) {
@@ -103,7 +103,7 @@ pub fn tessellate_dimension_inner(
                 None,
                 world_per_pixel,
                 reference_only,
-                fades,
+                display_options,
             );
             for wire in &mut wires {
                 map_wire_ocs_to_wcs(wire, normal);
@@ -127,7 +127,7 @@ pub fn tessellate_dimension_inner(
                 None,
                 world_per_pixel,
                 reference_only,
-                fades,
+                display_options,
             );
             for wire in &mut wires {
                 map_wire_ocs_to_wcs(wire, normal);
@@ -150,7 +150,7 @@ pub fn tessellate_dimension_inner(
             None,
             world_per_pixel,
             reference_only,
-            fades,
+            display_options,
         );
         for wire in &mut wires {
             map_wire_ocs_to_wcs(wire, normal);
@@ -939,7 +939,7 @@ pub fn tessellate_dimension_inner(
                 world_per_pixel,
                 text_color,
                 reference_only,
-                fades,
+                display_options,
             );
             for mut w in text_wires {
                 w.name = name.clone();
@@ -959,7 +959,7 @@ pub fn tessellate_dimension_inner(
                 world_per_pixel,
                 text_color,
                 reference_only,
-                fades,
+                display_options,
             );
             for mut w in tol_wires {
                 w.name = name.clone();

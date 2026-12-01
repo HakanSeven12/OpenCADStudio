@@ -22,17 +22,19 @@ pub const ALL_KINDS: [FrameKind; 7] = [
     FrameKind::PointCloudClip,
 ];
 
-/// IMAGEFRAME of the user profile: what a drawing without its own image
-/// variables shows, and what a new drawing starts with. Setting IMAGEFRAME
-/// updates it, so it carries over to new drawings and later sessions.
-static PROFILE_IMAGE_FRAME: std::sync::atomic::AtomicI16 = std::sync::atomic::AtomicI16::new(1);
+thread_local! {
+    /// IMAGEFRAME of the user profile: what a drawing without its own image
+    /// variables shows, and what a new drawing starts with. Setting IMAGEFRAME
+    /// updates it, so it carries over to new drawings and later sessions.
+    static PROFILE_IMAGE_FRAME: std::cell::Cell<i16> = const { std::cell::Cell::new(1) };
+}
 
 pub fn profile_image_mode() -> i16 {
-    PROFILE_IMAGE_FRAME.load(std::sync::atomic::Ordering::Relaxed)
+    PROFILE_IMAGE_FRAME.get()
 }
 
 pub fn set_profile_image_mode(value: i16) {
-    PROFILE_IMAGE_FRAME.store(value.clamp(0, 2), std::sync::atomic::Ordering::Relaxed);
+    PROFILE_IMAGE_FRAME.set(value.clamp(0, 2));
 }
 
 /// The image variables store the frame as bits: 1 shown, 2 not plotted, so

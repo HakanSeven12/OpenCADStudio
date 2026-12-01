@@ -1520,7 +1520,9 @@ impl CadCommand for TableCellEditCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        use document::entities::table::{CellStateFlags, CellStylePropertyFlags};
+        use document::entities::table::{
+            CellStateFlags, CellStylePropertyFlags, TableCellContentType,
+        };
         // A colour over a whole formula is the cell's text colour: the
         // formula stays a formula instead of becoming coloured text.
         let (text, formula_color) = match crate::entities::table::whole_text_formula_color(text) {
@@ -1544,7 +1546,17 @@ impl CadCommand for TableCellEditCommand {
             .replace("/n", "\\P")
             .replace("\\n", "\\P")
             .replace('\n', "\\P");
+        // Text typed over a field (an edited formula) keeps the format the
+        // field's content had, as text typed over text does.
+        let field_format = cell
+            .contents
+            .first()
+            .filter(|content| content.content_type == TableCellContentType::Field)
+            .cloned();
         cell.set_text(&formatted);
+        if let (Some(from), Some(to)) = (&field_format, cell.contents.first_mut()) {
+            crate::entities::table::keep_content_format(from, to);
+        }
         if let Some(color) = formula_color.filter(|_| {
             !cell
                 .state
@@ -1814,7 +1826,8 @@ mod tabledit_tests {
             ),
             ("\\C3;=A1+A2", document::types::Color::from_index(3)),
             (
-                "{\\c16711680;=A1*2}",
+                // As the editor writes a true colour: red in the low byte.
+                "{\\c255;=A1*2}",
                 document::types::Color::Rgb { r: 255, g: 0, b: 0 },
             ),
         ] {

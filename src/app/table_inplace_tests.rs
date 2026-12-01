@@ -1653,3 +1653,173 @@ fn double_clicking_a_field_in_a_shown_formula_opens_the_field_window() {
     assert!(app.commit_table_cell_editor());
     assert_eq!(cell_field_handle(&app, handle), field, "the field tree stays");
 }
+
+/// A colour picked for the whole text of a formula in a number cell: the
+/// formula fits the cell's data type (no question about changing it), stays
+/// a formula with the colour as the cell's text colour, and its content
+/// keeps the format it had (text height, data type and picture).
+#[test]
+fn a_colour_over_a_formula_in_a_number_cell_keeps_the_formula_and_its_format() {
+    use document::entities::table::CellStylePropertyFlags as P;
+    use document::types::Color;
+    let (mut app, handle) = fixture("x");
+    let i = app.active_tab;
+    let own = P::TEXT_HEIGHT | P::DATA_TYPE | P::DATA_FORMAT;
+    {
+        let Some(EntityType::Table(table)) =
+            app.tabs[i].scene.session.document.get_entity_mut(handle)
+        else {
+            panic!("table")
+        };
+        table.cell_mut(0, 2).unwrap().set_text("2");
+        table.cell_mut(0, 3).unwrap().set_text("3");
+    }
+    let _ = app.run_command_line("TABLEDIT 10,-5 =C1+D1");
+    assert!(
+        formula_code(&app, handle).is_some(),
+        "the cell starts as a formula"
+    );
+    {
+        // The format sits on the content itself, as a file keeps it: a
+        // Decimal Number with two decimals, 0.3 high.
+        let Some(EntityType::Table(table)) =
+            app.tabs[i].scene.session.document.get_entity_mut(handle)
+        else {
+            panic!("table")
+        };
+        let content = &mut table.cell_mut(0, 0).unwrap().contents[0];
+        content.text_height = 0.3;
+        content.format_value_data_type = 2;
+        content.format_value_unit_type = 0;
+        content.value_format = "%lu2%pr2".to_string();
+        content.format_override_flags |= own.bits() as i32;
+        assert_eq!(
+            crate::entities::table::cell_data_kind(table, 0, 0).map(|(kind, _)| kind),
+            Some(3),
+            "the cell reads as a Decimal Number"
+        );
+    }
+    start(&mut app, handle);
+    let len = app
+        .mtext_editor
+        .as_ref()
+        .unwrap()
+        .content
+        .text()
+        .chars()
+        .count();
+    app.mtext_editor.as_mut().unwrap().sel = Some((0, len));
+    let _ = app.update(Message::MText(MTextMsg::ColorChanged(Color::Index(1))));
+    let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
+        -1000.0, -1000.0,
+    ))));
+    assert_ne!(
+        app.active_modal,
+        Some(super::ModalKind::TableCellEntry),
+        "a formula must not ask to change the cell's data type"
+    );
+    assert!(
+        app.table_edit_ui.table_cell_editor.is_none(),
+        "the edit is committed"
+    );
+    let code = formula_code(&app, handle).expect("the cell is still a formula");
+    assert!(code.contains("C1+D1"), "{code}");
+    let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity(handle)
+    else {
+        panic!("table")
+    };
+    let cell = table.cell(0, 0).unwrap();
+    let content = &cell.contents[0];
+    assert_eq!(content.text_height, 0.3, "the text height the content had");
+    assert!(
+        content.sets(own),
+        "the content still sets its height, type and picture"
+    );
+    assert_eq!(
+        (
+            content.format_value_data_type,
+            content.format_value_unit_type,
+            content.value_format.as_str()
+        ),
+        (2, 0, "%lu2%pr2")
+    );
+    assert_eq!(
+        crate::entities::table::cell_data_kind(table, 0, 0),
+        Some((3, "%lu2%pr2".to_string())),
+        "the cell is still a Decimal Number with its picture"
+    );
+    let style = cell.style.as_ref().expect("the colour is the cell's own");
+    assert!(style.property_flags.contains(P::CONTENT_COLOR));
+    assert_eq!(style.content_color, Color::Index(1));
+}
+
+/// A text colour picked in Properties for ONE cell colours that cell's text,
+/// not the table (its grid and every other cell): the row sets its own field,
+/// in the palette and through the control protocol alike.
+#[test]
+fn a_cell_text_color_from_properties_colours_only_that_cell() {
+    use document::entities::table::CellStylePropertyFlags;
+    use document::types::Color;
+    let (mut app, handle) = fixture("x");
+    let i = app.active_tab;
+    let before = app.tabs[i]
+        .scene
+        .session
+        .document
+        .get_entity(handle)
+        .unwrap()
+        .common()
+        .color;
+    app.tabs[i]
+        .scene
+        .select_table_cells(crate::scene::TableCellSelection {
+            table: handle,
+            anchor: (0, 0),
+            end: (0, 0),
+        });
+    app.refresh_properties();
+    let row = app.tabs[i]
+        .properties
+        .sections
+        .iter()
+        .flat_map(|section| &section.props)
+        .find(|property| property.field == "tbl_cell_content_color")
+        .cloned()
+        .expect("the picked cell shows a Text color row");
+    let _ = app.set_property_value(row, &serde_json::json!(3)).unwrap();
+    app.finish_pending_history(i);
+    let document = &app.tabs[i].scene.session.document;
+    let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+        panic!("table")
+    };
+    assert_eq!(
+        table.common.color, before,
+        "the table's own colour (its grid) changed"
+    );
+    let style = table
+        .cell(0, 0)
+        .unwrap()
+        .style
+        .as_ref()
+        .expect("the cell gets a style of its own");
+    assert!(style
+        .property_flags
+        .contains(CellStylePropertyFlags::CONTENT_COLOR));
+    assert_eq!(style.content_color, Color::Index(3));
+    assert!(
+        table
+            .cell(0, 1)
+            .unwrap()
+            .style
+            .as_ref()
+            .is_none_or(|s| s.content_color != Color::Index(3)),
+        "a cell that was not picked took the colour"
+    );
+    // The palette draws the row with a picker of its own for the same reason.
+    for field in ["tbl_cell_content_color", "tbl_cell_background_color"] {
+        assert!(
+            crate::ui::properties::is_field_color(field),
+            "{field} must get its own colour picker in the palette, not the entity colour's"
+        );
+    }
+}

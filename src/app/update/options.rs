@@ -141,6 +141,14 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::LineSmoothingChanged(on) => {
+                self.prefs.line_smoothing = on;
+                for tab in &mut self.tabs {
+                    tab.scene.display_settings.line_smoothing = on;
+                }
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::CrosshairColorChanged(value) => {
                 self.crosshair_color_input = value.clone();
                 if value.trim().is_empty() {

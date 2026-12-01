@@ -3812,7 +3812,7 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             new_panel.open_choice = old_panel.open_choice;
         }
 
-        self.tabs[i].properties = new_panel;
+        *self.tabs[i].properties = new_panel;
         self.refresh_selected_grips();
         let m_panel = t_all.map(|t| t.elapsed().as_secs_f64() * 1000.0);
         let t_ribbon = crate::perf::enabled().then(iced::time::Instant::now);

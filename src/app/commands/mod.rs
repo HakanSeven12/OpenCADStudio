@@ -1455,6 +1455,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "QUADWIDTH",
         "QUADCOMMANDLAUNCH",
         "CURSORSIZE",
+        "LINESMOOTHING",
         "PICKBOX",
         "APERTURE",
         "CURSORTYPE",

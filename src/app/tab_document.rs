@@ -146,7 +146,7 @@ pub(super) struct DocumentTab {
     /// Stable identity across tab insert/remove operations. Background work
     /// must never target a tab by its transient vector index.
     pub(super) id: u64,
-    pub(super) scene: Scene,
+    pub(super) scene: Box<Scene>,
     pub(super) table_grip: Option<super::visibility::TableGrip>,
     pub(super) current_path: Option<PathBuf>,
     /// Persistent native edit lease for the drawing currently at
@@ -185,8 +185,8 @@ pub(super) struct DocumentTab {
     /// switching between tabs never announce the same load again.
     pub(super) document_opened_pending: bool,
     pub(super) tab_title: String,
-    pub(super) properties: PropertiesPanel,
-    pub(super) layers: LayerPanel,
+    pub(super) properties: Box<PropertiesPanel>,
+    pub(super) layers: Box<LayerPanel>,
     /// Which Parameters Manager cell the panel has open, what has been typed
     /// into it, and what the row list is filtered and searched to. It belongs to
     /// this tab's session, so another definition's rows are never what a typed
@@ -216,7 +216,7 @@ pub(super) struct DocumentTab {
     /// The definition as it stood when a box or pair Parameter Set began, plus
     /// the dirty flag it carried, so a cancelled set takes back the parameter
     /// it placed and leaves the drawing as unsaved as it found it.
-    pub(super) pending_set_snapshot: Option<(document::Document, bool)>,
+    pub(super) pending_set_snapshot: Option<Box<(document::Document, bool)>>,
     pub(super) measurement: super::measurement::MeasurementDisplay,
     /// Remaining command tokens queued behind a PAUSE (or `\`) awaiting user interaction.
     pub(super) pending_pause_tokens: Option<Vec<String>>,
@@ -896,7 +896,7 @@ impl DocumentTab {
     }
 
     pub(super) fn new_drawing(n: usize) -> Self {
-        let mut scene = Scene::new();
+        let mut scene = Box::new(Scene::new());
         scene.populate_new_drawing_defaults();
         Self {
             id: NEXT_DOCUMENT_TAB_ID.fetch_add(1, Ordering::Relaxed),
@@ -918,8 +918,8 @@ impl DocumentTab {
             document_opened_pending: true,
             prev_selection: Vec::new(),
             tab_title: format!("Drawing{}", n),
-            properties: PropertiesPanel::empty(),
-            layers: LayerPanel::default(),
+            properties: Box::new(PropertiesPanel::empty()),
+            layers: Box::new(LayerPanel::default()),
             parameters_panel: Default::default(),
             active_cmd: None,
             last_matchprop_src: document::Handle::NULL,

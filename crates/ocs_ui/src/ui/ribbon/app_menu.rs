@@ -87,8 +87,13 @@ impl Ribbon {
     }
 
     /// The application menu under the logo: the file commands and Options,
-    /// then the recent drawings.
-    pub(super) fn app_menu(&self, recent: &[PathBuf], win: (f32, f32)) -> Element<'_, Message> {
+    /// then the recent drawings, the first `pinned` of them pinned.
+    pub(super) fn app_menu(
+        &self,
+        recent: &[PathBuf],
+        pinned: usize,
+        win: (f32, f32),
+    ) -> Element<'_, Message> {
         use crate::ui::kit::menu::{self, Item};
         let mut items: Vec<Item> = commands()
             .into_iter()
@@ -106,13 +111,13 @@ impl Ribbon {
             items.push(Item::Heading(
                 crate::tr!("ribbon-menu", "recent-drawings").to_uppercase(),
             ));
-            items.extend(recent.iter().take(RECENT_LIMIT).map(|path| {
+            items.extend(recent.iter().take(RECENT_LIMIT).enumerate().map(|(i, path)| {
                 let name = path
                     .file_name()
                     .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
                     .into_owned();
                 Item::new(name, Message::FileOpen(FileOpenMsg::OpenRecent(path.clone())))
-                    .icon(icons::DOC)
+                    .icon(if i < pinned { icons::PIN_ACTIVE } else { icons::DOC })
                     .tip(path.display().to_string())
             }));
         }

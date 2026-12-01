@@ -514,6 +514,9 @@ pub struct UserSettings {
     pub command_text_color: Option<[u8; 3]>,
     /// Model-space lineweight preview scale as a percentage.
     pub lineweight_display_scale: i32,
+    /// LINESMOOTHING: lines drawn with soft edges; off draws them with sharp
+    /// pixels, a thin line exactly one pixel wide.
+    pub line_smoothing: bool,
     /// Isometric drafting changes the grid and crosshair to the active axis
     /// pair. Session-only: a persisted On turned every drawing's crosshair
     /// into the isoplane pair (one vertical, one diagonal line) on every
@@ -1030,6 +1033,7 @@ impl Default for UserSettings {
             snap_marker_color: None,
             command_text_color: None,
             lineweight_display_scale: 100,
+            line_smoothing: true,
             isometric_drafting: false,
             iso_plane: IsoPlane::Left,
             snap_angle_deg: 0.0,

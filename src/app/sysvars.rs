@@ -60,6 +60,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_cursorsize,
     },
     AppVar {
+        names: &["LINESMOOTHING"],
+        run: setvar_linesmoothing,
+    },
+    AppVar {
         names: &["PICKADD", "PICKAUTO", "PICKDRAG", "PICKFIRST"],
         run: setvar_pickadd,
     },
@@ -691,6 +695,30 @@ fn setvar_menubar(
         Some(_) => Err("SETVAR: 0 or 1 required.".into()),
         None => Ok((
             format!("MENUBAR = {}", u8::from(app.prefs.show_menu_bar)),
+            false,
+        )),
+    }
+}
+
+/// LINESMOOTHING: soft line edges (1) or sharp pixels (0), in every
+/// drawing.
+fn setvar_linesmoothing(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref() {
+        Some(v @ ("0" | "1")) => {
+            app.prefs.line_smoothing = v == "1";
+            for tab in &mut app.tabs {
+                tab.scene.display_settings.line_smoothing = app.prefs.line_smoothing;
+            }
+            Ok((format!("LINESMOOTHING = {v}"), true))
+        }
+        Some(_) => Err("SETVAR: 0 or 1 required.".into()),
+        None => Ok((
+            format!("LINESMOOTHING = {}", u8::from(app.prefs.line_smoothing)),
             false,
         )),
     }

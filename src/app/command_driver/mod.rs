@@ -1807,9 +1807,10 @@ impl OpenCADStudio {
     /// does not author a second copy.
     pub(super) fn rollback_cancelled_parameter_set(&mut self) {
         let i = self.active_tab;
-        let Some((document, dirty)) = self.tabs[i].pending_set_snapshot.take() else {
+        let Some(snapshot) = self.tabs[i].pending_set_snapshot.take() else {
             return;
         };
+        let (document, dirty) = *snapshot;
         self.tabs[i]
             .scene
             .session.document

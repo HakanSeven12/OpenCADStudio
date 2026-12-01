@@ -463,6 +463,7 @@ impl OpenCADStudio {
                         self.tabs
                             .get(self.active_tab)
                             .is_some_and(|t| t.scene.session.document.header.lineweight_display),
+                        self.prefs.line_smoothing,
                         &self.theme.model_space,
                         &self.theme.model_bg_input,
                         &self.theme.paper_bg_input,

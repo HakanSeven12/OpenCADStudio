@@ -932,7 +932,7 @@ impl OpenCADStudio {
         // visibility remains independent (not an isolation session).
         self.tabs[i].scene.reset_transient_visibility();
         crate::io::linetypes::repair_document(&mut self.tabs[i].scene.session.document);
-        self.tabs[i].properties = PropertiesPanel::empty();
+        *self.tabs[i].properties = PropertiesPanel::empty();
         // Seed the current table / multileader style from the file's
         // header so the ✓ marks the right one (text/dim/mline come from
         // the document header directly). DXF provides these via

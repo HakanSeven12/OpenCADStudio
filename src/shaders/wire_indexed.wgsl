@@ -18,8 +18,25 @@ struct Uniforms {
     highlight_widen:          f32,
     eye_low:          vec3<f32>,
     edge_rgb:         f32,
+    // The shared Uniforms up to `view_tone`, whose w turns line smoothing
+    // off (LINESMOOTHING 0).
+    light_position_type: array<vec4<f32>, 4>,
+    light_direction_intensity: array<vec4<f32>, 4>,
+    light_color_hotspot: array<vec4<f32>, 4>,
+    light_attenuation: array<vec4<f32>, 4>,
+    lighting: vec4<f32>,
+    visual_style: vec4<f32>,
+    visual_style_color: vec4<f32>,
+    viewport_background: vec4<f32>,
+    view_tone: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
+
+// LINESMOOTHING off: a pixel is in the stroke or out of it, so a thin line
+// is one sharp pixel wide instead of shading its neighbours.
+fn line_coverage(c: f32) -> f32 {
+    return select(c, step(0.5, c), u.view_tone.w > 0.5);
+}
 
 // Edge colour of the filled-with-edges modes: 0x01RRGGBB in the bits of
 // `edge_rgb` picks that colour, anything else black.
@@ -409,7 +426,7 @@ fn edge_coverage(cap: vec2<f32>, cap_ends: vec3<f32>, px: f32) -> f32 {
         d = length(vec2<f32>(cap.x - cap_ends.x, cap.y));
         r = cap_ends.z;
     }
-    return clamp(0.5 + (r - d) / px, 0.0, 1.0);
+    return line_coverage(clamp(0.5 + (r - d) / px, 0.0, 1.0));
 }
 
 // Size of one device pixel in `cap` units. Called first in the fragment

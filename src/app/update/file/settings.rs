@@ -188,13 +188,13 @@ impl OpenCADStudio {
             sheet_set: self.sheet_sets.sheet_set.settings,
             quick_calc: self.palettes.quick_calc.settings(),
             tool_palettes: self.tool_ui.tool_palettes.to_persisted(),
-            ..self.prefs.clone()
+            ..(*self.prefs).clone()
         }
     }
 
     /// Apply restored preferences to live state.
     pub(in crate::app) fn apply_settings(&mut self, s: &crate::app::settings::UserSettings) {
-        self.prefs = s.clone();
+        *self.prefs = s.clone();
         self.set_dyn_input(s.dyn_input);
         crate::app::view::set_keypad_decimal_point(s.keypad_decimal_point);
         self.prefs.ui_scale_percent = crate::app::settings::clamp_ui_scale(s.ui_scale_percent);
@@ -575,6 +575,7 @@ impl OpenCADStudio {
             return;
         }
         tab.scene.display_settings.model_lineweight_scale = self.prefs.lineweight_display_scale as f32 / 100.0;
+        tab.scene.display_settings.line_smoothing = self.prefs.line_smoothing;
         tab.scene.display_settings.selection_color = self.theme.model_space.resolve_selection_color();
         tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;
         tab.scene.display_settings.selection_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));

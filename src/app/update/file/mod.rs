@@ -67,12 +67,10 @@ pub(in crate::app) fn raster_page_rgba(
     height: u32,
 ) -> Result<image::RgbaImage, String> {
     let svg = crate::output::svg_export::build_svg(page, None)?;
-    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-    let mut options = resvg::usvg::Options::default();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        options.fontdb = crate::scene::text::sysfont::fontdb_snapshot();
-    }
+    let options = resvg::usvg::Options {
+        fontdb: crate::scene::text::sysfont::fontdb_snapshot(),
+        ..Default::default()
+    };
     let tree = resvg::usvg::Tree::from_str(&svg, &options).map_err(|e| e.to_string())?;
     let mut pixmap =
         resvg::tiny_skia::Pixmap::new(width, height).ok_or("image size out of range")?;

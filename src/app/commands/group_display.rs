@@ -95,6 +95,7 @@ impl OpenCADStudio {
                 let quick = value == "1";
                 if quick != quick_default() {
                     set_quick_default(quick);
+                    self.prefs.measuregeom_quick = quick;
                     self.save_config();
                 }
             }

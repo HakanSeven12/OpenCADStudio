@@ -2362,6 +2362,7 @@ fn setvar_trimextendmode(
         Some(Some(mode)) => {
             if current != mode {
                 trim::set_quick_mode(mode == 1);
+                app.prefs.trim_extend_quick = mode == 1;
                 app.save_config();
             }
         }

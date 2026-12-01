@@ -273,6 +273,7 @@ impl OpenCADStudio {
                     WblockObjectMode::Delete => BlockObjectMode::Delete,
                 };
                 crate::modules::insert::block_cmdline::defaults().wblock_mode = mode;
+                self.absorb_command_settings();
                 self.persist_settings_if_changed();
                 let source = match state.source_mode {
                     WblockSourceMode::Block => {

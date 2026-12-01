@@ -52,6 +52,7 @@ impl OpenCADStudio {
             "REVCLOUDCREATEMODE" => match value.parse::<u8>() {
                 Ok(mode @ 0..=2) => {
                     revcloud::set_create_mode(mode);
+                    self.prefs.revcloud_create_mode = mode;
                     None
                 }
                 _ => Some(crate::tr!("revcloud-cmd", "var-mode")),

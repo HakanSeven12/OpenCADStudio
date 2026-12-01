@@ -98,10 +98,30 @@ impl OpenCADStudio {
         }
     }
 
+    /// Take into `prefs` the last-used values the commands keep for
+    /// themselves (TRIM's mode, MEASUREGEOM's quick default, REVCLOUD's
+    /// creation mode, the ATTDEF, TABLE and BLOCK defaults): a command changes
+    /// them while it runs, so the application takes them after each command
+    /// result and where its own dialogs change them.
+    pub(in crate::app) fn absorb_command_settings(&mut self) {
+        use crate::modules::insert::block_cmdline as bc;
+        let block = *bc::defaults();
+        let p = &mut self.prefs;
+        p.trim_extend_quick = crate::modules::draw::modify::trim::quick_mode();
+        p.measuregeom_quick = crate::modules::draw::inquiry::measuregeom::quick_default();
+        p.revcloud_create_mode = crate::entities::revcloud::create_mode();
+        p.attdef_on_screen = crate::modules::draw::draw::attdef::session().on_screen;
+        p.table_insert = *crate::modules::annotate::table_cmd::session();
+        p.block_base_on_screen = block.base_on_screen;
+        p.block_objects_on_screen = block.objects_on_screen;
+        p.block_object_mode = bc::mode_code(block.mode);
+        p.block_allow_exploding = block.allow_exploding;
+        p.block_open_in_editor = block.open_in_editor;
+        p.wblock_object_mode = bc::mode_code(block.wblock_mode);
+    }
+
     /// Snapshot the persisted UI preferences from live state.
     pub(in crate::app) fn current_settings(&self) -> crate::app::settings::UserSettings {
-        // One copy: the guard must not be held across the literal below.
-        let block_defaults = *crate::modules::insert::block_cmdline::defaults();
         crate::app::settings::UserSettings {
             spacemouse: self.space_mouse.spacemouse_preferences,
             dyn_input: self.dyn_input,
@@ -118,25 +138,10 @@ impl OpenCADStudio {
                 self.quad_menu.quad_hover_delay_ms,
             ),
             image_frame: crate::scene::frame::profile_image_mode(),
-            attdef_on_screen: crate::modules::draw::draw::attdef::session().on_screen,
-            table_insert: *crate::modules::annotate::table_cmd::session(),
-            block_base_on_screen: block_defaults.base_on_screen,
-            block_objects_on_screen: block_defaults.objects_on_screen,
-            block_object_mode: crate::modules::insert::block_cmdline::mode_code(
-                block_defaults.mode,
-            ),
-            block_allow_exploding: block_defaults.allow_exploding,
-            block_open_in_editor: block_defaults.open_in_editor,
-            wblock_object_mode: crate::modules::insert::block_cmdline::mode_code(
-                block_defaults.wblock_mode,
-            ),
             field_display: self.display_options.field_display,
             xref_fade: self.display_options.xref,
             layer_lock_fade: self.display_options.layer_lock,
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
-            trim_extend_quick: crate::modules::draw::modify::trim::quick_mode(),
-            measuregeom_quick: crate::modules::draw::inquiry::measuregeom::quick_default(),
-            revcloud_create_mode: crate::entities::revcloud::create_mode(),
             otrack: self.snapper.otrack_enabled,
             disabled_plugins: {
                 let mut v: Vec<String> = self.plugin_ui.disabled_plugins.iter().cloned().collect();
@@ -285,6 +290,7 @@ impl OpenCADStudio {
         crate::entities::match_props::set_match_mode(s.match_mode);
         crate::modules::draw::inquiry::measuregeom::set_quick_default(s.measuregeom_quick);
         crate::entities::revcloud::set_create_mode(s.revcloud_create_mode);
+        self.absorb_command_settings();
         crate::entities::revcloud::set_arc_variance(s.revcloud_arc_variance);
         crate::entities::revcloud::set_grips_on(s.revcloud_grips);
         #[cfg(not(target_arch = "wasm32"))]

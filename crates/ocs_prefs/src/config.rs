@@ -17,7 +17,6 @@ use crate::ui::statusbar::statusbar_config::StatusBarConfig;
 use crate::ui::window::plot::PlotDialogState;
 pub use crate::ui::prefs::{DockSide, ModelSpaceMode, ModelSpaceThemeConfig, UiThemeConfig, UiThemePalette, all_themes, rgb_to_hex};
 pub use crate::ui::prefs::{builtin_theme, parse_hex, resolve_system_theme};
-use crate::ui::ribbon::RibbonMsg;
 
 /// The whole persisted config, grouped into top-level sections.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]

@@ -2112,7 +2112,7 @@ mod measurement_tests {
         command.hover_entity_mut().map(|c| c.inject_hover_entity(handle, region.clone()));
         for radius in [10.0, 2.0] {
             let point = DVec3::X * radius;
-            command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(handle, point));
+            let _ = command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(handle, point));
             assert_eq!(
                 command.live_readout().and_then(|c| c.measurement_readout(point)),
                 Some(MeasureGeomCommand::radius_msg(radius))
@@ -2124,7 +2124,7 @@ mod measurement_tests {
             );
         }
         assert_eq!(format!("{region:?}"), before);
-        command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(Handle::NULL, DVec3::ZERO));
+        let _ = command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(Handle::NULL, DVec3::ZERO));
         assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());
     }
 
@@ -2287,14 +2287,14 @@ mod measurement_tests {
             handle,
             EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 2.0)),
         ));
-        command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(handle, DVec3::ZERO));
+        let _ = command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(handle, DVec3::ZERO));
         assert!(command
             .live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO))
             .unwrap()
             .contains("2.0000"));
         assert!(!command.hover_entity().is_some_and(|c| c.wants_hover_entity(handle)));
         assert!(command.picked.is_none());
-        command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(Handle::NULL, DVec3::ZERO));
+        let _ = command.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(Handle::NULL, DVec3::ZERO));
         assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());
         command.hover_entity_mut().map(|c| c.inject_hover_entity(handle, line(Vector3::UNIT_X)));
         assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());

@@ -1037,7 +1037,7 @@ impl OpenCADStudio {
                             .and_then(|session| {
                                 session.plot_style_source(document, name, &page_dialog.style_name)
                             })
-                            .and_then(|source| source.sha256.as_deref());
+                            .and_then(|source| source.source.sha256());
                         let table = crate::io::plot_style::resolve_external_table(
                             &page_dialog.style_name,
                             named,
@@ -1761,7 +1761,13 @@ impl OpenCADStudio {
         let name = string(req, "key")?;
         let name = name
             .split('+')
-            .map(|part| if part.trim().eq_ignore_ascii_case("ACCEL") { ACCEL } else { part })
+            .map(|part| {
+                if part.trim().eq_ignore_ascii_case("ACCEL") {
+                    ACCEL
+                } else {
+                    part
+                }
+            })
             .collect::<Vec<_>>()
             .join("+");
         let key = normalize_key(&name);
@@ -3257,7 +3263,9 @@ impl OpenCADStudio {
             // skip_block|this_xref|all_xrefs|skip_xref|cancel", "done", or
             // "ribbon=<text>" (the ribbon's Find text box).
             "find_replace_dialog" => {
-                use crate::ui::window::find_replace::{FindAnswer as A, FindMsg as F, FindOpt, FindScope};
+                use crate::ui::window::find_replace::{
+                    FindAnswer as A, FindMsg as F, FindOpt, FindScope,
+                };
                 // "ribbon=<text>": the ribbon's Find text box, which opens
                 // the window itself.
                 if let Some(text) = string(req, "value")?.strip_prefix("ribbon=") {
@@ -3265,7 +3273,10 @@ impl OpenCADStudio {
                     return Ok(iced::Task::done(Message::Ribbon(RibbonMsg::TextFindSubmit)));
                 }
                 if !self.focus_dialog(crate::app::ModalKind::FindReplace) {
-                    return Err(failure("no_dialog", "The Find and Replace window is not open"));
+                    return Err(failure(
+                        "no_dialog",
+                        "The Find and Replace window is not open",
+                    ));
                 }
                 let spec = string(req, "value")?;
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
@@ -3822,7 +3833,11 @@ impl OpenCADStudio {
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
                 match key {
                     "pick" => {
-                        let names = self.surface_list.as_ref().map(|s| s.names.clone()).unwrap_or_default();
+                        let names = self
+                            .surface_list
+                            .as_ref()
+                            .map(|s| s.names.clone())
+                            .unwrap_or_default();
                         match names.iter().position(|n| n.eq_ignore_ascii_case(value)) {
                             Some(k) => Message::SurfaceList(S::Pick(k)),
                             None => return Err(failure("invalid_value", spec)),
@@ -3867,69 +3882,104 @@ impl OpenCADStudio {
                 let spec = string(req, "value")?;
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
                 let bad = || failure("invalid_value", spec);
-                if self.active_modal == Some(crate::app::ModalKind::PointGroup) || self.focus_dialog(crate::app::ModalKind::PointGroup) {
+                if self.active_modal == Some(crate::app::ModalKind::PointGroup)
+                    || self.focus_dialog(crate::app::ModalKind::PointGroup)
+                {
                     use crate::modules::civil::point_group_query::{Attr, Joint, Op};
                     use crate::ui::window::point_group::{PgTab, PointGroupMsg as G};
-                    let pair = || value.split_once(':').and_then(|(k, v)| Some((k.parse::<usize>().ok()?, v.to_string())));
+                    let pair = || {
+                        value
+                            .split_once(':')
+                            .and_then(|(k, v)| Some((k.parse::<usize>().ok()?, v.to_string())))
+                    };
                     let on = |v: &str| v == "1" || v == "on";
                     if key == "cancel" {
                         Message::CloseModal
                     } else {
-                    Message::PointGroup(match key {
-                        "tab" => G::Tab(PgTab::of(value).ok_or_else(bad)?),
-                        "name" => G::Name(value.into()),
-                        "description" => G::Description(value.into()),
-                        "point_style" => G::PointStyle(value.into()),
-                        "label_style" => G::LabelStyle(value.into()),
-                        "locked" => G::Locked(on(value)),
-                        "raw_code" => pair().map(|(k, v)| G::RawCode(k, on(&v))).ok_or_else(bad)?,
-                        "group" => pair().map(|(k, v)| G::Group(k, on(&v))).ok_or_else(bad)?,
-                        "include" | "exclude" => pair().map(|(k, v)| G::SetRule(key == "exclude", k, v)).ok_or_else(bad)?,
-                        "include_off" | "exclude_off" => G::Rule(key == "exclude_off", value.parse().map_err(|_| bad())?, false),
-                        "include_all" => G::IncludeAll(on(value)),
-                        "pick" => G::Pick(value == "exclude"),
-                        "case" => G::CaseSensitive(on(value)),
-                        "modify" => G::ModifyQuery(on(value)),
-                        "insert_row" => G::InsertRow,
-                        "delete_row" => G::DeleteRow,
-                        "select_row" => G::SelectRow(value.parse().map_err(|_| bad())?),
-                        "row" => {
-                            let p: Vec<&str> = value.splitn(7, ':').collect();
-                            if p.len() != 7 {
-                                return Err(bad());
+                        Message::PointGroup(match key {
+                            "tab" => G::Tab(PgTab::of(value).ok_or_else(bad)?),
+                            "name" => G::Name(value.into()),
+                            "description" => G::Description(value.into()),
+                            "point_style" => G::PointStyle(value.into()),
+                            "label_style" => G::LabelStyle(value.into()),
+                            "locked" => G::Locked(on(value)),
+                            "raw_code" => {
+                                pair().map(|(k, v)| G::RawCode(k, on(&v))).ok_or_else(bad)?
                             }
-                            let k: usize = p[0].parse().map_err(|_| bad())?;
-                            let joint = Joint::ALL.into_iter().find(|j| j.label().eq_ignore_ascii_case(p[1])).ok_or_else(bad)?;
-                            let attr = *Attr::ALL.get(p[3].parse::<usize>().map_err(|_| bad())?).ok_or_else(bad)?;
-                            let op = Op::ALL.into_iter().find(|o| o.label() == p[4]).ok_or_else(bad)?;
-                            for m in [G::RowJoint(k, joint), G::RowOpen(k, on(p[2])), G::RowAttr(k, attr), G::RowOp(k, op), G::RowValue(k, p[5].into())] {
-                                let _ = self.on_point_group(m);
+                            "group" => pair().map(|(k, v)| G::Group(k, on(&v))).ok_or_else(bad)?,
+                            "include" | "exclude" => pair()
+                                .map(|(k, v)| G::SetRule(key == "exclude", k, v))
+                                .ok_or_else(bad)?,
+                            "include_off" | "exclude_off" => G::Rule(
+                                key == "exclude_off",
+                                value.parse().map_err(|_| bad())?,
+                                false,
+                            ),
+                            "include_all" => G::IncludeAll(on(value)),
+                            "pick" => G::Pick(value == "exclude"),
+                            "case" => G::CaseSensitive(on(value)),
+                            "modify" => G::ModifyQuery(on(value)),
+                            "insert_row" => G::InsertRow,
+                            "delete_row" => G::DeleteRow,
+                            "select_row" => G::SelectRow(value.parse().map_err(|_| bad())?),
+                            "row" => {
+                                let p: Vec<&str> = value.splitn(7, ':').collect();
+                                if p.len() != 7 {
+                                    return Err(bad());
+                                }
+                                let k: usize = p[0].parse().map_err(|_| bad())?;
+                                let joint = Joint::ALL
+                                    .into_iter()
+                                    .find(|j| j.label().eq_ignore_ascii_case(p[1]))
+                                    .ok_or_else(bad)?;
+                                let attr = *Attr::ALL
+                                    .get(p[3].parse::<usize>().map_err(|_| bad())?)
+                                    .ok_or_else(bad)?;
+                                let op = Op::ALL
+                                    .into_iter()
+                                    .find(|o| o.label() == p[4])
+                                    .ok_or_else(bad)?;
+                                for m in [
+                                    G::RowJoint(k, joint),
+                                    G::RowOpen(k, on(p[2])),
+                                    G::RowAttr(k, attr),
+                                    G::RowOp(k, op),
+                                    G::RowValue(k, p[5].into()),
+                                ] {
+                                    let _ = self.on_point_group(m);
+                                }
+                                G::RowClose(k, on(p[6]))
                             }
-                            G::RowClose(k, on(p[6]))
-                        }
-                        "reset" => G::Reset,
-                        "override" => pair().map(|(k, v)| G::Override(k, on(&v))).ok_or_else(bad)?,
-                        "override_text" => pair().map(|(k, v)| G::OverrideText(k, v)).ok_or_else(bad)?,
-                        "list_filter" => G::ListFilter(value.into()),
-                        "list_sort" => G::ListSort(crate::ui::window::point_group::ListCol::of(value).ok_or_else(bad)?),
-                        "list_switch" => {
-                            use crate::ui::window::point_group::ListSwitch as S;
-                            G::ListSwitch(match value {
-                                "grid" => S::Grid,
-                                "full" => S::Full,
-                                "name" => S::Name,
-                                "raw" => S::Raw,
-                                "styles" => S::Styles,
-                                "columns" => S::Columns,
-                                _ => return Err(bad()),
-                            })
-                        }
-                        "list_pick" => G::ListPick(value.parse().map_err(|_| bad())?),
-                        "list_show" => G::ListShow(value.parse().ok()),
-                        "apply" => G::Apply,
-                        "ok" => G::Ok,
-                        _ => return Err(bad()),
-                    })
+                            "reset" => G::Reset,
+                            "override" => pair()
+                                .map(|(k, v)| G::Override(k, on(&v)))
+                                .ok_or_else(bad)?,
+                            "override_text" => {
+                                pair().map(|(k, v)| G::OverrideText(k, v)).ok_or_else(bad)?
+                            }
+                            "list_filter" => G::ListFilter(value.into()),
+                            "list_sort" => G::ListSort(
+                                crate::ui::window::point_group::ListCol::of(value)
+                                    .ok_or_else(bad)?,
+                            ),
+                            "list_switch" => {
+                                use crate::ui::window::point_group::ListSwitch as S;
+                                G::ListSwitch(match value {
+                                    "grid" => S::Grid,
+                                    "full" => S::Full,
+                                    "name" => S::Name,
+                                    "raw" => S::Raw,
+                                    "styles" => S::Styles,
+                                    "columns" => S::Columns,
+                                    _ => return Err(bad()),
+                                })
+                            }
+                            "list_pick" => G::ListPick(value.parse().map_err(|_| bad())?),
+                            "list_show" => G::ListShow(value.parse().ok()),
+                            "apply" => G::Apply,
+                            "ok" => G::Ok,
+                            _ => return Err(bad()),
+                        })
                     }
                 } else if let Some(kind) = [
                     crate::app::ModalKind::CorridorPoints,
@@ -3942,7 +3992,11 @@ impl OpenCADStudio {
                 {
                     use crate::app::ModalKind as K;
                     use crate::ui::window::point_tools::{PointToolMsg as P, Resolution, Spatial};
-                    let pair = || value.split_once(':').and_then(|(k, v)| Some((k.parse::<usize>().ok()?, v == "1" || v == "on")));
+                    let pair = || {
+                        value.split_once(':').and_then(|(k, v)| {
+                            Some((k.parse::<usize>().ok()?, v == "1" || v == "on"))
+                        })
+                    };
                     if key == "cancel" {
                         Message::CloseModal
                     } else {
@@ -3952,7 +4006,9 @@ impl OpenCADStudio {
                             (K::CorridorPoints, "start") => P::Start(value.into()),
                             (K::CorridorPoints, "end") => P::End(value.into()),
                             (K::CorridorPoints, "group_name") => P::GroupName(value.into()),
-                            (K::CorridorPoints, "code") => pair().map(|(k, v)| P::Code(k, v)).ok_or_else(bad)?,
+                            (K::CorridorPoints, "code") => {
+                                pair().map(|(k, v)| P::Code(k, v)).ok_or_else(bad)?
+                            }
                             (K::CorridorPoints, "pick_baseline") => P::PickBaseline,
                             (K::CorridorPoints, "pick_station") => P::PickStation(value == "end"),
                             // A range bar handle dragged to a fraction along the bar.
@@ -3970,9 +4026,13 @@ impl OpenCADStudio {
                                 _ => Spatial::None,
                             }),
                             (K::PointBlocks, "pick_window") => P::PickWindow,
-                            (K::PointBlocks, "group") => pair().map(|(k, v)| P::BlockGroup(k, v)).ok_or_else(bad)?,
+                            (K::PointBlocks, "group") => {
+                                pair().map(|(k, v)| P::BlockGroup(k, v)).ok_or_else(bad)?
+                            }
                             (K::PointBlocks, "pick_groups") => P::PickGroups,
-                            (K::PointBlocks, "picker") => pair().map(|(k, v)| P::PickerRow(k, v)).ok_or_else(bad)?,
+                            (K::PointBlocks, "picker") => {
+                                pair().map(|(k, v)| P::PickerRow(k, v)).ok_or_else(bad)?
+                            }
                             (K::PointBlocks, "picker_move") => P::PickerMove(match value {
                                 "top" => crate::ui::window::point_tools::Move::Top,
                                 "up" => crate::ui::window::point_tools::Move::Up,
@@ -3996,11 +4056,17 @@ impl OpenCADStudio {
                             (K::BlockDuplicate, "skip") => P::BlockSkip,
                             (K::BlockDuplicate, "overwrite") => P::BlockOverwrite,
                             (K::DuplicatePoint, "resolution") => P::Resolution(
-                                Resolution::ALL.into_iter().find(|r| r.label().eq_ignore_ascii_case(value)).map(|r| crate::t!(r.label()).into_owned()).ok_or_else(bad)?,
+                                Resolution::ALL
+                                    .into_iter()
+                                    .find(|r| r.label().eq_ignore_ascii_case(value))
+                                    .map(|r| crate::t!(r.label()).into_owned())
+                                    .ok_or_else(bad)?,
                             ),
                             (K::DuplicatePoint, "offset") => P::Offset(value.into()),
                             (K::DuplicatePoint, "sequence") => P::Sequence(value.into()),
-                            (K::DuplicatePoint, "apply_all") => P::ApplyAll(value == "1" || value == "on"),
+                            (K::DuplicatePoint, "apply_all") => {
+                                P::ApplyAll(value == "1" || value == "on")
+                            }
                             (K::DuplicatePoint, "ok") => P::DuplicateOk,
                             _ => return Err(bad()),
                         })
@@ -4078,161 +4144,163 @@ impl OpenCADStudio {
                     let _ = self.update(Message::MText(MTextMsg::SelTo(to)));
                     Message::MText(MTextMsg::SelEnd)
                 } else {
-                if !self.focus_dialog(crate::app::ModalKind::MTextDialog) {
-                    return Err(failure("no_dialog", "No Text Editor window is open"));
-                }
-                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
-                let on = value == "1";
-                let invalid = || failure("invalid_value", spec);
-                let step = |app: &mut Self, message: D| {
-                    let _ = app.update(Message::MTextDialog(message));
-                };
-                match key {
-                    "first" => Message::MTextDialog(D::FirstLine(value.into())),
-                    "hanging" => Message::MTextDialog(D::Hanging(value.into())),
-                    "right" => Message::MTextDialog(D::Right(value.into())),
-                    "tab" => {
-                        let (kind, position) = value.split_once(':').ok_or_else(invalid)?;
-                        step(
-                            self,
-                            D::TabKind(match kind {
-                                "center" => TabKind::Center,
-                                "right" => TabKind::Right,
-                                "decimal" => TabKind::Decimal,
-                                _ => TabKind::Left,
-                            }),
-                        );
-                        step(self, D::TabPosition(position.into()));
-                        Message::MTextDialog(D::TabAdd)
+                    if !self.focus_dialog(crate::app::ModalKind::MTextDialog) {
+                        return Err(failure("no_dialog", "No Text Editor window is open"));
                     }
-                    "align" => {
-                        step(self, D::AlignOn(true));
-                        Message::MTextDialog(D::Align(match value {
-                            "c" => Align::Center,
-                            "r" => Align::Right,
-                            "j" => Align::Justified,
-                            "d" => Align::Distributed,
-                            _ => Align::Left,
-                        }))
+                    let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                    let on = value == "1";
+                    let invalid = || failure("invalid_value", spec);
+                    let step = |app: &mut Self, message: D| {
+                        let _ = app.update(Message::MTextDialog(message));
+                    };
+                    match key {
+                        "first" => Message::MTextDialog(D::FirstLine(value.into())),
+                        "hanging" => Message::MTextDialog(D::Hanging(value.into())),
+                        "right" => Message::MTextDialog(D::Right(value.into())),
+                        "tab" => {
+                            let (kind, position) = value.split_once(':').ok_or_else(invalid)?;
+                            step(
+                                self,
+                                D::TabKind(match kind {
+                                    "center" => TabKind::Center,
+                                    "right" => TabKind::Right,
+                                    "decimal" => TabKind::Decimal,
+                                    _ => TabKind::Left,
+                                }),
+                            );
+                            step(self, D::TabPosition(position.into()));
+                            Message::MTextDialog(D::TabAdd)
+                        }
+                        "align" => {
+                            step(self, D::AlignOn(true));
+                            Message::MTextDialog(D::Align(match value {
+                                "c" => Align::Center,
+                                "r" => Align::Right,
+                                "j" => Align::Justified,
+                                "d" => Align::Distributed,
+                                _ => Align::Left,
+                            }))
+                        }
+                        "before" | "after" => {
+                            step(self, D::SpacingOn(true));
+                            Message::MTextDialog(if key == "before" {
+                                D::Before(value.into())
+                            } else {
+                                D::After(value.into())
+                            })
+                        }
+                        "line" => {
+                            let (mode, at) = value.split_once(':').ok_or_else(invalid)?;
+                            step(self, D::LineOn(true));
+                            step(
+                                self,
+                                D::LineMode(match mode {
+                                    "exactly" => LineMode::Exactly,
+                                    "atleast" => LineMode::AtLeast,
+                                    _ => LineMode::Multiple,
+                                }),
+                            );
+                            Message::MTextDialog(D::LineAt(at.into()))
+                        }
+                        "columns" => Message::MTextDialog(D::ColumnKind(match value {
+                            "auto" => ColumnKind::DynamicAuto,
+                            "manual" => ColumnKind::DynamicManual,
+                            "static" => ColumnKind::Static,
+                            _ => ColumnKind::None,
+                        })),
+                        "number" => Message::MTextDialog(D::ColumnNumber(value.into())),
+                        "height" => Message::MTextDialog(D::ColumnHeight(value.into())),
+                        "width" => Message::MTextDialog(D::ColumnWidth(value.into())),
+                        "gutter" => Message::MTextDialog(D::ColumnGutter(value.into())),
+                        "mask" => Message::MTextDialog(D::MaskOn(on)),
+                        "factor" => Message::MTextDialog(D::MaskFactor(value.into())),
+                        "background" => Message::MTextDialog(D::MaskBackground(on)),
+                        "color" => Message::MTextDialog(D::MaskColor(
+                            document::types::Color::Index(value.parse().map_err(|_| invalid())?),
+                        )),
+                        "find" => Message::MTextDialog(D::Find(value.into())),
+                        "replace" => Message::MTextDialog(D::Replace(value.into())),
+                        "match_case" => Message::MTextDialog(D::MatchCase(on)),
+                        "whole" => Message::MTextDialog(D::WholeWords(on)),
+                        "wild" => Message::MTextDialog(D::Wildcards(on)),
+                        "diacritics" => Message::MTextDialog(D::Diacritics(on)),
+                        "half_full" => Message::MTextDialog(D::HalfFull(on)),
+                        "notice_ok" => Message::MTextDialog(D::DismissNotice),
+                        "next" => Message::MTextDialog(D::FindNext),
+                        "replace_one" => Message::MTextDialog(D::ReplaceOne),
+                        "replace_all" => Message::MTextDialog(D::ReplaceAll),
+                        "charset" => {
+                            Message::MTextDialog(D::Charset(value.parse().map_err(|_| invalid())?))
+                        }
+                        "style_always" => Message::MTextDialog(D::StyleAlways(on)),
+                        "style_yes" => Message::MTextDialog(D::StyleYes),
+                        "style_no" => Message::MTextDialog(D::StyleNo),
+                        "lists_always" => Message::MTextDialog(D::ListsAlways(on)),
+                        "lists_continue" => Message::MTextDialog(D::ListsContinue),
+                        "dict_language" => Message::MTextDialog(D::DictLanguage(value.into())),
+                        "dict_source" => Message::MTextDialog(D::DictSource(value.parse().ok())),
+                        "dict_word" => Message::MTextDialog(D::DictWord(value.into())),
+                        "dict_add" => Message::MTextDialog(D::DictAdd),
+                        "dict_select" => Message::MTextDialog(D::DictSelect(
+                            value.parse().map_err(|_| invalid())?,
+                        )),
+                        "dict_delete" => Message::MTextDialog(D::DictDelete),
+                        "dict_manage" => Message::MTextDialog(D::DictManage(on)),
+                        "dict_file" => Message::MTextDialog(D::DictFilePicked(value.into(), false)),
+                        "dict_new" => Message::MTextDialog(D::DictFilePicked(value.into(), true)),
+                        "dict_remove" => Message::MTextDialog(D::DictRemoveFile),
+                        "dict_manage_select" => Message::MTextDialog(D::DictManageSelect(
+                            value.parse().map_err(|_| invalid())?,
+                        )),
+                        "spell_option" => {
+                            use crate::ui::window::spell_dialog::SpellSetting as S;
+                            let (name, state) = value.split_once(':').ok_or_else(invalid)?;
+                            let setting = match name {
+                                "capitalized" => S::IgnoreCapitalized,
+                                "mixed" => S::IgnoreMixed,
+                                "upper" => S::IgnoreUpper,
+                                "numbers" => S::IgnoreNumbers,
+                                "punctuation" => S::IgnorePunctuation,
+                                _ => return Err(invalid()),
+                            };
+                            Message::MTextDialog(D::SpellOption(setting, state == "1"))
+                        }
+                        "highlight" => {
+                            let parts: Vec<&str> = value.split(',').collect();
+                            let [r, g, b] = parts[..] else {
+                                return Err(invalid());
+                            };
+                            step(self, D::HighlightR(r.into()));
+                            step(self, D::HighlightG(g.into()));
+                            Message::MTextDialog(D::HighlightB(b.into()))
+                        }
+                        "highlight_theme" => Message::MTextDialog(D::HighlightTheme),
+                        "stack_upper" => Message::MTextDialog(D::StackUpper(value.into())),
+                        "stack_lower" => Message::MTextDialog(D::StackLower(value.into())),
+                        "stack_style" => Message::MTextDialog(D::StackStyleSet(match value {
+                            "d" => StackStyle::Diagonal,
+                            "t" => StackStyle::Tolerance,
+                            "dec" => StackStyle::Decimal,
+                            _ => StackStyle::Horizontal,
+                        })),
+                        "stack_position" => {
+                            Message::MTextDialog(D::StackPositionSet(match value {
+                                "top" => StackPosition::Top,
+                                "bottom" => StackPosition::Bottom,
+                                _ => StackPosition::Center,
+                            }))
+                        }
+                        "stack_size" => Message::MTextDialog(D::StackSize(value.into())),
+                        "stack_defaults" => Message::MTextDialog(D::StackDefaults(value == "save")),
+                        "autostack_open" => Message::MTextDialog(D::AutoStackOpen),
+                        "auto_enabled" => Message::MTextDialog(D::AutoEnabled(on)),
+                        "auto_diagonal" => Message::MTextDialog(D::AutoDiagonal(on)),
+                        "auto_trim" => Message::MTextDialog(D::AutoTrim(on)),
+                        "auto_back" => Message::MTextDialog(D::AutoBack),
+                        "ok" => Message::MTextDialog(D::Ok),
+                        "cancel" => Message::CloseModal,
+                        _ => return Err(invalid()),
                     }
-                    "before" | "after" => {
-                        step(self, D::SpacingOn(true));
-                        Message::MTextDialog(if key == "before" {
-                            D::Before(value.into())
-                        } else {
-                            D::After(value.into())
-                        })
-                    }
-                    "line" => {
-                        let (mode, at) = value.split_once(':').ok_or_else(invalid)?;
-                        step(self, D::LineOn(true));
-                        step(
-                            self,
-                            D::LineMode(match mode {
-                                "exactly" => LineMode::Exactly,
-                                "atleast" => LineMode::AtLeast,
-                                _ => LineMode::Multiple,
-                            }),
-                        );
-                        Message::MTextDialog(D::LineAt(at.into()))
-                    }
-                    "columns" => Message::MTextDialog(D::ColumnKind(match value {
-                        "auto" => ColumnKind::DynamicAuto,
-                        "manual" => ColumnKind::DynamicManual,
-                        "static" => ColumnKind::Static,
-                        _ => ColumnKind::None,
-                    })),
-                    "number" => Message::MTextDialog(D::ColumnNumber(value.into())),
-                    "height" => Message::MTextDialog(D::ColumnHeight(value.into())),
-                    "width" => Message::MTextDialog(D::ColumnWidth(value.into())),
-                    "gutter" => Message::MTextDialog(D::ColumnGutter(value.into())),
-                    "mask" => Message::MTextDialog(D::MaskOn(on)),
-                    "factor" => Message::MTextDialog(D::MaskFactor(value.into())),
-                    "background" => Message::MTextDialog(D::MaskBackground(on)),
-                    "color" => Message::MTextDialog(D::MaskColor(document::types::Color::Index(
-                        value.parse().map_err(|_| invalid())?,
-                    ))),
-                    "find" => Message::MTextDialog(D::Find(value.into())),
-                    "replace" => Message::MTextDialog(D::Replace(value.into())),
-                    "match_case" => Message::MTextDialog(D::MatchCase(on)),
-                    "whole" => Message::MTextDialog(D::WholeWords(on)),
-                    "wild" => Message::MTextDialog(D::Wildcards(on)),
-                    "diacritics" => Message::MTextDialog(D::Diacritics(on)),
-                    "half_full" => Message::MTextDialog(D::HalfFull(on)),
-                    "notice_ok" => Message::MTextDialog(D::DismissNotice),
-                    "next" => Message::MTextDialog(D::FindNext),
-                    "replace_one" => Message::MTextDialog(D::ReplaceOne),
-                    "replace_all" => Message::MTextDialog(D::ReplaceAll),
-                    "charset" => Message::MTextDialog(D::Charset(
-                        value.parse().map_err(|_| invalid())?,
-                    )),
-                    "style_always" => Message::MTextDialog(D::StyleAlways(on)),
-                    "style_yes" => Message::MTextDialog(D::StyleYes),
-                    "style_no" => Message::MTextDialog(D::StyleNo),
-                    "lists_always" => Message::MTextDialog(D::ListsAlways(on)),
-                    "lists_continue" => Message::MTextDialog(D::ListsContinue),
-                    "dict_language" => Message::MTextDialog(D::DictLanguage(value.into())),
-                    "dict_source" => Message::MTextDialog(D::DictSource(value.parse().ok())),
-                    "dict_word" => Message::MTextDialog(D::DictWord(value.into())),
-                    "dict_add" => Message::MTextDialog(D::DictAdd),
-                    "dict_select" => Message::MTextDialog(D::DictSelect(
-                        value.parse().map_err(|_| invalid())?,
-                    )),
-                    "dict_delete" => Message::MTextDialog(D::DictDelete),
-                    "dict_manage" => Message::MTextDialog(D::DictManage(on)),
-                    "dict_file" => Message::MTextDialog(D::DictFilePicked(value.into(), false)),
-                    "dict_new" => Message::MTextDialog(D::DictFilePicked(value.into(), true)),
-                    "dict_remove" => Message::MTextDialog(D::DictRemoveFile),
-                    "dict_manage_select" => Message::MTextDialog(D::DictManageSelect(
-                        value.parse().map_err(|_| invalid())?,
-                    )),
-                    "spell_option" => {
-                        use crate::ui::window::spell_dialog::SpellSetting as S;
-                        let (name, state) = value.split_once(':').ok_or_else(invalid)?;
-                        let setting = match name {
-                            "capitalized" => S::IgnoreCapitalized,
-                            "mixed" => S::IgnoreMixed,
-                            "upper" => S::IgnoreUpper,
-                            "numbers" => S::IgnoreNumbers,
-                            "punctuation" => S::IgnorePunctuation,
-                            _ => return Err(invalid()),
-                        };
-                        Message::MTextDialog(D::SpellOption(setting, state == "1"))
-                    }
-                    "highlight" => {
-                        let parts: Vec<&str> = value.split(',').collect();
-                        let [r, g, b] = parts[..] else {
-                            return Err(invalid());
-                        };
-                        step(self, D::HighlightR(r.into()));
-                        step(self, D::HighlightG(g.into()));
-                        Message::MTextDialog(D::HighlightB(b.into()))
-                    }
-                    "highlight_theme" => Message::MTextDialog(D::HighlightTheme),
-                    "stack_upper" => Message::MTextDialog(D::StackUpper(value.into())),
-                    "stack_lower" => Message::MTextDialog(D::StackLower(value.into())),
-                    "stack_style" => Message::MTextDialog(D::StackStyleSet(match value {
-                        "d" => StackStyle::Diagonal,
-                        "t" => StackStyle::Tolerance,
-                        "dec" => StackStyle::Decimal,
-                        _ => StackStyle::Horizontal,
-                    })),
-                    "stack_position" => Message::MTextDialog(D::StackPositionSet(match value {
-                        "top" => StackPosition::Top,
-                        "bottom" => StackPosition::Bottom,
-                        _ => StackPosition::Center,
-                    })),
-                    "stack_size" => Message::MTextDialog(D::StackSize(value.into())),
-                    "stack_defaults" => Message::MTextDialog(D::StackDefaults(value == "save")),
-                    "autostack_open" => Message::MTextDialog(D::AutoStackOpen),
-                    "auto_enabled" => Message::MTextDialog(D::AutoEnabled(on)),
-                    "auto_diagonal" => Message::MTextDialog(D::AutoDiagonal(on)),
-                    "auto_trim" => Message::MTextDialog(D::AutoTrim(on)),
-                    "auto_back" => Message::MTextDialog(D::AutoBack),
-                    "ok" => Message::MTextDialog(D::Ok),
-                    "cancel" => Message::CloseModal,
-                    _ => return Err(invalid()),
-                }
                 }
             }
             // The Text Style window, one step per call: "select=<name>",

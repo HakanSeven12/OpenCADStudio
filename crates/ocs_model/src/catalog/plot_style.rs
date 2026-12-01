@@ -14,26 +14,36 @@ pub use document::plot_style::{decode_plot_style_text, PlotStyleEntry, PlotStyle
 #[derive(Clone, Debug)]
 pub struct PickedPlotStyle {
     pub table: PlotStyleTable,
-    pub source: document::ifccad::IfccadPlotStyleSource,
+    pub source: document::ifccad::IfccadExternalSource,
     bytes: Arc<Vec<u8>>,
 }
 
 impl PickedPlotStyle {
     pub fn from_bytes(name: String, bytes: Vec<u8>) -> Result<Self, String> {
-        use document::ifccad::IfccadPlotStyleTableKind;
+        use document::ifccad::{IfccadExternalSourceContent, IfccadExternalSourceId};
         use sha2::{Digest, Sha256};
 
         let named = name.to_ascii_lowercase().ends_with(".stb");
         let table = parse_external_table(&name, named, &bytes)?;
-        let source = document::ifccad::IfccadPlotStyleSource {
-            file_name: name,
-            kind: if named {
-                IfccadPlotStyleTableKind::Stb
+        let source = document::ifccad::IfccadExternalSource {
+            // A picker descriptor has no drawing identity yet. The native
+            // context assigns its own consumer-scoped ID when this is bound.
+            id: IfccadExternalSourceId(0),
+            name: name.rsplit(['/', '\\']).next().unwrap_or(&name).into(),
+            location: document::external_source_location_from_cad_path(&name)
+                .map_err(|e| e.to_string())?,
+            cad_path_spelling: Some(name),
+            source: if named {
+                IfccadExternalSourceContent::Stb {
+                    sha256: Some(hex_digest(Sha256::digest(&bytes))),
+                }
             } else {
-                IfccadPlotStyleTableKind::Ctb
+                IfccadExternalSourceContent::Ctb {
+                    sha256: Some(hex_digest(Sha256::digest(&bytes))),
+                }
             },
-            sha256: Some(hex_digest(Sha256::digest(&bytes))),
         };
+        document::external_source_cad_path(&source).map_err(|e| e.to_string())?;
         Ok(Self {
             table,
             source,
@@ -44,19 +54,19 @@ impl PickedPlotStyle {
     pub fn remember(&self) -> Result<(), String> {
         let hash = self
             .source
-            .sha256
-            .as_deref()
+            .source
+            .sha256()
             .expect("a picked table has a hash");
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let path = picked_table_path(&self.source.file_name, hash)?;
+            let path = picked_table_path(&self.source.name, hash)?;
             cache_picked_table(&path, &self.bytes)
         }
         #[cfg(target_arch = "wasm32")]
         {
             let bytes = self.bytes.clone();
-            register_session_table(&format!("{hash}/{}", self.source.file_name), bytes.clone());
-            register_session_table(&self.source.file_name, bytes);
+            register_session_table(&format!("{hash}/{}", self.source.name), bytes.clone());
+            register_session_table(&self.source.name, bytes);
             Ok(())
         }
     }
@@ -80,11 +90,30 @@ fn is_safe_table_filename(name: &str) -> bool {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn qualified_plot_path(name: &str) -> Result<String, String> {
+    let location = document::external_source_location_from_cad_path(name)
+        .map_err(|error| error.to_string())?;
+    document::external_source_location_to_cad_path(&location).map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn plot_file_name(name: &str) -> Result<String, String> {
+    let path = qualified_plot_path(name)?;
+    let file = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    if !file.to_ascii_lowercase().ends_with(".ctb") && !file.to_ascii_lowercase().ends_with(".stb")
+    {
+        return Err(format!("Invalid plot style file reference: {name}"));
+    }
+    Ok(file.into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn picked_table_path(name: &str, hash: &str) -> Result<PathBuf, String> {
     if !is_valid_sha256_hex(hash) {
         return Err("Invalid plot style hash".to_string());
     }
-    if !is_safe_table_filename(name) {
+    let name = plot_file_name(name)?;
+    if !is_safe_table_filename(&name) {
         return Err(format!("Invalid plot style filename: {name}"));
     }
     let dir = crate::config::config_dir()
@@ -393,7 +422,8 @@ pub fn with_object_style(table: &PlotStyleTable, style: &str) -> Option<PlotStyl
     Some(narrowed)
 }
 
-/// Resolve a stored basename against the external files provided for this plot.
+/// Resolve a qualified file reference against files explicitly supplied for this
+/// plot. Basename matching keeps the existing hash and ambiguity checks.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn resolve_external_table(
     name: &str,
@@ -403,12 +433,13 @@ pub fn resolve_external_table(
 ) -> Result<PlotStyleTable, String> {
     use sha2::{Digest, Sha256};
 
+    let file_name = plot_file_name(name)?;
     let mut contents = None;
     let mut found_name = false;
     for path in files.iter().filter(|path| {
         path.file_name()
             .and_then(|file| file.to_str())
-            .is_some_and(|file| file.eq_ignore_ascii_case(name))
+            .is_some_and(|file| file.eq_ignore_ascii_case(&file_name))
     }) {
         found_name = true;
         let bytes = std::fs::read(path)
@@ -659,10 +690,11 @@ impl PlotStyleTableExt for PlotStyleTable {
 /// per-drawing ownership when equally named tables occur in different folders.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn drawing_table_path(name: &str, base: Option<&Path>) -> Option<PathBuf> {
-    let base = base?;
-    if let Some(path) = crate::paths::resolve_image_file(name, Some(base)) {
+    let name = qualified_plot_path(name).ok()?;
+    if let Some(path) = crate::paths::resolve_image_file(&name, base) {
         return Some(PathBuf::from(path));
     }
+    let base = base?;
     let file_name = name.rsplit(['/', '\\']).next()?;
     for dir in base.ancestors().map(|dir| dir.join("PlotStyles")) {
         let direct = dir.join(file_name);
@@ -771,6 +803,81 @@ mod round_trip_tests {
 #[cfg(test)]
 mod lenient_loading_tests {
     use super::{PlotStyleTable, PlotStyleTableExt};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn shared_source_plot_paths_resolve_without_losing_hash_or_ambiguity_checks() {
+        use super::resolve_external_table;
+        use sha2::{Digest, Sha256};
+        let dir = std::env::temp_dir().join(format!(
+            "ocs-shared-source-pens-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("first")).unwrap();
+        std::fs::create_dir_all(dir.join("second")).unwrap();
+        let first = dir.join("first/pens.ctb");
+        let second = dir.join("second/pens.ctb");
+        let bytes = PlotStyleTable::identity("pens.ctb").to_bytes().unwrap();
+        let mut other = PlotStyleTable::identity("pens.ctb");
+        other.aci_entries[1].lineweight = 17;
+        std::fs::write(&first, &bytes).unwrap();
+        std::fs::write(&second, other.to_bytes().unwrap()).unwrap();
+        let hash = hex_digest(Sha256::digest(&bytes));
+        let files = vec![first.clone(), second];
+        for stored in [
+            "../PlotStyles/pens.ctb".to_string(),
+            first.to_string_lossy().into_owned(),
+        ] {
+            assert!(resolve_external_table(&stored, false, Some(&hash), &files).is_ok());
+            assert!(resolve_external_table(&stored, false, None, &files)
+                .unwrap_err()
+                .contains("Multiple different"));
+            assert!(
+                resolve_external_table(&stored, false, Some(&"00".repeat(32)), &files)
+                    .unwrap_err()
+                    .contains("SHA-256")
+            );
+        }
+        assert!(resolve_external_table(
+            "https://example.invalid/pens.ctb",
+            false,
+            Some(&hash),
+            &files
+        )
+        .is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn shared_source_plot_cache_uses_a_safe_file_name() {
+        let hash = "ab".repeat(32);
+        assert_eq!(
+            super::picked_table_path("../PlotStyles/pens.ctb", &hash).unwrap(),
+            super::picked_table_path("pens.ctb", &hash).unwrap()
+        );
+        assert!(super::picked_table_path("../..", &hash).is_err());
+        assert!(super::picked_table_path("https://example.invalid/pens.ctb", &hash).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn shared_source_plot_absolute_path_needs_no_owning_directory() {
+        let path = std::env::temp_dir().join(format!(
+            "ocs-shared-source-absolute-{}.ctb",
+            std::process::id()
+        ));
+        std::fs::write(&path, b"path resolution probe").unwrap();
+        assert_eq!(
+            super::drawing_table_path(path.to_str().unwrap(), None),
+            Some(path.clone())
+        );
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn standard_named_tables_load_without_a_file() {

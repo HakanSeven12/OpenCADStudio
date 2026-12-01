@@ -1,5 +1,5 @@
-use super::*;
 use super::super::util::*;
+use super::*;
 
 pub(crate) fn plot_dialog_scale_factor(d: &crate::ui::window::plot::PlotDialogState) -> f64 {
     d.scales
@@ -170,7 +170,10 @@ pub(crate) fn stored_scale_factor(ratio: f64, units: document::objects::PlotPape
     }
 }
 
-pub(crate) fn ratio_from_stored_scale_factor(factor: f64, units: document::objects::PlotPaperUnits) -> f64 {
+pub(crate) fn ratio_from_stored_scale_factor(
+    factor: f64,
+    units: document::objects::PlotPaperUnits,
+) -> f64 {
     match units {
         document::objects::PlotPaperUnits::Millimeters => factor / 25.4,
         _ => factor,
@@ -180,7 +183,10 @@ pub(crate) fn ratio_from_stored_scale_factor(factor: f64, units: document::objec
 /// The file format's standard scale for a `paper : drawing` ratio, when it
 /// has one. Only the metric ratios exist as standard codes here; an
 /// architectural scale is stored as a custom ratio with the same value.
-pub(crate) fn standard_scale_for_ratio(paper: f64, drawing: f64) -> Option<document::objects::ScaledType> {
+pub(crate) fn standard_scale_for_ratio(
+    paper: f64,
+    drawing: f64,
+) -> Option<document::objects::ScaledType> {
     use document::objects::ScaledType as S;
     const STANDARD: &[(f64, f64, S)] = &[
         (1.0, 1.0, S::OneToOne),
@@ -440,7 +446,6 @@ pub(crate) fn plot_owner_aci(scene: &crate::scene::Scene, wire: &mut crate::scen
         _ => 0,
     };
 }
-
 
 pub(crate) fn plot_scene_content(
     scene: &crate::scene::Scene,
@@ -887,7 +892,6 @@ pub(crate) fn plot_entity_layers(
     }
     layers
 }
-
 
 impl OpenCADStudio {
     /// The plot scale as `paper : drawing` in the dialog's page-setup unit,
@@ -1552,7 +1556,11 @@ impl OpenCADStudio {
         self.run_plot_work(self.plot_ui.plot_dialog.background, false, work)
     }
 
-    pub(in crate::app) fn report_plot_result(&mut self, result: Result<String, String>, reopen_plot: bool) {
+    pub(in crate::app) fn report_plot_result(
+        &mut self,
+        result: Result<String, String>,
+        reopen_plot: bool,
+    ) {
         match result {
             Ok(message) => self.command_line.push_info(&message),
             Err(error) => self.command_line.push_error(&error),
@@ -1850,7 +1858,11 @@ impl OpenCADStudio {
         }
     }
 
-    pub(in crate::app) fn run_print_all_work<F>(&mut self, background: bool, work: F) -> Task<Message>
+    pub(in crate::app) fn run_print_all_work<F>(
+        &mut self,
+        background: bool,
+        work: F,
+    ) -> Task<Message>
     where
         F: FnOnce() -> Result<String, String> + Send + 'static,
     {
@@ -1861,7 +1873,12 @@ impl OpenCADStudio {
         }
     }
 
-    pub(in crate::app) fn run_plot_work<F>(&mut self, background: bool, reopen_plot: bool, work: F) -> Task<Message>
+    pub(in crate::app) fn run_plot_work<F>(
+        &mut self,
+        background: bool,
+        reopen_plot: bool,
+        work: F,
+    ) -> Task<Message>
     where
         F: FnOnce() -> Result<String, String> + Send + 'static,
     {
@@ -2671,7 +2688,10 @@ impl OpenCADStudio {
     /// to (or replaced in) the persisted list under its media name and
     /// selected at once; the list is saved immediately so it survives a
     /// crash the way a plotter configuration would.
-    pub(in crate::app) fn on_custom_paper_msg(&mut self, msg: crate::ui::window::plot::CustomPaperMsg) {
+    pub(in crate::app) fn on_custom_paper_msg(
+        &mut self,
+        msg: crate::ui::window::plot::CustomPaperMsg,
+    ) {
         use crate::ui::window::plot::{CustomPaperDraft, CustomPaperMsg as C, MarginSide};
         let d = &mut self.plot_ui.plot_dialog;
         match msg {
@@ -3954,15 +3974,16 @@ impl OpenCADStudio {
             .ifccad_session
             .as_ref()
             .and_then(|session| session.plot_style_source(doc, &tab.scene.session.current_layout, name));
-        let hash = source.and_then(|source| source.sha256.as_deref());
+        let hash = source.and_then(|source| source.source.sha256());
         #[cfg(target_arch = "wasm32")]
         if let Some(hash) = hash {
             use crate::io::plot_style::{parse_external_table, session_table};
             use sha2::{Digest, Sha256};
             let bytes = session_table(&format!("{hash}/{name}"))
                 .or_else(|| {
-                    session_table(name)
-                        .filter(|bytes| crate::io::recovery::hex_digest(Sha256::digest(bytes.as_slice())) == hash)
+                    session_table(name).filter(|bytes| {
+                        crate::io::recovery::hex_digest(Sha256::digest(bytes.as_slice())) == hash
+                    })
                 })
                 .ok_or_else(|| {
                     format!(
@@ -4016,7 +4037,7 @@ impl OpenCADStudio {
         if picked.table.is_stb == doc.header.plotstyle_mode {
             return Err(format!(
                 "Plot style table {:?} is incompatible with the drawing mode.",
-                picked.source.file_name
+                picked.source.name
             ));
         }
         let (handle, layout) = doc
@@ -4030,7 +4051,8 @@ impl OpenCADStudio {
             })
             .ok_or_else(|| format!("Layout {name:?} no longer exists."))?;
         picked.remember()?;
-        layout.plot_style_sheet.clone_from(&picked.source.file_name);
+        layout.plot_style_sheet =
+            document::external_source_cad_path(&picked.source).map_err(|e| e.to_string())?;
         layout.plot_flags.plot_plot_styles = true;
         tab.ifccad_session
             .get_or_insert_with(Default::default)
@@ -4193,7 +4215,9 @@ impl OpenCADStudio {
     /// `Ok(None)` means the drawing has no CRS, or a projected CRS without the
     /// drawing units needed to georeference it. Those drawings still export as
     /// plain PDF. Malformed GEODATA and unsupported plot frames remain errors.
-    pub(in crate::app) fn geopdf_eligibility(&self) -> Result<Option<crate::io::crs::CrsDefinition>, String> {
+    pub(in crate::app) fn geopdf_eligibility(
+        &self,
+    ) -> Result<Option<crate::io::crs::CrsDefinition>, String> {
         let scene = &self.tabs[self.active_tab].scene;
         if scene.session.current_layout != "Model"
             || scene.block_edit.block_edit_block.is_some()
@@ -4267,7 +4291,10 @@ impl OpenCADStudio {
 
     /// Render a selected rectangle through one shared Model/Paper path. The
     /// window may lie partly or wholly outside a paper sheet.
-    pub(in crate::app) fn area_plot_job(&self, window: (f64, f64, f64, f64)) -> Option<PdfPageInput> {
+    pub(in crate::app) fn area_plot_job(
+        &self,
+        window: (f64, f64, f64, f64),
+    ) -> Option<PdfPageInput> {
         use crate::io::paper_catalog::{window_to_sheet, PlotScale};
         let i = self.active_tab;
         let (x0, y0, x1, y1) = window;

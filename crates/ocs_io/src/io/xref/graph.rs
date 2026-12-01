@@ -474,6 +474,7 @@ impl XrefResourceAccess for ProductionAccess<'_> {
                         .unwrap_or_else(|| document::ifccad::IfccadExternalSource {
                             id: document::ifccad::IfccadExternalSourceId(edge.handle.value()),
                             name: edge.name,
+                            cad_path_spelling: Some(edge.locator.clone()),
                             location: document::external_source_location_from_cad_path(
                                 &edge.locator,
                             )

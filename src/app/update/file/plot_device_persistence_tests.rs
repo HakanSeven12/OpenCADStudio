@@ -29,7 +29,11 @@ fn picked_plot_style_rebinds_same_basename_across_ifccad_save_and_open() {
     };
     let initial = make_pick([0, 0, 255]);
     let replacement = make_pick([255, 0, 0]);
-    assert_ne!(initial.source.sha256, replacement.source.sha256);
+    assert_ne!(
+        initial.source.source.sha256(),
+        replacement.source.source.sha256()
+    );
+    let mut previous_source_id = None;
     for picked in [&initial, &replacement] {
         let id = app.tabs[i].id;
         let _task = app.update(Message::Plot(PlotMsg::StyleLoaded(
@@ -52,7 +56,15 @@ fn picked_plot_style_rebinds_same_basename_across_ifccad_save_and_open() {
             .unwrap()
             .plot_style_source(&opened.document, &layout, file)
             .unwrap();
-        assert_eq!(restored, &picked.source);
+        // The picker carries metadata; the drawing assigns the source ID.
+        assert_ne!(restored.id.0, 0);
+        if let Some(previous) = previous_source_id {
+            assert_eq!(restored.id, previous);
+        }
+        previous_source_id = Some(restored.id);
+        let mut expected = picked.source.clone();
+        expected.id = restored.id;
+        assert_eq!(restored, &expected);
         app.tabs[i].scene.session.document = opened.document;
         app.tabs[i].note_document_loaded(session);
         let table = app.load_layout_plot_style(file).unwrap();

@@ -84,9 +84,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `takeoff` and `check_clearances` joined `ocs_read` for quantity takeoff and spatial overlap checks.
 /// `plugin_reload` joined execute for hot-reloading shadow-copied native plugins.
 /// `page_setup_set` gained `roll_width` and `roll_margin` for roll media auto-fit.
-/// `compare_captures` joined `ocs_read` for stateless visual diffing of cached captures.
+/// `compare_captures` joined `ocs_read` for stateless visual diffing of cached captures (with optional `include_diff_image`).
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "12c753b7694d505fb039f2dd698f53e3e8be8001e35bf6acb137066f476f3c9d";
+const TOOL_SCHEMA_DIGEST: &str = "84ac46153d3e77991c4001c3ab54293e429866a87c0f87b84b5cdeccb2bb2f31";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -918,54 +918,71 @@ fn decode_cached_rgba(snap: &CachedSnapshot) -> Result<image::RgbaImage, String>
     Ok(dyn_img.to_rgba8())
 }
 
-fn compare_cached_captures(
-    snap_a: &CachedSnapshot,
-    snap_b: &CachedSnapshot,
+struct CompareCapturesOptions {
     threshold: u8,
     merge_distance: u32,
     max_regions: usize,
-) -> Result<Value, String> {
+    include_diff_image: bool,
+}
+
+fn compare_cached_captures(
+    snap_a: &CachedSnapshot,
+    snap_b: &CachedSnapshot,
+    opts: CompareCapturesOptions,
+) -> Result<(Value, Option<(String, Vec<u8>)>), String> {
+    let CompareCapturesOptions {
+        threshold,
+        merge_distance,
+        max_regions,
+        include_diff_image,
+    } = opts;
     let img_a = decode_cached_rgba(snap_a)?;
     let (w_a, h_a) = img_a.dimensions();
 
     if snap_a.hash == snap_b.hash {
         let total = u64::from(w_a) * u64::from(h_a);
-        return Ok(json!({
-            "ok": true,
-            "status": "completed",
-            "hash_a": snap_a.hash,
-            "hash_b": snap_b.hash,
-            "identical": true,
-            "dimension_mismatch": false,
-            "width": w_a,
-            "height": h_a,
-            "total_pixels": total,
-            "changed_pixels": 0,
-            "changed_ratio": 0.0,
-            "changed_bounds": Value::Null,
-            "changed_regions": []
-        }));
+        return Ok((
+            json!({
+                "ok": true,
+                "status": "completed",
+                "hash_a": snap_a.hash,
+                "hash_b": snap_b.hash,
+                "identical": true,
+                "dimension_mismatch": false,
+                "width": w_a,
+                "height": h_a,
+                "total_pixels": total,
+                "changed_pixels": 0,
+                "changed_ratio": 0.0,
+                "changed_bounds": Value::Null,
+                "changed_regions": []
+            }),
+            None,
+        ));
     }
 
     let img_b = decode_cached_rgba(snap_b)?;
     let (w_b, h_b) = img_b.dimensions();
     if (w_a, h_a) != (w_b, h_b) {
-        return Ok(json!({
-            "ok": true,
-            "status": "completed",
-            "hash_a": snap_a.hash,
-            "hash_b": snap_b.hash,
-            "identical": false,
-            "dimension_mismatch": true,
-            "width_a": w_a,
-            "height_a": h_a,
-            "width_b": w_b,
-            "height_b": h_b,
-            "changed_pixels": 0,
-            "changed_ratio": 1.0,
-            "changed_bounds": Value::Null,
-            "changed_regions": []
-        }));
+        return Ok((
+            json!({
+                "ok": true,
+                "status": "completed",
+                "hash_a": snap_a.hash,
+                "hash_b": snap_b.hash,
+                "identical": false,
+                "dimension_mismatch": true,
+                "width_a": w_a,
+                "height_a": h_a,
+                "width_b": w_b,
+                "height_b": h_b,
+                "changed_pixels": 0,
+                "changed_ratio": 1.0,
+                "changed_bounds": Value::Null,
+                "changed_regions": []
+            }),
+            None,
+        ));
     }
 
     let cell = merge_distance.max(1);
@@ -1036,21 +1053,24 @@ fn compare_cached_captures(
     };
 
     if changed_pixels == 0 {
-        return Ok(json!({
-            "ok": true,
-            "status": "completed",
-            "hash_a": snap_a.hash,
-            "hash_b": snap_b.hash,
-            "identical": true,
-            "dimension_mismatch": false,
-            "width": w_a,
-            "height": h_a,
-            "total_pixels": total_pixels,
-            "changed_pixels": 0,
-            "changed_ratio": 0.0,
-            "changed_bounds": Value::Null,
-            "changed_regions": []
-        }));
+        return Ok((
+            json!({
+                "ok": true,
+                "status": "completed",
+                "hash_a": snap_a.hash,
+                "hash_b": snap_b.hash,
+                "identical": true,
+                "dimension_mismatch": false,
+                "width": w_a,
+                "height": h_a,
+                "total_pixels": total_pixels,
+                "changed_pixels": 0,
+                "changed_ratio": 0.0,
+                "changed_bounds": Value::Null,
+                "changed_regions": []
+            }),
+            None,
+        ));
     }
 
     // 8-connected components over occupied cells
@@ -1114,27 +1134,72 @@ fn compare_cached_captures(
         })
         .collect();
 
-    Ok(json!({
-        "ok": true,
-        "status": "completed",
-        "hash_a": snap_a.hash,
-        "hash_b": snap_b.hash,
-        "identical": false,
-        "dimension_mismatch": false,
-        "width": w_a,
-        "height": h_a,
-        "total_pixels": total_pixels,
-        "changed_pixels": changed_pixels,
-        "changed_ratio": changed_ratio,
-        "changed_bounds": {
-            "x": g_min_x,
-            "y": g_min_y,
-            "width": g_max_x - g_min_x + 1,
-            "height": g_max_y - g_min_y + 1
-        },
-        "total_regions": total_regions,
-        "changed_regions": changed_regions
-    }))
+    let diff_png = if include_diff_image {
+        let mut out = image::RgbaImage::new(w_a, h_a);
+        let out_raw = out.as_mut();
+        for y in 0..h_a {
+            let row_base = (y as usize) * (w_a as usize) * 4;
+            for x in 0..w_a {
+                let idx = row_base + (x as usize) * 4;
+                let dr = raw_a[idx].abs_diff(raw_b[idx]);
+                let dg = raw_a[idx + 1].abs_diff(raw_b[idx + 1]);
+                let db = raw_a[idx + 2].abs_diff(raw_b[idx + 2]);
+                let da = raw_a[idx + 3].abs_diff(raw_b[idx + 3]);
+                if dr > threshold || dg > threshold || db > threshold || da > threshold {
+                    out_raw[idx] = 255;
+                    out_raw[idx + 1] = 0;
+                    out_raw[idx + 2] = 200;
+                    out_raw[idx + 3] = 255;
+                } else {
+                    let luma = (u16::from(raw_a[idx]) * 77
+                        + u16::from(raw_a[idx + 1]) * 150
+                        + u16::from(raw_a[idx + 2]) * 29)
+                        >> 8;
+                    // Dimmed grayscale context so magenta changes pop clearly
+                    let dimmed = ((luma * 35 + 128 * 65) / 100) as u8;
+                    out_raw[idx] = dimmed;
+                    out_raw[idx + 1] = dimmed;
+                    out_raw[idx + 2] = dimmed;
+                    out_raw[idx + 3] = 255;
+                }
+            }
+        }
+        let mut buf = Vec::new();
+        image::DynamicImage::ImageRgba8(out)
+            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+            .map_err(|e| format!("Failed to encode diff PNG: {e}"))?;
+        let mut hasher = Sha256::new();
+        hasher.update(&buf);
+        let diff_hash = crate::io::recovery::hex_digest(hasher.finalize());
+        Some((diff_hash, buf))
+    } else {
+        None
+    };
+
+    Ok((
+        json!({
+            "ok": true,
+            "status": "completed",
+            "hash_a": snap_a.hash,
+            "hash_b": snap_b.hash,
+            "identical": false,
+            "dimension_mismatch": false,
+            "width": w_a,
+            "height": h_a,
+            "total_pixels": total_pixels,
+            "changed_pixels": changed_pixels,
+            "changed_ratio": changed_ratio,
+            "changed_bounds": {
+                "x": g_min_x,
+                "y": g_min_y,
+                "width": g_max_x - g_min_x + 1,
+                "height": g_max_y - g_min_y + 1
+            },
+            "total_regions": total_regions,
+            "changed_regions": changed_regions
+        }),
+        diff_png,
+    ))
 }
 
 /// (mtime, byte length) of this executable. A rebuild changes at least one of
@@ -3028,17 +3093,48 @@ fn call_tool(
                 let hash_a = required_string(params, "hash_a")?;
                 let hash_b = required_string(params, "hash_b")?;
                 let session_hint = arguments["ocs_session_id"].as_str();
-                let threshold = params["threshold"].as_u64().unwrap_or(0).min(255) as u8;
-                let merge_distance = params["merge_distance"].as_u64().unwrap_or(8).clamp(1, 128) as u32;
-                let max_regions = params["max_regions"].as_u64().unwrap_or(32).clamp(1, 256) as usize;
-                let snap_a = resources
-                    .find_snapshot(hash_a, session_hint)
-                    .map_err(CallError::Tool)?;
-                let snap_b = resources
-                    .find_snapshot(hash_b, session_hint)
-                    .map_err(CallError::Tool)?;
-                return compare_cached_captures(snap_a, snap_b, threshold, merge_distance, max_regions)
-                    .map_err(CallError::Tool);
+                let opts = CompareCapturesOptions {
+                    threshold: params["threshold"].as_u64().unwrap_or(0).min(255) as u8,
+                    merge_distance: params["merge_distance"].as_u64().unwrap_or(8).clamp(1, 128) as u32,
+                    max_regions: params["max_regions"].as_u64().unwrap_or(32).clamp(1, 256) as usize,
+                    include_diff_image: params["include_diff_image"].as_bool().unwrap_or(false),
+                };
+                let (mut response, diff_png, target_session) = {
+                    let snap_a = resources
+                        .find_snapshot(hash_a, session_hint)
+                        .map_err(CallError::Tool)?;
+                    let snap_b = resources
+                        .find_snapshot(hash_b, session_hint)
+                        .map_err(CallError::Tool)?;
+                    let target_session = session_hint
+                        .map(str::to_string)
+                        .unwrap_or_else(|| snap_b.session_id.clone());
+                    let (resp, png) =
+                        compare_cached_captures(snap_a, snap_b, opts).map_err(CallError::Tool)?;
+                    (resp, png, target_session)
+                };
+                if let Some((diff_hash, png_bytes)) = diff_png {
+                    let diff_bytes = png_bytes.len();
+                    let diff_meta = json!({
+                        "kind": "capture_diff",
+                        "hash_a": response["hash_a"],
+                        "hash_b": response["hash_b"],
+                        "changed_pixels": response["changed_pixels"],
+                        "changed_bounds": response["changed_bounds"],
+                    });
+                    let diff_uri = resources.insert_with_latest(
+                        &target_session,
+                        &diff_hash,
+                        BASE64.encode(&png_bytes),
+                        diff_bytes,
+                        diff_meta,
+                        false,
+                    );
+                    response["diff_uri"] = json!(diff_uri);
+                    response["diff_hash"] = json!(diff_hash);
+                    response["diff_bytes"] = json!(diff_bytes);
+                }
+                return Ok(response);
             }
             let session_id = resolve_intent_session(arguments, clients)?;
             let session_id = session_id.as_str();
@@ -3508,7 +3604,7 @@ pub(crate) fn tool_definitions() -> Value {
         {
             "name":"ocs_read",
             "description":"Use entity_schema with parameters.type for creation fields/examples; omit type to list. Use validate with parameters.request to check an execute request without running it (no live document checks). Use guide with parameters.name to read workflow, architecture, capture, plugin-panels or batch-bindings guidance (omit name to list). Discover capabilities and record schemas, or read state, complete database records, command manifests, entities, blocks (semantic block instances with attributes, definition tags and dynamic properties), properties, kernel measurements and spatial relationships, history, events or operation status from a live OCS session. Use batch_result with parameters.request_id to retrieve retained batch details without executing steps; available only in the originating MCP connection, for up to 64 retained batches per session.",
-            "inputSchema":{"type":"object","properties":{"ocs_session_id":{"type":"string","minLength":1,"description":"Optional when a single OpenCADStudio session is running; value of session_id returned by ocs_sessions."},"op":{"type":"string","enum":READ_OPS,"default":"state"},"parameters":{"type":"object","description":"Operation-specific filters.","properties":{"layout":{"type":"string","minLength":1,"description":"Layout name for op: page_setup_get; layout filter ('Model' or a Paper Space layout name) for query and text_search."},"request":{"type":"object","description":"Execute request to preflight without dispatch. request_id may be omitted. Batch bindings are checked structurally; result-dependent values require execution."},"name":{"type":"string","description":"Command name, block name/glob, or record name."},"names":{"type":"array","items":{"type":"string"},"description":"Block name or wildcard glob filters (e.g. ['*'], ['DOOR*']) for op: blocks."},"extract_attributes":{"type":"boolean","default":true,"description":"Extract ATTRIB values, ATTDEF defaults, and visible definition text tags (e.g. TAG, DIMS) for op: blocks."},"extract_dynamic_properties":{"type":"boolean","default":true,"description":"Extract dynamic block parameters, visibility states, and lookup values for op: blocks."},"include_anonymous":{"type":"boolean","default":false,"description":"Include unlinked internal anonymous blocks (*U..., *D..., *T...) in op: blocks."},"search":{"type":"string","description":"Case-insensitive command or record-type search."},"find":{"type":"string","description":"Text query string for text_search."},"text":{"type":"string","description":"Alias for find in text_search."},"match_case":{"type":"boolean","default":false,"description":"Case-sensitive text search."},"whole_word":{"type":"boolean","default":false,"description":"Match only whole words."},"ignore_accents":{"type":"boolean","description":"Ignore accents/diacritics in text (defaults to true when match_case is false)."},"scope":{"type":"string","enum":["all","active_space","blocks"],"default":"all","description":"Text search scope."},"system_spellcheck":{"type":"boolean","default":false,"description":"Use native OS spell-checker (Windows, macOS, Linux)."},"language":{"type":"string","description":"Language tag for spell-checker (e.g. 'fr-FR', 'en-US', 'de-DE', 'es-ES')."},"suggest":{"type":"boolean","default":true,"description":"Include suggested corrections for misspelled words."},"check_terms":{"type":"array","items":{"type":"string"},"description":"List of terms or suspect misspellings to flag in text_audit."},"dictionary":{"type":"array","items":{"type":"string"},"description":"Known valid words for text_audit dictionary check."},"pairs":{"type":"array","description":"Find/replace pairs for dry-run simulation in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"dry_run_pairs":{"type":"array","description":"Alias for pairs in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"document_id":{"type":"integer","minimum":0},"path":{"type":"string","description":"Optional intended output path for audit; extension determines target format."},"target_format":{"type":"string","enum":["dwg","dxf"],"description":"Intended output format for audit."},"target_version":{"type":"string","enum":["R14","2000","2004","2007","2010","2013","2018","AC1014","AC1015","AC1018","AC1021","AC1024","AC1027","AC1032"],"description":"Intended CAD output version for audit."},"collection":{"type":"string","description":"Record collection, all for records, or omit to discover collections and schema types."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."},"type":{"type":"string","description":"Entity or record type filter; for record_schema, returns its complete type graph and writable field paths."},"layer":{"type":"string","description":"Layer name filter for query; * and ? are wildcards."},"xdata_app":{"type":"string","description":"Only entities carrying XDATA of this application (query)."},"detail":{"type":"string","enum":["summary","geometry","full"],"default":"geometry","description":"Entity detail returned by query."},"fields":{"type":"array","items":{"type":"string"},"description":"Return only these entity fields plus handle."},"paths":{"type":"array","items":{"type":"string"},"description":"Project RFC 6901 JSON Pointer paths relative to record.properties."},"where":{"type":"array","description":"All property filters must match.","items":{"type":"object","properties":{"path":{"type":"string"},"op":{"type":"string","enum":["eq","ne","lt","lte","gt","gte","contains","starts_with","ends_with","in","exists","not_exists"],"default":"eq"},"value":{}},"required":["path"],"additionalProperties":false}},"near":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Rank planar curves by exact kernel distance to this world XY point."},"point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"World point whose object snap the snap op reports."},"from":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Base point for perpendicular and tangent snaps (snap op)."},"contains_point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Return closed planar curves containing this world XY point."},"bounds":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4,"description":"Filter entities whose world XY bounds overlap [min_x,min_y,max_x,max_y]."},"intersections":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2,"description":"Return exact kernel intersections between two planar curve handles."},"after":{"type":"integer","minimum":0,"description":"Event cursor."},"request_id":{"type":"string","description":"Operation id to query."},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":10000},"station":{"type":"number","description":"Alignment station for op: civil_station_offset."},"offset_distance":{"type":"number","description":"Signed perpendicular distance from the alignment, positive right of travel, for op: civil_station_offset."},"types":{"type":"array","items":{"type":"string"},"description":"Entity type filters for op: takeoff."},"target_layers":{"type":"array","items":{"type":"string"},"description":"Target layer wildcards for op: check_clearances."},"obstacle_layers":{"type":"array","items":{"type":"string"},"description":"Obstacle layer wildcards for op: check_clearances."},"margin":{"type":"number","minimum":0,"description":"Clearance padding margin in drawing units for op: check_clearances."},"hash_a":{"type":"string","minLength":1,"description":"First cached capture hash, prefix, cad:// snapshot URI, or 'latest' for op: compare_captures."},"hash_b":{"type":"string","minLength":1,"description":"Second cached capture hash, prefix, cad:// snapshot URI, or 'latest' for op: compare_captures."},"threshold":{"type":"integer","minimum":0,"maximum":255,"default":0,"description":"Per-channel max RGBA delta above which a pixel counts as changed in op: compare_captures."},"merge_distance":{"type":"integer","minimum":1,"maximum":128,"default":8,"description":"Pixel clustering cell size for changed_regions bounding boxes in op: compare_captures."},"max_regions":{"type":"integer","minimum":1,"maximum":256,"default":32,"description":"Maximum number of changed region bounding boxes returned by op: compare_captures."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."}},"additionalProperties":false}},"additionalProperties":false},
+            "inputSchema":{"type":"object","properties":{"ocs_session_id":{"type":"string","minLength":1,"description":"Optional when a single OpenCADStudio session is running; value of session_id returned by ocs_sessions."},"op":{"type":"string","enum":READ_OPS,"default":"state"},"parameters":{"type":"object","description":"Operation-specific filters.","properties":{"layout":{"type":"string","minLength":1,"description":"Layout name for op: page_setup_get; layout filter ('Model' or a Paper Space layout name) for query and text_search."},"request":{"type":"object","description":"Execute request to preflight without dispatch. request_id may be omitted. Batch bindings are checked structurally; result-dependent values require execution."},"name":{"type":"string","description":"Command name, block name/glob, or record name."},"names":{"type":"array","items":{"type":"string"},"description":"Block name or wildcard glob filters (e.g. ['*'], ['DOOR*']) for op: blocks."},"extract_attributes":{"type":"boolean","default":true,"description":"Extract ATTRIB values, ATTDEF defaults, and visible definition text tags (e.g. TAG, DIMS) for op: blocks."},"extract_dynamic_properties":{"type":"boolean","default":true,"description":"Extract dynamic block parameters, visibility states, and lookup values for op: blocks."},"include_anonymous":{"type":"boolean","default":false,"description":"Include unlinked internal anonymous blocks (*U..., *D..., *T...) in op: blocks."},"search":{"type":"string","description":"Case-insensitive command or record-type search."},"find":{"type":"string","description":"Text query string for text_search."},"text":{"type":"string","description":"Alias for find in text_search."},"match_case":{"type":"boolean","default":false,"description":"Case-sensitive text search."},"whole_word":{"type":"boolean","default":false,"description":"Match only whole words."},"ignore_accents":{"type":"boolean","description":"Ignore accents/diacritics in text (defaults to true when match_case is false)."},"scope":{"type":"string","enum":["all","active_space","blocks"],"default":"all","description":"Text search scope."},"system_spellcheck":{"type":"boolean","default":false,"description":"Use native OS spell-checker (Windows, macOS, Linux)."},"language":{"type":"string","description":"Language tag for spell-checker (e.g. 'fr-FR', 'en-US', 'de-DE', 'es-ES')."},"suggest":{"type":"boolean","default":true,"description":"Include suggested corrections for misspelled words."},"check_terms":{"type":"array","items":{"type":"string"},"description":"List of terms or suspect misspellings to flag in text_audit."},"dictionary":{"type":"array","items":{"type":"string"},"description":"Known valid words for text_audit dictionary check."},"pairs":{"type":"array","description":"Find/replace pairs for dry-run simulation in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"dry_run_pairs":{"type":"array","description":"Alias for pairs in text_audit.","items":{"type":"object","properties":{"find":{"type":"string"},"replace":{"type":"string"}},"required":["find","replace"]}},"document_id":{"type":"integer","minimum":0},"path":{"type":"string","description":"Optional intended output path for audit; extension determines target format."},"target_format":{"type":"string","enum":["dwg","dxf"],"description":"Intended output format for audit."},"target_version":{"type":"string","enum":["R14","2000","2004","2007","2010","2013","2018","AC1014","AC1015","AC1018","AC1021","AC1024","AC1027","AC1032"],"description":"Intended CAD output version for audit."},"collection":{"type":"string","description":"Record collection, all for records, or omit to discover collections and schema types."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."},"type":{"type":"string","description":"Entity or record type filter; for record_schema, returns its complete type graph and writable field paths."},"layer":{"type":"string","description":"Layer name filter for query; * and ? are wildcards."},"xdata_app":{"type":"string","description":"Only entities carrying XDATA of this application (query)."},"detail":{"type":"string","enum":["summary","geometry","full"],"default":"geometry","description":"Entity detail returned by query."},"fields":{"type":"array","items":{"type":"string"},"description":"Return only these entity fields plus handle."},"paths":{"type":"array","items":{"type":"string"},"description":"Project RFC 6901 JSON Pointer paths relative to record.properties."},"where":{"type":"array","description":"All property filters must match.","items":{"type":"object","properties":{"path":{"type":"string"},"op":{"type":"string","enum":["eq","ne","lt","lte","gt","gte","contains","starts_with","ends_with","in","exists","not_exists"],"default":"eq"},"value":{}},"required":["path"],"additionalProperties":false}},"near":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Rank planar curves by exact kernel distance to this world XY point."},"point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"World point whose object snap the snap op reports."},"from":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Base point for perpendicular and tangent snaps (snap op)."},"contains_point":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3,"description":"Return closed planar curves containing this world XY point."},"bounds":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4,"description":"Filter entities whose world XY bounds overlap [min_x,min_y,max_x,max_y]."},"intersections":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2,"description":"Return exact kernel intersections between two planar curve handles."},"after":{"type":"integer","minimum":0,"description":"Event cursor."},"request_id":{"type":"string","description":"Operation id to query."},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":10000},"station":{"type":"number","description":"Alignment station for op: civil_station_offset."},"offset_distance":{"type":"number","description":"Signed perpendicular distance from the alignment, positive right of travel, for op: civil_station_offset."},"types":{"type":"array","items":{"type":"string"},"description":"Entity type filters for op: takeoff."},"target_layers":{"type":"array","items":{"type":"string"},"description":"Target layer wildcards for op: check_clearances."},"obstacle_layers":{"type":"array","items":{"type":"string"},"description":"Obstacle layer wildcards for op: check_clearances."},"margin":{"type":"number","minimum":0,"description":"Clearance padding margin in drawing units for op: check_clearances."},"hash_a":{"type":"string","minLength":1,"description":"First cached capture hash, prefix, cad:// snapshot URI, or 'latest' for op: compare_captures."},"hash_b":{"type":"string","minLength":1,"description":"Second cached capture hash, prefix, cad:// snapshot URI, or 'latest' for op: compare_captures."},"threshold":{"type":"integer","minimum":0,"maximum":255,"default":0,"description":"Per-channel max RGBA delta above which a pixel counts as changed in op: compare_captures."},"merge_distance":{"type":"integer","minimum":1,"maximum":128,"default":8,"description":"Pixel clustering cell size for changed_regions bounding boxes in op: compare_captures."},"max_regions":{"type":"integer","minimum":1,"maximum":256,"default":32,"description":"Maximum number of changed region bounding boxes returned by op: compare_captures."},"include_diff_image":{"type":"boolean","default":false,"description":"When true, renders a highlighted diff overlay PNG (changed pixels in magenta over dimmed baseline) and caches it as a cad:// snapshot resource returned in diff_uri for op: compare_captures."},"handle":{"type":"string"},"handles":{"type":"array","items":{"type":"string"},"description":"Exact entity or record handles."}},"additionalProperties":false}},"additionalProperties":false},
             "outputSchema":read_output_schema(),
             "title":"Read OCS state","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
         },
@@ -6812,10 +6908,20 @@ mod tests {
         resources.insert("s1", "bbbb444455556666", b64_b, len_b, json!({}));
         resources.insert("s1", "cccc777788889999", b64_c, len_c, json!({}));
 
-        // Diff two different captures using short prefixes
+        // Diff two different captures using short prefixes + diff overlay PNG
         let snap_a = resources.find_snapshot("aaaa1111", Some("s1")).unwrap();
         let snap_b = resources.find_snapshot("bbbb4444", Some("s1")).unwrap();
-        let diff = compare_cached_captures(snap_a, snap_b, 0, 4, 16).unwrap();
+        let (diff, diff_png) = compare_cached_captures(
+            snap_a,
+            snap_b,
+            CompareCapturesOptions {
+                threshold: 0,
+                merge_distance: 4,
+                max_regions: 16,
+                include_diff_image: true,
+            },
+        )
+        .unwrap();
         assert_eq!(diff["ok"], true);
         assert_eq!(diff["identical"], false);
         assert_eq!(diff["changed_pixels"], 46);
@@ -6825,17 +6931,51 @@ mod tests {
         // Sorted by changed_pixels descending: 30-px box first, 16-px box second
         assert_eq!(regions[0], json!({"x": 40, "y": 44, "width": 6, "height": 5, "changed_pixels": 30}));
         assert_eq!(regions[1], json!({"x": 4, "y": 6, "width": 4, "height": 4, "changed_pixels": 16}));
+        let (diff_hash, png_bytes) = diff_png.expect("diff overlay PNG");
+        assert!(!diff_hash.is_empty());
+        let decoded = image::load_from_memory_with_format(&png_bytes, image::ImageFormat::Png)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(decoded.dimensions(), (64, 64));
+        // Changed pixel is vivid magenta; unchanged white pixel is dimmed neutral gray
+        assert_eq!(decoded.get_pixel(4, 6).0, [255, 0, 200, 255]);
+        let bg = decoded.get_pixel(0, 0).0;
+        assert_eq!(bg[0], bg[1]);
+        assert_eq!(bg[1], bg[2]);
+        assert!(bg[0] < 200 && bg[0] > 140);
 
         // Identical fast path
-        let same = compare_cached_captures(snap_a, snap_a, 0, 8, 16).unwrap();
+        let (same, same_png) = compare_cached_captures(
+            snap_a,
+            snap_a,
+            CompareCapturesOptions {
+                threshold: 0,
+                merge_distance: 8,
+                max_regions: 16,
+                include_diff_image: true,
+            },
+        )
+        .unwrap();
         assert_eq!(same["identical"], true);
         assert_eq!(same["changed_pixels"], 0);
+        assert!(same_png.is_none());
 
         // Dimension mismatch
         let snap_c = resources.find_snapshot("cccc7777", Some("s1")).unwrap();
-        let mismatch = compare_cached_captures(snap_a, snap_c, 0, 8, 16).unwrap();
+        let (mismatch, mismatch_png) = compare_cached_captures(
+            snap_a,
+            snap_c,
+            CompareCapturesOptions {
+                threshold: 0,
+                merge_distance: 8,
+                max_regions: 16,
+                include_diff_image: true,
+            },
+        )
+        .unwrap();
         assert_eq!(mismatch["dimension_mismatch"], true);
         assert_eq!(mismatch["width_a"], 64);
         assert_eq!(mismatch["width_b"], 32);
+        assert!(mismatch_png.is_none());
     }
 }

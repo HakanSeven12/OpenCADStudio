@@ -2287,7 +2287,7 @@ fn offset_mesh_lod_set(mut set: MeshLodSet) -> MeshLodSet {
     {
         let n = set.edge_verts.len();
         if set.edge_verts_low.len() != n {
-            set.edge_verts_low = vec![[0.0; 3]; n];
+            set.edge_verts_low = vec![[0.0; 3]; n].into();
         }
         for (v, vl) in set.edge_verts.iter_mut().zip(set.edge_verts_low.iter_mut()) {
             let ax = v[0] as f64 + vl[0] as f64;
@@ -2346,17 +2346,17 @@ fn transform_block_mesh_lod_set(
         }
     }
     MeshLodSet {
-        lods: Vec::new(),
+        lods: Default::default(),
         triangle_bvhs: Default::default(),
         effective_layer: set.effective_layer.clone(),
         material: set.material.clone(),
         face_materials: set.face_materials.clone(),
         visual_style: set.visual_style.clone(),
         complete: set.complete,
-        edge_verts: Vec::new(),
-        edge_verts_low: Vec::new(),
+        edge_verts: Default::default(),
+        edge_verts_low: Default::default(),
         edge_vert_colors: Vec::new(),
-        curved_gens: Vec::new(),
+        curved_gens: Default::default(),
         metrics: set.metrics,
         world_aabb: [
             bounds[0] as f32,

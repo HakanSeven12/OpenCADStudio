@@ -145,7 +145,7 @@ pub fn tessellate_sat(
             }
         }
     }
-    set.curved_gens = curved_gens;
+    set.curved_gens = curved_gens.into();
     if edge_colors.iter().any(Option::is_some) {
         set.edge_vert_colors = edge_colors;
     }

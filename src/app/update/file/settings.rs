@@ -137,7 +137,6 @@ impl OpenCADStudio {
             trim_extend_quick: crate::modules::draw::modify::trim::quick_mode(),
             measuregeom_quick: crate::modules::draw::inquiry::measuregeom::quick_default(),
             revcloud_create_mode: crate::entities::revcloud::create_mode(),
-            attach_filter: crate::sys::attach_filter(),
             pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
             dgn_import: crate::modules::insert::dgn_import::settings(),
             otrack: self.snapper.otrack_enabled,
@@ -298,7 +297,6 @@ impl OpenCADStudio {
             );
             crate::io::font_repo::set_support_folder(s.support_folder.as_ref().map(Into::into));
         }
-        crate::sys::set_attach_filter(s.attach_filter);
         self.set_surface_associativity(s.surface_associativity);
         crate::modules::view::view_cmd::set_ucs_view(s.ucs_view);
         self.set_layout_create_viewport(s.layout_create_viewport);

@@ -1406,6 +1406,7 @@ impl OpenCADStudio {
             | Message::AttachFile(AttachFileMsg::UnderlayAttachPick(_))
             | Message::AttachFile(AttachFileMsg::PointCloudAttachPick)
             | Message::AttachFile(AttachFileMsg::AttachPickResult(_))
+            | Message::AttachFile(AttachFileMsg::AttachPicked(..))
             | Message::Xref(XrefMsg::Attach(_))
             | Message::Xref(XrefMsg::AttachBrowseResult(_))) => self.update_xref_attach(message),
 

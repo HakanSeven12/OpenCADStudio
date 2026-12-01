@@ -161,8 +161,8 @@ impl OpenCADStudio {
                 top,
                 chain,
                 hits,
-                self.refedit_options.lock,
-                self.refedit_options.unique_names,
+                self.prefs.refedit.lock,
+                self.prefs.refedit.unique_names,
             );
             use crate::command::CadCommand;
             self.command_line.push_info(&command.prompt());
@@ -200,7 +200,7 @@ impl OpenCADStudio {
                 }
             })
             .collect::<Vec<_>>();
-        let options = &self.refedit_options;
+        let options = &self.prefs.refedit;
         self.refedit_dialog = Some(RefEditDialogState {
             top,
             level: levels.len().saturating_sub(1),
@@ -239,7 +239,7 @@ impl OpenCADStudio {
                 };
                 self.close_active_modal();
                 let attributes = state.attributes && state.attributes_enabled();
-                self.refedit_options = crate::app::settings::RefEditOptions {
+                self.prefs.refedit = crate::app::settings::RefEditOptions {
                     unique_names: state.unique,
                     attributes: state.attributes,
                     lock: state.lock,
@@ -304,10 +304,10 @@ impl OpenCADStudio {
         let path = handles(parts.next());
         let attributes = parts.next() == Some("1");
         let nested = handles(parts.next());
-        let lock = parts.next().map_or(self.refedit_options.lock, |v| v == "1");
+        let lock = parts.next().map_or(self.prefs.refedit.lock, |v| v == "1");
         let unique = parts
             .next()
-            .map_or(self.refedit_options.unique_names, |v| v == "1");
+            .map_or(self.prefs.refedit.unique_names, |v| v == "1");
         // Opened from the Reference Edit dialog (REFEDIT, not -REFEDIT).
         let from_dialog = parts.next() == Some("1");
         if self.tabs[i].refedit_session.is_some() || self.reject_locked_edit(i, top) {

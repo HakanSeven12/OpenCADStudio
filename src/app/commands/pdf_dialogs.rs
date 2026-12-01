@@ -629,7 +629,7 @@ impl OpenCADStudio {
 
     /// TXT2MTXT's SEttings option: the dialog over the running command.
     pub(in crate::app) fn open_txt2mtxt_settings(&mut self) {
-        self.txt2mtxt_dialog = Some(self.txt2mtxt_settings);
+        self.txt2mtxt_dialog = Some(self.prefs.txt2mtxt);
         self.active_modal = Some(crate::app::ModalKind::Txt2MtxtSettings);
     }
 
@@ -1293,8 +1293,8 @@ impl OpenCADStudio {
             }
             PdfDialogMsg::T2mOk => {
                 if let Some(s) = self.txt2mtxt_dialog {
-                    if s != self.txt2mtxt_settings {
-                        self.txt2mtxt_settings = s;
+                    if s != self.prefs.txt2mtxt {
+                        self.prefs.txt2mtxt = s;
                         self.save_config();
                     }
                 }

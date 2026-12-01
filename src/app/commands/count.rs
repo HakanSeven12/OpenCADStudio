@@ -1075,7 +1075,7 @@ mod count_table_tests {
         app.snapper.grid_snap_on = false;
         app.snapper.otrack_enabled = false;
         app.ortho_mode = false;
-        app.polar_mode = false;
+        app.prefs.polar = false;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         let doc = &mut app.tabs[i].scene.session.document;
         let style_handle = doc.allocate_handle();

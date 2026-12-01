@@ -1628,7 +1628,7 @@ impl OpenCADStudio {
                                 })
                                 .map(|viewport| viewport.ucsicon_lower)
                         })
-                        .unwrap_or(self.panels_shown.show_ucs_icon);
+                        .unwrap_or(self.prefs.show_ucs_icon);
                     if current != next {
                         self.push_undo_snapshot(i, "UCSICON");
                         if let Some(handle) = active_viewport {
@@ -1651,7 +1651,7 @@ impl OpenCADStudio {
                         {
                             viewport.ucsicon_lower = next;
                         }
-                        self.panels_shown.show_ucs_icon = next;
+                        self.prefs.show_ucs_icon = next;
                         self.persist_settings_if_changed();
                         self.tabs[i].dirty = true;
                     }

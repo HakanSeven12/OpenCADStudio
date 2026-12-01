@@ -45,7 +45,7 @@ impl OpenCADStudio {
     /// Right-click on the text at visible offset `offset`: the caret goes
     /// there unless it is inside the selection, and the menu opens.
     pub(in crate::app) fn mtext_context_open(&mut self, at: iced::Point, offset: usize) {
-        let language = self.spell_prefs.language.clone();
+        let language = self.prefs.spell.language.clone();
         let Some(ed) = self.mtext_editor.as_mut() else {
             return;
         };
@@ -161,10 +161,10 @@ impl OpenCADStudio {
             })
             .collect();
         if add {
-            let source = self.spell_prefs.current_custom;
-            let mut words = match source.and_then(|n| self.spell_prefs.custom_files.get(n)) {
+            let source = self.prefs.spell.current_custom;
+            let mut words = match source.and_then(|n| self.prefs.spell.custom_files.get(n)) {
                 Some(path) => crate::app::commands::read_word_file(path),
-                None => self.spell_prefs.custom.clone(),
+                None => self.prefs.spell.custom.clone(),
             };
             if !words.iter().any(|w| w.eq_ignore_ascii_case(&word)) {
                 words.push(word);

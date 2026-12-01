@@ -37,7 +37,7 @@ impl OpenCADStudio {
             }
             "BLOCKEDITOR" => u8::from(tab.active_block_edit_session().is_some()),
             "BLOCKTESTWINDOW" => u8::from(tab.block_test.is_some()),
-            "BLOCKEDITLOCK" => u8::from(self.block_dialogs.block_editor_preferences.locked),
+            "BLOCKEDITLOCK" => u8::from(self.prefs.block_editor.locked),
             "BCONSTATUSMODE" => u8::from(tab.scene.block_edit.block_constraint_status_mode),
             _ => return None,
         })
@@ -57,7 +57,7 @@ impl OpenCADStudio {
             } else {
                 self.block_dialogs.block_editor_settings =
                     Some(crate::ui::window::block_editor_settings::State::new(
-                        &self.block_dialogs.block_editor_preferences,
+                        &self.prefs.block_editor,
                     ));
                 self.active_modal = Some(crate::app::ModalKind::BlockEditorSettings);
                 self.modal_frame.modal_resize = iced::Vector::ZERO;
@@ -79,10 +79,10 @@ impl OpenCADStudio {
         if name == "BCONSTATUSMODE" {
             return Some(self.dispatch_constraint_status_mode(i, value));
         }
-        if let Some(current) = self.block_dialogs.block_editor_preferences.display_variable(&name) {
+        if let Some(current) = self.prefs.block_editor.display_variable(&name) {
             if let Some(value) = value {
                 match self
-                    .block_dialogs.block_editor_preferences
+                    .prefs.block_editor
                     .set_display_variable(&name, value)
                 {
                     Ok(()) => {
@@ -95,7 +95,7 @@ impl OpenCADStudio {
                         self.persist_settings_if_changed();
                         self.command_line.push_output(&format!(
                             "{name} = {}",
-                            self.block_dialogs.block_editor_preferences
+                            self.prefs.block_editor
                                 .display_variable(&name)
                                 .unwrap()
                         ));
@@ -121,7 +121,7 @@ impl OpenCADStudio {
         } else if let Some(value) = value {
             match value {
                 "0" | "1" => {
-                    self.block_dialogs.block_editor_preferences.locked = value == "1";
+                    self.prefs.block_editor.locked = value == "1";
                     if self.pending.pending_setvar.as_deref() == Some(name.as_str()) {
                         self.pending.pending_setvar = None;
                     }
@@ -377,7 +377,7 @@ mod tests {
         app.start_block_edit_session(i, "STATE".into(), definition, None);
         assert!(app.tabs[i].active_block_edit_session().is_none());
         let _ = app.dispatch_command("SETVAR BLOCKEDITLOCK 2");
-        assert!(app.block_dialogs.block_editor_preferences.locked);
+        assert!(app.prefs.block_editor.locked);
         let _ = app.dispatch_command("SETVAR BLOCKEDITLOCK 0");
         let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
         assert!(app.tabs[i].active_block_edit_session().is_some());
@@ -397,7 +397,7 @@ mod tests {
         let loaded = serde_json::from_value(saved).unwrap();
         let mut restored = OpenCADStudio::new_for_test();
         restored.apply_settings(&loaded);
-        assert!(restored.block_dialogs.block_editor_preferences.locked);
+        assert!(restored.prefs.block_editor.locked);
         let defaults: crate::app::settings::UserSettings = serde_json::from_str("{}").unwrap();
         assert!(!defaults.block_editor.locked);
         let _ = app.dispatch_command("LINE");
@@ -427,14 +427,14 @@ mod tests {
         ] {
             let _ = app.dispatch_command(&format!("SETVAR {name} {value}"));
             assert_eq!(
-                app.block_dialogs.block_editor_preferences
+                app.prefs.block_editor
                     .display_variable(name)
                     .as_deref(),
                 Some(expected)
             );
             assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
         }
-        let valid = app.block_dialogs.block_editor_preferences.clone();
+        let valid = app.prefs.block_editor.clone();
         for command in [
             "BGRIPOBJSIZE 0",
             "BPARAMETERSIZE 256",
@@ -449,12 +449,12 @@ mod tests {
             "BPARAMETERFONT \"\"",
         ] {
             let _ = app.dispatch_command(command);
-            assert_eq!(app.block_dialogs.block_editor_preferences, valid, "{command}");
+            assert_eq!(app.prefs.block_editor, valid, "{command}");
         }
         let saved = serde_json::to_value(app.current_settings()).unwrap();
         let mut restored = OpenCADStudio::new_for_test();
         restored.apply_settings(&serde_json::from_value(saved).unwrap());
-        assert_eq!(restored.block_dialogs.block_editor_preferences, valid);
+        assert_eq!(restored.prefs.block_editor, valid);
         assert_eq!(app.tabs[i].scene.session.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     }
@@ -470,7 +470,7 @@ mod tests {
             "LINE"
         );
         let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
-        let baseline = app.block_dialogs.block_editor_preferences.clone();
+        let baseline = app.prefs.block_editor.clone();
         let _ = app.dispatch_command("BESETTINGS");
         assert_eq!(
             app.active_modal,
@@ -479,23 +479,23 @@ mod tests {
         let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Input(0, "RGB:12,34,56".into())));
         let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Input(3, "0".into())));
         let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Apply));
-        assert_eq!(app.block_dialogs.block_editor_preferences, baseline);
+        assert_eq!(app.prefs.block_editor, baseline);
         assert!(app.block_dialogs.block_editor_settings.as_ref().unwrap().error.is_some());
         let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Input(3, "32".into())));
         let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Apply));
-        assert_eq!(app.block_dialogs.block_editor_preferences.action_color, "RGB:12,34,56");
-        assert_eq!(app.block_dialogs.block_editor_preferences.grip_size, 32);
+        assert_eq!(app.prefs.block_editor.action_color, "RGB:12,34,56");
+        assert_eq!(app.prefs.block_editor.grip_size, 32);
         assert!(app.active_modal.is_none());
-        let applied = app.block_dialogs.block_editor_preferences.clone();
+        let applied = app.prefs.block_editor.clone();
         let _ = app.dispatch_command("BESETTINGS");
         let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Reset));
-        assert_eq!(app.block_dialogs.block_editor_preferences, applied);
+        assert_eq!(app.prefs.block_editor, applied);
         let _ = app.update(Message::CloseModal);
-        assert_eq!(app.block_dialogs.block_editor_preferences, applied);
+        assert_eq!(app.prefs.block_editor, applied);
         assert!(app.block_dialogs.block_editor_settings.is_none());
         let _ = app.dispatch_command("BESETTINGS");
         let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Reset));
         let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Apply));
-        assert_eq!(app.block_dialogs.block_editor_preferences, baseline);
+        assert_eq!(app.prefs.block_editor, baseline);
     }
 }

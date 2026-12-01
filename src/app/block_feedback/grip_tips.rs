@@ -63,7 +63,7 @@ fn description(
 
 impl OpenCADStudio {
     pub(in crate::app) fn dynamic_grip_tip(&self, handle: Handle, id: usize) -> Option<String> {
-        if !self.block_dialogs.block_editor_preferences.grip_tips {
+        if !self.prefs.block_editor.grip_tips {
             return None;
         }
         if crate::scene::assoc_array_grips::is_array_grip(id) {

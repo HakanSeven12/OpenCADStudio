@@ -524,7 +524,7 @@ fn setvar_quadcommandlaunch(
     match &value {
         Some(v) => match parse_bool(v) {
             Some(on) => {
-                app.quad_menu.quad_command_launch = on;
+                app.prefs.quad_command_launch = on;
                 Ok((format!("QUADCOMMANDLAUNCH = {}", on as i32), true))
             }
             None => Err("SETVAR: 0 or 1 required.".into()),
@@ -532,7 +532,7 @@ fn setvar_quadcommandlaunch(
         None => Ok((
             format!(
                 "QUADCOMMANDLAUNCH = {}",
-                app.quad_menu.quad_command_launch as i32
+                app.prefs.quad_command_launch as i32
             ),
             false,
         )),
@@ -745,14 +745,14 @@ fn setvar_hpgaptol(
         let max = crate::modules::draw::draw::hatch::MAX_GAP_TOLERANCE;
         match value.as_deref().map(|v| v.replace(',', ".").parse::<f64>()) {
             Some(Ok(v)) if (0.0..=max).contains(&v) => {
-                app.hatch_ui.hatch_gap_tolerance = v;
+                app.prefs.hatch_gap_tolerance = v;
                 Ok((format!("HPGAPTOL = {v}"), true))
             }
             Some(_) => {
                 Err(format!("SETVAR: value must be between 0 and {max}."))
             }
             None => Ok((
-                format!("HPGAPTOL = {}", app.hatch_ui.hatch_gap_tolerance),
+                format!("HPGAPTOL = {}", app.prefs.hatch_gap_tolerance),
                 false,
             )),
         }
@@ -3628,7 +3628,7 @@ fn setvar_txt2mtxt(
     };
     // TXT2MTXT's profile settings: 0 / 1 (TEXTORDER 1 =
     // selection order).
-    let s = &mut app.txt2mtxt_settings;
+    let s = &mut app.prefs.txt2mtxt;
     let slot = match field {
         0 => &mut s.combine,
         1 => &mut s.select_order,

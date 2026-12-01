@@ -73,7 +73,7 @@ fn moving_intersection_uses_the_entered_viewport_camera_and_model_point() {
     app.snapper.otrack_enabled = false;
     app.snapper.enabled = [SnapType::Intersection].into_iter().collect();
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     let _ = app.dispatch_command("LINE");
 
     let model = DVec3::new(25.0, 0.0, 0.0);
@@ -148,7 +148,7 @@ fn entered_viewport_ranks_the_visible_intersection_at_a_curved_clip_edge() {
     app.snapper.otrack_enabled = false;
     app.snapper.enabled = [SnapType::Intersection].into_iter().collect();
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     let _ = app.dispatch_command("LINE");
 
     let (camera, pane) = app.tabs[i].scene.viewport_edit_frame(canvas).unwrap();

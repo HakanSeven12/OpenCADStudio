@@ -922,16 +922,16 @@ impl OpenCADStudio {
     pub(crate) fn on_quad_option(&mut self, option: QuadOptionMsg) -> Task<Message> {
         match option {
             QuadOptionMsg::Quad(on) => self.prefs.quad = on,
-            QuadOptionMsg::OnHover(on) => self.quad_menu.quad_on_hover = on,
-            QuadOptionMsg::OnSelect(on) => self.quad_menu.quad_on_select = on,
-            QuadOptionMsg::OnRightClick(on) => self.quad_menu.quad_on_right_click = on,
+            QuadOptionMsg::OnHover(on) => self.prefs.quad_on_hover = on,
+            QuadOptionMsg::OnSelect(on) => self.prefs.quad_on_select = on,
+            QuadOptionMsg::OnRightClick(on) => self.prefs.quad_on_right_click = on,
             QuadOptionMsg::SuppressHoverWhenSelection(on) => {
-                self.quad_menu.quad_suppress_hover_when_selection = on
+                self.prefs.quad_suppress_hover_when_selection = on
             }
             QuadOptionMsg::Width(width) => {
                 self.quad_menu.quad_width = crate::app::settings::clamp_quad_width(width)
             }
-            QuadOptionMsg::CommandLaunch(on) => self.quad_menu.quad_command_launch = on,
+            QuadOptionMsg::CommandLaunch(on) => self.prefs.quad_command_launch = on,
             QuadOptionMsg::HoverDelay(ms) => {
                 self.quad_menu.quad_hover_delay_ms = crate::app::settings::clamp_quad_hover_delay_ms(ms)
             }
@@ -1075,7 +1075,7 @@ impl OpenCADStudio {
         // launch flag itself decides (docs/quad-menu.md §3.4). A held press
         // is not an open-and-act: like the void's, it opens the No
         // Selection quad — quick right-click launches, hold displays.
-        if self.quad_menu.quad_command_launch {
+        if self.prefs.quad_command_launch {
             if let QuadTarget::Hovered { handle, type_key } = &target {
                 if held_ms >= self.right_click_hold_ms {
                     if self.open_quad(QuadMode::NoSelection, at) {
@@ -1104,10 +1104,10 @@ impl OpenCADStudio {
             }
         }
         let has_selection = !self.tabs[i].scene.session.selection_set.selected.is_empty();
-        if has_selection && self.quad_menu.quad_on_select && self.open_quad(QuadMode::Selection, at) {
+        if has_selection && self.prefs.quad_on_select && self.open_quad(QuadMode::Selection, at) {
             return Some(self.unfocus_widgets());
         }
-        if target.is_none() && self.quad_menu.quad_on_right_click && self.open_quad(QuadMode::NoSelection, at)
+        if target.is_none() && self.prefs.quad_on_right_click && self.open_quad(QuadMode::NoSelection, at)
         {
             return Some(self.unfocus_widgets());
         }
@@ -1159,9 +1159,9 @@ impl OpenCADStudio {
             return;
         }
         let qualifies = self.prefs.quad
-            && self.quad_menu.quad_on_hover
+            && self.prefs.quad_on_hover
             && tab.scene.highlights.hover_highlight.is_some()
-            && (tab.scene.session.selection_set.selected.is_empty() || !self.quad_menu.quad_suppress_hover_when_selection);
+            && (tab.scene.session.selection_set.selected.is_empty() || !self.prefs.quad_suppress_hover_when_selection);
         if !qualifies {
             self.quad_menu.quad_hover_since = None;
             return;
@@ -1795,7 +1795,7 @@ mod tests {
         app.snapper.grid_snap_on = false;
         app.snapper.otrack_enabled = false;
         app.ortho_mode = false;
-        app.polar_mode = false;
+        app.prefs.polar = false;
         let handle = app.tabs[0]
             .scene
             .add_entity(EntityType::Line(Line::from_points(
@@ -2190,7 +2190,7 @@ mod quad_tests {
         app.snapper.snap_enabled = false;
         app.snapper.grid_snap_on = false;
         app.ortho_mode = false;
-        app.polar_mode = false;
+        app.prefs.polar = false;
         let _ = app.dispatch_command("LINE");
         let _ = app.feed_command(StepInput::Point(DVec3::new(0.0, 0.0, 0.0)));
         let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 0.0, 0.0)));
@@ -2303,7 +2303,7 @@ mod quad_tests {
     fn quad_launch_runs_the_default_without_any_menu() {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
-            app.quad_menu.quad_command_launch = true;
+            app.prefs.quad_command_launch = true;
             app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             right_click(&mut app);
             // Open-and-act: no quad, no context menu, the selection became
@@ -2539,7 +2539,7 @@ mod quad_tests {
     fn quad_launch_resolves_the_mru_head_as_the_default() {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
-            app.quad_menu.quad_command_launch = true;
+            app.prefs.quad_command_launch = true;
             app.quad_menu.quad_mru.record_for("Line", "BREAK");
             app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             right_click(&mut app);
@@ -2562,7 +2562,7 @@ mod quad_tests {
     fn quad_launch_hold_opens_the_no_selection_quad() {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
-            app.quad_menu.quad_command_launch = true;
+            app.prefs.quad_command_launch = true;
             app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             let _ = app.update(Message::Viewport(ViewportMsg::RightPress));
             {

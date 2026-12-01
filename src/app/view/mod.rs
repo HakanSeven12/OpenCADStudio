@@ -1099,7 +1099,7 @@ impl OpenCADStudio {
             let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
             tab.scene.active_model_tile_bounds(vw, vh).width
         };
-        let viewcube_visible = self.panels_shown.show_viewcube
+        let viewcube_visible = self.prefs.show_viewcube
             && !thumbnail_capture_clean
             && !tab.is_start
             // The bar sits `VP_INSET` in from the viewport's left edge.
@@ -1715,7 +1715,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // DIRECTIONS only, so the full view_proj's huge UTM translation would
             // cancel catastrophically in f32 and make the tripod jitter.
             let ucs_icons: Vec<crate::ui::overlay::UcsIconParams> =
-                if !self.panels_shown.show_ucs_icon
+                if !self.prefs.show_ucs_icon
                     || tab.active_block_edit_session().is_some()
                     || implausible_vp_size((vw, vh), self.win_size)
                 {
@@ -1796,7 +1796,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // Shared OTRACK projection basis: the active pane's camera + rect
             // (canvas offset included), matching the grips / UCS icon above.
             let drafting_alignment_active = self.snapper.alignment_active()
-                || (tab.active_grip.is_some() && (self.polar_mode || self.ortho_mode));
+                || (tab.active_grip.is_some() && (self.prefs.polar || self.ortho_mode));
 
             let otrack_proj: Option<(glam::Mat4, glam::DVec3, iced::Rectangle)> =
                 if drafting_alignment_active {
@@ -2212,7 +2212,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                     .take(frame.len())
                                     .map(|(a, b)| [*a, *b]),
                             );
-                            if !self.block_dialogs.block_editor_preferences.action_bars {
+                            if !self.prefs.block_editor.action_bars {
                                 g.grips.push((action.display_location, false));
                                 g.labels.push((action.display_location, action.element.name.clone()));
                             } else if tab.selected_authoring!=Some(handle) {
@@ -2330,7 +2330,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     pick_box: self.pick_box,
                     cursor_type: self.prefs.cursor_type,
                     point_mode: point_cursor,
-                    color: self.crosshair_color,
+                    color: self.prefs.crosshair_color,
                     isometric: self.prefs.isometric_drafting,
                     iso_plane: self.prefs.iso_plane,
                     snap_angle_deg: self.snap_ui.snap_angle_deg,
@@ -2356,7 +2356,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         .active_cmd
                         .as_ref()
                         .is_some_and(|c| matches!(c.name(), "XLINE" | "RAY")),
-                    snap_color: self.snap_ui.snap_marker_color,
+                    snap_color: self.prefs.snap_marker_color,
                     snap_size: self.model_space.snap_marker_size as f32,
                     magnet: self.prefs.autosnap_magnet,
                 },
@@ -2375,7 +2375,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     grip_color: self.model_space.grip_color,
                     grip_hot: self.model_space.grip_hot,
                     grip_hover: self.model_space.grip_hover,
-                    grip_dynamic: self.block_dialogs.block_editor_preferences.dynamic_grip_color,
+                    grip_dynamic: self.prefs.block_editor.dynamic_grip_color,
                 },
                 constraint_glyphs,
                 constraint_glyph_selected,
@@ -2386,7 +2386,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 authoring_points,
                 authoring_dimensions,
                 crate::ui::overlay::authoring::AuthoringVisualOptions::new(
-                    &self.block_dialogs.block_editor_preferences,
+                    &self.prefs.block_editor,
                     &tab.scene.session.document,
                     crosshair_background(tab, is_paper),
                 ),
@@ -3028,7 +3028,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
             let bar_bounds = tab.scene.active_model_tile_bounds(vw, vh);
             let bar_color = crate::ui::overlay::authoring::AuthoringVisualOptions::new(
-                &self.block_dialogs.block_editor_preferences,
+                &self.prefs.block_editor,
                 &tab.scene.session.document,
                 crosshair_background(tab, is_paper),
             )
@@ -4043,7 +4043,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             grid: self.panels_shown.show_grid,
                             grid_snap: self.snapper.grid_snap(),
                             ortho_mode: self.ortho_mode,
-                            polar_mode: self.polar_mode,
+                            polar_mode: self.prefs.polar,
                             polar_increment_deg: self.prefs.polar_increment_deg,
                             dyn_input: self.dyn_input,
                             otrack: self.snapper.otrack_enabled,

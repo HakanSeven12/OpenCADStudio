@@ -382,7 +382,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn open_bedit_dialog(&mut self, i: usize) {
-        if self.block_dialogs.block_editor_preferences.locked {
+        if self.prefs.block_editor.locked {
             self.command_line
                 .push_error(crate::t!("The Block Editor is locked by BLOCKEDITLOCK.").as_ref());
             return;

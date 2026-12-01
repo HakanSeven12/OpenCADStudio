@@ -85,7 +85,7 @@ impl OpenCADStudio {
             tasks.push(self.fetch_registry_task());
         }
         let linked: Vec<String> = self
-            .plugins.plugin_repos
+            .prefs.plugin_repos
             .iter()
             .filter(|repo| {
                 !self.repo_release_tags.contains_key(*repo)
@@ -109,7 +109,7 @@ impl OpenCADStudio {
             .iter()
             .map(|e| (e.repo.as_str(), Some(e.name.as_str()), e.description.as_str(), "registry"))
             .chain(
-                self.plugins.plugin_repos
+                self.prefs.plugin_repos
                     .iter()
                     .filter(|repo| !self.plugins.plugin_registry.iter().any(|e| &e.repo == *repo))
                     .map(|repo| (repo.as_str(), None, "", "linked")),

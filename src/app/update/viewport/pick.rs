@@ -103,7 +103,7 @@ impl OpenCADStudio {
         // Holding Shift turns ortho off for as long as it is held; with
         // ortho off it is the axis lock instead (`active_axis_lock`).
         let ortho = self.ortho_mode && !self.shift_down;
-        if !ortho && !self.polar_mode {
+        if !ortho && !self.prefs.polar {
             return None;
         }
         let xf = self.tabs[tab].ucs_xform();
@@ -216,7 +216,7 @@ impl OpenCADStudio {
                 self.axis_lock_dir = axis_lock_capture(
                     cursor,
                     base,
-                    self.polar_mode,
+                    self.prefs.polar,
                     self.prefs.polar_increment_deg,
                     &ucs,
                     self.prefs.isometric_drafting,
@@ -265,7 +265,7 @@ impl OpenCADStudio {
         // exact intersection rather than at the free cursor position.
         let track_cursor = intersection.map(|hit| hit.world).unwrap_or(cursor);
 
-        let step = (self.polar_mode && drafting).then_some(self.prefs.polar_increment_deg);
+        let step = (self.prefs.polar && drafting).then_some(self.prefs.polar_increment_deg);
         let (_, (ucs_x, ucs_y, _)) = self.drafting_grid_basis(tab);
 
         let mut hit = self.snapper.otrack_snap_stable(
@@ -446,7 +446,7 @@ impl OpenCADStudio {
             self.panels_shown.show_grid = grid_on;
         }
         if let Some((on, at_origin)) = self.tabs[i].scene.session.active_vport_ucs_icon() {
-            self.panels_shown.show_ucs_icon = on;
+            self.prefs.show_ucs_icon = on;
             self.ribbon.set_ucs_icon(on);
             self.prefs.ucs_icon_at_origin = at_origin;
         }

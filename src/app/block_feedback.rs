@@ -13,7 +13,7 @@ pub(super) struct DependencyCache {
 
 impl OpenCADStudio {
     fn dynamic_grip_summary(&self, handle: Handle, id: usize) -> Option<String> {
-        if !self.block_dialogs.block_editor_preferences.grip_tips {
+        if !self.prefs.block_editor.grip_tips {
             return None;
         }
         if id == super::visibility::VIS_GRIP_ID {
@@ -186,7 +186,7 @@ impl OpenCADStudio {
             };
             (p.x.is_finite() && p.y.is_finite()).then_some(Point::new(clip.x + p.x, clip.y + p.y))
         };
-        if self.block_dialogs.block_editor_preferences.dependency_highlight {
+        if self.prefs.block_editor.dependency_highlight {
             if let Some((session, selected)) =
                 tab.active_block_edit_session().zip(tab.selected_authoring)
             {
@@ -229,7 +229,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        if self.block_dialogs.block_editor_preferences.value_markers {
+        if self.prefs.block_editor.value_markers {
             // Markers describe the hovered/active parameter; they never enter
             // the grip collection or the drawing's snapping candidates.
             let hovered = self

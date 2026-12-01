@@ -1321,10 +1321,10 @@ impl OpenCADStudio {
         // arriving is one chance too many to render a stale pill.
         self.status_bar.quad = crate::ui::popup::quad_status::QuadStatusFlags {
             on: self.prefs.quad,
-            on_hover: self.quad_menu.quad_on_hover,
-            on_select: self.quad_menu.quad_on_select,
-            on_right_click: self.quad_menu.quad_on_right_click,
-            suppress_hover_when_selection: self.quad_menu.quad_suppress_hover_when_selection,
+            on_hover: self.prefs.quad_on_hover,
+            on_select: self.prefs.quad_on_select,
+            on_right_click: self.prefs.quad_on_right_click,
+            suppress_hover_when_selection: self.prefs.quad_suppress_hover_when_selection,
         };
         // Persist UI preferences whenever a toggle changes them (issue #68).
         self.persist_settings_if_changed();

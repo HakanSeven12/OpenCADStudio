@@ -12,7 +12,7 @@ impl OpenCADStudio {
         vw: f32,
         vh: f32,
     ) -> Option<crate::ui::overlay::UcsIconHit> {
-        if !self.panels_shown.show_ucs_icon
+        if !self.prefs.show_ucs_icon
             || self.tabs[i].active_cmd.is_some()
             || self.tabs[i].active_block_edit_session().is_some()
         {

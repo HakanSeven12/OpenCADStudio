@@ -996,7 +996,7 @@ impl OpenCADStudio {
                     if name == "ORTHOMODE" {
                         self.ortho_mode = self.tabs[i].scene.session.document.header.ortho_mode;
                         if self.ortho_mode {
-                            self.polar_mode = false;
+                            self.prefs.polar = false;
                         }
                     }
                     if name == "OSMODE" {
@@ -2464,9 +2464,9 @@ mod tests {
         assert_eq!(app.quad_menu.quad_width, 12, "an unparsable integer is refused");
 
         let _ = app.run_command_line("SETVAR QUADCOMMANDLAUNCH 1");
-        assert!(app.quad_menu.quad_command_launch);
+        assert!(app.prefs.quad_command_launch);
         let _ = app.run_command_line("QUADCOMMANDLAUNCH 0");
-        assert!(!app.quad_menu.quad_command_launch);
+        assert!(!app.prefs.quad_command_launch);
     }
 }
 

@@ -2752,7 +2752,7 @@ impl OpenCADStudio {
             }
             // Polar tracking guide line: dotted line from last_point along
             // the snapped angle direction, extending across the drawing.
-            if self.polar_mode && !needs_entity {
+            if self.prefs.polar && !needs_entity {
                 if let Some(base) = self.last_point {
                     // Screen-space dotted guide (render geometry is f32).
                     let base = base.as_vec3();

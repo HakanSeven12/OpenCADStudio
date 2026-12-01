@@ -5,7 +5,7 @@ impl OpenCADStudio {
     pub(super) fn reset_block_constraint_display(&mut self, i: usize) {
         self.tabs[i].scene.set_block_constraint_display(
             false,
-            self.block_dialogs.block_editor_preferences.constraint_colors.clone(),
+            self.prefs.block_editor.constraint_colors.clone(),
         );
     }
 
@@ -14,7 +14,7 @@ impl OpenCADStudio {
             let enabled = tab.scene.block_edit.block_constraint_status_mode;
             tab.scene.set_block_constraint_display(
                 enabled,
-                self.block_dialogs.block_editor_preferences.constraint_colors.clone(),
+                self.prefs.block_editor.constraint_colors.clone(),
             );
         }
     }
@@ -37,7 +37,7 @@ impl OpenCADStudio {
             };
             self.tabs[i].scene.set_block_constraint_display(
                 enabled,
-                self.block_dialogs.block_editor_preferences.constraint_colors.clone(),
+                self.prefs.block_editor.constraint_colors.clone(),
             );
             if self.pending.pending_setvar.as_deref() == Some("BCONSTATUSMODE") {
                 self.pending.pending_setvar = None;

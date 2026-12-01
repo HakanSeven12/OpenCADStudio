@@ -43,7 +43,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::TabChanged(tab) => {
-                self.options_dialog.options_tab = tab;
+                self.prefs.options_tab = tab;
                 Task::none()
             }
             OptionsMsg::ThemeChanged(name) => {
@@ -144,10 +144,10 @@ impl OpenCADStudio {
             OptionsMsg::CrosshairColorChanged(value) => {
                 self.crosshair_color_input = value.clone();
                 if value.trim().is_empty() {
-                    self.crosshair_color = None;
+                    self.prefs.crosshair_color = None;
                     self.persist_settings_if_changed();
                 } else if let Some(rgb) = crate::app::config::parse_hex(&value) {
-                    self.crosshair_color = Some(rgb);
+                    self.prefs.crosshair_color = Some(rgb);
                     self.persist_settings_if_changed();
                 }
                 Task::none()
@@ -409,7 +409,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i]
                     .scene
-                    .session.set_active_vport_ucs_icon(self.panels_shown.show_ucs_icon, at_origin);
+                    .session.set_active_vport_ucs_icon(self.prefs.show_ucs_icon, at_origin);
                 self.persist_settings_if_changed();
                 Task::none()
             }

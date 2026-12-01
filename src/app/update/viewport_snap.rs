@@ -293,7 +293,7 @@ impl OpenCADStudio {
         match kind {
             HeldOverride::Snap => self.snapper.clear_override(),
             HeldOverride::Osnap => self.snapper.toggle_global(),
-            HeldOverride::Polar => self.polar_mode = !self.polar_mode,
+            HeldOverride::Polar => self.prefs.polar = !self.prefs.polar,
             HeldOverride::Otrack => self.snapper.otrack_enabled = !self.snapper.otrack_enabled,
         }
     }

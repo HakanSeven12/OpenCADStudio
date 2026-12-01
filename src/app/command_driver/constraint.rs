@@ -4,12 +4,12 @@ use crate::command::result::DocumentEdit;
 
 impl OpenCADStudio {
     pub(super) fn handle_open_auto_constrain_settings(&mut self) {
-        self.auto_constrain.auto_constrain_saved = Some(self.auto_constrain.auto_constrain_settings.clone());
+        self.auto_constrain.auto_constrain_saved = Some(self.prefs.auto_constrain.clone());
         self.auto_constrain.auto_constrain_selected_row = 0;
         self.auto_constrain.auto_constrain_distance_input =
-            format!("{}", self.auto_constrain.auto_constrain_settings.distance_tolerance);
+            format!("{}", self.prefs.auto_constrain.distance_tolerance);
         self.auto_constrain.auto_constrain_angle_input =
-            format!("{}", self.auto_constrain.auto_constrain_settings.angle_tolerance_deg);
+            format!("{}", self.prefs.auto_constrain.angle_tolerance_deg);
         self.active_modal = Some(super::super::ModalKind::AutoConstrainSettings);
     }
 

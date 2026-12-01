@@ -303,8 +303,8 @@ impl OpenCADStudio {
             let languages = available_languages();
             // American English first, as the reference offers; else the
             // system's own language.
-            let language = if !self.spell_prefs.language.is_empty() {
-                self.spell_prefs.language.clone()
+            let language = if !self.prefs.spell.language.is_empty() {
+                self.prefs.spell.language.clone()
             } else if languages.iter().any(|(tag, _)| tag == "en-US") {
                 "en-US".to_string()
             } else {
@@ -313,8 +313,8 @@ impl OpenCADStudio {
             SpellState {
                 language,
                 languages,
-                options: self.spell_prefs.options,
-                custom: self.spell_prefs.custom.clone(),
+                options: self.prefs.spell.options,
+                custom: self.prefs.spell.custom.clone(),
                 ..Default::default()
             }
         });
@@ -362,7 +362,7 @@ impl OpenCADStudio {
         state.suggestions.clear();
         state.replacement.clear();
         let language = state.language.clone();
-        let extra = custom_words_extra(&self.spell_prefs);
+        let extra = custom_words_extra(&self.prefs.spell);
         while state.cursor.0 < state.targets.len() {
             let handle = state.targets[state.cursor.0];
             let text = self.tabs[i]
@@ -569,7 +569,7 @@ impl OpenCADStudio {
                     {
                         state.custom.push(found.word.clone());
                     }
-                    self.spell_prefs.custom = state.custom.clone();
+                    self.prefs.spell.custom = state.custom.clone();
                     self.save_config();
                 }
                 self.spell_advance(i);
@@ -602,19 +602,19 @@ impl OpenCADStudio {
             SpellMsg::Language(name) => {
                 if let Some((tag, _)) = state.languages.iter().find(|(_, n)| *n == name) {
                     state.language = tag.clone();
-                    self.spell_prefs.language = tag.clone();
+                    self.prefs.spell.language = tag.clone();
                     self.save_config();
                 }
             }
             SpellMsg::ToggleSettings => state.show_settings = !state.show_settings,
             SpellMsg::Setting(setting, on) => {
                 state.options.set(setting, on);
-                self.spell_prefs.options = state.options;
+                self.prefs.spell.options = state.options;
                 self.save_config();
             }
             SpellMsg::RemoveWord(word) => {
                 state.custom.retain(|w| *w != word);
-                self.spell_prefs.custom = state.custom.clone();
+                self.prefs.spell.custom = state.custom.clone();
                 self.save_config();
             }
             SpellMsg::Help => {

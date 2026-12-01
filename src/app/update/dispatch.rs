@@ -4059,7 +4059,7 @@ impl OpenCADStudio {
             Message::StatusBar(StatusBarMsg::ToggleOrtho) => {
                 self.ortho_mode ^= true;
                 if self.ortho_mode {
-                    self.polar_mode = false;
+                    self.prefs.polar = false;
                 }
                 // If the user manually toggles ortho during a command that
                 // suppressed it (e.g. RECTANG), the toggle is permanent —
@@ -4102,8 +4102,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::TogglePolar) => {
-                self.polar_mode ^= true;
-                if self.polar_mode {
+                self.prefs.polar ^= true;
+                if self.prefs.polar {
                     self.ortho_mode = false;
                 }
                 Task::none()
@@ -4113,8 +4113,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Panels(PanelsMsg::ToggleViewCube) => {
-                self.panels_shown.show_viewcube ^= true;
-                self.ribbon.set_viewcube(self.panels_shown.show_viewcube);
+                self.prefs.show_viewcube ^= true;
+                self.ribbon.set_viewcube(self.prefs.show_viewcube);
                 Task::none()
             }
             Message::Panels(PanelsMsg::ToggleProperties) => {
@@ -4172,7 +4172,7 @@ impl OpenCADStudio {
             }
             Message::StatusBar(StatusBarMsg::SetPolarAngle(deg)) => {
                 self.prefs.polar_increment_deg = deg;
-                self.polar_mode = true;
+                self.prefs.polar = true;
                 self.ortho_mode = false;
                 self.polar_popup_open = false;
                 Task::none()
@@ -4196,7 +4196,7 @@ impl OpenCADStudio {
                 if let Ok(v) = self.polar_custom_input.trim().parse::<f32>() {
                     if v > 0.0 && v <= 360.0 {
                         self.prefs.polar_increment_deg = v;
-                        self.polar_mode = true;
+                        self.prefs.polar = true;
                         self.ortho_mode = false;
                     }
                 }
@@ -5045,66 +5045,66 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::SelectRow(index)) => {
-                if index < self.auto_constrain.auto_constrain_settings.priority.len() {
+                if index < self.prefs.auto_constrain.priority.len() {
                     self.auto_constrain.auto_constrain_selected_row = index;
                 }
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::ToggleKind(kind)) => {
                 if let Some(index) = self
-                    .auto_constrain.auto_constrain_settings
+                    .prefs.auto_constrain
                     .enabled
                     .iter()
                     .position(|candidate| *candidate == kind)
                 {
-                    self.auto_constrain.auto_constrain_settings.enabled.remove(index);
+                    self.prefs.auto_constrain.enabled.remove(index);
                 } else {
-                    self.auto_constrain.auto_constrain_settings.enabled.push(kind);
+                    self.prefs.auto_constrain.enabled.push(kind);
                 }
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::MoveUp) => {
                 let index = self.auto_constrain.auto_constrain_selected_row;
-                if index > 0 && index < self.auto_constrain.auto_constrain_settings.priority.len() {
-                    self.auto_constrain.auto_constrain_settings.priority.swap(index, index - 1);
+                if index > 0 && index < self.prefs.auto_constrain.priority.len() {
+                    self.prefs.auto_constrain.priority.swap(index, index - 1);
                     self.auto_constrain.auto_constrain_selected_row -= 1;
                 }
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::MoveDown) => {
                 let index = self.auto_constrain.auto_constrain_selected_row;
-                if index + 1 < self.auto_constrain.auto_constrain_settings.priority.len() {
-                    self.auto_constrain.auto_constrain_settings.priority.swap(index, index + 1);
+                if index + 1 < self.prefs.auto_constrain.priority.len() {
+                    self.prefs.auto_constrain.priority.swap(index, index + 1);
                     self.auto_constrain.auto_constrain_selected_row += 1;
                 }
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::SelectAll) => {
-                self.auto_constrain.auto_constrain_settings.enabled =
+                self.prefs.auto_constrain.enabled =
                     super::super::settings::AutoConstraintKind::ALL.to_vec();
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::ClearAll) => {
-                self.auto_constrain.auto_constrain_settings.enabled.clear();
+                self.prefs.auto_constrain.enabled.clear();
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::Reset) => {
-                self.auto_constrain.auto_constrain_settings = super::super::settings::AutoConstrainSettings::default();
+                self.prefs.auto_constrain = super::super::settings::AutoConstrainSettings::default();
                 self.auto_constrain.auto_constrain_selected_row = 0;
                 self.auto_constrain.auto_constrain_distance_input =
-                    format!("{}", self.auto_constrain.auto_constrain_settings.distance_tolerance);
+                    format!("{}", self.prefs.auto_constrain.distance_tolerance);
                 self.auto_constrain.auto_constrain_angle_input =
-                    format!("{}", self.auto_constrain.auto_constrain_settings.angle_tolerance_deg);
+                    format!("{}", self.prefs.auto_constrain.angle_tolerance_deg);
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::ToggleTangentPoint) => {
-                self.auto_constrain.auto_constrain_settings.tangent_must_share_point =
-                    !self.auto_constrain.auto_constrain_settings.tangent_must_share_point;
+                self.prefs.auto_constrain.tangent_must_share_point =
+                    !self.prefs.auto_constrain.tangent_must_share_point;
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::TogglePerpendicularIntersection) => {
-                self.auto_constrain.auto_constrain_settings.perpendicular_must_intersect =
-                    !self.auto_constrain.auto_constrain_settings.perpendicular_must_intersect;
+                self.prefs.auto_constrain.perpendicular_must_intersect =
+                    !self.prefs.auto_constrain.perpendicular_must_intersect;
                 Task::none()
             }
             Message::AutoConstrain(AutoConstrainMsg::DistanceChanged(value)) => {
@@ -5125,10 +5125,10 @@ impl OpenCADStudio {
                             && angle.is_finite()
                             && angle >= 0.0 =>
                     {
-                        self.auto_constrain.auto_constrain_settings.distance_tolerance = distance;
-                        self.auto_constrain.auto_constrain_settings.angle_tolerance_deg = angle;
-                        self.auto_constrain.auto_constrain_settings.sanitize();
-                        self.auto_constrain.auto_constrain_saved = Some(self.auto_constrain.auto_constrain_settings.clone());
+                        self.prefs.auto_constrain.distance_tolerance = distance;
+                        self.prefs.auto_constrain.angle_tolerance_deg = angle;
+                        self.prefs.auto_constrain.sanitize();
+                        self.auto_constrain.auto_constrain_saved = Some(self.prefs.auto_constrain.clone());
                         self.persist_settings_if_changed();
                         if matches!(action, Message::AutoConstrain(AutoConstrainMsg::Ok)) {
                             self.close_active_modal();
@@ -5143,7 +5143,7 @@ impl OpenCADStudio {
             }
             Message::AutoConstrain(AutoConstrainMsg::Cancel) => {
                 if let Some(saved) = self.auto_constrain.auto_constrain_saved.take() {
-                    self.auto_constrain.auto_constrain_settings = saved;
+                    self.prefs.auto_constrain = saved;
                 }
                 self.close_active_modal();
                 Task::none()
@@ -6395,7 +6395,7 @@ impl OpenCADStudio {
             Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply) => {
                 if self.active_modal == Some(super::super::ModalKind::BlockEditorSettings) {
                     if let Some(state) = &mut self.block_dialogs.block_editor_settings {
-                        let mut staged = self.block_dialogs.block_editor_preferences.clone();
+                        let mut staged = self.prefs.block_editor.clone();
                         for ((name, _), value) in super::super::settings::BLOCK_DISPLAY_VARIABLES
                             .iter()
                             .zip(&state.values)
@@ -6415,7 +6415,7 @@ impl OpenCADStudio {
                             };
                             staged.constraint_colors[index] = color;
                         }
-                        self.block_dialogs.block_editor_preferences = staged;
+                        self.prefs.block_editor = staged;
                         self.sync_block_constraint_colors();
                         self.refresh_properties();
                         self.persist_settings_if_changed();
@@ -6471,10 +6471,10 @@ impl OpenCADStudio {
             Message::Snap(SnapMsg::MarkerColorChanged(value)) => {
                 self.snap_ui.snap_marker_color_input = value.clone();
                 if value.trim().is_empty() {
-                    self.snap_ui.snap_marker_color = None;
+                    self.prefs.snap_marker_color = None;
                     self.persist_settings_if_changed();
                 } else if let Some(rgb) = crate::app::config::parse_hex(&value) {
-                    self.snap_ui.snap_marker_color = Some(rgb);
+                    self.prefs.snap_marker_color = Some(rgb);
                     self.persist_settings_if_changed();
                 }
                 Task::none()
@@ -6670,14 +6670,14 @@ impl OpenCADStudio {
 
 
             Message::Panels(PanelsMsg::ShowViewCubeChanged(show)) => {
-                self.panels_shown.show_viewcube = show;
+                self.prefs.show_viewcube = show;
                 self.ribbon.set_viewcube(show);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
             Message::Panels(PanelsMsg::ShowUcsIconChanged(show)) => {
-                self.panels_shown.show_ucs_icon = show;
+                self.prefs.show_ucs_icon = show;
                 self.ribbon.set_ucs_icon(show);
                 let i = self.active_tab;
                 self.tabs[i]
@@ -6937,7 +6937,7 @@ impl OpenCADStudio {
                 self.drafting_settings_close_confirm = false;
                 if self.active_modal == Some(super::super::ModalKind::AutoConstrainSettings) {
                     if let Some(saved) = self.auto_constrain.auto_constrain_saved.take() {
-                        self.auto_constrain.auto_constrain_settings = saved;
+                        self.prefs.auto_constrain = saved;
                     }
                 }
                 let resume_open_queue = self.active_modal == Some(super::super::ModalKind::Recovery);
@@ -7421,7 +7421,7 @@ impl OpenCADStudio {
                     self.plugins.plugin_registry_error_details_open = false;
                     let mut tasks = vec![self.fetch_registry_task()];
                     let release_repos: rustc_hash::FxHashSet<String> = self
-                        .plugins.plugin_repos
+                        .prefs.plugin_repos
                         .iter()
                         .cloned()
                         .chain(
@@ -7443,7 +7443,7 @@ impl OpenCADStudio {
                             .or_else(|| {
                                 self.plugins.plugin_registry.first().map(|entry| entry.repo.clone())
                             })
-                            .or_else(|| self.plugins.plugin_repos.first().cloned());
+                            .or_else(|| self.prefs.plugin_repos.first().cloned());
                     }
                     if let Some(repo) = self.selected_plugin_repo.clone() {
                         if !self.plugins.plugin_readmes.contains_key(&repo)
@@ -7486,7 +7486,7 @@ impl OpenCADStudio {
                             .into_owned();
                     return Task::none();
                 };
-                if self.plugins.plugin_repos.contains(&repo)
+                if self.prefs.plugin_repos.contains(&repo)
                     || self.plugins.plugin_registry.iter().any(|entry| entry.repo == repo)
                 {
                     self.marketplace_status =
@@ -7514,7 +7514,7 @@ impl OpenCADStudio {
                     }
                     return Task::none();
                 }
-                self.plugins.plugin_repos.push(repo.clone());
+                self.prefs.plugin_repos.push(repo.clone());
                 self.plugins.plugin_repo_input.clear();
                 self.persist_settings_if_changed();
                 self.marketplace_status = crate::tf!("Fetching releases for {repo}…").into_owned();
@@ -7527,7 +7527,7 @@ impl OpenCADStudio {
                 ])
             }
             Message::Plugin(PluginMsg::RepoRemove(repo)) => {
-                self.plugins.plugin_repos.retain(|r| r != &repo);
+                self.prefs.plugin_repos.retain(|r| r != &repo);
                 self.repo_release_tags.remove(&repo);
                 self.repo_selected_tag.remove(&repo);
                 if self.selected_plugin_repo.as_deref() == Some(repo.as_str())

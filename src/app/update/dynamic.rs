@@ -993,7 +993,7 @@ impl OpenCADStudio {
                 })
                 .unwrap_or_default()
         };
-        if self.polar_mode {
+        if self.prefs.polar {
             if let Some(base) = self.last_point {
                 let base = base.as_vec3();
                 let effective = cur.as_vec3();

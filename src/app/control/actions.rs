@@ -1367,14 +1367,14 @@ impl OpenCADStudio {
             self.snapper.grid_snap_on,
             self.snapper.otrack_enabled,
             self.ortho_mode,
-            self.polar_mode,
+            self.prefs.polar,
         );
         self.snapper.snap_enabled = false;
         self.snapper.snap3d_enabled = false;
         self.snapper.grid_snap_on = false;
         self.snapper.otrack_enabled = false;
         self.ortho_mode = false;
-        self.polar_mode = false;
+        self.prefs.polar = false;
         let _ = self.on_viewport_move(iced::Point::new(screen.x + tile.x, screen.y + tile.y));
         (
             self.snapper.snap_enabled,
@@ -1382,7 +1382,7 @@ impl OpenCADStudio {
             self.snapper.grid_snap_on,
             self.snapper.otrack_enabled,
             self.ortho_mode,
-            self.polar_mode,
+            self.prefs.polar,
         ) = saved;
         Ok(self.commit_active_grip_edit())
     }

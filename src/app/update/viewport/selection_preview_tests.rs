@@ -12,7 +12,7 @@ fn mtext_size_fixture(rotation: f64) -> (OpenCADStudio, Handle) {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let mut text = document::entities::MText::with_value(
         "asd asd asd asd",
@@ -191,7 +191,7 @@ fn lower_endpoint_drag_previews_connected_tangent_profile_and_keeps_top_fixed() 
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.prefs.constraint_solve_mode = true;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let scene = &mut app.tabs[i].scene;
@@ -393,7 +393,7 @@ fn grip_moves_keep_perpendicular_constraints_live_and_undoable() {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let a = app.tabs[i]
         .scene
@@ -473,7 +473,7 @@ fn constrained_rectangle_grips_distinguish_perpendicular_corner_and_free_ends() 
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.prefs.constraint_solve_mode = true;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let mut rectangle = LwPolyline::from_points(vec![
@@ -634,7 +634,7 @@ fn axis_constrained_line_grip_changes_length_and_translates_normal_to_axis() {
         app.snapper.grid_snap_on = false;
         app.snapper.otrack_enabled = false;
         app.ortho_mode = false;
-        app.polar_mode = false;
+        app.prefs.polar = false;
         app.prefs.constraint_solve_mode = true;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         let end = if vertical {
@@ -858,7 +858,7 @@ fn hyperlink_click_respects_existing_pointer_owners() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.panels_shown.show_ucs_icon = false;
+        app.prefs.show_ucs_icon = false;
         // Keep the browser-opening window task deferred during this test.
         app.main_window = Some(iced::window::Id::unique());
         let mut line =
@@ -1089,7 +1089,7 @@ fn line_snap_to_3d_endpoint_keeps_elevation() {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     app.tabs[i]
         .scene
@@ -1146,7 +1146,7 @@ fn line_snaps_to_box_corner() {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
     // In-app BOX equivalent: kernel box committed as a SAT solid.
@@ -1240,7 +1240,7 @@ fn box_corner_answers_2d_endpoint_with_3d_master_off() {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
     let base = crate::scene::model::solid_model::box_solid([0.0, 0.0, 2.5], 10.0, 10.0, 5.0)
@@ -1307,7 +1307,7 @@ fn line_snaps_to_box_face_center() {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
     let base = crate::scene::model::solid_model::box_solid([0.0, 0.0, 2.5], 10.0, 10.0, 5.0)
@@ -1373,7 +1373,7 @@ fn line_snaps_to_box_face_nearest() {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
     let base = crate::scene::model::solid_model::box_solid([0.0, 0.0, 2.5], 10.0, 10.0, 5.0)
@@ -1517,7 +1517,7 @@ fn line_snaps_to_box_edge_midpoint() {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
     let base = crate::scene::model::solid_model::box_solid([0.0, 0.0, 2.5], 10.0, 10.0, 5.0)

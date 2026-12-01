@@ -1000,7 +1000,7 @@ impl OpenCADStudio {
                 let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
                     .with_origin(self.tabs[i].scene.session.document.hatch_origin())
                     .with_associative(self.prefs.hatch_associative)
-                    .with_gap_tolerance(self.hatch_ui.hatch_gap_tolerance)
+                    .with_gap_tolerance(self.prefs.hatch_gap_tolerance)
                     .with_prefs(self.hatch_ui.hatch_prefs);
                 if let Some(message) = new_cmd.start_message() {
                     self.command_line.push_output(&message);
@@ -1080,7 +1080,7 @@ impl OpenCADStudio {
                     .gradient()
                     .with_origin(self.tabs[i].scene.session.document.hatch_origin())
                     .with_associative(self.prefs.hatch_associative)
-                    .with_gap_tolerance(self.hatch_ui.hatch_gap_tolerance)
+                    .with_gap_tolerance(self.prefs.hatch_gap_tolerance)
                     .with_prefs(self.hatch_ui.hatch_prefs);
                 if let Some(message) = new_cmd.start_message() {
                     self.command_line.push_output(&message);
@@ -1107,7 +1107,7 @@ impl OpenCADStudio {
                     .map(|(handle, _)| *handle)
                     .collect();
                 let new_cmd =
-                    BoundaryCommand::new(sources, selected, plane, self.hatch_ui.hatch_gap_tolerance);
+                    BoundaryCommand::new(sources, selected, plane, self.prefs.hatch_gap_tolerance);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -1461,12 +1461,12 @@ impl OpenCADStudio {
             }
 
             "CONSTRAINTSETTINGS" => {
-                self.auto_constrain.auto_constrain_saved = Some(self.auto_constrain.auto_constrain_settings.clone());
+                self.auto_constrain.auto_constrain_saved = Some(self.prefs.auto_constrain.clone());
                 self.auto_constrain.auto_constrain_selected_row = 0;
                 self.auto_constrain.auto_constrain_distance_input =
-                    format!("{}", self.auto_constrain.auto_constrain_settings.distance_tolerance);
+                    format!("{}", self.prefs.auto_constrain.distance_tolerance);
                 self.auto_constrain.auto_constrain_angle_input =
-                    format!("{}", self.auto_constrain.auto_constrain_settings.angle_tolerance_deg);
+                    format!("{}", self.prefs.auto_constrain.angle_tolerance_deg);
                 self.active_modal = Some(crate::app::ModalKind::AutoConstrainSettings);
             }
 
@@ -1482,7 +1482,7 @@ impl OpenCADStudio {
                     let inferred = self.tabs[i].scene.inferred_parametric_constraints(
                         scope,
                         &handles,
-                        &self.auto_constrain.auto_constrain_settings,
+                        &self.prefs.auto_constrain,
                     );
                     if inferred.is_empty() {
                         self.command_line.push_output(

@@ -34,7 +34,7 @@ impl OpenCADStudio {
             }),
             "DICTIONARIES" => MTextDialog::Dictionaries(self.dictionaries_draft()),
             "SPELLSETTINGS" => MTextDialog::SpellSettings(SpellSettingsDraft {
-                options: self.spell_prefs.options,
+                options: self.prefs.spell.options,
             }),
             "HIGHLIGHT" => {
                 let [r, g, b] = prefs().highlight.unwrap_or([16, 62, 112]);
@@ -76,7 +76,7 @@ impl OpenCADStudio {
     }
 
     fn dictionaries_draft(&self) -> DictionariesDraft {
-        let p = &self.spell_prefs;
+        let p = &self.prefs.spell;
         let languages = crate::app::commands::dictionary_languages();
         let language = if p.language.is_empty() {
             languages.first().map(|(tag, _)| tag.clone()).unwrap_or_default()
@@ -96,21 +96,21 @@ impl OpenCADStudio {
 
     /// The words of a custom dictionary (None: the profile's word list).
     fn dictionary_words(&self, source: Option<usize>) -> Vec<String> {
-        match source.and_then(|n| self.spell_prefs.custom_files.get(n)) {
+        match source.and_then(|n| self.prefs.spell.custom_files.get(n)) {
             Some(path) => crate::app::commands::read_word_file(path),
-            None => self.spell_prefs.custom.clone(),
+            None => self.prefs.spell.custom.clone(),
         }
     }
 
     /// Keep a custom dictionary's words: in its file, or in the profile.
     pub(super) fn store_dictionary_words(&mut self, source: Option<usize>, words: &[String]) {
-        match source.and_then(|n| self.spell_prefs.custom_files.get(n).cloned()) {
+        match source.and_then(|n| self.prefs.spell.custom_files.get(n).cloned()) {
             Some(path) => {
                 if let Err(error) = crate::app::commands::write_word_file(&path, words) {
                     self.command_line.push_error(&error.to_string());
                 }
             }
-            None => self.spell_prefs.custom = words.to_vec(),
+            None => self.prefs.spell.custom = words.to_vec(),
         }
         self.save_config();
     }
@@ -141,13 +141,13 @@ impl OpenCADStudio {
                 match message {
                     M::DictLanguage(tag) => {
                         d.language = tag.clone();
-                        self.spell_prefs.language = tag;
+                        self.prefs.spell.language = tag;
                         self.save_config();
                     }
                     M::DictSource(n) => {
                         d.current = n;
                         d.selected = None;
-                        self.spell_prefs.current_custom = n;
+                        self.prefs.spell.current_custom = n;
                         let words = self.dictionary_words(n);
                         if let Some(MTextDialog::Dictionaries(d)) = self.mtext_ui.mtext_dialog.as_mut() {
                             d.words = words;
@@ -199,7 +199,7 @@ impl OpenCADStudio {
                             d.files.push(path);
                         }
                         d.manage_selected = Some(d.files.len() - 1);
-                        self.spell_prefs.custom_files = d.files.clone();
+                        self.prefs.spell.custom_files = d.files.clone();
                         self.save_config();
                     }
                     M::DictRemoveFile => {
@@ -207,12 +207,12 @@ impl OpenCADStudio {
                             d.files.remove(n);
                             if d.current == Some(n) {
                                 d.current = None;
-                                d.words = self.spell_prefs.custom.clone();
+                                d.words = self.prefs.spell.custom.clone();
                             } else if let Some(c) = d.current.filter(|c| *c > n) {
                                 d.current = Some(c - 1);
                             }
-                            self.spell_prefs.custom_files = d.files.clone();
-                            self.spell_prefs.current_custom = d.current;
+                            self.prefs.spell.custom_files = d.files.clone();
+                            self.prefs.spell.current_custom = d.current;
                             self.save_config();
                         }
                     }
@@ -303,7 +303,7 @@ impl OpenCADStudio {
         match dialog {
             MTextDialog::Charset(d) => self.mtext_charset(d.charset),
             MTextDialog::SpellSettings(d) => {
-                self.spell_prefs.options = d.options;
+                self.prefs.spell.options = d.options;
                 self.save_config();
             }
             MTextDialog::Highlight(d) => {
@@ -475,19 +475,19 @@ impl OpenCADStudio {
             .collect();
         let key = format!(
             "{on}\u{1}{}\u{1}{:?}\u{1}{:?}\u{1}{}",
-            self.spell_prefs.language,
-            self.spell_prefs.current_custom,
-            self.spell_prefs.options,
-            self.spell_prefs.custom.len()
+            self.prefs.spell.language,
+            self.prefs.spell.current_custom,
+            self.prefs.spell.options,
+            self.prefs.spell.custom.len()
         ) + "\u{2}"
             + &text;
         if ed.spell_key == key {
             return;
         }
         let marks = if on {
-            let mut custom = crate::app::commands::custom_words(&self.spell_prefs);
+            let mut custom = crate::app::commands::custom_words(&self.prefs.spell);
             custom.extend(ed.spell_ignored.iter().cloned());
-            crate::app::commands::misspelled(&text, &self.spell_prefs, &custom)
+            crate::app::commands::misspelled(&text, &self.prefs.spell, &custom)
         } else {
             Vec::new()
         };

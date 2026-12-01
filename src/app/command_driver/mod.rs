@@ -194,8 +194,8 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_gap_tolerance()));
         if let Some(gap_tolerance) = gap_tolerance {
-            if gap_tolerance != self.hatch_ui.hatch_gap_tolerance {
-                self.hatch_ui.hatch_gap_tolerance = gap_tolerance;
+            if gap_tolerance != self.prefs.hatch_gap_tolerance {
+                self.prefs.hatch_gap_tolerance = gap_tolerance;
                 self.persist_settings_if_changed();
             }
         }
@@ -2561,7 +2561,7 @@ impl OpenCADStudio {
         if self.rect_suppressed_ortho {
             self.rect_suppressed_ortho = false;
             self.ortho_mode = true;
-            self.polar_mode = false;
+            self.prefs.polar = false;
         }
     }
 }

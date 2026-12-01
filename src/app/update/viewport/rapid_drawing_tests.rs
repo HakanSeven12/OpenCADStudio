@@ -36,7 +36,7 @@ fn drawing_app(command: &str) -> OpenCADStudio {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
     app.prefs.dynamic_ucs = false;
     let _ = app.run_command_line(command);
     assert!(app.tabs[app.active_tab].active_cmd.is_some(), "{command}");
@@ -535,7 +535,7 @@ fn stretch_cursor_move_keeps_live_lines_visible_even_during_fast_pointer_updates
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
-    app.polar_mode = false;
+    app.prefs.polar = false;
 
     let handle = app.tabs[i]
         .scene
@@ -620,7 +620,7 @@ fn rapid_drafting_polar_matches_authoritative_point() {
             let i = app.active_tab;
             let start = screen(&app, glam::DVec3::ZERO);
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
-            app.polar_mode = true;
+            app.prefs.polar = true;
             app.prefs.polar_increment_deg = 90.0;
             let first = screen(&app, glam::DVec3::new(20.0, 0.0, 0.0));
             move_to(&mut app, first);
@@ -662,7 +662,7 @@ fn rapid_drafting_3d_matches_authoritative_z_axis() {
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
             let anchor = app.last_point.expect("initial LINE point");
             app.ortho_mode = !polar;
-            app.polar_mode = polar;
+            app.prefs.polar = polar;
             app.prefs.polar_increment_deg = 90.0;
             let first = screen(&app, glam::DVec3::new(0.0, 0.0, 10.0));
             move_to(&mut app, first);

@@ -422,14 +422,14 @@ impl OpenCADStudio {
                         let visible = sub != "OFF";
                         let at_origin = sub == "ORIGIN";
                         // Update model-space icon flags.
-                        self.panels_shown.show_ucs_icon = visible;
+                        self.prefs.show_ucs_icon = visible;
                         self.ribbon.set_ucs_icon(visible);
                         if sub == "NOORIGIN" || sub == "ORIGIN" {
                             self.prefs.ucs_icon_at_origin = at_origin;
                         }
                         self.tabs[i]
                             .scene
-                            .session.set_active_vport_ucs_icon(self.panels_shown.show_ucs_icon, self.prefs.ucs_icon_at_origin);
+                            .session.set_active_vport_ucs_icon(self.prefs.show_ucs_icon, self.prefs.ucs_icon_at_origin);
                         let mut count = 0usize;
                         for entity in self.tabs[i].scene.session.document.entities_mut() {
                             if let document::EntityType::Viewport(vp) = entity {
@@ -450,8 +450,8 @@ impl OpenCADStudio {
                         // Bare UCSICON toggles visibility; the ribbon button
                         // sends TOGGLE instead of opening the prompt.
                         self.push_undo_snapshot(i, "UCSICON");
-                        let visible = !self.panels_shown.show_ucs_icon;
-                        self.panels_shown.show_ucs_icon = visible;
+                        let visible = !self.prefs.show_ucs_icon;
+                        self.prefs.show_ucs_icon = visible;
                         self.ribbon.set_ucs_icon(visible);
                         self.tabs[i]
                             .scene
@@ -3441,10 +3441,10 @@ mod tests {
                     v.ucsicon_origin = origin;
                 }
             }
-            app.panels_shown.show_ucs_icon = !on;
+            app.prefs.show_ucs_icon = !on;
             app.prefs.ucs_icon_at_origin = !origin;
             app.adopt_view_display(i);
-            assert_eq!(app.panels_shown.show_ucs_icon, on);
+            assert_eq!(app.prefs.show_ucs_icon, on);
             assert_eq!(app.prefs.ucs_icon_at_origin, origin);
             assert_eq!(app.ribbon.show_ucs_icon, on);
         }
@@ -3486,13 +3486,13 @@ mod tests {
         let ModuleEvent::Command(cmd) = event else {
             panic!("the UCSICON button runs a command");
         };
-        let before = app.panels_shown.show_ucs_icon;
+        let before = app.prefs.show_ucs_icon;
         let _ = app.dispatch_ribbon_command(&cmd);
-        assert_eq!(app.panels_shown.show_ucs_icon, !before);
+        assert_eq!(app.prefs.show_ucs_icon, !before);
         assert_eq!(app.ribbon.show_ucs_icon, !before);
         assert!(app.tabs[i].active_cmd.is_none(), "no prompt is left open");
         let _ = app.dispatch_ribbon_command(&cmd);
-        assert_eq!(app.panels_shown.show_ucs_icon, before);
+        assert_eq!(app.prefs.show_ucs_icon, before);
         assert_eq!(app.ribbon.show_ucs_icon, before);
     }
 

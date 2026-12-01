@@ -300,7 +300,7 @@ impl OpenCADStudio {
                         &self.ui_theme,
                         &self.theme_color_inputs,
                         self.language,
-                        self.options_dialog.options_tab,
+                        self.prefs.options_tab,
                         self.cursor_size,
                         crate::ui::window::options::SelectionPrefs {
                             pick_box: self.pick_box,
@@ -345,21 +345,21 @@ impl OpenCADStudio {
                             annotation_auto_scale: self.annotation_auto_scale,
                             polar_increment_deg: self.prefs.polar_increment_deg,
                             autosnap_magnet: self.prefs.autosnap_magnet,
-                            show_viewcube: self.panels_shown.show_viewcube,
-                            show_ucs_icon: self.panels_shown.show_ucs_icon,
+                            show_viewcube: self.prefs.show_viewcube,
+                            show_ucs_icon: self.prefs.show_ucs_icon,
                             ucs_icon_at_origin: self.prefs.ucs_icon_at_origin,
                             right_click_mode: self.prefs.right_click_mode,
                             right_click_hold_ms: self.right_click_hold_ms,
                             // Quad display options (docs/quad-menu.md §3.7);
                             // wired in update/context_menu.rs.
                             quad_on: self.prefs.quad,
-                            quad_on_hover: self.quad_menu.quad_on_hover,
-                            quad_on_select: self.quad_menu.quad_on_select,
-                            quad_on_right_click: self.quad_menu.quad_on_right_click,
+                            quad_on_hover: self.prefs.quad_on_hover,
+                            quad_on_select: self.prefs.quad_on_select,
+                            quad_on_right_click: self.prefs.quad_on_right_click,
                             quad_suppress_hover_when_selection: self
-                                .quad_menu.quad_suppress_hover_when_selection,
+                                .prefs.quad_suppress_hover_when_selection,
                             quad_width: self.quad_menu.quad_width,
-                            quad_command_launch: self.quad_menu.quad_command_launch,
+                            quad_command_launch: self.prefs.quad_command_launch,
                             quad_hover_delay_ms: self.quad_menu.quad_hover_delay_ms,
                         },
                         crate::ui::window::options::spacemouse::view(
@@ -432,9 +432,9 @@ impl OpenCADStudio {
                         self.prefs.double_click_block_refedit,
                         self.prefs.double_click_block_attedit,
                         self.prefs.cursor_type,
-                        self.crosshair_color,
+                        self.prefs.crosshair_color,
                         &self.crosshair_color_input,
-                        self.snap_ui.snap_marker_color,
+                        self.prefs.snap_marker_color,
                         &self.snap_ui.snap_marker_color_input,
                         self.command_line_ui.command_text_color,
                         &self.command_line_ui.command_text_color_input,
@@ -468,7 +468,7 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::AutoConstrainSettings => sized_flow(ex, 620, 610, |flow| {
                 crate::ui::window::auto_constrain_settings::view_window(
-                    &self.auto_constrain.auto_constrain_settings,
+                    &self.prefs.auto_constrain,
                     self.auto_constrain.auto_constrain_selected_row,
                     &self.auto_constrain.auto_constrain_distance_input,
                     &self.auto_constrain.auto_constrain_angle_input,
@@ -508,7 +508,7 @@ impl OpenCADStudio {
                                     .plugins.plugin_registry_error_details_open,
                                 input: &self.plugins.plugin_repo_input,
                                 search: &self.plugins.plugin_search_input,
-                                repos: &self.plugins.plugin_repos,
+                                repos: &self.prefs.plugin_repos,
                                 release_tags: &self.repo_release_tags,
                                 selected_tag: &self.repo_selected_tag,
                                 selected_repo: self.selected_plugin_repo.as_deref(),

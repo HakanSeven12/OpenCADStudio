@@ -2198,7 +2198,7 @@ impl OpenCADStudio {
             crate::modules::annotate::txt2mtxt::plan(
                 &selected,
                 &scene.session.document,
-                self.txt2mtxt_settings,
+                self.prefs.txt2mtxt,
             )
         };
         self.tabs[i].scene.session.deselect_all();

@@ -54,7 +54,7 @@ impl OpenCADStudio {
         if tab.active_block_edit_session().is_none() {
             return Some("BACTIONBAR requires an active Block Editor session.");
         }
-        if !self.block_dialogs.block_editor_preferences.action_bars {
+        if !self.prefs.block_editor.action_bars {
             return Some("Set BACTIONBARMODE to 1 to display action bars.");
         }
         None
@@ -62,7 +62,7 @@ impl OpenCADStudio {
 
     pub(super) fn action_bar_layout(&self, bounds: Rectangle) -> Vec<(Group, Point, Vector, f32)> {
         let tab = &self.tabs[self.active_tab];
-        if !self.block_dialogs.block_editor_preferences.action_bars {
+        if !self.prefs.block_editor.action_bars {
             return vec![];
         }
         let Some(session) = tab.active_block_edit_session() else {
@@ -120,7 +120,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         let i = self.active_tab;
         let tab = &self.tabs[i];
-        if !self.block_dialogs.block_editor_preferences.action_bars || tab.active_cmd.is_some() {
+        if !self.prefs.block_editor.action_bars || tab.active_cmd.is_some() {
             return Task::none();
         }
         let Some(session) = tab.active_block_edit_session() else {
@@ -162,7 +162,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn move_action_bar(&mut self, handle: Handle, offset: Vector) {
         let tab = &mut self.tabs[self.active_tab];
-        if !self.block_dialogs.block_editor_preferences.action_bars
+        if !self.prefs.block_editor.action_bars
             || tab.active_cmd.is_some()
             || !offset.x.is_finite()
             || !offset.y.is_finite()
@@ -191,7 +191,7 @@ impl OpenCADStudio {
                 .active_block_edit_session()
                 .map(|session| session.br_handle)
                 != Some(definition)
-            || !self.block_dialogs.block_editor_preferences.action_bars
+            || !self.prefs.block_editor.action_bars
         {
             return Task::none();
         }

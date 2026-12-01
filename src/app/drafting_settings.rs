@@ -29,7 +29,7 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         isometric: app.prefs.isometric_drafting,
         iso_plane: app.prefs.iso_plane,
         snap_angle_deg: app.snap_ui.snap_angle_deg,
-        polar_on: app.polar_mode,
+        polar_on: app.prefs.polar,
         ortho_on: app.ortho_mode,
         polar_increment_deg: app.prefs.polar_increment_deg,
         osnap_on: app.snapper.snap_enabled,
@@ -144,7 +144,7 @@ impl OpenCADStudio {
         self.prefs.isometric_drafting = state.isometric;
         self.prefs.iso_plane = state.iso_plane;
         self.snap_ui.snap_angle_deg = state.snap_angle_deg;
-        self.polar_mode = state.polar_on;
+        self.prefs.polar = state.polar_on;
         self.ortho_mode = state.ortho_on;
         self.prefs.polar_increment_deg = state.polar_increment_deg;
         let aperture = state

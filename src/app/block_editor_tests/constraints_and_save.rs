@@ -84,22 +84,22 @@ fn block_constraint_colors_are_staged_validated_and_do_not_write_drawing_history
     let _ = app.dispatch_command("BCONSTATUSMODE 1");
     let report = app.tabs[i].scene.block_constraint_report(definition);
     let _ = app.tabs[i].scene.entity_wires();
-    let original = app.block_dialogs.block_editor_preferences.clone();
+    let original = app.prefs.block_editor.clone();
     let doc = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BESETTINGS");
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "RGB:10,20,30".into())));
     let _ = app.update(Message::CloseModal);
-    assert_eq!(app.block_dialogs.block_editor_preferences, original);
+    assert_eq!(app.prefs.block_editor, original);
     let _ = app.dispatch_command("BESETTINGS");
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "BYLAYER".into())));
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply));
-    assert_eq!(app.block_dialogs.block_editor_preferences, original);
+    assert_eq!(app.prefs.block_editor, original);
     assert!(app.block_dialogs.block_editor_settings.as_ref().unwrap().error.is_some());
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "RGB:10,20,30".into())));
     let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply));
     assert_eq!(
-        app.block_dialogs.block_editor_preferences.constraint_colors[2],
+        app.prefs.block_editor.constraint_colors[2],
         "RGB:10,20,30"
     );
     assert!(std::sync::Arc::ptr_eq(
@@ -115,7 +115,7 @@ fn block_constraint_colors_are_staged_validated_and_do_not_write_drawing_history
     assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
     assert_eq!(app.tabs[i].scene.session.document, doc);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-    let json = serde_json::to_value(&app.block_dialogs.block_editor_preferences).unwrap();
+    let json = serde_json::to_value(&app.prefs.block_editor).unwrap();
     assert!(json.get("constraint_colors").is_some());
     assert!(json.get("constraint_status_mode").is_none());
 }

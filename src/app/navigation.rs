@@ -273,7 +273,7 @@ impl OpenCADStudio {
         )
     }
     pub(super) fn open_spacemouse_preferences(&mut self) {
-        self.options_dialog.options_tab = crate::ui::window::options::OptionsTab::UserPreferences;
+        self.prefs.options_tab = crate::ui::window::options::OptionsTab::UserPreferences;
         self.active_modal = Some(ModalKind::Options);
     }
     pub(super) fn open_spacemouse_driver_settings(&self) -> Task<Message> {
@@ -429,7 +429,7 @@ mod tests {
         app.snapper.grid_snap_on = false;
         app.snapper.otrack_enabled = false;
         app.ortho_mode = false;
-        app.polar_mode = false;
+        app.prefs.polar = false;
         let _ = app.dispatch_command("LINE");
         let _ = app.feed_command(crate::command::StepInput::Point(DVec3::ZERO));
         let _ = app.on_viewport_move(iced::Point::new(480., 300.));

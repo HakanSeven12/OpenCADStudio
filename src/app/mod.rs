@@ -786,8 +786,6 @@ pub(super) struct OpenCADStudio {
     rect_suppressed_ortho: bool,
     /// Orthogonal drawing constraint (F8): constrains picks to 0°/90°/180°/270°.
     ortho_mode: bool,
-    /// Polar tracking (F10): constrains picks to configurable angle increments.
-    polar_mode: bool,
     /// True while Alt is held (Maya-Gesture and Touchpad navigation).
     alt_down: bool,
     /// The UCS a dynamic UCS replaced, by tab id, restored when that tab's
@@ -836,8 +834,6 @@ pub(super) struct OpenCADStudio {
     /// the recorded pick (including moving away and back to the same
     /// point) invalidates the pick-skip above.
     hover_move_seq: u64,
-    /// Explicit crosshair colour; `None` retains automatic contrast.
-    crosshair_color: Option<[u8; 3]>,
     /// Editable Options buffer for the crosshair colour.
     crosshair_color_input: String,
     /// Defer the ISOLINES mesh rebuild until the slider is released.
@@ -860,15 +856,10 @@ pub(super) struct OpenCADStudio {
     pub quick_dimension_snap_priority: u8,
     /// Creation-style policy used by continuing and baseline dimensions.
     pub dimension_continue_mode: i16,
-    /// TXT2MTXT settings (profile).
-    pub txt2mtxt_settings: settings::Txt2MtxtSettings,
-    pub dim_inspect_settings: settings::DimInspectSettings,
     /// The Text to MText Settings dialog's working copy.
     txt2mtxt_dialog: Option<settings::Txt2MtxtSettings>,
     /// MATCHPROP's Property Settings window.
     matchprop_dialog: Option<crate::ui::window::pdf_dialogs::MatchPropDialog>,
-    /// Check Spelling (profile) and its open window.
-    pub spell_prefs: settings::SpellPrefs,
     spell: Option<crate::ui::window::spell_dialog::SpellState>,
     /// How many `apply_cmd_result` frames are on the stack. A handler that
     /// applies a follow-up result must not clear or drain the report its
@@ -911,8 +902,6 @@ pub(super) struct OpenCADStudio {
     /// The first corner of a window typed at a selection prompt, keyed by
     /// the gathering command, until the opposite corner is typed.
     pub(crate) typed_window_corner: Option<(usize, glam::DVec3)>,
-    /// The Edit Reference dialog's remembered settings.
-    pub(crate) refedit_options: crate::app::settings::RefEditOptions,
     /// `true` after a bare `VPORTS` in model space — the next command-line
     /// entry is treated as the tiled-config option (SIngle/2H/2V/4).
     awaiting_vports: bool,
@@ -1521,7 +1510,6 @@ pub(crate) struct BlockDialogs {
     block_lookup: Option<crate::ui::window::block_lookup::State>,
     block_properties_table: Option<crate::ui::window::block_properties_table::State>,
     block_visibility_mode: bool,
-    block_editor_preferences: settings::BlockEditorPreferences,
     block_editor_settings: Option<crate::ui::window::block_editor_settings::State>,
     block_cycle_order: Option<crate::ui::window::block_cycle_order::State>,
     block_dependency_cache: std::cell::RefCell<Option<block_feedback::DependencyCache>>,
@@ -1545,10 +1533,6 @@ pub(crate) struct BlockDialogs {
 pub(crate) struct PanelsShown {
     /// Show grid lines in the viewport (F7).
     show_grid: bool,
-    /// Show the UCS icon in the bottom-left corner of model space (UCSICON).
-    show_ucs_icon: bool,
-    /// Whether the ViewCube 3D gizmo is visible in model space (NAVVCUBE).
-    show_viewcube: bool,
     /// Whether the Properties panel is shown on the left (PROPERTIES).
     show_properties: bool,
     /// The Layer Manager pallet (LAYERS) is open.
@@ -1732,7 +1716,6 @@ pub(crate) struct ToolWindowUi {
 
 /// The Auto Constrain settings dialog.
 pub(crate) struct AutoConstrainDialog {
-    pub auto_constrain_settings: settings::AutoConstrainSettings,
     auto_constrain_saved: Option<settings::AutoConstrainSettings>,
     auto_constrain_selected_row: usize,
     auto_constrain_distance_input: String,
@@ -1744,9 +1727,6 @@ pub(crate) struct AutoConstrainDialog {
 pub(crate) struct HatchUi {
     /// The Hatch panel's numbers as typed.
     hatch_drafts: crate::ui::window::hatch_panel::Drafts,
-    /// HPGAPTOL: gaps up to this size count as closed for HATCH/BOUNDARY
-    /// internal-point picks (0 = exact).
-    hatch_gap_tolerance: f64,
     /// HATCH / GRADIENT start with the boundary method and draw mode used
     /// last.
     hatch_prefs: crate::modules::draw::draw::hatch::HatchPrefs,
@@ -1821,8 +1801,6 @@ pub(crate) struct AnnotationScaleUi {
 /// The object-snap popups and the snap marker settings they edit.
 pub(crate) struct SnapUi {
     snap_popup_open: bool,
-    /// Explicit object-snap marker colour; `None` keeps the automatic one.
-    snap_marker_color: Option<[u8; 3]>,
     /// Editable Options buffer for the snap marker colour.
     snap_marker_color_input: String,
     /// Edit buffer for the SNAPANG field on the Options Drafting page. Kept
@@ -2006,8 +1984,6 @@ pub(crate) struct OptionsDialog {
     options_parent: Option<ModalKind>,
     /// A dialog opened from Options; Options comes back when it closes.
     options_child: Option<ModalKind>,
-    /// Currently visible page in the application Options dialog.
-    options_tab: crate::ui::window::options::OptionsTab,
     /// The Options window's commit point (see `options_session`).
     options_saved: Option<options_session::OptionsSnapshot>,
     /// Close was pressed with unapplied changes; the discard guard is up.
@@ -2355,20 +2331,8 @@ pub(crate) struct SpaceMouseState {
 
 /// The quad menu: when it opens, its panels, recent picks and dwell.
 pub(crate) struct QuadMenu {
-    /// QUADDISPLAY bit: hovering an entity offers its default command quad.
-    quad_on_hover: bool,
-    /// QUADDISPLAY bit: a selection set offers its common commands.
-    quad_on_select: bool,
-    /// QUADDISPLAY bit: a targetless right-click opens the No Selection quad.
-    quad_on_right_click: bool,
-    /// QUADDISPLAY bit: hovering offers the quad only while nothing is
-    /// selected.
-    quad_suppress_hover_when_selection: bool,
     /// QUADWIDTH: columns the expanded quad lays out (2..=12).
     quad_width: u8,
-    /// QUADCOMMANDLAUNCH: a right-click over an entity launches its default
-    /// command directly.
-    quad_command_launch: bool,
     /// Milliseconds the cursor must rest on an entity before the hover quad
     /// opens (0..=2000).
     quad_hover_delay_ms: u64,
@@ -2521,8 +2485,6 @@ pub(crate) struct PluginHost {
     plugin_registry_error: Option<String>,
     /// Whether the registry error card exposes its raw diagnostic text.
     plugin_registry_error_details_open: bool,
-    /// User-linked plugin source repos (`owner/repo`) beyond the curated list.
-    plugin_repos: Vec<String>,
     /// Add-repository text field in the Plugin Manager.
     plugin_repo_input: String,
     /// Live filter for installed and available plugin cards.
@@ -2754,7 +2716,6 @@ impl OpenCADStudio {
                 block_lookup: None,
                 block_properties_table: None,
                 block_visibility_mode: false,
-                block_editor_preferences: settings::BlockEditorPreferences::default(),
                 block_editor_settings: None,
                 block_cycle_order: None,
                 block_dependency_cache: std::cell::RefCell::new(None),
@@ -2768,8 +2729,6 @@ impl OpenCADStudio {
             },
             panels_shown: PanelsShown {
                 show_grid: false,
-                show_ucs_icon: true,
-                show_viewcube: true,
                 show_properties: true,
                 show_layers: false,
                 show_graphic_attributes: false,
@@ -2856,7 +2815,6 @@ impl OpenCADStudio {
                 tool_drag: None,
             },
             auto_constrain: AutoConstrainDialog {
-                auto_constrain_settings: settings::AutoConstrainSettings::default(),
                 auto_constrain_saved: None,
                 auto_constrain_selected_row: 0,
                 auto_constrain_distance_input: "0.05".to_string(),
@@ -2864,7 +2822,6 @@ impl OpenCADStudio {
             },
             hatch_ui: HatchUi {
                 hatch_drafts: Default::default(),
-                hatch_gap_tolerance: 0.0,
                 hatch_prefs: Default::default(),
                 hatch_panel_shown: false,
                 hatch_boundary_warning: None,
@@ -2902,7 +2859,6 @@ impl OpenCADStudio {
             },
             snap_ui: SnapUi {
                 snap_popup_open: false,
-                snap_marker_color: None,
                 snap_marker_color_input: String::new(),
                 snap_angle_input: "0".to_string(),
                 snap_angle_deg: 0.0,
@@ -2984,7 +2940,6 @@ impl OpenCADStudio {
             options_dialog: OptionsDialog {
                 options_parent: None,
                 options_child: None,
-                options_tab: crate::ui::window::options::OptionsTab::General,
                 options_saved: None,
                 options_close_confirm: false,
             },
@@ -3148,12 +3103,7 @@ impl OpenCADStudio {
                 spacemouse_selection: navigation::SelectionCache::default(),
             },
             quad_menu: QuadMenu {
-                quad_on_hover: true,
-                quad_on_select: true,
-                quad_on_right_click: true,
-                quad_suppress_hover_when_selection: true,
                 quad_width: crate::ui::popup::quad_menu::QUAD_WIDTH_DEFAULT,
-                quad_command_launch: false,
                 quad_hover_delay_ms: 300,
                 quad_panels: Vec::new(),
                 quad_hover_since: None,
@@ -3213,7 +3163,6 @@ impl OpenCADStudio {
                 plugin_registry_loading: false,
                 plugin_registry_error: None,
                 plugin_registry_error_details_open: false,
-                plugin_repos: Vec::new(),
                 plugin_repo_input: String::new(),
                 plugin_search_input: String::new(),
                 plugin_readmes: rustc_hash::FxHashMap::default(),
@@ -3316,7 +3265,6 @@ impl OpenCADStudio {
             add_selected_restore: None,
             rect_suppressed_ortho: false,
             ortho_mode: false,
-            polar_mode: false,
             alt_down: false,
             dynamic_ucs_restore: None,
             touch: Default::default(),
@@ -3336,7 +3284,6 @@ impl OpenCADStudio {
             title_bar_pressed: false,
             right_click_hold_ms: 250,
             hover_move_seq: 0,
-            crosshair_color: None,
             crosshair_color_input: String::new(),
             isolines_awaiting_regen: false,
             lineweight_display_scale: 100,
@@ -3353,10 +3300,7 @@ impl OpenCADStudio {
             },
             quick_dimension_snap_priority: 0,
             dimension_continue_mode: 1,
-            txt2mtxt_settings: settings::Txt2MtxtSettings::default(),
-            spell_prefs: settings::SpellPrefs::default(),
             spell: None,
-            dim_inspect_settings: settings::DimInspectSettings::default(),
             txt2mtxt_dialog: None,
             matchprop_dialog: None,
             result_depth: 0,
@@ -3375,7 +3319,6 @@ impl OpenCADStudio {
             last_pick_groups: 0,
             last_entered_point: None,
             typed_window_corner: None,
-            refedit_options: Default::default(),
             awaiting_vports: false,
             vpmax_state: None,
             step_schema: crate::io::step::Schema::Ap214,

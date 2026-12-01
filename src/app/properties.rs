@@ -2652,7 +2652,7 @@ impl OpenCADStudio {
                     let ucs_icon_on = active_entity_viewport
                         .map(|viewport| viewport.ucs_icon_visible)
                         .or_else(|| active_model_vport.map(|viewport| viewport.ucsicon_lower))
-                        .unwrap_or(self.panels_shown.show_ucs_icon);
+                        .unwrap_or(self.prefs.show_ucs_icon);
                     let ucs_icon_at_origin = active_entity_viewport
                         .map(|viewport| viewport.status.ucs_icon_at_origin)
                         .or_else(|| active_model_vport.map(|viewport| viewport.ucsicon_origin))
@@ -6931,8 +6931,8 @@ mod grip_limit_tests {
     #[test]
     fn the_view_toggles_survive_a_save_and_load() {
         let mut app = OpenCADStudio::new_for_test();
-        app.panels_shown.show_viewcube = false;
-        app.panels_shown.show_ucs_icon = false;
+        app.prefs.show_viewcube = false;
+        app.prefs.show_ucs_icon = false;
         app.prefs.ucs_icon_at_origin = false;
         app.selection_ui.selection_cycling = 2;
 
@@ -6940,8 +6940,8 @@ mod grip_limit_tests {
         let mut restored = OpenCADStudio::new_for_test();
         restored.apply_settings(&saved);
 
-        assert!(!restored.panels_shown.show_viewcube, "the ViewCube must stay off");
-        assert!(!restored.panels_shown.show_ucs_icon);
+        assert!(!restored.prefs.show_viewcube, "the ViewCube must stay off");
+        assert!(!restored.prefs.show_ucs_icon);
         assert!(!restored.prefs.ucs_icon_at_origin);
         assert_eq!(restored.selection_ui.selection_cycling, 2);
     }

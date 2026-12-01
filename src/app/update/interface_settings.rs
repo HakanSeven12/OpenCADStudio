@@ -114,7 +114,7 @@ impl OpenCADStudio {
             }
             InterfaceMsg::Options => {
                 self.ribbon.close_dropdown();
-                self.options_dialog.options_tab = crate::ui::window::options::OptionsTab::Display;
+                self.prefs.options_tab = crate::ui::window::options::OptionsTab::Display;
                 return self.update(Message::Options(OptionsMsg::Open));
             }
         }

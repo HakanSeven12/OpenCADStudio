@@ -377,7 +377,7 @@ impl OpenCADStudio {
         camera: &crate::scene::view::camera::Camera,
         bounds: Rectangle,
     ) -> [Point; 4] {
-        let prefs = &self.block_dialogs.block_editor_preferences;
+        let prefs = &self.prefs.block_editor;
         let angle = if prefs.text_horizontal {
             0.0
         } else {
@@ -411,7 +411,7 @@ impl OpenCADStudio {
         let tab = &self.tabs[self.active_tab];
         tab.active_block_edit_session()?;
         let camera = tab.scene.view_state.camera.borrow();
-        let half = self.block_dialogs.block_editor_preferences.grip_size.max(1) as f32 / 2.0 + 3.0;
+        let half = self.prefs.block_editor.grip_size.max(1) as f32 / 2.0 + 3.0;
         tab.selected_grips
             .iter()
             .enumerate()
@@ -849,7 +849,7 @@ impl OpenCADStudio {
         let hit = items
             .into_iter()
             .filter(|item| {
-                !self.block_dialogs.block_editor_preferences.action_bars
+                !self.prefs.block_editor.action_bars
                     || !crate::scene::block_action_bars::is_action(
                         &self.tabs[i].scene.session.document,
                         item.handle,
@@ -962,7 +962,7 @@ impl OpenCADStudio {
         edit::items(&tab.scene.session.document, session.br_handle)
             .into_iter()
             .filter(|item| {
-                !self.block_dialogs.block_editor_preferences.action_bars
+                !self.prefs.block_editor.action_bars
                     || !crate::scene::block_action_bars::is_action(&tab.scene.session.document, item.handle)
             })
             .find_map(|item| {
@@ -1039,7 +1039,7 @@ impl OpenCADStudio {
         let hit = items
             .iter()
             .filter(|item| {
-                !self.block_dialogs.block_editor_preferences.action_bars
+                !self.prefs.block_editor.action_bars
                     || !crate::scene::block_action_bars::is_action(&tab.scene.session.document, item.handle)
             })
             .filter_map(|item| {
@@ -1047,7 +1047,7 @@ impl OpenCADStudio {
                 for (_, v) in &item.grips {
                     if let Some(v) = project(*v) {
                         let distance = segment(v, v);
-                        if distance <= self.block_dialogs.block_editor_preferences.grip_size as f32 / 2.0 + 3.0 {
+                        if distance <= self.prefs.block_editor.grip_size as f32 / 2.0 + 3.0 {
                             d = d.min(0.0);
                         }
                     }
@@ -1109,7 +1109,7 @@ impl OpenCADStudio {
         let Some(handle) = self.tabs[i].selected_authoring else {
             return;
         };
-        if self.block_dialogs.block_editor_preferences.action_bars
+        if self.prefs.block_editor.action_bars
             && crate::scene::block_action_bars::is_action(&self.tabs[i].scene.session.document, handle)
         {
             return;
@@ -1142,7 +1142,7 @@ impl OpenCADStudio {
             return false;
         }
         let i = self.active_tab;
-        if self.block_dialogs.block_editor_preferences.action_bars
+        if self.prefs.block_editor.action_bars
             && crate::scene::block_action_bars::is_action(&self.tabs[i].scene.session.document, handle)
         {
             return false;

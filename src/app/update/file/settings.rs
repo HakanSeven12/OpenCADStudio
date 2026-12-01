@@ -105,33 +105,23 @@ impl OpenCADStudio {
         crate::app::settings::UserSettings {
             spacemouse: self.space_mouse.spacemouse_preferences,
             dyn_input: self.dyn_input,
-            polar: self.polar_mode,
             keypad_decimal_point: crate::app::view::keypad_decimal_point(),
             ui_scale_percent: self.ui_scale_percent,
             zoom_factor: self.zoom_factor,
             cursor_size: self.cursor_size,
             pick_box: self.pick_box,
             aperture: self.snapper.osnap_radius_px,
-            hatch_gap_tolerance: self.hatch_ui.hatch_gap_tolerance,
             hatch_start_method: self.hatch_ui.hatch_prefs.method,
             hatch_draw_path: self.hatch_ui.hatch_prefs.path,
             hatch_path_width: self.hatch_ui.hatch_prefs.width,
             hatch_path_alignment: self.hatch_ui.hatch_prefs.alignment,
             layer_columns: crate::ui::window::layers::column_layout_names(),
-            options_tab: self.options_dialog.options_tab,
-            show_viewcube: self.panels_shown.show_viewcube,
             navvcube_opacity: self.navvcube_opacity,
-            show_ucs_icon: self.panels_shown.show_ucs_icon,
             selection_cycling: self.selection_ui.selection_cycling > 0,
             selection_cycling_mode: Some(self.selection_ui.selection_cycling),
             select_similar_mode: self.select_similar_mode,
             right_click_hold_ms: self.right_click_hold_ms,
-            quad_on_hover: self.quad_menu.quad_on_hover,
-            quad_on_select: self.quad_menu.quad_on_select,
-            quad_on_right_click: self.quad_menu.quad_on_right_click,
-            quad_suppress_hover_when_selection: self.quad_menu.quad_suppress_hover_when_selection,
             quad_width: crate::app::settings::clamp_quad_width(self.quad_menu.quad_width),
-            quad_command_launch: self.quad_menu.quad_command_launch,
             quad_hover_delay_ms: crate::app::settings::clamp_quad_hover_delay_ms(
                 self.quad_menu.quad_hover_delay_ms,
             ),
@@ -184,8 +174,6 @@ impl OpenCADStudio {
             pick_locked: self.pick_locked,
             pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
             dgn_import: crate::modules::insert::dgn_import::settings(),
-            crosshair_color: self.crosshair_color,
-            snap_marker_color: self.snap_ui.snap_marker_color,
             command_text_color: self.command_line_ui.command_text_color,
             lineweight_display_scale: self.lineweight_display_scale,
             snap_angle_deg: self.snap_ui.snap_angle_deg,
@@ -196,7 +184,6 @@ impl OpenCADStudio {
                 v.sort();
                 v
             },
-            plugin_repos: self.plugins.plugin_repos.clone(),
             command_history_height: self.command_line.history_height,
             osmode: crate::app::settings::osmode_from_snaps(
                 self.snapper.enabled.iter(),
@@ -206,10 +193,6 @@ impl OpenCADStudio {
             dimension_continue_mode: self.dimension_continue_mode,
             delete_objects: self.delete_objects,
             textfill: crate::scene::text::sdf_atlas::textfill(),
-            auto_constrain: self.auto_constrain.auto_constrain_settings.clone(),
-            txt2mtxt: self.txt2mtxt_settings,
-            spell: self.spell_prefs.clone(),
-            dim_inspect: self.dim_inspect_settings.clone(),
             constraint_bar_display: self.constraint_bar_display,
             constraint_bar_mode: self.constraint_bar_mode,
             default_save_format: self.default_save_format.clone(),
@@ -257,8 +240,6 @@ impl OpenCADStudio {
             block_insert: self.block_dialogs.block_palette.options.clone(),
             block_mru_list: self.block_dialogs.block_mru_list,
             block_redefine_mode: self.block_dialogs.block_redefine_mode,
-            block_editor: self.block_dialogs.block_editor_preferences.clone(),
-            refedit: self.refedit_options.clone(),
             xfadectl: self.display_options.refedit as u8,
             count_color: self.count_palette.color,
             count_error_color: self.count_palette.error_color,
@@ -276,7 +257,6 @@ impl OpenCADStudio {
     pub(in crate::app) fn apply_settings(&mut self, s: &crate::app::settings::UserSettings) {
         self.prefs = s.clone();
         self.set_dyn_input(s.dyn_input);
-        self.polar_mode = s.polar;
         crate::app::view::set_keypad_decimal_point(s.keypad_decimal_point);
         self.ui_scale_percent = crate::app::settings::clamp_ui_scale(s.ui_scale_percent);
         self.zoom_factor = crate::app::settings::clamp_zoom_factor(s.zoom_factor);
@@ -296,9 +276,8 @@ impl OpenCADStudio {
             crate::snap::DEFAULT_OSNAP_RADIUS_PX
         };
         let max_gap = crate::modules::draw::draw::hatch::MAX_GAP_TOLERANCE;
-        self.hatch_ui.hatch_gap_tolerance = s.hatch_gap_tolerance;
-        if !(0.0..=max_gap).contains(&self.hatch_ui.hatch_gap_tolerance) {
-            self.hatch_ui.hatch_gap_tolerance = 0.0;
+        if !(0.0..=max_gap).contains(&self.prefs.hatch_gap_tolerance) {
+            self.prefs.hatch_gap_tolerance = 0.0;
         }
         self.hatch_ui.hatch_prefs = crate::modules::draw::draw::hatch::HatchPrefs {
             method: s.hatch_start_method.min(2),
@@ -311,17 +290,14 @@ impl OpenCADStudio {
             alignment: s.hatch_path_alignment.min(2),
         };
         crate::ui::window::layers::set_column_layout_names(&s.layer_columns);
-        self.options_dialog.options_tab = s.options_tab;
         self.space_mouse.spacemouse_preferences = s.spacemouse;
         // These four drive real features with commands and status-bar pills,
         // but they lived only on the app struct: turning the ViewCube off and
         // restarting brought it straight back.
-        self.panels_shown.show_viewcube = s.show_viewcube;
         self.navvcube_opacity = s.navvcube_opacity.min(100);
-        self.panels_shown.show_ucs_icon = s.show_ucs_icon;
         // The ribbon's toggles keep their own copy of both.
-        self.ribbon.set_viewcube(self.panels_shown.show_viewcube);
-        self.ribbon.set_ucs_icon(self.panels_shown.show_ucs_icon);
+        self.ribbon.set_viewcube(self.prefs.show_viewcube);
+        self.ribbon.set_ucs_icon(self.prefs.show_ucs_icon);
         self.selection_ui.selection_cycling = s
             .selection_cycling_mode
             .filter(|mode| (-2..=2).contains(mode))
@@ -329,12 +305,7 @@ impl OpenCADStudio {
         self.select_similar_mode = s.select_similar_mode & 255;
         self.right_click_hold_ms =
             crate::app::settings::clamp_right_click_hold_ms(s.right_click_hold_ms);
-        self.quad_menu.quad_on_hover = s.quad_on_hover;
-        self.quad_menu.quad_on_select = s.quad_on_select;
-        self.quad_menu.quad_on_right_click = s.quad_on_right_click;
-        self.quad_menu.quad_suppress_hover_when_selection = s.quad_suppress_hover_when_selection;
         self.quad_menu.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
-        self.quad_menu.quad_command_launch = s.quad_command_launch;
         self.quad_menu.quad_hover_delay_ms =
             crate::app::settings::clamp_quad_hover_delay_ms(s.quad_hover_delay_ms);
         self.grip_edit.grip_object_limit = s.grip_object_limit.clamp(0, 32767);
@@ -393,12 +364,10 @@ impl OpenCADStudio {
         self.set_pick_locked(s.pick_locked);
         crate::modules::insert::pdf_shx_text::set_settings(s.pdf_shx_text.clone());
         crate::modules::insert::dgn_import::set_settings(s.dgn_import);
-        self.crosshair_color = s.crosshair_color;
         self.crosshair_color_input = s
             .crosshair_color
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
-        self.snap_ui.snap_marker_color = s.snap_marker_color;
         self.snap_ui.snap_marker_color_input = s
             .snap_marker_color
             .map(crate::app::config::rgb_to_hex)
@@ -424,7 +393,6 @@ impl OpenCADStudio {
         self.font_source_url = s.font_source_url.clone();
         self.font_source_input = s.font_source_url.clone();
         self.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
-        self.plugins.plugin_repos = s.plugin_repos.clone();
         self.command_line.history_height = if s.command_history_height.is_finite() {
             s.command_history_height.clamp(
                 crate::ui::command_line::HISTORY_HEIGHT_MIN,
@@ -440,15 +408,11 @@ impl OpenCADStudio {
         self.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
         self.delete_objects = s.delete_objects.clamp(0, 3);
         crate::scene::text::sdf_atlas::set_textfill(s.textfill);
-        self.auto_constrain.auto_constrain_settings = s.auto_constrain.clone();
-        self.txt2mtxt_settings = s.txt2mtxt;
-        self.spell_prefs = s.spell.clone();
-        self.dim_inspect_settings = s.dim_inspect.clone();
-        self.auto_constrain.auto_constrain_settings.sanitize();
+        self.prefs.auto_constrain.sanitize();
         self.auto_constrain.auto_constrain_distance_input =
-            format!("{}", self.auto_constrain.auto_constrain_settings.distance_tolerance);
+            format!("{}", self.prefs.auto_constrain.distance_tolerance);
         self.auto_constrain.auto_constrain_angle_input =
-            format!("{}", self.auto_constrain.auto_constrain_settings.angle_tolerance_deg);
+            format!("{}", self.prefs.auto_constrain.angle_tolerance_deg);
         self.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
         self.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
         self.default_save_format =
@@ -497,10 +461,8 @@ impl OpenCADStudio {
             .collect();
         self.block_dialogs.block_mru_list = s.block_mru_list.min(100);
         self.block_dialogs.block_redefine_mode = s.block_redefine_mode.min(2);
-        self.block_dialogs.block_editor_preferences = s.block_editor.clone();
         self.display_options.refedit = i32::from(s.xfadectl.min(90));
         self.sync_display_options();
-        self.refedit_options = s.refedit.clone();
         self.count_palette.color = s.count_color;
         self.count_palette.error_color = s.count_error_color;
         self.count_palette.service = s.count_service;
@@ -631,7 +593,7 @@ impl OpenCADStudio {
         self.ortho_mode = ortho;
         // Ortho and Polar are mutually exclusive (ToggleOrtho clears Polar).
         if ortho {
-            self.polar_mode = false;
+            self.prefs.polar = false;
         }
         // OSMODE has no file slot in modern DWG (R2000+ moved it to the
         // registry), so a header value of 0 just means "absent" — keep the

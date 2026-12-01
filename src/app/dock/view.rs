@@ -662,7 +662,7 @@ impl OpenCADStudio {
                     self.visibility_placement_error(),
                     self.point_parameter_placement_error(),
                     self.parameter_placement_error("FLIP"),
-                    if self.block_dialogs.block_editor_preferences.action_bars {
+                    if self.prefs.block_editor.action_bars {
                         Some("Use the Lookup parameter action bar, or set BACTIONBARMODE to 0.")
                     } else {
                         self.lookup_table_error()

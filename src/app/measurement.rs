@@ -79,7 +79,7 @@ mod measurement_tests {
         app.snapper.grid_snap_on = false;
         app.snapper.otrack_enabled = false;
         app.ortho_mode = false;
-        app.polar_mode = false;
+        app.prefs.polar = false;
         app.dyn_input = false;
         app
     }

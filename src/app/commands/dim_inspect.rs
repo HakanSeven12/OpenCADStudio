@@ -117,7 +117,7 @@ impl OpenCADStudio {
             doc.get_entity(h)
                 .and_then(|e| inspect::read(&e.common().extended_data))
         });
-        let s = &self.dim_inspect_settings;
+        let s = &self.prefs.dim_inspect;
         let mut state = DimInspectState {
             handles,
             any_inspected: current.is_some(),
@@ -264,7 +264,7 @@ impl OpenCADStudio {
         let Some(state) = self.dim_inspect_dialog.as_ref() else {
             return;
         };
-        self.dim_inspect_settings = crate::app::settings::DimInspectSettings {
+        self.prefs.dim_inspect = crate::app::settings::DimInspectSettings {
             shape: match state.shape {
                 Shape::Round => 0,
                 Shape::Angular => 1,

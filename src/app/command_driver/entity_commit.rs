@@ -140,6 +140,9 @@ impl OpenCADStudio {
     /// Hand the stored copies of freshly committed entities to the command
     /// that is still running.
     fn notify_entities_committed(&mut self, i: usize, handles: &[document::Handle]) {
+        if self.tabs[i].active_cmd.is_none() {
+            return;
+        }
         let entities: Vec<document::EntityType> = handles
             .iter()
             .filter_map(|handle| self.tabs[i].scene.session.document.get_entity(*handle).cloned())

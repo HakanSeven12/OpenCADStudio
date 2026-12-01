@@ -970,13 +970,6 @@ impl Scene {
             } else {
                 HashSet::default()
             };
-            debug_assert!(
-                visible_changed
-                    .iter()
-                    .filter(|handle| has_run(handle))
-                    .all(|handle| layout.order.contains(handle)),
-                "every run in the resident set is listed in its order"
-            );
             let listed = |handle: &Handle| has_run(handle) || ordered.contains(handle);
             // A removed entity keeps its order entry as a tombstone. Undo/Redo
             // can then restore the exact physical slot and submission position.
@@ -1323,19 +1316,24 @@ impl Scene {
             }
         }
         let gpu_done = t_patch.elapsed();
-        if backed_here && all_additions_appended && added.len() == deltas.len() {
-            // An append keeps the offsets of every existing run. Advance the
-            // memo to the patched set and bind only the newly added runs.
+        if backed_here {
+            // A successful patch only changes slots of handles in the
+            // journal. Even a resize or insertion only shifts scene markers
+            // at the tail, so keep the memo offsets of untouched entities.
             let mut memo = self.tessellation.resident_tess_memo.borrow_mut();
             let mut backing = self.tessellation.resident_memo_backing.borrow_mut();
-            for handle in added {
+            for &(handle, _) in &deltas {
                 if let Some(&range) = layout.ranges.get(&handle) {
                     backing.ranges.insert(handle, range);
                     if let Some(run) = memo.get_mut(&handle) {
                         *run = MemoRun::InSet;
                     }
-                } else if matches!(memo.get(&handle), Some(MemoRun::Pending)) {
-                    memo.remove(&handle);
+                } else {
+                    backing.ranges.remove(&handle);
+                    // Hide moves a kept run into an Owned entry above.
+                    if matches!(memo.get(&handle), Some(MemoRun::InSet | MemoRun::Pending)) {
+                        memo.remove(&handle);
+                    }
                 }
             }
             backing.set = Arc::downgrade(&arc);

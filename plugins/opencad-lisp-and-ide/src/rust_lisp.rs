@@ -912,6 +912,21 @@ pub struct OpenCadRustBridge {
     pub dict_parents: HashMap<u64, (u64, String)>,
     pub dict_cursors: HashMap<u64, usize>,
     pub next_dict_obj_seq: u64,
+    /// `entmake` of BLOCK ... ENDBLK in progress (246).
+    pub pending_block: Option<PendingBlock>,
+    /// `entmake` of INSERT(66 . 1), ATTRIB..., SEQEND in progress (247c).
+    pub pending_insert: Option<Insert>,
+    /// Name of the block the last ENDBLK defined, taken by `entmake` as its return value.
+    pub made_block_name: Option<String>,
+    /// Stand-in handles for entities that exist only inside an unfinished BLOCK or INSERT sequence.
+    pub next_pending_seq: u64,
+}
+
+/// A block definition being built by `entmake`: BLOCK, its entities, then ENDBLK.
+pub struct PendingBlock {
+    pub name: String,
+    pub base_point: [f64; 3],
+    pub entities: Vec<EntityType>,
 }
 
 fn dxf_to_str(val: &DxfValue) -> String {
@@ -1889,6 +1904,10 @@ impl OpenCadRustBridge {
             dict_parents: HashMap::new(),
             dict_cursors: HashMap::new(),
             next_dict_obj_seq: 1,
+            pending_block: None,
+            pending_insert: None,
+            made_block_name: None,
+            next_pending_seq: 1,
         }
     }
 
@@ -2880,6 +2899,205 @@ impl OpenCadRustBridge {
     }
 }
 
+impl OpenCadRustBridge {
+    /// Put a made entity into the drawing (or the interactive command's pending list).
+    fn commit_entity(
+        &mut self,
+        entity: EntityType,
+        xdata_apps: Option<Vec<(String, Vec<(i16, DxfValue)>)>>,
+    ) -> Result<u64, String> {
+        if let Some(bridge) = active_interactive() {
+            let handle = bridge.add_pending_entity(entity);
+            Ok(handle)
+        } else {
+            match with_host(|h| {
+                let layer = entity.common().layer.clone();
+                if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
+                    let _ = h.add_layer(LayerConfig {
+                        name: layer,
+                        ..Default::default()
+                    });
+                }
+                let handle = h.add_entity(entity);
+                if let Some(apps) = &xdata_apps {
+                    for (app_name, records) in apps {
+                        if !records.is_empty() {
+                            let rec = dxf_to_xdata_record(app_name, records);
+                            let _ = h.write_record(handle, rec);
+                        }
+                    }
+                }
+                h.set_dirty();
+                h.bump_geometry();
+                handle.value()
+            }) {
+                Ok(h) => Ok(h),
+                Err(_) => {
+                    static OFFLINE_HANDLE_SEQ: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1000);
+                    Ok(OFFLINE_HANDLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                }
+            }
+        }
+    }
+
+    fn pending_stand_in_handle(&mut self) -> u64 {
+        let h = PENDING_MAKE_PREFIX | self.next_pending_seq;
+        self.next_pending_seq += 1;
+        h
+    }
+
+    /// An entity made while a BLOCK or an INSERT with attributes is open goes into that
+    /// sequence instead of the drawing; the sequence is committed by ENDBLK / SEQEND.
+    fn place_made_entity(&mut self, entity: EntityType) -> Result<u64, String> {
+        if let Some(pb) = self.pending_block.as_mut() {
+            pb.entities.push(entity);
+            return Ok(self.pending_stand_in_handle());
+        }
+        self.commit_entity(entity, None)
+    }
+
+    /// BLOCK, ENDBLK, INSERT(66 . 1), ATTRIB, SEQEND and the entities between BLOCK and ENDBLK.
+    /// `Ok(None)`: not part of a sequence, make the entity as usual.
+    fn make_sequence_member(
+        &mut self,
+        elist: &[(i16, DxfValue)],
+        obj_type: Option<&str>,
+    ) -> Result<Option<u64>, String> {
+        let str_of = |code: i16| {
+            elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+        };
+        match obj_type {
+            Some("BLOCK") => {
+                if self.pending_block.is_some() {
+                    self.pending_block = None;
+                    self.pending_insert = None;
+                    return Err("entmake BLOCK: the previous BLOCK was not closed with ENDBLK".into());
+                }
+                let name = str_of(2)
+                    .filter(|n| !n.trim().is_empty())
+                    .ok_or("entmake BLOCK needs a name (group 2)")?;
+                let base = elist
+                    .iter()
+                    .find_map(|(c, v)| match (c, v) {
+                        (10, DxfValue::Point(p)) => Some(*p),
+                        _ => None,
+                    })
+                    .unwrap_or([0.0; 3]);
+                self.pending_block = Some(PendingBlock { name, base_point: base, entities: Vec::new() });
+                Ok(Some(self.pending_stand_in_handle()))
+            }
+            Some("ENDBLK") => {
+                self.pending_insert = None;
+                let pb = self.pending_block.take().ok_or("entmake ENDBLK without a BLOCK")?;
+                self.define_pending_block(pb)?;
+                Ok(Some(self.pending_stand_in_handle()))
+            }
+            Some("INSERT") => {
+                let with_attribs = elist.iter().any(|(c, v)| *c == 66 && dxf_to_i64(v).unwrap_or(0) != 0);
+                if !with_attribs {
+                    if self.pending_insert.take().is_some() {
+                        return Err("entmake INSERT: the previous INSERT was not closed with SEQEND".into());
+                    }
+                    if self.pending_block.is_some() {
+                        let layer = self.current_layer();
+                        let e = dxf_to_entity(elist, &layer, self.current_color)?;
+                        return self.place_made_entity(e).map(Some);
+                    }
+                    return Ok(None);
+                }
+                self.pending_insert = None;
+                let layer = self.current_layer();
+                match dxf_to_entity(elist, &layer, self.current_color)? {
+                    EntityType::Insert(ins) => self.pending_insert = Some(ins),
+                    _ => return Err("entmake INSERT failed".into()),
+                }
+                Ok(Some(self.pending_stand_in_handle()))
+            }
+            Some("ATTRIB") => {
+                let layer = self.current_layer();
+                let ins = self
+                    .pending_insert
+                    .as_mut()
+                    .ok_or("entmake ATTRIB needs an INSERT (66 . 1) before it")?;
+                let mut a = ocs_plugin_api::host::codec::entities::AttributeEntity::new(
+                    str_of(2).unwrap_or_default(),
+                    str_of(1).unwrap_or_default(),
+                );
+                a.common.layer = layer;
+                a.height = 2.5;
+                apply_elist_to_attrib(&mut a, elist);
+                ins.attributes.push(a);
+                Ok(Some(self.pending_stand_in_handle()))
+            }
+            Some("SEQEND") => {
+                let ins = self
+                    .pending_insert
+                    .take()
+                    .ok_or("entmake SEQEND without an INSERT (66 . 1)")?;
+                self.place_made_entity(EntityType::Insert(ins)).map(Some)
+            }
+            _ => {
+                if self.pending_insert.take().is_some() {
+                    return Err("entmake: an INSERT (66 . 1) must end with ATTRIB entities and SEQEND".into());
+                }
+                if self.pending_block.is_some() && !matches!(obj_type, Some("DICTIONARY") | Some("XRECORD")) {
+                    let layer = self.current_layer();
+                    let e = dxf_to_entity(elist, &layer, self.current_color)?;
+                    return self.place_made_entity(e).map(Some);
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// ENDBLK: define the block from the entities made since BLOCK.
+    fn define_pending_block(&mut self, pb: PendingBlock) -> Result<(), String> {
+        if pb.entities.is_empty() {
+            return Err(format!("entmake BLOCK \"{}\": a block needs at least one entity", pb.name));
+        }
+        if active_interactive().is_some() {
+            return Err("entmake BLOCK is not available inside an interactive command".into());
+        }
+        let PendingBlock { name, base_point, entities } = pb;
+        let created = with_host(|h| {
+            let mut handles = Vec::with_capacity(entities.len());
+            for entity in entities {
+                let layer = entity.common().layer.clone();
+                if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
+                    let _ = h.add_layer(LayerConfig { name: layer, ..Default::default() });
+                }
+                handles.push(h.add_entity(entity));
+            }
+            let r = h.table_operation(ocs_plugin_api::host::TableOperation::BlockCreate {
+                name: name.clone(),
+                entities: handles.clone(),
+                base_point,
+                erase_originals: false,
+                description: None,
+            });
+            // The temporary copies are removed here, success or not, so the result does not
+            // depend on how a host build treats `erase_originals`.
+            for hd in handles {
+                h.remove_entity(hd);
+            }
+            h.set_dirty();
+            h.bump_geometry();
+            r
+        })
+        .map_err(|e| e.to_string())?;
+        created.map_err(|e| format!("entmake BLOCK \"{name}\": {e}"))?;
+        self.made_block_name = Some(name);
+        Ok(())
+    }
+}
+
+/// Handle space for entities that exist only inside an unfinished BLOCK or INSERT sequence.
+const PENDING_MAKE_PREFIX: u64 = 0xFC00_0000_0000_0000;
+
 impl CadBridge for OpenCadRustBridge {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String> {
         let tokens: Vec<String> = cmd.split_whitespace().map(|s| s.to_string()).collect();
@@ -3212,6 +3430,9 @@ impl CadBridge for OpenCadRustBridge {
             return Ok(handle);
         }
 
+        if let Some(done) = self.make_sequence_member(elist, obj_type.as_deref())? {
+            return Ok(done);
+        }
         let default_layer = self.current_layer();
         let entity = dxf_to_entity(elist, &default_layer, self.current_color)?;
         let xdata_apps = elist.iter().find(|(code, _)| *code == -3).and_then(|(_, val)| {
@@ -3221,40 +3442,11 @@ impl CadBridge for OpenCadRustBridge {
                 None
             }
         });
+        self.commit_entity(entity, xdata_apps)
+    }
 
-        if let Some(bridge) = active_interactive() {
-            let handle = bridge.add_pending_entity(entity);
-            Ok(handle)
-        } else {
-            match with_host(|h| {
-                let layer = entity.common().layer.clone();
-                if !layer.is_empty() && layer != "0" && !h.document().layers.contains(&layer) {
-                    let _ = h.add_layer(LayerConfig {
-                        name: layer,
-                        ..Default::default()
-                    });
-                }
-                let handle = h.add_entity(entity);
-                if let Some(apps) = &xdata_apps {
-                    for (app_name, records) in apps {
-                        if !records.is_empty() {
-                            let rec = dxf_to_xdata_record(app_name, records);
-                            let _ = h.write_record(handle, rec);
-                        }
-                    }
-                }
-                h.set_dirty();
-                h.bump_geometry();
-                handle.value()
-            }) {
-                Ok(h) => Ok(h),
-                Err(_) => {
-                    static OFFLINE_HANDLE_SEQ: std::sync::atomic::AtomicU64 =
-                        std::sync::atomic::AtomicU64::new(1000);
-                    Ok(OFFLINE_HANDLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                }
-            }
-        }
+    fn take_made_block_name(&mut self) -> Option<String> {
+        self.made_block_name.take()
     }
 
     fn ent_del(&mut self, handle: u64) -> Result<(), String> {
@@ -8482,7 +8674,71 @@ NEGF=empty"))
             _ => panic!("flat ATTRIB missing"),
         }
     }
+
+    #[test]
+    fn test_entmake_insert_with_attribs_seqend_creates_copy() {
+        use ocs_plugin_api::host::codec::entities::AttributeEntity;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        let mut a = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
+        a.height = 2.5;
+        a.text_style = "Standard".to_string();
+        ins.attributes.push(a);
+        host.add_entity(EntityType::Insert(ins));
+        let code = r#"
+          (setq i (entnext))
+          (setq g (entget i))
+          (setq n (entmakex g))
+          (princ (strcat "N=" (if n "ename" "nil"))) (terpri)
+          (setq a1 (entnext i))
+          (setq ga (entget a1))
+          (setq na (entmakex ga))
+          (princ (strcat "NA=" (if na "ename" "nil"))) (terpri)
+          (setq sq (entnext a1))
+          (setq ns (entmakex (entget sq)))
+          (princ (strcat "NS=" (if ns "ename" "nil"))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("N=ename"), "INSERT(66 . 1) not accepted: {out}");
+        assert!(out.contains("NS=ename"), "SEQEND did not commit: {out}");
+        let inserts: Vec<_> = host
+            .document()
+            .entities()
+            .filter_map(|e| match e { EntityType::Insert(i) => Some(i.clone()), _ => None })
+            .collect();
+        let with_attr = inserts.iter().filter(|i| i.attributes.len() == 1 && i.attributes[0].tag == "TAG1").count();
+        assert!(with_attr >= 2, "copy with its attribute missing, inserts={}: {out}", inserts.len());
+    }
+
+    #[test]
+    fn test_entmake_block_endblk_defines_block() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (setq r1 (entmake '((0 . "BLOCK") (2 . "W2BLK") (70 . 0) (10 0.0 0.0 0.0))))
+          (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0)))
+          (setq r2 (entmake '((0 . "ENDBLK"))))
+          (princ (strcat "R2=" (if (= (type r2) 'STR) r2 "notstr"))) (terpri)
+        "#;
+        // DebugHost stubs BlockCreate, so the block table itself is checked on the real exe.
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("R2=W2BLK"), "ENDBLK did not return the name: {out}");
+    }
+
+    #[test]
+    fn test_arc_angles_are_radians_roundtrip() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (setq e (entmakex '((0 . "ARC") (10 0.0 0.0 0.0) (40 . 5.0) (50 . 0.5) (51 . 1.5))))
+          (setq g (entget e))
+          (princ (strcat "A50=" (rtos (cdr (assoc 50 g)) 2 4) " A51=" (rtos (cdr (assoc 51 g)) 2 4))) (terpri)
+          (setq t1 (entmakex '((0 . "TEXT") (10 0.0 0.0 0.0) (40 . 2.0) (1 . "x") (50 . 0.5))))
+          (princ (strcat "T50=" (rtos (cdr (assoc 50 (entget t1))) 2 4))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("A50=0.5000 A51=1.5000"), "ARC angles not radians: {out}");
+        assert!(out.contains("T50=0.5000"), "TEXT rotation not radians: {out}");
+    }
 }
-
-
-

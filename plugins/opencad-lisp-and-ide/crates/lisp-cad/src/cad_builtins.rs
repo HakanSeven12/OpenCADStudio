@@ -202,6 +202,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let records = lisp_to_dxf(&args[0])?;
         let mut br = b.lock().unwrap();
         br.ent_make(&records).map_err(LispError::Cad)?;
+        if let Some(name) = br.take_made_block_name() {
+            return Ok(Value::Str(name));
+        }
         Ok(args[0].clone())
     });
 

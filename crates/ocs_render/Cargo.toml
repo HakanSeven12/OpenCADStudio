@@ -3,7 +3,7 @@ name = "ocs_render"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Open CAD Studio's scene and renderer: tessellation, the render caches, the GPU pipeline, picking and object snaps, on the drawing model and the file code, without the commands or the UI."
+description = "Open CAD Studio's scene and renderer: tessellation, the render caches, the GPU pipeline, picking and object snaps, on the drawing model and the session, without the commands or the UI."
 publish = false
 
 [features]
@@ -11,7 +11,7 @@ publish = false
 performance-audit = []
 # Set by the application's dev-dependency on this crate: the helpers its
 # tests share with the scene's own tests become part of the build.
-test-hooks = ["ocs_model/test-hooks", "ocs_io/test-hooks", "ocs_session/test-hooks"]
+test-hooks = ["ocs_model/test-hooks", "ocs_session/test-hooks"]
 
 [lints]
 workspace = true
@@ -19,7 +19,6 @@ workspace = true
 [dependencies]
 ocs_base = { path = "../ocs_base" }
 ocs_model = { path = "../ocs_model" }
-ocs_io = { path = "../ocs_io" }
 ocs_session = { path = "../ocs_session" }
 ocs_geom = { path = "../ocs_geom" }
 ocs_solid = { path = "../ocs_solid" }

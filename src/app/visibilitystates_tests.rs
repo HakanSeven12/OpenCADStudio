@@ -153,7 +153,14 @@ fn objects_picked_when_the_command_asks_are_the_ones_it_takes() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let mut scene = crate::scene::bricscad_parameters::author_tests::fixture("authoring-start.dwg");
+    let path = format!(
+        "{}/tests/fixtures/bricscad/authoring-start.dwg",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("read {path}"));
+    let document = crate::io::load_bytes_finalized(std::path::Path::new("authoring-start.dwg"), bytes)
+        .expect("open authoring-start.dwg");
+    let mut scene = crate::scene::bricscad_parameters::author_tests::scene_for(document);
     let model = scene.session.document.header.model_space_block_handle;
     scene
         .edit_bricscad_visibility(

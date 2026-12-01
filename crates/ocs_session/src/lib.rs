@@ -12,6 +12,7 @@ pub mod block_metadata;
 pub mod clipboard;
 pub mod block_authoring;
 pub mod copy_fixups;
+pub mod copy_entities;
 pub mod attributes;
 mod block_visibility;
 mod blocks;

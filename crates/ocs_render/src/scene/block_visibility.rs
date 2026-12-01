@@ -776,7 +776,7 @@ impl Scene {
         record.flags.anonymous = true;
         let copy = record.handle;
         let copies = members(&self.session.document, copy);
-        self.own_copied_xdicts(originals, copies);
+        self.session.own_copied_xdicts(originals, copies);
         // The copies keep their element ids, now naming themselves.
         super::block_authoring::retag_members(&mut self.session.document, copy);
         let mut tag = ExtendedDataRecord::new(REPRESENTATION_TAG);

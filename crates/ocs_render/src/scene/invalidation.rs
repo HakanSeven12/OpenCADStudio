@@ -290,12 +290,7 @@ impl Scene {
     /// entirely on the common (no-recording) path.
     #[doc(hidden)]
     pub fn record_undo_before(&mut self, handle: Handle, before: Option<Arc<EntityType>>) {
-        if let Some(rec) = self.session.undo_recording.as_mut() {
-            if !rec.before.contains_key(&handle) {
-                rec.order.push(handle);
-                rec.before.insert(handle, before);
-            }
-        }
+        self.session.record_undo_before(handle, before);
     }
 
     /// Record one parametric-constraint scope's whole-set image before its first

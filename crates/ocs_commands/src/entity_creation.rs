@@ -287,6 +287,7 @@ pub const TYPES: &[&str] = &[
     "Region",
     "PolyfaceMesh",
     "Face3D",
+    "Table",
 ];
 
 /// Lineweights a drawing can store, in hundredths of a millimetre, with
@@ -520,6 +521,53 @@ fn build_schema(name: &str) -> Result<Value, String> {
             (
                 vec!["vertices", "faces"],
                 json!({"type":"PolyfaceMesh","vertices":[[0,0,0],[10,0,0],[10,10,5],[0,10,5]],"faces":[[0,1,2],[0,2,3]]}),
+            )
+        }
+        "Table" => {
+            properties["position"] = point(2, 3);
+            properties["rows"] = json!({
+                "type":"array",
+                "minItems":1,
+                "items":{
+                    "type":"array",
+                    "minItems":1,
+                    "items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"}]}
+                },
+                "description":"2D grid of cell values (rows of columns)."
+            });
+            properties["column_widths"] = json!({
+                "type":"array",
+                "minItems":1,
+                "items":{"type":"number","exclusiveMinimum":0},
+                "description":"Per-column widths in drawing units."
+            });
+            properties["column_width"] = json!({
+                "type":"number",
+                "exclusiveMinimum":0,
+                "default":30.0,
+                "description":"Fallback width for columns not listed in column_widths."
+            });
+            properties["row_heights"] = json!({
+                "type":"array",
+                "minItems":1,
+                "items":{"type":"number","exclusiveMinimum":0},
+                "description":"Per-row heights in drawing units."
+            });
+            properties["row_height"] = json!({
+                "type":"number",
+                "exclusiveMinimum":0,
+                "default":8.0,
+                "description":"Fallback height for rows not listed in row_heights."
+            });
+            (
+                vec!["position", "rows"],
+                json!({
+                    "type":"Table",
+                    "position":[0,100],
+                    "rows":[["Item","Qty"],["Wall",12]],
+                    "column_widths":[40,20],
+                    "row_height":8
+                }),
             )
         }
         "Spline" => {
@@ -1372,11 +1420,75 @@ pub fn build_entity(
             };
             EntityType::Face3D(face)
         }
+        "TABLE" => {
+            let pos = point_field(spec, "position")?;
+            let rows_val = spec["rows"]
+                .as_array()
+                .filter(|r| !r.is_empty())
+                .ok_or_else(|| failure_at("invalid_rows", "/rows", "Table needs a non-empty rows array"))?;
+            let mut grid: Vec<Vec<String>> = Vec::with_capacity(rows_val.len());
+            let mut col_count = 0usize;
+            for (r_idx, row_v) in rows_val.iter().enumerate() {
+                let cols = row_v.as_array().filter(|c| !c.is_empty()).ok_or_else(|| {
+                    failure_at(
+                        "invalid_rows",
+                        &format!("/rows/{r_idx}"),
+                        "Each table row must be a non-empty array of cell values",
+                    )
+                })?;
+                col_count = col_count.max(cols.len());
+                let row_strings = cols
+                    .iter()
+                    .map(|cell| match cell {
+                        Value::String(s) => s.clone(),
+                        Value::Number(n) => n.to_string(),
+                        Value::Bool(b) => b.to_string(),
+                        Value::Null => String::new(),
+                        other => other.to_string(),
+                    })
+                    .collect();
+                grid.push(row_strings);
+            }
+            let default_col_w = spec["column_width"]
+                .as_f64()
+                .filter(|w| w.is_finite() && *w > 0.0)
+                .unwrap_or(30.0);
+            let default_row_h = spec["row_height"]
+                .as_f64()
+                .filter(|h| h.is_finite() && *h > 0.0)
+                .unwrap_or(8.0);
+            let col_widths = spec.get("column_widths").and_then(Value::as_array);
+            let row_heights = spec.get("row_heights").and_then(Value::as_array);
+
+            let mut table = document::entities::TableBuilder::new(grid.len(), col_count)
+                .at(pos)
+                .build();
+            for (c, col) in table.columns.iter_mut().enumerate() {
+                col.width = col_widths
+                    .and_then(|arr| arr.get(c))
+                    .and_then(Value::as_f64)
+                    .filter(|w| w.is_finite() && *w > 0.0)
+                    .unwrap_or(default_col_w);
+            }
+            for (r, row) in table.rows.iter_mut().enumerate() {
+                row.height = row_heights
+                    .and_then(|arr| arr.get(r))
+                    .and_then(Value::as_f64)
+                    .filter(|h| h.is_finite() && *h > 0.0)
+                    .unwrap_or(default_row_h);
+            }
+            for (r, row_strings) in grid.iter().enumerate() {
+                for (c, text) in row_strings.iter().enumerate() {
+                    table.set_cell_text(r, c, text);
+                }
+            }
+            EntityType::Table(Box::new(table))
+        }
         other => {
             return Err(failure(
                 "unknown_entity_type",
                 format!(
-                    "Unknown entity type '{other}'. Supported: Line, Circle, Arc, Spline, LwPolyline, Point, Text, MText, Insert, Solid, Hatch, AttDef, Region, PolyfaceMesh, Face3D"
+                    "Unknown entity type '{other}'. Supported: Line, Circle, Arc, Spline, LwPolyline, Point, Text, MText, Insert, Solid, Hatch, AttDef, Region, PolyfaceMesh, Face3D, Table"
                 ),
             ))
         }

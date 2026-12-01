@@ -327,6 +327,21 @@ pub enum TableOperation {
     /// not listed are kept. Names must be non-empty and distinct. One undo
     /// step; nothing is recorded when every value is already there.
     CustomPropertiesSet { properties: Vec<(String, String)> },
+    /// Per-viewport layer colour, as VPLAYER COLOR writes it, on many layers
+    /// and viewports in one step (API v35). `layers` is a comma-separated list
+    /// of name patterns read as the layer filters read them (`*` any run, `?`
+    /// one character, `#` one digit, ignoring case); at least one layer must
+    /// match. The targets are the floating viewports of `layout` (of every
+    /// paper-space layout when `None`), only those in `viewports` when it is
+    /// not empty, minus `except`. `color` is an index or a true colour. One
+    /// undo step; the result is a null handle.
+    LayerViewportColor {
+        layers: String,
+        layout: Option<String>,
+        viewports: Vec<Handle>,
+        except: Vec<Handle>,
+        color: document::types::Color,
+    },
 }
 
 /// The style tables `TableOperation` can rename, delete or make current.

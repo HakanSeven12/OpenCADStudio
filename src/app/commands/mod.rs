@@ -886,7 +886,7 @@ impl OpenCADStudio {
     /// `Some(task)` for an arm it owns (early-returning or falling through to
     /// `finish_dispatch`), or `None` to defer to the next — equivalent to one
     /// sequential `match` over all arms.
-    fn dispatch_families(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(in crate::app) fn dispatch_families(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         // Commands started by their name alone (crate::command::CommandStart).
         if let Some(start) = crate::command::command_start(cmd) {
             let command = (start.start)();
@@ -959,9 +959,6 @@ impl OpenCADStudio {
         if let Some(t) = self.dispatch_ucsfollow(cmd, i) {
             return Some(t);
         }
-        if let Some(t) = self.dispatch_fileops(cmd, i) {
-            return Some(t);
-        }
         if let Some(t) = self.dispatch_named_selections(cmd, i) {
             return Some(t);
         }
@@ -986,16 +983,10 @@ impl OpenCADStudio {
         if let Some(t) = self.dispatch_bvisibility(cmd, i) {
             return Some(t);
         }
-        if let Some(t) = self.dispatch_block_cmdline(cmd, i) {
-            return Some(t);
-        }
         if let Some(t) = self.dispatch_blocks(cmd, i) {
             return Some(t);
         }
         if let Some(t) = self.dispatch_table_cells(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_pdf_underlay(cmd, i) {
             return Some(t);
         }
         if let Some(t) = self.dispatch_pc_colormap(cmd, i) {
@@ -1004,7 +995,7 @@ impl OpenCADStudio {
         if let Some(t) = self.dispatch_pc_extract(cmd, i) {
             return Some(t);
         }
-        if let Some(t) = self.dispatch_attdef(cmd, i) {
+        if let Some(t) = self.dispatch_aflags(cmd) {
             return Some(t);
         }
         if let Some(t) = self.dispatch_ole(cmd, i) {
@@ -1046,19 +1037,7 @@ impl OpenCADStudio {
         if let Some(t) = self.dispatch_draw(cmd, i) {
             return Some(t);
         }
-        if let Some(t) = self.dispatch_dim(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_refedit(cmd, i) {
-            return Some(t);
-        }
         if let Some(t) = self.dispatch_inquiry(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_view(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_layerprops(cmd, i) {
             return Some(t);
         }
         if let Some(t) = self.dispatch_plotvars(cmd, i) {
@@ -1067,10 +1046,7 @@ impl OpenCADStudio {
         if let Some(t) = self.dispatch_blockvars(cmd, i) {
             return Some(t);
         }
-        if let Some(t) = self.dispatch_styleprops(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_display(cmd, i) {
+        if let Some(t) = self.dispatch_system_variable(cmd, i) {
             return Some(t);
         }
         None

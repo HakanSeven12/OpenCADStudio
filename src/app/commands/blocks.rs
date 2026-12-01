@@ -316,8 +316,6 @@ impl OpenCADStudio {
 
     pub(super) fn dispatch_blocks(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-
-            cmd if self.dispatch_pdf_shx_text(cmd, i) => {}
             // PDFATTACH picks the file; -PDFATTACH asks for it on the command
             // line. A path after either names the file at once.
             cmd if matches!(

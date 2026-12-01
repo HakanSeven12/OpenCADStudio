@@ -8423,7 +8423,7 @@ impl OpenCADStudio {
             }
             Message::About(AboutMsg::DonationPromptDonate) => {
                 self.close_active_modal();
-                self.dispatch_view("DONATE", self.active_tab)
+                self.dispatch_families("DONATE", self.active_tab)
                     .unwrap_or_else(Task::none)
             }
             Message::Update(UpdateMsg::NoticeClose) => {

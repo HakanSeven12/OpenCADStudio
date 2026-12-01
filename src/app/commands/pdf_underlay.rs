@@ -289,12 +289,6 @@ impl OpenCADStudio {
         self.refresh_properties();
     }
 
-    /// The right-edge tools (host-only command names).
-    pub(super) fn dispatch_pdf_underlay(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
-        match cmd {
-            _ => return None,
-        }
-    }
 }
 
 inventory::submit!(crate::command::CommandStart {

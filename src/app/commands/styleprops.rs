@@ -70,7 +70,10 @@ impl OpenCADStudio {
         }
     }
 
-    pub(super) fn dispatch_styleprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    /// The last of the families: a dimension variable, a system variable
+    /// typed bare, a user register or SETVAR itself. It comes after every
+    /// handler that answers a variable of its own.
+    pub(super) fn dispatch_system_variable(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
             // Dimension variables typed bare or through SETVAR: overrides of
             // the current dimension style for the dimensions drawn next.
@@ -101,11 +104,11 @@ impl OpenCADStudio {
             // through SETVAR. (LTSCALE/PDMODE/PDSIZE have their own commands.)
             cmd if crate::app::sysvars::typed_bare(cmd.split_whitespace().next().unwrap_or("")) =>
             {
-                return self.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
+                return self.dispatch_system_variable(&format!("SETVAR {cmd}"), i);
             }
 
             cmd if crate::app::sysvars::user_register(cmd).is_some() => {
-                return self.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
+                return self.dispatch_system_variable(&format!("SETVAR {cmd}"), i);
             }
 
             cmd if cmd.starts_with("SETVAR ") => {
@@ -798,7 +801,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_cetransparency_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    app.dispatch_styleprops(&format!("SETVAR {cmd}"), i)
+    app.dispatch_system_variable(&format!("SETVAR {cmd}"), i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2262,7 +2265,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_cetransparency(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_styleprops("SETVAR CETRANSPARENCY", i);
+    return app.dispatch_system_variable("SETVAR CETRANSPARENCY", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2271,7 +2274,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_frames0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_styleprops("SETVAR FRAME 0", i);
+    return app.dispatch_system_variable("SETVAR FRAME 0", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2280,7 +2283,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_frames1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_styleprops("SETVAR FRAME 1", i);
+    return app.dispatch_system_variable("SETVAR FRAME 1", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2289,7 +2292,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_frames2(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_styleprops("SETVAR FRAME 2", i);
+    return app.dispatch_system_variable("SETVAR FRAME 2", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2308,7 +2311,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_uosnap0(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_styleprops("SETVAR UOSNAP 0", i);
+    return app.dispatch_system_variable("SETVAR UOSNAP 0", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2317,7 +2320,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_uosnap1(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_styleprops("SETVAR UOSNAP 1", i);
+    return app.dispatch_system_variable("SETVAR UOSNAP 1", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

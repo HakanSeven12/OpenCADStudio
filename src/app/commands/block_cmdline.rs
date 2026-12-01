@@ -15,12 +15,6 @@ use crate::ui::window::wblock::WblockMsg;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["INSBASE"]));
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_block_cmdline(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
-        use crate::command::CadCommand;
-        match cmd {
-            _ => return None,
-        }
-    }
 
     fn start_block_cmdline(&mut self, i: usize, command: Box<dyn crate::command::CadCommand>) {
         self.command_line.push_info(&command.prompt());

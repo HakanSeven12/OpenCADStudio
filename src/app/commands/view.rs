@@ -254,12 +254,6 @@ fn ensure_draw_order_table(
 }
 
 impl OpenCADStudio {
-    pub(crate) fn dispatch_view(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
-        match cmd {
-
-            _ => return None,
-        }
-    }
 
     /// Replace the current layout's user viewports with `rects`
     /// (`cx, cz, width, height`), returning how many were created.
@@ -1522,7 +1516,7 @@ fn start_texttofront(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         return Some(Task::none());
     }
     app.tabs[i].scene.replace_selection(handles);
-    return app.dispatch_view(
+    return app.dispatch_families(
         if to_front {
             "DRAWORDER FRONT"
         } else {
@@ -2503,7 +2497,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 /// matching VPORTS configuration so the Model/paper handling stays in
 /// one place.
 fn start_horizontal(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_view("VPORTS 2H", i);
+    return app.dispatch_families("VPORTS 2H", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2512,7 +2506,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_vertical(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_view("VPORTS 2V", i);
+    return app.dispatch_families("VPORTS 2V", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2521,7 +2515,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_vpjoin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_view("VPORTS SINGLE", i);
+    return app.dispatch_families("VPORTS SINGLE", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2530,7 +2524,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_cascade(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    return app.dispatch_view("VPORTS 4", i);
+    return app.dispatch_families("VPORTS 4", i);
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

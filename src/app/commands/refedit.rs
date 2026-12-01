@@ -23,11 +23,6 @@ fn already_checked_out(name: &str) -> String {
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_refedit(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
-        match cmd {
-            _ => None,
-        }
-    }
 
     /// Block references and xrefs of the current space.
     fn refedit_references(&self, i: usize) -> HashSet<Handle> {

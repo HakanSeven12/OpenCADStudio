@@ -16,12 +16,6 @@ use crate::ui::messages::FileImportMsg;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FILETAB", "LAYOUTTAB"]));
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_display(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
-        match cmd {
-
-            _ => return None,
-        }
-    }
 
     /// DATALINK with a typed path: reads the file off the UI thread; the
     /// table's placement starts when the read ends

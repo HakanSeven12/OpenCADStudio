@@ -49,13 +49,6 @@ impl OpenCADStudio {
         dir
     }
 
-    pub(super) fn dispatch_fileops(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
-        match cmd {
-
-            _ => return None,
-        }
-    }
-
     /// Announce a script and feed its rows to the same runner the `--script`
     /// startup flag uses — shared by the native `SCRIPT <path>` read and the
     /// web picker's `ScriptFilePicked`.

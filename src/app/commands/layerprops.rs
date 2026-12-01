@@ -6,12 +6,6 @@ use crate::ui::style::mleaderstyle::MLeaderMsg;
 use crate::ui::style::dimstyle::DsMsg;
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_layerprops(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
-        match cmd {
-
-            _ => return None,
-        }
-    }
 
     /// Snap to the plan view of the UCS whose rotation is `r_ucs`, straight —
     /// no "already there → flip to the opposite face" cube behaviour (#326).

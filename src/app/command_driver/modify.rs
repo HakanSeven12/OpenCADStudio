@@ -443,7 +443,7 @@ impl OpenCADStudio {
                     if *above { "ABOVE" } else { "UNDER" },
                     references.join(" ")
                 );
-                return Some(self.dispatch_view(&command, i).unwrap_or_else(Task::none));
+                return Some(self.dispatch_families(&command, i).unwrap_or_else(Task::none));
             }
             if matches!(
                 &operation,
@@ -457,7 +457,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entity(handle, false);
                 self.tabs[i].active_cmd = None;
-                return Some(self.dispatch_view(command, i).unwrap_or_else(Task::none));
+                return Some(self.dispatch_families(command, i).unwrap_or_else(Task::none));
             }
             self.push_undo_snapshot(i, "HATCHEDIT");
             match operation {

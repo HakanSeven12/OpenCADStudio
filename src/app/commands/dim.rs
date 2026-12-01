@@ -135,12 +135,6 @@ fn solid_edge_sources(
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_dim(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
-        match cmd {
-
-            _ => return None,
-        }
-    }
 
     /// EXPLODE and BURST: break the selection into simple entities. BURST
     /// keeps a block reference's attribute values as text.
@@ -2089,7 +2083,7 @@ fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     app.tabs[i].dirty = true;
     app.command_line
         .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
-    app.dispatch_view("DRAWORDER FRONT", i)
+    app.dispatch_families("DRAWORDER FRONT", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {

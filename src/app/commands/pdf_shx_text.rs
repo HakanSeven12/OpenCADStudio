@@ -349,3 +349,14 @@ impl OpenCADStudio {
         true
     }
 }
+
+/// PDFSHXTEXT and the steps its settings and selection prompts send back.
+fn start_pdf_shx_text_step(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.dispatch_pdf_shx_text(command_text, i)
+        .then(|| app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PDFSHXTEXT", APPLY, OPEN_SETTINGS, shx::RESUME, shx::SAVE_SETTINGS],
+    start: start_pdf_shx_text_step,
+});

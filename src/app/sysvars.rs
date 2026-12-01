@@ -3913,5 +3913,5 @@ fn setvar_colorscheme(
     value: &Option<String>,
     _cmd: &str,
 ) -> Option<Task<Message>> {
-    app.dispatch_view(&bare(name, value), i)
+    app.dispatch_families(&bare(name, value), i)
 }

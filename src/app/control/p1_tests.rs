@@ -5526,3 +5526,41 @@ fn block_import_copies_named_block_definition_from_external_file() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+
+#[test]
+fn takeoff_and_check_clearances_return_grouped_metrics_and_overlaps() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+
+    let created = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"tk-1","document_id":{doc},"entities":[
+            {"type":"Line","start":[0,0],"end":[10,0],"layer":"WALLS"},
+            {"type":"Line","start":[10,0],"end":[10,5],"layer":"WALLS"},
+            {"type":"Hatch","boundary":[[0,0],[10,0],[10,4],[0,4]],"solid":true,"layer":"ART_4_1"},
+            {"type":"MText","value":"CLASH","position":[5,2],"height":2,"layer":"ANNO"},
+            {"type":"MText","value":"CLEAR","position":[50,50],"height":2,"layer":"ANNO"}
+        ]}"#,
+    );
+    assert_eq!(created["ok"], true, "{created}");
+
+    let to = app.control_request(json!({"op":"takeoff"})).0;
+    assert_eq!(to["ok"], true, "{to}");
+    assert_eq!(to["totals"]["count"], 5, "{to}");
+    assert!((to["totals"]["total_length"].as_f64().unwrap() - 15.0).abs() < 1e-6, "{to}");
+    assert!((to["totals"]["total_area"].as_f64().unwrap() - 40.0).abs() < 1e-6, "{to}");
+
+    let cc = app
+        .control_request(json!({
+            "op":"check_clearances",
+            "target_layers":["ANNO"],
+            "obstacle_layers":["ART_4_1"],
+            "margin":0.5
+        }))
+        .0;
+    assert_eq!(cc["ok"], true, "{cc}");
+    assert_eq!(cc["checked"], 2, "{cc}");
+    assert_eq!(cc["overlap_count"], 1, "{cc}");
+    assert_eq!(cc["overlaps"][0]["target"]["handle"], created["result"]["handles"][3]);
+}

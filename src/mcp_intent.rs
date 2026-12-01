@@ -231,6 +231,10 @@ fn operation_schema(descriptor: &IntentDescriptor) -> Value {
         }
     }
     properties.insert("ocs_session_id".to_string(), session_property());
+    properties.insert(
+        "document_id".to_string(),
+        json!({"type":"integer","minimum":0,"description":"Optional open document id (from ocs_sessions)."}),
+    );
     if descriptor.kind == IntentKind::Execute {
         properties.insert(
             "request_id".to_string(),

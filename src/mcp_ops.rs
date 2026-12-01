@@ -1602,7 +1602,8 @@ pub static TEXT_SEARCH: OpDef = OpDef {
     doc: "Find drawing text, including text in block definitions.",
     batchable: false,
     params: &[
-        req("find", Ty::Str, "Text query string for text_search."),
+        opt("find", Ty::Str, "Text query string for text_search."),
+        opt("text", Ty::Str, "Alias for find."),
         opt(
             "match_case",
             Ty::Raw(r#"{"type":"boolean","default":false}"#),
@@ -1629,7 +1630,7 @@ pub static TEXT_SEARCH: OpDef = OpDef {
             "Layout filter ('Model' or Paper Space layout name); searches only entities owned by that layout.",
         ),
     ],
-    rules: &[],
+    rules: &[Rule::AnyOf(&["find", "text"])],
     rest_envelope: false,
     example: r#"{"op":"text_search","find":"DOOR"}"#,
 };

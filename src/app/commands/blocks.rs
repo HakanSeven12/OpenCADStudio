@@ -169,7 +169,7 @@ impl OpenCADStudio {
         let svg = self.copy_svg_to_system_clipboard(i, handles);
         self.push_undo_snapshot(i, label);
         self.tabs[i].scene.erase_entities(handles);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].dirty = true;
         self.refresh_properties();
         (count, svg)
@@ -512,7 +512,7 @@ impl OpenCADStudio {
                     [handle] => Some(*handle),
                     _ => None,
                 };
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let command = ArrayEditCommand::new(array);
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));

@@ -965,7 +965,7 @@ impl OpenCADStudio {
             }
             PropMsg::ConstraintLinkClick(handles) => {
                 let i = self.active_tab;
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 for h in handles {
                     self.tabs[i].scene.select_entity(h, false);
                 }

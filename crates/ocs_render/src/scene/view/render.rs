@@ -3901,7 +3901,7 @@ impl Scene {
         if self.session.current_layout == "Model" {
             return None;
         }
-        let settings = self.effective_plot_settings()?;
+        let settings = self.session.effective_plot_settings()?;
         if !settings.flags.show_plot_styles || settings.current_style_sheet.is_empty() {
             return None;
         }
@@ -4779,7 +4779,7 @@ impl Scene {
             self.content_render_block_handle()
         };
         let annotation_scale_handle = if inst.paper_sheet {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         } else if content_viewport {
             self.viewport_scale_handle(inst.handle)
         } else {
@@ -6456,7 +6456,7 @@ mod layer0_inherit_tests {
     fn displayed_plot_styles_do_not_turn_lineweights_on() {
         let mut scene = Scene::new();
         scene.set_current_layout("Layout1".into());
-        let mut settings = scene.effective_plot_settings().expect("layout settings");
+        let mut settings = scene.session.effective_plot_settings().expect("layout settings");
         settings.current_style_sheet = crate::catalog::plot_style::MONOCHROME_PLOT_STYLE.into();
         settings.flags.show_plot_styles = true;
         settings.flags.print_lineweights = true;
@@ -6475,7 +6475,7 @@ mod layer0_inherit_tests {
         use crate::scene::model::instance_model::{expand_stubs, stub_wire, RenderInstance};
         let mut scene = Scene::new();
         scene.set_current_layout("Layout1".into());
-        let mut settings = scene.effective_plot_settings().expect("layout settings");
+        let mut settings = scene.session.effective_plot_settings().expect("layout settings");
         settings.current_style_sheet = crate::catalog::plot_style::MONOCHROME_PLOT_STYLE.into();
         settings.flags.show_plot_styles = true;
         assert!(scene.set_layout_plot_settings("Layout1", &settings));
@@ -6527,7 +6527,7 @@ mod layer0_inherit_tests {
 
         let mut scene = Scene::new();
         scene.set_current_layout("Layout1".into());
-        let mut settings = scene.effective_plot_settings().expect("layout settings");
+        let mut settings = scene.session.effective_plot_settings().expect("layout settings");
         settings.current_style_sheet = "issue-3470-lineweights.ctb".into();
         settings.flags.show_plot_styles = true;
         assert!(scene.set_layout_plot_settings("Layout1", &settings));

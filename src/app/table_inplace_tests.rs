@@ -925,7 +925,7 @@ fn a_table_copy_keeps_every_kind_of_cell_by_every_route() {
         let before = tables(&app, i);
         app.tabs[i].scene.select_entity(handle, true);
         let _ = app.dispatch_command("COPYCLIP");
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         let _ = app.dispatch_command("PASTECLIP");
         let _ = app.feed_command(StepInput::Point(DVec3::new(0.0, -200.0, 0.0)));
         let new: Vec<_> = tables(&app, i)
@@ -949,7 +949,7 @@ fn a_table_copy_keeps_every_kind_of_cell_by_every_route() {
         let i = app.active_tab;
         app.tabs[i].scene.select_entity(handle, true);
         let _ = app.dispatch_command("COPYCLIP");
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         let _ = app.update(Message::Tab(TabMsg::New));
         let j = app.active_tab;
         assert_ne!(i, j, "a second drawing is open");

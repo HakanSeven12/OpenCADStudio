@@ -27,7 +27,7 @@ impl OpenCADStudio {
             settings.show_settings = false;
             shx::set_settings(settings);
             self.save_config();
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.open_pdf_shx_settings(i);
             return;
         }
@@ -35,7 +35,7 @@ impl OpenCADStudio {
         if !preselected.is_empty() {
             self.command_line
                 .push_output(&format!("{} found", preselected.len()));
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.convert_pdf_shx_text(i, preselected);
             return;
         }
@@ -46,7 +46,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn start_pdf_shx_gather(&mut self, i: usize) {
         use crate::command::CadCommand;
         use crate::modules::draw::select::SelectObjectsCommand;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         let command = SelectObjectsCommand::with_settings(
             "PDFSHXTEXT",
             APPLY,
@@ -331,7 +331,7 @@ impl OpenCADStudio {
             "PDFSHXTEXT" => self.start_pdf_shx_text(i),
             APPLY => {
                 let handles = self.tabs[i].scene.selected_handles_in_order();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.convert_pdf_shx_text(i, handles);
             }
             OPEN_SETTINGS => self.open_pdf_shx_settings(i),

@@ -244,7 +244,7 @@ impl OpenCADStudio {
                 (false, false) => "",
             });
         }
-        if self.tabs[i].scene.locked_layer_name(handle).is_some() {
+        if self.tabs[i].scene.session.locked_layer_name(handle).is_some() {
             return Some(if classic {
                 "No object found."
             } else {

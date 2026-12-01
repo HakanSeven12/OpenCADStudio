@@ -337,7 +337,7 @@ impl OpenCADStudio {
                 Some(self.anno_remove(i, &handles))
             }
             "-OBJECTSCALE" => {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 Some(self.anno_scale_prompt_with(
                     Session {
                         step: Step::ObjOption,
@@ -395,7 +395,7 @@ impl OpenCADStudio {
             .map(|(handle, _)| *handle)
             .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
             .collect();
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         handles
     }
 
@@ -407,7 +407,7 @@ impl OpenCADStudio {
         action: &'static str,
         annotative_prompt: bool,
     ) -> Task<Message> {
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         let prompt = if annotative_prompt {
             trs!("anno-scale-cmd", "select-annotative")
         } else {

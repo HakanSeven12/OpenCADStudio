@@ -478,7 +478,7 @@ mod bedit_characterization_tests {
             .map(|(h, _)| h)
             .collect();
         assert_eq!(selected, vec![free], "the locked line left the selection");
-        scene.deselect_all();
+        scene.session.deselect_all();
         assert_eq!(
             scene.select_all_visible(),
             1,

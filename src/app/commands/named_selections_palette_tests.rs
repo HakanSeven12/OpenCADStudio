@@ -182,7 +182,7 @@ fn a_layer_lock_or_a_hide_builds_the_rows_again() {
         "PICKLOCKED back on"
     );
 
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.select_entity(lines[1], false);
     let _ = app.run_command_line("HIDEOBJECTS");
     let _ = app.update(Message::Noop);
@@ -335,11 +335,11 @@ fn add_and_remove_change_the_picked_set_in_one_undo_step() {
     let (mut app, lines) = with_sets();
     pick(&mut app, "A", false);
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.select_entity(lines[3], false);
     send(&mut app, Msg::Add);
     assert_eq!(members(&app, "A"), Some(vec![lines[0], lines[1], lines[3]]));
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.select_entity(lines[0], false);
     send(&mut app, Msg::Remove);
     assert_eq!(members(&app, "A"), Some(vec![lines[1], lines[3]]));
@@ -352,7 +352,7 @@ fn add_with_nothing_selected_asks_for_objects_and_esc_changes_nothing() {
     let (mut app, lines) = with_sets();
     pick(&mut app, "A", false);
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     send(&mut app, Msg::Add);
     assert!(app.tabs[i]
         .active_cmd
@@ -631,7 +631,7 @@ fn add_with_nothing_selected_cancels_the_running_command_first() {
     let (mut app, lines) = with_sets();
     pick(&mut app, "A", false);
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     let _ = app.run_command_line("LINE");
     let _ = app.feed_command(StepInput::Point(glam::DVec3::ZERO));
     let _ = app.update(Message::Noop);
@@ -733,7 +733,7 @@ fn remove_with_nothing_selected_asks_for_objects_first() {
     let (mut app, lines) = with_sets();
     pick(&mut app, "A", false);
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     send(&mut app, Msg::Remove);
     assert!(app.tabs[i]
         .active_cmd

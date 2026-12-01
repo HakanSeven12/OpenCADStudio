@@ -699,7 +699,7 @@ impl OpenCADStudio {
                     .into_iter()
                     .filter(|handle| self.tabs[i].scene.is_center_object(*handle))
                     .collect();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 // An empty selection ends the command without a report.
                 if handles.is_empty() {
                     return Some(self.finish_dispatch(cmd));
@@ -724,7 +724,7 @@ impl OpenCADStudio {
                     .into_iter()
                     .filter(|handle| self.tabs[i].scene.is_center_object(*handle))
                     .collect();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 if handles.is_empty() {
                     return Some(self.finish_dispatch(cmd));
                 }
@@ -1489,7 +1489,7 @@ impl OpenCADStudio {
                             format!("0 constraint(s) applied to {} object(s).", handles.len())
                                 .as_str(),
                         );
-                        self.tabs[i].scene.deselect_all();
+                        self.tabs[i].scene.session.deselect_all();
                         self.refresh_selected_grips();
                     } else {
                         let before = self.tabs[i]
@@ -1568,7 +1568,7 @@ impl OpenCADStudio {
                     self.command_line.push_info(&command.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(command));
                 } else if handles.len() != 2 {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(
                         "Smooth requires an open spline first and a target curve second.",
                     );
@@ -1585,7 +1585,7 @@ impl OpenCADStudio {
                         )
                     });
                     let Some(refs) = refs else {
-                        self.tabs[i].scene.deselect_all();
+                        self.tabs[i].scene.session.deselect_all();
                         self.command_line.push_error(
                             "Smooth requires an open spline first and a line, arc, polyline segment or open spline second.",
                         );
@@ -1609,7 +1609,7 @@ impl OpenCADStudio {
             // gathers associative dimensions only.
             "DCCONVERT" => {
                 use crate::modules::draw::select::SelectObjectsCommand;
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let sel = SelectObjectsCommand::associative_dimensions(
                     cmd,
                     "DCCONVERTAPPLY",
@@ -1701,7 +1701,7 @@ impl OpenCADStudio {
                         crate::tf!("{refused} associative dimension(s) could not be converted")
                             .as_ref(),
                     );
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.refresh_properties();
                     return None;
                 }
@@ -1798,7 +1798,7 @@ impl OpenCADStudio {
                     .bump_entities_after_constraint_added(&changes, &[], false, &[]);
                 self.tabs[i].scene.refresh_hidden_dynamic_dimensions();
                 self.tabs[i].scene.refresh_dynamic_dimension_scales(true);
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].dirty = true;
                 self.refresh_properties();
                 self.command_line.push_output(
@@ -1871,7 +1871,7 @@ impl OpenCADStudio {
                             label,
                         })));
                     }
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(&format!(
                         "Invalid selection for {axis}. Select a line segment, polyline segment, text, MText, major or minor axis of ellipse or elliptical arc."
                     ));
@@ -1911,7 +1911,7 @@ impl OpenCADStudio {
                     }
                 }
                 if !handles.is_empty() {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                 }
                 let command = FixConstraintCommand::new();
                 self.command_line.push_info(&command.prompt());
@@ -2132,7 +2132,7 @@ impl OpenCADStudio {
                     self.command_line.push_info(&command.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(command));
                 } else if handles.len() != 2 {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line
                         .push_error("Select exactly two perpendicular-compatible objects.");
                 } else {
@@ -2154,7 +2154,7 @@ impl OpenCADStudio {
                             }),
                         ));
                     }
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(
                         "Invalid selection for Perpendicular. Select a line segment, polyline segment, text, MText, major or minor axis of ellipse or elliptical arc.",
                     );
@@ -2172,7 +2172,7 @@ impl OpenCADStudio {
                     self.command_line.push_info(&command.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(command));
                 } else if handles.len() != 2 {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line
                         .push_error("Select exactly two tangent-compatible objects.");
                 } else {
@@ -2190,7 +2190,7 @@ impl OpenCADStudio {
                             label: "Tangent constraint",
                         })));
                     }
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(
                         "Invalid selection for Tangent. Select a line, polyline segment, circle, arc or ellipse.",
                     );
@@ -2228,7 +2228,7 @@ impl OpenCADStudio {
                     self.command_line
                         .push_error(EqualConstraintCommand::INVALID_OBJECT);
                 }
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let command = EqualConstraintCommand::new();
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
@@ -2247,7 +2247,7 @@ impl OpenCADStudio {
                     self.command_line.push_info(&sel.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(sel));
                 } else if handles.len() != 2 {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(
                         "Select exactly two entities (first = reference, second = the one that moves), then run this constraint again.",
                     );
@@ -2300,7 +2300,7 @@ impl OpenCADStudio {
                             label: "Concentric constraint",
                         })));
                     }
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(
                         "Invalid selection for Concentric. Select a circle, arc, ellipse or polyline arc segment.",
                     );
@@ -2348,7 +2348,7 @@ impl OpenCADStudio {
                             label: "Symmetric constraint",
                         })));
                     }
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(
                         "Symmetric: select two compatible objects followed by a line axis.",
                     );
@@ -2363,7 +2363,7 @@ impl OpenCADStudio {
                     self.command_line.push_info(&sel.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(sel));
                 } else if handles.len() != 1 {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(
                         "Select exactly one entity (the circle or line the point should attach to), then run this constraint again.",
                     );
@@ -2411,7 +2411,7 @@ impl OpenCADStudio {
                 };
                 let name = next_dimensional_parameter_name(self.tabs[i].scene.named_parameters());
                 // Both constraint points are picked inside the command.
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let command = DimConstraintCommand::new(axis, name);
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
@@ -2448,7 +2448,7 @@ impl OpenCADStudio {
                     self.command_line.push_info(&sel.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(sel));
                 } else if handles.len() != 1 {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_error(
                         "Select exactly one line or circle, then run this constraint again.",
                     );
@@ -2472,7 +2472,7 @@ impl OpenCADStudio {
                             self.tabs[i].active_cmd = Some(Box::new(new_cmd));
                         }
                         None => {
-                            self.tabs[i].scene.deselect_all();
+                            self.tabs[i].scene.session.deselect_all();
                             self.command_line.push_error(
                                 "Select a line, circle or arc for a distance constraint.",
                             );
@@ -2490,7 +2490,7 @@ impl OpenCADStudio {
                 let name = next_angular_parameter_name(self.tabs[i].scene.named_parameters());
                 let decimals = angle_decimals(&self.tabs[i].scene.session.document, None);
                 // Both sides are picked inside the command.
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let command = DimConstraintCommand::new(DimConstraintAxis::Angular, name)
                     .with_angle_decimals(decimals);
                 self.command_line.push_info(&command.prompt());
@@ -2619,7 +2619,7 @@ impl OpenCADStudio {
                     });
                     (bases, bases_have_mesh)
                 };
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let subtract = SubtractCommand::new(bases, bases_have_mesh);
                 self.command_line.push_info(&subtract.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(subtract));
@@ -2791,7 +2791,7 @@ impl OpenCADStudio {
                         self.refresh_properties();
                     }
                     // The command consumes the selection, kept sources included.
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.refresh_properties();
                     self.tabs[i].dirty = true;
                     self.command_line

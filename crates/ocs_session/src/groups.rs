@@ -36,3 +36,61 @@ impl Session {
         true
     }
 }
+
+impl Session {
+    /// Returns the names of all groups that contain `handle`.
+    pub fn group_names_for_entity(&self, handle: Handle) -> Vec<String> {
+        self.groups()
+            .filter(|g| g.contains(handle))
+            .map(|g| g.name.clone())
+            .collect()
+    }
+
+    /// How many selectable groups have a member among `handles`, under
+    /// PICKSTYLE group selection (0 when it is off).
+    pub fn selectable_groups_touching(&self, handles: &[Handle]) -> usize {
+        if self.document.header.pick_style & 1 == 0 {
+            return 0;
+        }
+        let wanted: HashSet<Handle> = handles.iter().copied().collect();
+        self.groups()
+            .filter(|group| group.selectable && group.entities.iter().any(|e| wanted.contains(e)))
+            .count()
+    }
+
+    /// Partition selected entity handles into visual objects for operations
+    /// such as edge alignment. A selectable CAD group is one object and must
+    /// receive one shared transform; treating its member lines independently
+    /// can collapse a rectangle or triangle onto its own edge.
+    pub fn selected_object_units(&self, handles: &[Handle]) -> Vec<Vec<Handle>> {
+        let selected: HashSet<Handle> = handles.iter().copied().collect();
+        let mut claimed = HashSet::default();
+        let mut units = Vec::new();
+        for group in self.groups().filter(|group| group.selectable) {
+            let members: Vec<_> = group
+                .entities
+                .iter()
+                .copied()
+                .filter(|handle| selected.contains(handle))
+                .collect();
+            if !members.is_empty()
+                && members.iter().all(|handle| !claimed.contains(handle))
+                && group
+                    .entities
+                    .iter()
+                    .all(|handle| selected.contains(handle))
+            {
+                claimed.extend(members.iter().copied());
+                units.push(members);
+            }
+        }
+        units.extend(
+            handles
+                .iter()
+                .copied()
+                .filter(|handle| !claimed.contains(handle))
+                .map(|handle| vec![handle]),
+        );
+        units
+    }
+}

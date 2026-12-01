@@ -944,7 +944,7 @@ impl OpenCADStudio {
         drop(camera);
         if let Some(handle) = hit {
             self.tabs[i].selected_authoring = Some(handle);
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.refresh_properties();
             true
         } else {
@@ -1084,7 +1084,7 @@ impl OpenCADStudio {
             } else {
                 self.tabs[i].selected_authoring = Some(handle);
             }
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.tabs[i]
                 .scene
                 .selection

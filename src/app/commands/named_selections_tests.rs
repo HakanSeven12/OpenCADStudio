@@ -66,7 +66,7 @@ fn save_then_recall_selects_the_members() {
     );
     assert!(app.tabs[app.active_tab].dirty);
 
-    app.tabs[app.active_tab].scene.deselect_all();
+    app.tabs[app.active_tab].scene.session.deselect_all();
     let _ = app.dispatch_command("NAMEDSEL RECALL frame");
     assert_eq!(selected(&app), lines[..2].to_vec());
     assert!(out(&app).contains("2 found"), "{}", out(&app));
@@ -420,7 +420,7 @@ fn line_start_x(app: &OpenCADStudio, handle: Handle) -> f64 {
 
 fn start_move_with_frame(app: &mut OpenCADStudio, lines: &[Handle]) {
     let _ = app.dispatch_command(&format!("NAMEDSEL SAVE FRAME {}", hex(&lines[..2])));
-    app.tabs[app.active_tab].scene.deselect_all();
+    app.tabs[app.active_tab].scene.session.deselect_all();
     let _ = app.run_command_line("MOVE");
     assert!(app.tabs[app.active_tab]
         .active_cmd
@@ -702,7 +702,7 @@ fn namedsel_adds_and_removes_the_pickfirst_selection() {
         "the command ends after the add"
     );
 
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.select_entity(lines[0], false);
     let _ = app.dispatch_command("NAMEDSEL");
     let _ = app.feed_command(StepInput::Text("REM".into()));

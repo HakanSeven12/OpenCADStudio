@@ -495,7 +495,7 @@ impl OpenCADStudio {
             scene.deselect_entities(handles);
         } else {
             if !add && (!handles.is_empty() || marker_hit) {
-                scene.deselect_all();
+                scene.session.deselect_all();
             }
             scene.select_entities(handles);
             scene.expand_selection_for_groups(handles);
@@ -510,7 +510,7 @@ impl OpenCADStudio {
                     .selection
                     .borrow_mut()
                     .clear_left_selection_gesture();
-                tab.scene.deselect_all();
+                tab.scene.session.deselect_all();
                 tab.scene.set_hover_highlight(None);
             }
             self.cycle_candidates = None;

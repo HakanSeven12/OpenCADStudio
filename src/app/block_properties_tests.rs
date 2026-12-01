@@ -225,7 +225,7 @@ fn block_properties_allow_exploding_refuses_explode_on_a_saved_parametric_block(
             .get_mut(&named)
             .unwrap()
             .explodable = true;
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.session.selection_set.selected.insert(reloaded);
         let _ = app.dispatch_command("EXPLODE");
         assert!(
@@ -289,7 +289,7 @@ fn block_properties_extend_the_existing_panel_only_for_empty_editor_selection() 
         value: "No".into(),
     }));
     assert_eq!(app.tabs[i].scene.session.document, before);
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     let _ = app.dispatch_command("BEDIT_DISCARD");
     app.refresh_properties();
     assert!(!app.tabs[i]
@@ -733,7 +733,7 @@ fn select_editor_line_at(app: &mut OpenCADStudio, index: usize) -> document::typ
         .unwrap()
         .common()
         .handle;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_properties();
     handle

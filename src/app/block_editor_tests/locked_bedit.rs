@@ -25,7 +25,7 @@ fn locked_bedit_no_selection_opens_edit_block_definition_dialog() {
         .scene
         .define_block_raw("WINDOW", Vector3::ZERO, vec![]);
 
-    app.tabs[tab].scene.deselect_all();
+    app.tabs[tab].scene.session.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditPicker));
@@ -48,7 +48,7 @@ fn locked_bedit_dialog_select_existing_block() {
         .scene
         .define_block_raw("WINDOW", Vector3::ZERO, vec![]);
 
-    app.tabs[tab].scene.deselect_all();
+    app.tabs[tab].scene.session.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerSelect("WINDOW".to_string())));
@@ -72,7 +72,7 @@ fn locked_bedit_dialog_name_validation() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let tab = app.active_tab;
-    app.tabs[tab].scene.deselect_all();
+    app.tabs[tab].scene.session.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("INVALID/NAME".to_string())));
@@ -107,7 +107,7 @@ fn locked_bedit_dialog_create_new_block_closes_without_saving() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let tab = app.active_tab;
-    app.tabs[tab].scene.deselect_all();
+    app.tabs[tab].scene.session.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("BRAND_NEW".to_string())));
@@ -144,7 +144,7 @@ fn locked_bedit_dialog_create_new_block_discard_dirty_leaves_no_block() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let tab = app.active_tab;
-    app.tabs[tab].scene.deselect_all();
+    app.tabs[tab].scene.session.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("BRAND_NEW2".to_string())));
@@ -176,7 +176,7 @@ fn locked_bedit_dialog_create_new_block_save_persists_and_undoes() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let tab = app.active_tab;
-    app.tabs[tab].scene.deselect_all();
+    app.tabs[tab].scene.session.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("SAVED_BLOCK".to_string())));
@@ -228,7 +228,7 @@ fn locked_bedit_dialog_create_new_block_save_persists_and_undoes() {
 fn locked_bedit_with_preselected_insert_opens_directly() {
     let (mut app, reference) = fixture();
     let tab = app.active_tab;
-    app.tabs[tab].scene.deselect_all();
+    app.tabs[tab].scene.session.deselect_all();
     app.tabs[tab].scene.select_entity(reference, true);
 
     let _ = app.dispatch_command("BEDIT");

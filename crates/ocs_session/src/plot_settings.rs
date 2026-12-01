@@ -58,3 +58,10 @@ impl Session {
         })
     }
 }
+
+impl Session {
+    /// The effective plot settings embedded in the current layout.
+    pub fn effective_plot_settings(&self) -> Option<document::objects::PlotSettings> {
+        self.plot_settings_for(&self.current_layout)
+    }
+}

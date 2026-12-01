@@ -1799,7 +1799,7 @@ impl OpenCADStudio {
                             && !scene.is_layer_locked(handle)
                     })
                     .collect();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 if handles.is_empty() {
                     return Some(self.finish_dispatch(cmd));
                 }
@@ -1902,7 +1902,7 @@ impl OpenCADStudio {
                 let handles = self.selected_editable_dimensions(i);
                 if handles.is_empty() {
                     use crate::modules::draw::select::SelectObjectsCommand;
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     let sel = if cmd == "DIMDISASSOCIATE" {
                         self.command_line
                             .push_info(&crate::t!("Select dimensions to disassociate ..."));
@@ -1987,7 +1987,7 @@ impl OpenCADStudio {
                             Some(((handle, kind), points))
                         })
                         .unzip();
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     if !items.is_empty() {
                         let command = DimReassociateCommand::new(items, points);
                         self.command_line.push_info(&command.prompt());
@@ -2201,7 +2201,7 @@ impl OpenCADStudio {
                 self.txt2mtxt_settings,
             )
         };
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         // Enter on an empty selection ends quietly.
         if handles.is_empty() {
             return;

@@ -65,28 +65,11 @@ impl Scene {
         }
     }
 
-    pub fn drawing_limit_check_enabled(&self) -> bool {
-        if self.session.input_uses_model_space() {
-            self.session.document.header.limit_check
-        } else {
-            self.session.document.header.paper_space_limit_check
-        }
-    }
-
     pub fn point_inside_drawing_limits(&self, point: glam::DVec3) -> bool {
         let Some((min, max)) = self.current_drawing_limits() else {
             return true;
         };
         point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y
-    }
-
-    pub fn set_drawing_limit_check(&mut self, enabled: bool) {
-        if self.session.input_uses_model_space() {
-            self.session.document.header.limit_check = enabled;
-        } else {
-            self.session.document.header.paper_space_limit_check = enabled;
-            self.session.persist_current_layout_state();
-        }
     }
 
     pub fn set_current_drawing_limits(&mut self, min: glam::DVec2, max: glam::DVec2) {

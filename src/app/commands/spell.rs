@@ -325,7 +325,7 @@ impl OpenCADStudio {
         state.running = false;
         state.current = None;
         state.status.clear();
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.spell = Some(state);
         self.active_modal = Some(crate::app::ModalKind::Spell);
         self.modal_frame.modal_offset = iced::Vector::ZERO;
@@ -398,7 +398,7 @@ impl OpenCADStudio {
                         text,
                     });
                     // The object with the word shows selected.
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.tabs[i].scene.select_entity(handle, true);
                     self.spell = Some(state);
                     return;
@@ -408,7 +408,7 @@ impl OpenCADStudio {
         }
         state.running = false;
         state.status = crate::tr!("spell", "complete");
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.spell = Some(state);
     }
 

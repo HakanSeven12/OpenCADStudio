@@ -1085,7 +1085,7 @@ mod tests {
 
     fn select(app: &mut OpenCADStudio, handles: &[Handle]) {
         let i = app.active_tab;
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         for handle in handles {
             app.tabs[i].scene.select_entity(*handle, false);
         }
@@ -1217,7 +1217,7 @@ mod tests {
         app.open_gradient_editor();
         assert!(app.graphic_attributes.gradient_editor.is_some());
 
-        app.tabs[app.active_tab].scene.deselect_all();
+        app.tabs[app.active_tab].scene.session.deselect_all();
         let _ = app.update(ga(GraphicAttributesMsg::CloseMenu));
         assert!(app.graphic_attributes.gradient_editor.is_none());
     }
@@ -1343,7 +1343,7 @@ mod tests {
     fn graphic_line_controls_update_creation_defaults_without_a_selection() {
         let mut app = fresh();
         let i = app.active_tab;
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
 
         let _ = app.on_line_color(document::types::Color::Index(2));
         let _ = app.on_line_linetype("Continuous".to_string());
@@ -1420,7 +1420,7 @@ mod tests {
     fn graphic_attributes_create_layer_prompt_keeps_spaces_and_active_settings() {
         let mut app = fresh();
         let i = app.active_tab;
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         let _ = app.on_line_color(document::types::Color::Index(2));
         let _ = app.on_line_linetype("Continuous".to_string());
         let _ = app.on_line_lineweight(document::types::LineWeight::Value(35));

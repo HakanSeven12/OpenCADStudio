@@ -921,7 +921,7 @@ impl OpenCADStudio {
         require_existing(&self.tabs[i].scene.session.document, &handles)?;
         if req["highlight"].as_bool().unwrap_or(true) {
             let scene = &mut self.tabs[i].scene;
-            scene.deselect_all();
+            scene.session.deselect_all();
             for handle in &handles {
                 scene.select_entity(*handle, false);
             }

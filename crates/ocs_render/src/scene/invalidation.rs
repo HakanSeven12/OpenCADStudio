@@ -1815,11 +1815,6 @@ impl Scene {
         self.epochs.named_selections_epoch = self.epochs.named_selections_epoch.wrapping_add(1);
     }
 
-    pub fn bump_selection_set(&mut self) {
-        self.session.selection_set.selection_fingerprint_dirty = true;
-        self.session.bump_selection();
-    }
-
     /// Milliseconds after the last camera change during which the view counts as
     /// "actively navigating" for interaction-LOD purposes.
     const NAV_SETTLE_MS: u128 = 130;

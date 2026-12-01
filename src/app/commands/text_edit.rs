@@ -49,7 +49,7 @@ impl OpenCADStudio {
                     let handles = parse_handles(list);
                     self.replace_texts(i, "JUSTIFYTEXT", &handles, |doc, e| justified(e, doc, j));
                 }
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 Some(Task::none())
             }
             "_SCALETEXTAPPLY" => {
@@ -57,7 +57,7 @@ impl OpenCADStudio {
                 Some(Task::none())
             }
             "TEXTALIGN" => {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.command_line
                     .push_output(&TextAlignCommand::current_settings());
                 Some(self.start_count_command(i, Box::new(TextAlignCommand::new())))
@@ -137,7 +137,7 @@ impl OpenCADStudio {
             other => Justify::parse(other),
         };
         let handles = parse_handles(list);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         let doc = &self.tabs[i].scene.session.document;
         // The height each object gets; `None` leaves it out.
         let target: Box<dyn Fn(&document::Document, &EntityType) -> Option<f64>> = match mode {
@@ -250,6 +250,6 @@ impl OpenCADStudio {
             let delta = deltas.get(&e.common().handle)?;
             moved(e, *delta)
         });
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
     }
 }

@@ -745,7 +745,7 @@ impl OpenCADStudio {
         let mut selected = 0;
         if select {
             let scene = &mut self.tabs[i].scene;
-            scene.deselect_all();
+            scene.session.deselect_all();
             for handle in &handles {
                 if scene.session.document.get_entity(*handle).is_some() {
                     scene.select_entity(*handle, false);

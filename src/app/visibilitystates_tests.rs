@@ -32,7 +32,7 @@ fn visibility_states(
     lines: &[usize],
 ) {
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     for (k, n) in lines.iter().enumerate() {
         let handle = Handle::from(crate::scene::bricscad_parameters::author_tests::LINES[n - 1]);
         app.tabs[i].scene.select_entity(handle, k == 0);
@@ -137,7 +137,7 @@ fn in_the_block_editor_the_command_changes_nothing() {
 fn objects_picked_when_the_command_asks_are_the_ones_it_takes() {
     let mut app = opened("authoring-start.dwg");
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     let _ = app.dispatch_command("VISIBILITYSTATES");
     feed(&mut app, "P1");
     feed(&mut app, "S1");

@@ -101,7 +101,7 @@ impl OpenCADStudio {
             &spec,
         ) {
             Ok(array) => {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entity(array, false);
                 self.command_line
                     .push_output(crate::tf!("{label}: associative array created.").as_ref());
@@ -301,7 +301,7 @@ impl OpenCADStudio {
                 None
             };
             let by_index = self.finalize_paste(i, Some(translate));
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             for h in by_index.iter().copied().filter(|h| !h.is_null()) {
                 self.tabs[i].scene.select_entity(h, false);
             }

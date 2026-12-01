@@ -104,3 +104,10 @@ impl Session {
         self.selection_set.selection_generation = self.selection_set.selection_generation.wrapping_add(1);
     }
 }
+
+impl Session {
+    pub fn bump_selection_set(&mut self) {
+        self.selection_set.selection_fingerprint_dirty = true;
+        self.bump_selection();
+    }
+}

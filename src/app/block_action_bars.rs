@@ -135,7 +135,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         self.tabs[i].selected_authoring = Some(handle);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.refresh_properties();
         if !edit {
             return Task::none();

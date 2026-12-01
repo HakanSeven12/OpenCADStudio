@@ -164,3 +164,18 @@ impl Session {
         self.visibility.reference_only.set(handle, on)
     }
 }
+
+impl Session {
+    /// The name of the locked layer `handle` sits on, if any (for messages).
+    pub fn locked_layer_name(&self, handle: Handle) -> Option<String> {
+        let name = self.document
+            .get_entity(handle)
+            .map(|e| e.common().layer.clone())?;
+        let locked = self.document
+            .layers
+            .get(&name)
+            .map(|l| l.is_locked())
+            .unwrap_or(false);
+        (locked && !self.is_revealed(handle)).then_some(name)
+    }
+}

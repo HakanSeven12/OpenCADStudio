@@ -1764,7 +1764,7 @@ impl Scene {
                     &self.session.document.header.current_annotation_scale,
                 )
             } else {
-                self.paper_annotation_scale_handle()
+                self.session.paper_annotation_scale_handle()
             };
             for wire in self.wires_for_block_culled(
                 layout_block,

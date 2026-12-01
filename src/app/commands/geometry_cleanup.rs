@@ -80,7 +80,7 @@ impl OpenCADStudio {
                 // Objects selected before the command are scanned at once.
                 let selected = self.tabs[i].scene.selected_handles_in_order();
                 if !selected.is_empty() {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.geometry_cleanup_scan(i, selected, None, true);
                 }
                 Some(Task::none())
@@ -95,7 +95,7 @@ impl OpenCADStudio {
                     .filter_map(|text| u64::from_str_radix(text.trim(), 16).ok())
                     .map(Handle::new)
                     .collect();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.geometry_cleanup_scan(i, objects, None, true);
                 Some(Task::none())
             }
@@ -725,7 +725,7 @@ impl OpenCADStudio {
         }
         match m {
             GeometryCleanupMsg::SelectObjects => {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let command = cleanup::SelectObjects;
                 self.reset_command_start_state(i);
                 self.command_line

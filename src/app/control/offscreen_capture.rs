@@ -1253,7 +1253,7 @@ mod tests {
         let idx = app.active_tab;
         {
             let scene = &mut app.tabs[idx].scene;
-            scene.deselect_all();
+            scene.session.deselect_all();
             scene.select_entity(line_handle, false);
             {
                 let mut cam = scene.view_state.camera.borrow_mut();
@@ -1320,7 +1320,7 @@ mod tests {
             request(&mut app, json!({"op": "layout_activate", "name": "Layout1"}))["ok"],
             true
         );
-        app.tabs[app.active_tab].scene.deselect_all();
+        app.tabs[app.active_tab].scene.session.deselect_all();
         let _ = app.tabs[app.active_tab].scene.entity_wires();
 
         let base_file = TempFile::new(&format!("model-base-{renderer}"), "png");

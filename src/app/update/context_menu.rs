@@ -342,7 +342,7 @@ impl OpenCADStudio {
             MenuAction::SelectSimilar => self.update(Message::SelectSimilar),
             MenuAction::InvertSelection => self.update(Message::InvertSelection),
             MenuAction::DeselectAll => {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.refresh_properties();
                 Task::none()
             }

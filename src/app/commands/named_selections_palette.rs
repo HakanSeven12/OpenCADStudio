@@ -151,7 +151,7 @@ impl OpenCADStudio {
                     self.named_selections.rename = None;
                 }
                 if !(add || self.shift_down) {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                 }
                 if self.named_selections.show_hidden
                     && self.tabs[i].scene.named_selection(&name).is_some()
@@ -291,7 +291,7 @@ impl OpenCADStudio {
                 let Some(name) = self.named_selections.picked.clone() else {
                     return Task::none();
                 };
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 if self.select_named_selection_members(i, &name).is_none() {
                     return Task::none();
                 }

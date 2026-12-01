@@ -1321,7 +1321,7 @@ impl OpenCADStudio {
             .scene
             .session.selection_set.table_cells
             .filter(|cells| cells.table == target);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].scene.select_entity(target, false);
         if let Some(cells) = cells {
             self.tabs[i].scene.select_table_cells(cells);

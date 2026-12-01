@@ -321,7 +321,7 @@ mod mission_m051_tests {
 
         app.tabs[i].scene.select_entity(text, false);
         mask_selection(&mut app);
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         assert_eq!(masks(&app).len(), 1);
 
         let _ = app.run_command_line("TEXTMASK OFF");
@@ -960,7 +960,7 @@ mod mission_m059_tests {
         let layout = app.tabs[i].scene.session.current_layout.clone();
         let mut ps = app.tabs[i]
             .scene
-            .effective_plot_settings()
+            .session.effective_plot_settings()
             .expect("the layout has plot settings");
         ps.paper_width = width;
         ps.paper_height = height;
@@ -1002,7 +1002,7 @@ mod mission_m059_tests {
         );
 
         let _ = app.run_command_line("-PAGESETUP APPLY A3-MONO");
-        let applied = app.tabs[i].scene.effective_plot_settings().unwrap();
+        let applied = app.tabs[i].scene.session.effective_plot_settings().unwrap();
         assert!((applied.paper_width - 420.0).abs() < 1e-9, "{applied:?}");
         assert!((applied.paper_height - 297.0).abs() < 1e-9, "{applied:?}");
         assert_eq!(applied.current_style_sheet, "mono.ctb");
@@ -1122,7 +1122,7 @@ mod mission_m061_tests {
         app.tabs[i].scene.set_current_layout("Sheet1".into());
         app.tabs[i].scene.load_current_layout_state();
         let layout = app.tabs[i].scene.session.current_layout.clone();
-        let mut ps = app.tabs[i].scene.effective_plot_settings().unwrap();
+        let mut ps = app.tabs[i].scene.session.effective_plot_settings().unwrap();
         ps.paper_size = "ISO_A3_(297.00_x_420.00_MM)".to_string();
         ps.paper_width = 297.0;
         ps.paper_height = 420.0;

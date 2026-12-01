@@ -21,6 +21,37 @@ fn pe_url_strings(entity: &EntityType) -> impl Iterator<Item = &str> {
 }
 
 impl Scene {
+    /// Replace the complete selection and invalidate the GPU highlight overlay
+    /// only when its contents actually changed. History/file/command paths must
+    /// use this instead of assigning `selected` directly.
+    pub fn replace_selection(&mut self, selected: HashSet<Handle>) {
+        self.session.selection_set.selected_constraint = None;
+        let handles: Vec<Handle> = selected.iter().copied().collect();
+        let selected: HashSet<Handle> = self
+            .handles_expanded_for_leader_annotations(&handles)
+            .into_iter()
+            .collect();
+
+        if self.session.selection_set.selected != selected {
+            let mut seen = HashSet::default();
+            let mut order: Vec<_> = self.session.selection_set.selected_order
+                .iter()
+                .copied()
+                .filter(|handle| selected.contains(handle) && seen.insert(*handle))
+                .collect();
+            let mut added: Vec<_> = selected
+                .iter()
+                .copied()
+                .filter(|handle| seen.insert(*handle))
+                .collect();
+            added.sort_unstable_by_key(|handle| handle.value());
+            order.extend(added);
+            self.session.selection_set.selected = selected;
+            self.session.selection_set.selected_order = order;
+            self.session.bump_selection_set();
+        }
+    }
+
     // ── Selection ─────────────────────────────────────────────────────────
     /// Treat a classic LEADER and its attached annotation as one logical object.
     /// Clicking/copying/deleting either side expands to the complete pair.
@@ -90,7 +121,7 @@ impl Scene {
             }
         }
         if changed {
-            self.bump_selection_set();
+            self.session.bump_selection_set();
         }
     }
 
@@ -106,7 +137,7 @@ impl Scene {
         if changed {
             self.session.selection_set.selected_order
                 .retain(|handle| !doomed.contains(handle));
-            self.bump_selection_set();
+            self.session.bump_selection_set();
         }
     }
 
@@ -152,20 +183,8 @@ impl Scene {
             }
         }
         if changed {
-            self.bump_selection_set();
+            self.session.bump_selection_set();
         }
-    }
-
-    pub fn deselect_all(&mut self) {
-        self.session.selection_set.selected_constraint = None;
-        self.session.selection_set.table_cells = None;
-        self.session.selection_set.sub_segments.clear();
-        if self.session.selection_set.selected.is_empty() {
-            return;
-        }
-        self.session.selection_set.selected.clear();
-        self.session.selection_set.selected_order.clear();
-        self.bump_selection_set();
     }
 
     /// Snapshot the current selection as the "previous" set SELECTPREVIOUS
@@ -201,7 +220,7 @@ impl Scene {
         self.session.selection_set.selected_constraint = None;
         self.session.selection_set.selected = handles.iter().copied().collect();
         self.session.selection_set.selected_order = handles.to_vec();
-        self.bump_selection_set();
+        self.session.bump_selection_set();
     }
 
     pub fn select_all_visible(&mut self) -> usize {
@@ -276,38 +295,6 @@ impl Scene {
         ordered
     }
 
-    /// Replace the complete selection and invalidate the GPU highlight overlay
-    /// only when its contents actually changed. History/file/command paths must
-    /// use this instead of assigning `selected` directly.
-    pub fn replace_selection(&mut self, selected: HashSet<Handle>) {
-        self.session.selection_set.selected_constraint = None;
-        let handles: Vec<Handle> = selected.iter().copied().collect();
-        let selected: HashSet<Handle> = self
-            .handles_expanded_for_leader_annotations(&handles)
-            .into_iter()
-            .collect();
-
-        if self.session.selection_set.selected != selected {
-            let mut seen = HashSet::default();
-            let mut order: Vec<_> = self
-                .session.selection_set.selected_order
-                .iter()
-                .copied()
-                .filter(|handle| selected.contains(handle) && seen.insert(*handle))
-                .collect();
-            let mut added: Vec<_> = selected
-                .iter()
-                .copied()
-                .filter(|handle| seen.insert(*handle))
-                .collect();
-            added.sort_unstable_by_key(|handle| handle.value());
-            order.extend(added);
-            self.session.selection_set.selected = selected;
-            self.session.selection_set.selected_order = order;
-            self.bump_selection_set();
-        }
-    }
-
     /// Remove a single entity from the selection (Shift+click subtractive pick).
     pub fn deselect_entity(&mut self, handle: Handle) {
         let handles = self.handles_expanded_for_leader_annotations(&[handle]);
@@ -319,7 +306,7 @@ impl Scene {
         }
 
         if changed {
-            self.bump_selection_set();
+            self.session.bump_selection_set();
         }
     }
 
@@ -479,7 +466,7 @@ impl Scene {
             self.session.selection_set.selected_order.push(h);
         }
         if !matches.is_empty() {
-            self.bump_selection_set();
+            self.session.bump_selection_set();
         }
         matches.len()
     }
@@ -504,7 +491,7 @@ impl Scene {
             }
         }
         if self.session.selection_set.selected != prev {
-            self.bump_selection_set();
+            self.session.bump_selection_set();
         }
         self.session.selection_set.selected.len()
     }
@@ -1407,7 +1394,7 @@ impl Scene {
         if selection_changed {
             self.session.selection_set.selected_order
                 .retain(|selected| !handle_set.contains(selected));
-            self.bump_selection_set();
+            self.session.bump_selection_set();
         } else if hover_changed {
             self.bump_hover();
         }
@@ -1900,10 +1887,10 @@ mod tests {
             "both leaders on one annotation must come back, not just one",
         );
         for handle in [first, annotation, second] {
-            scene.deselect_all();
+            scene.session.deselect_all();
             scene.select_entity(handle, false);
             let expected = scene.selected_handles_in_order();
-            scene.deselect_all();
+            scene.session.deselect_all();
             scene.select_entities(&[handle]);
             assert_eq!(scene.selected_handles_in_order(), expected);
         }
@@ -2017,7 +2004,7 @@ mod tests {
         let fingerprint = scene.selection_fingerprint();
         assert!(!scene.session.selection_set.selection_fingerprint_dirty);
 
-        scene.deselect_all();
+        scene.session.deselect_all();
         scene.select_entity(second, false);
         scene.select_entity(first, false);
         assert!(scene.session.selection_set.selection_fingerprint_dirty);
@@ -2036,7 +2023,7 @@ impl Scene {
     pub fn select_table_cells(&mut self, cells: TableCellSelection) {
         self.select_entity(cells.table, true);
         self.session.selection_set.table_cells = Some(cells);
-        self.bump_selection_set();
+        self.session.bump_selection_set();
     }
 
     /// The cell of a shown table in the current space whose inside holds

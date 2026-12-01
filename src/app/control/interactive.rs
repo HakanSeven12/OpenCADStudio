@@ -57,7 +57,7 @@ impl OpenCADStudio {
         // Selection-set semantics: the request starts a fresh pick unless the
         // caller asks to keep what is already selected.
         if req["clear"].as_bool().unwrap_or(true) {
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
         }
         let prompt = req["prompt"]
             .as_str()

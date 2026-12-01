@@ -4056,7 +4056,7 @@ impl OpenCADStudio {
             .iter()
             .filter_map(|h| scene.session.document.get_entity(*h).cloned())
             .collect();
-        scene.deselect_all();
+        scene.session.deselect_all();
         scene.erase_entities(&handles);
         // The clones land in the other space: the sheet with no active
         // viewport, the model with one.

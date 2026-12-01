@@ -280,7 +280,7 @@ impl OpenCADStudio {
                 scene.focus_camera_on_block_entity(key.owner, key.target, zoom);
             }
         }
-        scene.deselect_all();
+        scene.session.deselect_all();
         let quads = match_quads(
             &scene.session.document,
             key,
@@ -337,7 +337,7 @@ impl OpenCADStudio {
         self.command_line
             .push_output(crate::tr!("find", "regenerating").as_str());
         let scene = &mut self.tabs[i].scene;
-        scene.deselect_all();
+        scene.session.deselect_all();
         scene.select_entities(&owners);
         self.command_line.push_output(
             crate::i18n::plain(crate::tr!(

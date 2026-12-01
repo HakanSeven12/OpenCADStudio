@@ -1419,7 +1419,7 @@ impl OpenCADStudio {
                         refused.join(", ")
                     ));
                 }
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 for h in explicit {
                     self.tabs[i].scene.select_entity(h, false);
                 }

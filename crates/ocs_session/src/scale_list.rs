@@ -68,3 +68,21 @@ impl Session {
         self.visibility.object_isolation.is_active()
     }
 }
+
+impl Session {
+    pub fn paper_annotation_scale_handle(&self) -> Option<Handle> {
+        self.scale_object_handle("1:1").or_else(|| {
+            self.document
+                .objects
+                .iter()
+                .find_map(|(handle, object)| match object {
+                    ObjectType::Scale(scale)
+                        if !scale.is_temporary && (scale.factor() - 1.0).abs() <= 1.0e-9 =>
+                    {
+                        Some(*handle)
+                    }
+                    _ => None,
+                })
+        })
+    }
+}

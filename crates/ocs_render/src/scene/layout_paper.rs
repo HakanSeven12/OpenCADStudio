@@ -645,11 +645,6 @@ impl Scene {
         Some(wire)
     }
 
-    /// The effective plot settings embedded in the current layout.
-    pub fn effective_plot_settings(&self) -> Option<document::objects::PlotSettings> {
-        self.session.plot_settings_for(&self.session.current_layout)
-    }
-
     /// Replace the plot-settings portion embedded in one layout.
     pub fn set_layout_plot_settings(
         &mut self,

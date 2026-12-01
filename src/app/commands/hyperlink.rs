@@ -96,7 +96,7 @@ impl OpenCADStudio {
             }
             "_HYPERLINKDIALOG" => {
                 let handles = parse_handles(rest);
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.open_hyperlink_dialog(i, handles);
                 Some(Task::none())
             }
@@ -116,7 +116,7 @@ impl OpenCADStudio {
                         Some((handle, link))
                     })
                     .collect();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 // Objects without hyperlinks end the command without a word.
                 if entries.is_empty() {
                     return Some(Task::none());
@@ -551,7 +551,7 @@ impl OpenCADStudio {
                 hyperlink::set(document, *handle, Some(&link));
             }
         }
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.invalidate_property_targets(i, &handles);
         self.tabs[i].dirty = true;
         self.refresh_properties();

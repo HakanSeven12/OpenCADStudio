@@ -511,7 +511,7 @@ impl Scene {
             })
         };
         let mut models: Vec<HatchModel> = Vec::new();
-        let annotation_scale_handle = self.paper_annotation_scale_handle();
+        let annotation_scale_handle = self.session.paper_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
         for (&handle, model) in self.models.hatches.iter() {
             let Some(source) = self.session.document.get_entity(handle) else {
@@ -611,7 +611,7 @@ impl Scene {
         Arc::new(self.plot_hatches_for_block(
             layout_block,
             None,
-            self.paper_annotation_scale_handle(),
+            self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
             false,
         ))
@@ -771,7 +771,7 @@ impl Scene {
         Arc::new(self.wipeout_models_for_block_graph(
             layout_block,
             None,
-            self.paper_annotation_scale_handle(),
+            self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
             self.view_state.paper_bg_color,
             true,
@@ -785,7 +785,7 @@ impl Scene {
         Arc::new(self.plot_wipeouts_for_block(
             layout_block,
             None,
-            self.paper_annotation_scale_handle(),
+            self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
             false,
         ))

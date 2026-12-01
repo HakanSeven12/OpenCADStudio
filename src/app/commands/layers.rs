@@ -148,7 +148,7 @@ impl OpenCADStudio {
                     if scene.session.current_layout != "Model" {
                         if let Some(vp) = scene.session.active_viewport {
                             self.handle_vp_layer_update(vp, layers.into_iter().collect(), vec![]);
-                            self.tabs[i].scene.deselect_all();
+                            self.tabs[i].scene.session.deselect_all();
                             return Some(Task::none());
                         }
                     }
@@ -1044,7 +1044,7 @@ impl OpenCADStudio {
                     // show at once.
                     self.invalidate_property_targets(i, &editable);
                     self.tabs[i].dirty = true;
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_info(
                         crate::tf!("{} object(s) changed to layer \"{layer}\".", editable.len())
                             .as_ref(),
@@ -1062,7 +1062,7 @@ impl OpenCADStudio {
                     .collect();
                 // The preselection is consumed so it cannot become the
                 // source object picked next.
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let cmd = if cmd == "COPYTOLAYER" {
                     LayMatchCommand::copy_to_layer(dest)
                 } else {
@@ -1081,7 +1081,7 @@ impl OpenCADStudio {
                     _ => document::Handle::NULL,
                 };
                 // Consume the preselection so it cannot become a destination.
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let last = self.tabs[i].last_matchprop_src;
                 let last = match self.tabs[i].scene.session.document.get_entity(last) {
                     Some(_) => last,

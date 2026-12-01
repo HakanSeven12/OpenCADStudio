@@ -113,7 +113,7 @@ impl Scene {
         } else {
             self.select_entity(handle, false);
         }
-        self.bump_selection_set();
+        self.session.bump_selection_set();
         true
     }
 
@@ -164,7 +164,7 @@ impl Scene {
         }
         self.session.selection_set.sub_segments.entry(handle).or_default().extend(caught);
         self.select_entity(handle, false);
-        self.bump_selection_set();
+        self.session.bump_selection_set();
         true
     }
 

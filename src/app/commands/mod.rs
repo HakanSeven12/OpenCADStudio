@@ -2445,7 +2445,7 @@ mod stretch_preselection_tests {
     fn stretch_without_preselection_starts_in_crossing_window_step() {
         let mut app = fresh();
         let i = app.active_tab;
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         let _ = app.dispatch_command("STRETCH");
         assert!(app.tabs[i].active_cmd.is_some());
         let cmd_prompt = app.tabs[i].active_cmd.as_ref().unwrap().prompt();

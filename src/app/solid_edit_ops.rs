@@ -567,7 +567,7 @@ impl super::OpenCADStudio {
                 .push_error(crate::t!("The solid could not be updated.").as_ref());
             return false;
         }
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].scene.select_entity(handle, false);
         self.tabs[i].dirty = true;
         self.refresh_properties();

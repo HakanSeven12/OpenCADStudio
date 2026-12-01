@@ -126,7 +126,7 @@ fn a_hide_at_the_command_line_reads_hidden() {
     let (mut app, lines) = two_sets();
     pick(&mut app, "A");
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.select_entity(lines[0], false);
     app.tabs[i].scene.select_entity(lines[1], false);
     let _ = app.run_command_line("HIDEOBJECTS");

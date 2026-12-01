@@ -322,7 +322,7 @@ impl OpenCADStudio {
                 let Some(&handle) = self.selected_xrefs(i).first() else {
                     return Some(Task::none());
                 };
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entity(handle, true);
                 let command = if cmd == "_XREFEDIT" {
                     "REFEDIT"

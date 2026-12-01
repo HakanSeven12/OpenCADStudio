@@ -138,7 +138,7 @@ impl OpenCADStudio {
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         if in_dim {
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.start_dim(i);
         }
     }
@@ -158,7 +158,7 @@ impl OpenCADStudio {
         }
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.start_dim(i);
     }
 
@@ -396,7 +396,7 @@ fn apply_dimbreak(
             matches!(
                 scene.session.document.get_entity(*handle),
                 Some(document::EntityType::Dimension(_))
-            ) && scene.locked_layer_name(*handle).is_none()
+            ) && scene.session.locked_layer_name(*handle).is_none()
         })
         .collect();
     if dimensions.is_empty() {

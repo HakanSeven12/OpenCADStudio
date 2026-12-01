@@ -954,7 +954,7 @@ impl AppHost<'_> {
         // The graph runs between commands; one the user has open stays put.
         let open = app.tabs[i].active_cmd.take();
         let selected = app.tabs[i].scene.selected_handles_in_order();
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         let before: rustc_hash::FxHashMap<Handle, std::sync::Arc<EntityType>> = app.tabs[i]
             .scene
             .session.document
@@ -1002,7 +1002,7 @@ impl AppHost<'_> {
                 .push(app.update(crate::app::Message::CommandLine(CommandLineMsg::Escape)));
         }
         app.tabs[i].active_cmd = open;
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.select_entities(&selected);
         let tab = &mut app.tabs[i];
         let (document, graph) = (&tab.scene.session.document, &mut tab.graph);

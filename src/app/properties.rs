@@ -106,7 +106,7 @@ impl OpenCADStudio {
         };
         let display_entity = dispatch::entity_in_working_plane(contextual.as_ref(), plane);
         let entity = &display_entity;
-        let group_names = self.tabs[i].scene.group_names_for_entity(handle);
+        let group_names = self.tabs[i].scene.session.group_names_for_entity(handle);
         let compact_solid = crate::scene::model::solid_history::has_compact_solid_properties(
             &self.tabs[i].scene.session.document,
             handle,
@@ -3747,7 +3747,7 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
                 // takes its Locked row, the way it is unlocked.
                 let cloud_lock_only = property_handles
                     .iter()
-                    .all(|handle| self.tabs[i].scene.locked_layer_name(*handle).is_none());
+                    .all(|handle| self.tabs[i].scene.session.locked_layer_name(*handle).is_none());
                 make_sections_read_only(
                     &mut panel.sections,
                     if cloud_lock_only {
@@ -4382,7 +4382,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
     /// their layer is locked.
     pub(super) fn point_cloud_lock_targets(&self, i: usize) -> Vec<Handle> {
         self.resolve_property_targets(i, false, |scene, handle| {
-            scene.locked_layer_name(handle).is_none()
+            scene.session.locked_layer_name(handle).is_none()
         })
     }
 
@@ -7086,11 +7086,11 @@ mod aggregation_tests {
         app.sync_ribbon_from_selection();
         assert_eq!(app.ribbon.active_layer, "*VARIES*");
         // Back to one layer, and to nothing selected: the current layer.
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.select_entity(b, true);
         app.sync_ribbon_from_selection();
         assert_eq!(app.ribbon.active_layer, "DOORS");
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         app.sync_ribbon_from_selection();
         assert_eq!(app.ribbon.active_layer, "0");
     }

@@ -693,7 +693,7 @@ impl super::OpenCADStudio {
         self.tabs[i]
             .scene
             .register_prepared_solid_model(handle, result, display);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].scene.select_entity(handle, false);
         self.tabs[i].dirty = true;
         self.refresh_properties();
@@ -786,7 +786,7 @@ impl super::OpenCADStudio {
         self.tabs[i]
             .scene
             .register_prepared_solid_model(handle, result, display);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].scene.select_entity(handle, false);
         self.tabs[i].dirty = true;
         self.refresh_properties();
@@ -986,7 +986,7 @@ impl super::OpenCADStudio {
         self.tabs[i]
             .scene
             .register_prepared_solid_model(handle, result, display);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].scene.select_entity(handle, false);
         self.tabs[i].dirty = true;
         self.refresh_properties();
@@ -1181,7 +1181,7 @@ impl super::OpenCADStudio {
             }
         }
         self.tabs[i].scene.erase_entities(&consumed);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         for handle in &results {
             self.tabs[i].scene.select_entity(*handle, false);
         }
@@ -1241,7 +1241,7 @@ impl super::OpenCADStudio {
         s3d.wires = solid_model::edge_wires(&result);
         let history = solid_history::brep_op(&result);
         let handle = self.add_solid_model(EntityType::Solid3D(s3d), result, history);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         if !handle.is_null() {
             self.tabs[i].scene.select_entity(handle, false);
         }
@@ -1375,7 +1375,7 @@ impl super::OpenCADStudio {
         }
 
         self.tabs[i].scene.erase_entities(&consumed);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         for handle in &created {
             self.tabs[i].scene.select_entity(*handle, false);
         }
@@ -1639,7 +1639,7 @@ impl super::OpenCADStudio {
             consumed.extend(group.cutters);
         }
         self.tabs[i].scene.erase_entities(&consumed);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         for handle in &retained {
             self.tabs[i].scene.select_entity(*handle, false);
         }
@@ -1738,7 +1738,7 @@ impl super::OpenCADStudio {
                 results.push(self.tabs[i].scene.add_entity(EntityType::Mesh(other)));
             }
         }
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         for handle in &results {
             self.tabs[i].scene.select_entity(*handle, false);
         }
@@ -1968,7 +1968,7 @@ impl super::OpenCADStudio {
         }
 
         retained.extend(created);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         for handle in &retained {
             self.tabs[i].scene.select_entity(*handle, false);
         }
@@ -2047,7 +2047,7 @@ impl super::OpenCADStudio {
             scene.update_entity(mesh);
         }
         scene.erase_entities(&cull.outside);
-        scene.deselect_all();
+        scene.session.deselect_all();
         self.tabs[i].dirty = true;
         self.refresh_properties();
         self.command_line.push_output(
@@ -2127,7 +2127,7 @@ impl super::OpenCADStudio {
         s3d.wires = solid_model::edge_wires(&rotated);
         let history = solid_history::brep_op(&rotated);
         let handle = self.add_solid_model(EntityType::Solid3D(s3d), rotated, history);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         if !handle.is_null() {
             self.tabs[i].scene.select_entity(handle, false);
         }
@@ -2173,7 +2173,7 @@ impl super::OpenCADStudio {
         s3d.wires = solid_model::edge_wires(&reflected);
         let history = solid_history::brep_op(&reflected);
         let h = self.add_solid_model(EntityType::Solid3D(s3d), reflected, history);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         if !h.is_null() {
             self.tabs[i].scene.select_entity(h, false);
         }
@@ -2244,7 +2244,7 @@ impl super::OpenCADStudio {
         s3d.wires = solid_model::edge_wires(&aligned);
         let history = solid_history::brep_op(&aligned);
         let h = self.add_solid_model(EntityType::Solid3D(s3d), aligned, history);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         if !h.is_null() {
             self.tabs[i].scene.select_entity(h, false);
         }
@@ -2344,7 +2344,7 @@ impl super::OpenCADStudio {
             true,
         );
         let handle = self.add_solid_model(entity, solid, history);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         if !handle.is_null() {
             self.tabs[i].scene.select_entity(handle, false);
             self.tabs[i].dirty = true;

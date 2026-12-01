@@ -175,7 +175,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.erase_entities(&consumed);
         }
         if !created_handles.is_empty() {
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             for handle in &created_handles {
                 self.tabs[i].scene.select_entity(*handle, true);
             }
@@ -449,7 +449,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.erase_entities(&consumed);
         }
         if !created_handles.is_empty() {
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             for handle in &created_handles {
                 self.tabs[i].scene.select_entity(*handle, true);
             }
@@ -635,7 +635,7 @@ impl OpenCADStudio {
             consumed.sort_unstable_by_key(|handle| handle.value());
             consumed.dedup();
             self.tabs[i].scene.erase_entities(&consumed);
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             for handle in &created_handles {
                 self.tabs[i].scene.select_entity(*handle, true);
             }
@@ -800,7 +800,7 @@ impl OpenCADStudio {
                     consumed.sort_unstable_by_key(|handle| handle.value());
                     consumed.dedup();
                     self.tabs[i].scene.erase_entities(&consumed);
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.tabs[i].scene.select_entity(created, true);
                     self.tabs[i].dirty = true;
                     let message = if surface {

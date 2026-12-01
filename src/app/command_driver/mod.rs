@@ -333,7 +333,7 @@ impl OpenCADStudio {
             // Remember the working set for the "Previous" selection keyword
             // (#426) before dropping it.
             self.tabs[i].prev_selection = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.refresh_properties();
         }
         // A command just ended (any terminal result) — if it was the draw
@@ -2089,7 +2089,7 @@ impl OpenCADStudio {
         // Polylines gathered by segment (SUbobject) keep their picked
         // segments into the command the selection is handed to.
         let segments = std::mem::take(&mut self.tabs[i].scene.session.selection_set.sub_segments);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         for h in &handles {
             self.tabs[i].scene.select_entity(*h, false);
         }
@@ -2206,7 +2206,7 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|c| c.name() == "PLUGIN");
         if from_plugin {
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
         }
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
@@ -2270,7 +2270,7 @@ impl OpenCADStudio {
         self.remember_measurement(&msg);
         let i = self.active_tab;
         self.tabs[i].snap_result = None;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].scene.clear_preview_wire();
         self.refresh_area_preview(i);
         self.refresh_properties();
@@ -2283,7 +2283,7 @@ impl OpenCADStudio {
     fn handle_deselect_and_continue(&mut self) {
         let i = self.active_tab;
         self.tabs[i].snap_result = None;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].scene.clear_preview_wire();
         self.refresh_area_preview(i);
         self.refresh_properties();

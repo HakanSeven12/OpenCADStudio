@@ -38,7 +38,7 @@ impl OpenCADStudio {
             }
             "DIMINSPECT_SELECT" => {
                 use crate::modules::draw::select::SelectObjectsCommand;
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let picked = format!("_DIMINSPECT_PICKED {}", rest.trim());
                 let select = SelectObjectsCommand::filtered(
                     "-DIMINSPECT",
@@ -57,7 +57,7 @@ impl OpenCADStudio {
                 }
                 if rest.trim().eq_ignore_ascii_case("REMOVE") {
                     let count = self.remove_dim_inspection(i, &handles);
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_output(&crate::tr!(
                         "dim-inspect",
                         "removed",
@@ -92,7 +92,7 @@ impl OpenCADStudio {
                     .map(Handle::new)
                     .collect();
                 self.apply_dim_inspection(i, &handles, &inspection);
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
             }
             _ => return None,
         }
@@ -224,7 +224,7 @@ impl OpenCADStudio {
                 self.dim_inspect_dialog = None;
                 self.active_modal = None;
                 use crate::modules::draw::select::SelectObjectsCommand;
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let select = SelectObjectsCommand::filtered(
                     "DIMINSPECT",
                     "_DIMINSPECT_DIALOG",
@@ -240,7 +240,7 @@ impl OpenCADStudio {
                 self.dim_inspect_dialog = None;
                 self.active_modal = None;
                 self.remove_dim_inspection(i, &handles);
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
             }
             DimInspectMsg::Ok => {
                 let inspection = Inspection {
@@ -253,7 +253,7 @@ impl OpenCADStudio {
                 self.dim_inspect_dialog = None;
                 self.active_modal = None;
                 self.apply_dim_inspection(i, &handles, &inspection);
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
             }
         }
         Task::none()

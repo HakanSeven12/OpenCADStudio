@@ -113,7 +113,7 @@ impl OpenCADStudio {
             .collect();
         if let [handle] = selected[..] {
             if references.contains(&handle) {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.refedit_picked(i, &format!("{}:{}", command_line as u8, handle.value()));
                 return Task::none();
             }
@@ -145,7 +145,7 @@ impl OpenCADStudio {
                 ))
             })
             .flatten();
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         let chain = nesting_chain(&self.tabs[i].scene.session.document, top, point);
         if chain.is_empty() {
             self.command_line
@@ -414,7 +414,7 @@ impl OpenCADStudio {
                 .collect::<rustc_hash::FxHashSet<_>>(),
         ));
         self.tabs[i].scene.session.visibility.refedit_lock = lock;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].dirty = true;
         if from_dialog {
             match nested.len() {
@@ -475,7 +475,7 @@ impl OpenCADStudio {
             .collect();
         self.tabs[i].refedit_session = Some(session);
         self.tabs[i].scene.set_refedit_keep(Some(keep));
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.command_line.push_output(&if add {
             crate::tf!("{} Added to working set", moved).into_owned()
         } else {
@@ -640,7 +640,7 @@ impl OpenCADStudio {
         self.tabs[i].refedit_closed.push(session);
         self.tabs[i].scene.session.visibility.refedit_lock = false;
         self.tabs[i].scene.set_refedit_keep(None);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].dirty = true;
     }
 

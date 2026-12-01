@@ -61,7 +61,7 @@ impl OpenCADStudio {
         *self.tabs[i].scene.view_state.camera.borrow_mut() = editor_camera;
         self.tabs[i].scene.epochs.camera_generation += 1;
         self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].active_grip = None;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
@@ -159,7 +159,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.active_viewport = None;
         let perf_phase = Instant::now();
         self.tabs[i].scene.set_current_layout(name.clone());
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         let switch_ms = perf_phase.elapsed().as_secs_f64() * 1000.0;
         // UCS follows the active model, layout, or floating viewport pane.
         let perf_phase = Instant::now();

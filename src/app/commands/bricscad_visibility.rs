@@ -95,7 +95,7 @@ impl OpenCADStudio {
     /// Ask for the objects of `cmd` (`_VISIBILITYSTATES` with its fields).
     fn pick_for_bricscad_visibility(&mut self, i: usize, cmd: &str) {
         use crate::modules::draw::select::SelectObjectsCommand;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         let pending = format!("{cmd}{SEP}{PICKED}");
         let command =
             SelectObjectsCommand::with_prompt("VISIBILITYSTATES", &pending, "Select objects:");
@@ -134,7 +134,7 @@ impl OpenCADStudio {
                 self.tabs[i].dirty = true;
                 self.finish_pending_history(i);
                 if action != Action::Select {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                 }
                 let shown = bricscad::parameter_states(&self.tabs[i].scene.session.document, owner)
                     .into_iter()
@@ -307,7 +307,7 @@ impl OpenCADStudio {
             }
             VisMsg::Highlight(entity) => {
                 if self.tabs[i].scene.session.document.get_entity(entity).is_some() {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.tabs[i].scene.select_entity(entity, true);
                     self.refresh_properties();
                 }

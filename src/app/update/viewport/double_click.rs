@@ -93,7 +93,7 @@ impl OpenCADStudio {
         let handle = hit?;
         // Locked layer: double-click must not open any editor
         // (text / attribute / in-place block edit).
-        if let Some(layer) = self.tabs[i].scene.locked_layer_name(handle) {
+        if let Some(layer) = self.tabs[i].scene.session.locked_layer_name(handle) {
             self.command_line.push_info(
                 crate::tf!("Object is on locked layer \"{layer}\" — unlock the layer to edit it.")
                     .as_ref(),
@@ -147,7 +147,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.session.document.get_entity(handle),
             Some(AcadEntityType::Hatch(_))
         ) {
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.tabs[i].scene.select_entity(handle, true);
             self.tabs[i].selected_handle = Some(handle);
             self.refresh_properties();
@@ -173,7 +173,7 @@ impl OpenCADStudio {
         );
         if is_insert && self.tabs[i].refedit_session.is_none() {
             if self.block_editor_preferences.locked && !self.prefs.double_click_block_refedit {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entity(handle, true);
                 self.tabs[i].selected_handle = Some(handle);
                 self.refresh_properties();

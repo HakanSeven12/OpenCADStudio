@@ -41,7 +41,7 @@ impl OpenCADStudio {
             );
             return true;
         }
-        let Some(layer) = self.tabs[i].scene.locked_layer_name(handle) else {
+        let Some(layer) = self.tabs[i].scene.session.locked_layer_name(handle) else {
             return false;
         };
         self.command_line.push_info(
@@ -466,7 +466,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .is_some_and(|command| command.name() != "LIMITS")
-            && self.tabs[i].scene.drawing_limit_check_enabled();
+            && self.tabs[i].scene.session.drawing_limit_check_enabled();
         if checks_limits && !self.tabs[i].scene.point_inside_drawing_limits(point) {
             self.command_line
                 .push_error(crate::t!("Outside limits.").as_ref());
@@ -755,7 +755,7 @@ impl OpenCADStudio {
             return input;
         }
         let remove = *remove;
-        let groups = self.tabs[i].scene.selectable_groups_touching(picked);
+        let groups = self.tabs[i].scene.session.selectable_groups_touching(picked);
         if groups == 0 {
             return input;
         }

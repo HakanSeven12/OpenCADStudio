@@ -78,7 +78,7 @@ impl super::Scene {
             self.session.visibility.block_construction_hidden.insert(definition)
         };
         if changed {
-            self.deselect_all();
+            self.session.deselect_all();
             let affected = self.construction_member_handles(definition);
             if !affected.is_empty() {
                 self.recolor_meshes_for_handles(&affected);

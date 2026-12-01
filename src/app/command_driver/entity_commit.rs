@@ -778,7 +778,7 @@ impl OpenCADStudio {
         ) {
             Ok(insert_handle) => {
                 self.tabs[i].dirty = true;
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 if !insert_handle.is_null() {
                     self.tabs[i].scene.select_entity(insert_handle, false);
                 }
@@ -832,7 +832,7 @@ impl OpenCADStudio {
                 // Only this block's definition changed.
                 self.note_block_changes(fresh, [&name]);
                 self.tabs[i].dirty = true;
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 if !insert_handle.is_null() {
                     self.tabs[i].scene.select_entity(insert_handle, false);
                 }

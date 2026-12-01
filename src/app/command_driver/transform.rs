@@ -92,7 +92,7 @@ impl OpenCADStudio {
         let pending = self.begin_undo(i, label, handles.len(), delta_safe);
         let new_handles = self.tabs[i].scene.copy_entities(&handles, &transform);
         self.tabs[i].dirty = true;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         for h in new_handles {
             self.tabs[i].scene.select_entity(h, false);
         }
@@ -165,7 +165,7 @@ impl OpenCADStudio {
                 .scene
                 .transform_entities(&handles, &crate::command::EntityTransform::Translate(dst1));
             self.tabs[i].dirty = true;
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             for h in &handles {
                 self.tabs[i].scene.select_entity(*h, false);
             }
@@ -326,7 +326,7 @@ impl OpenCADStudio {
                 }
             }
 
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.tabs[i].scene.select_entities(&visual_handles);
             self.refresh_selected_grips();
             // STRETCH temporary grips: keep only the actual vertices/endpoints
@@ -646,7 +646,7 @@ mod selectable_custom_tests {
         selectable_custom(&mut custom_polyline);
         let custom_polyline = app.tabs[i].scene.add_entity(custom_polyline);
         let count = app.tabs[i].scene.session.document.entities().count();
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.select_entity(custom_polyline, true);
         let _ = app.run_command_line("EXPLODE");
         assert_eq!(app.tabs[i].scene.session.document.entities().count(), count);

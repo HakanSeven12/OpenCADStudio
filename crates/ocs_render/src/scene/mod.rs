@@ -5218,7 +5218,7 @@ impl Scene {
             .extend(self.session.selection_set.selected.iter().copied());
         self.session.selection_set.selected.clear();
         self.session.selection_set.selected_order.clear();
-        self.bump_selection_set();
+        self.session.bump_selection_set();
         // Newly hidden entities change `entity_temporarily_hidden`, which the
         // memoised glyph placements read — invalidate them too.
         self.bump_constraints_epoch();
@@ -5512,7 +5512,7 @@ impl Scene {
                 _ => None,
             })
             .or_else(|| {
-                self.paper_annotation_scale_handle().and_then(|handle| {
+                self.session.paper_annotation_scale_handle().and_then(|handle| {
                     match self.session.document.objects.get(&handle) {
                         Some(ObjectType::Scale(scale)) => Some(scale.name.clone()),
                         _ => None,
@@ -5922,7 +5922,7 @@ impl Scene {
             }
         }
         let layout_block = self.current_layout_block_handle();
-        let scale = self.paper_annotation_scale_handle();
+        let scale = self.session.paper_annotation_scale_handle();
         let base = self.resident_wires_for(layout_block, None, scale, None, None);
         let mut wires = (*base).clone();
         // The overall "sheet" viewport now IS the paper view itself, so its own
@@ -6572,7 +6572,7 @@ impl Scene {
         let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         };
         // Out of date, but when the journal reaches back to the cached list
         // and only some INSERTs changed, redo just those references' fills.
@@ -6726,7 +6726,7 @@ impl Scene {
         let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         };
         let rebuild_started = crate::perf::enabled().then(iced::time::Instant::now);
         let arc = Arc::new(self.wipeout_models(
@@ -6779,7 +6779,7 @@ impl Scene {
         let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         };
         let arc = Arc::new(self.image_models(
             target_block,
@@ -6982,7 +6982,7 @@ impl Scene {
         let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         };
         self.placed_images(
             self.current_layout_block_handle(),
@@ -7197,7 +7197,7 @@ impl Scene {
         Arc::new(self.image_models(
             layout_block,
             None,
-            self.paper_annotation_scale_handle(),
+            self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
             None,
         ))
@@ -7363,7 +7363,7 @@ impl Scene {
         let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         };
         if let Some(arc) = self.patch_mesh_models(&key, target_block, scale) {
             return arc;
@@ -8045,7 +8045,7 @@ impl Scene {
         let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         };
         !crate::scene::annotative::annotative_offscale_for(
             &self.session.document,
@@ -8553,21 +8553,6 @@ impl Scene {
         self.session.document
             .get_entity(handle)
             .is_some_and(crate::entities::owner_stamp::native_edit_disabled)
-    }
-
-    /// The name of the locked layer `handle` sits on, if any (for messages).
-    pub fn locked_layer_name(&self, handle: Handle) -> Option<String> {
-        let name = self
-            .session.document
-            .get_entity(handle)
-            .map(|e| e.common().layer.clone())?;
-        let locked = self
-            .session.document
-            .layers
-            .get(&name)
-            .map(|l| l.is_locked())
-            .unwrap_or(false);
-        (locked && !self.session.is_revealed(handle)).then_some(name)
     }
 
     /// File-backed visibility shared by top-level and block-definition meshes.
@@ -13350,7 +13335,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         } else if let Some(viewport) = self.session.active_viewport {
             self.viewport_scale_handle(viewport)
         } else {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         };
         (bg, anno, annotation_scale_handle, !is_model)
     }
@@ -13479,7 +13464,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 &self.session.document.header.current_annotation_scale,
             )
         } else {
-            self.paper_annotation_scale_handle()
+            self.session.paper_annotation_scale_handle()
         };
         let wires = self.wires_for_block_culled(
             block,

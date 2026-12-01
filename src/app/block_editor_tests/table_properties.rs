@@ -483,7 +483,7 @@ fn block_table_properties_reject_shared_scratch_references_and_edit_nested_rows(
         .unwrap()
         .entity_handles[0];
     begin(&mut app, outer);
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.select_entity(nested, true);
     app.tabs[i].selected_handle = Some(nested);
     app.refresh_properties();

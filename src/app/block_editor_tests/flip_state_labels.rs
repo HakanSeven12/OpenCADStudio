@@ -129,7 +129,7 @@ fn batch_reference_properties_edit_common_numeric_and_state_rows() {
     let distance = parameters.iter().find(|p| p.handle == linear).unwrap();
     let flip = parameters.iter().find(|p| p.handle == flip).unwrap();
     let select = |app: &mut OpenCADStudio, second, refresh| {
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.select_entity(first, true);
         app.tabs[i].scene.select_entity(second, false);
         if refresh {

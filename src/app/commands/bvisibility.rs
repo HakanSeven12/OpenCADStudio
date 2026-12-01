@@ -990,7 +990,7 @@ impl OpenCADStudio {
                     &handles,
                     cmd == "_BVSHOW",
                 );
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.show_visibility_state(i, block, parameter, current);
                 self.tabs[i].active_cmd = None;
                 Some(Task::none())

@@ -72,13 +72,13 @@ impl OpenCADStudio {
                     let found = preselected.len();
                     self.command_line.push_output(&crate::tf!("{found} found"));
                     let handles: Vec<String> = preselected.iter().map(|h| hex(*h)).collect();
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     return Some(
                         self.dispatch_command(&format!("_COUNTRUN C T {}", handles.join(","))),
                     );
                 }
                 // Plain COUNT asks for its targets itself.
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let command = if current {
                     CountCommand::with_area("C")
                 } else {
@@ -147,7 +147,7 @@ impl OpenCADStudio {
             }
             "_UPDATEFIELDRUN" => {
                 let handles: Vec<Handle> = rest.split(',').filter_map(parse_handle).collect();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.update_fields(i, &handles);
                 Some(Task::none())
             }
@@ -550,7 +550,7 @@ impl OpenCADStudio {
             _ => Some(CountTarget::Group(targets.clone())),
         };
         // The picked targets do not stay selected.
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.refresh_properties();
         if let Some(old) = self.tabs[i].count.take().filter(|o| o.boundary != boundary) {
             self.drop_count_boundary(i, old.boundary);
@@ -998,7 +998,7 @@ impl OpenCADStudio {
             }
             CountMsg::Area => return self.dispatch_command("COUNTAREA"),
             CountMsg::Select => {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let command = CountCommand::with_area(if self.tabs[i].count.is_some() {
                     "K"
                 } else {

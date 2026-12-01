@@ -275,7 +275,7 @@ mod selection_history_tests {
         // Objects already selected are taken at once.
         let _ = app.run_command_line("SELECT");
         assert!(app.tabs[i].active_cmd.is_none());
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.select_entity(h[1], false);
         assert_eq!(selected(&app), vec![h[1]]);
 

@@ -1751,7 +1751,7 @@ impl OpenCADStudio {
                         .collect();
                     if !hex_handles.is_empty() {
                         let scene = &mut self.tabs[self.active_tab].scene;
-                        scene.deselect_all();
+                        scene.session.deselect_all();
                         for h in hex_handles {
                             scene.select_entity(h, false);
                         }
@@ -5866,7 +5866,7 @@ mod tests {
         assert_eq!(entity["block"], "A3");
         assert!(entity["position"].is_array(), "{entity}");
         // Non-inserts answer null for the block field.
-        app.tabs[app.active_tab].scene.deselect_all();
+        app.tabs[app.active_tab].scene.session.deselect_all();
         let circle = request(
             &mut app,
             json!({"op":"entities_create","entities":[{"type":"Circle","center":[0,0],"radius":2}]}),

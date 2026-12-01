@@ -329,7 +329,7 @@ fn a_point_token_with_no_point_or_no_objects_does_nothing() {
     select(&mut app, &lines[..1]);
     let _ = app.dispatch_command("COPYCLIP");
     let base = app.clipboard_base;
-    app.tabs[app.active_tab].scene.deselect_all();
+    app.tabs[app.active_tab].scene.session.deselect_all();
 
     let _ = app.dispatch_command("COPYBASE_AT 1 2 3");
     assert_eq!(app.clipboard.len(), 1, "no selection: nothing copied");

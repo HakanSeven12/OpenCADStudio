@@ -80,7 +80,7 @@ fn entity_grips(app: &mut OpenCADStudio, handle: Handle) -> Vec<ocs_plugin_api::
 
 fn select(app: &mut OpenCADStudio, handle: Handle) {
     let i = tab(app);
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.select_entity(handle, false);
     app.refresh_selected_grips();
 }

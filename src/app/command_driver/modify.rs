@@ -413,7 +413,7 @@ impl OpenCADStudio {
                         crate::modules::draw::draw::hatchedit::HatcheditCommand::for_association(
                             handle, name, scale, angle, plane, sources,
                         );
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_info(&command.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(command));
                 }
@@ -436,7 +436,7 @@ impl OpenCADStudio {
                         .push_info("HATCHEDIT: no associated boundary objects.");
                     return Some(Task::none());
                 }
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entity(handle, false);
                 let command = format!(
                     "DRAWORDER {} {}",
@@ -454,7 +454,7 @@ impl OpenCADStudio {
                 } else {
                     "DRAWORDER BACK"
                 };
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entity(handle, false);
                 self.tabs[i].active_cmd = None;
                 return Some(self.dispatch_view(command, i).unwrap_or_else(Task::none));

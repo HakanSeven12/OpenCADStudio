@@ -906,7 +906,7 @@ fn block_reset_selection_cancel_and_undo_preserve_reference_isolation() {
     )
     .unwrap()
     .unwrap();
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     let changed = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("RESETBLOCK");
@@ -3759,7 +3759,7 @@ fn block_reference_properties_keys_do_not_retarget_other_selections() {
         key: keys[0],
         value: "20".into(),
     }));
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     app.tabs[i].scene.select_entity(other, true);
     app.tabs[i].selected_handle = Some(other);
     app.refresh_properties();

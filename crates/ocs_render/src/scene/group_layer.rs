@@ -4,14 +4,6 @@ use super::*;
 impl Scene {
     // ── Group helpers ──────────────────────────────────────────────────────
 
-    /// Returns the names of all groups that contain `handle`.
-    pub fn group_names_for_entity(&self, handle: Handle) -> Vec<String> {
-        self.session.groups()
-            .filter(|g| g.contains(handle))
-            .map(|g| g.name.clone())
-            .collect()
-    }
-
     /// Creates a named group from the given handles and registers it in the group dictionary.
     pub fn create_group(&mut self, name: String, handles: Vec<Handle>) -> Handle {
         let group_dict_handle = self.session.document.header.acad_group_dict_handle;
@@ -311,18 +303,6 @@ impl Scene {
         groups
     }
 
-    /// How many selectable groups have a member among `handles`, under
-    /// PICKSTYLE group selection (0 when it is off).
-    pub fn selectable_groups_touching(&self, handles: &[Handle]) -> usize {
-        if self.session.document.header.pick_style & 1 == 0 {
-            return 0;
-        }
-        let wanted: HashSet<Handle> = handles.iter().copied().collect();
-        self.session.groups()
-            .filter(|group| group.selectable && group.entities.iter().any(|e| wanted.contains(e)))
-            .count()
-    }
-
     /// Selectable groups picked whole (PICKSTYLE picks groups and every
     /// member is selected), each with the extents of its members.
     pub fn selected_whole_groups(&self) -> Vec<(Vec<Handle>, glam::DVec3, glam::DVec3)> {
@@ -359,45 +339,10 @@ impl Scene {
         self.session.selection_set.selected
             .extend(self.handles_expanded_for_selectable_groups(handles));
         if self.session.selection_set.selected.len() != previous_len {
-            self.bump_selection_set();
+            self.session.bump_selection_set();
         }
     }
 
-    /// Partition selected entity handles into visual objects for operations
-    /// such as edge alignment. A selectable CAD group is one object and must
-    /// receive one shared transform; treating its member lines independently
-    /// can collapse a rectangle or triangle onto its own edge.
-    pub fn selected_object_units(&self, handles: &[Handle]) -> Vec<Vec<Handle>> {
-        let selected: HashSet<Handle> = handles.iter().copied().collect();
-        let mut claimed = HashSet::default();
-        let mut units = Vec::new();
-        for group in self.session.groups().filter(|group| group.selectable) {
-            let members: Vec<_> = group
-                .entities
-                .iter()
-                .copied()
-                .filter(|handle| selected.contains(handle))
-                .collect();
-            if !members.is_empty()
-                && members.iter().all(|handle| !claimed.contains(handle))
-                && group
-                    .entities
-                    .iter()
-                    .all(|handle| selected.contains(handle))
-            {
-                claimed.extend(members.iter().copied());
-                units.push(members);
-            }
-        }
-        units.extend(
-            handles
-                .iter()
-                .copied()
-                .filter(|handle| !claimed.contains(handle))
-                .map(|handle| vec![handle]),
-        );
-        units
-    }
 }
 
 #[cfg(test)]
@@ -597,7 +542,7 @@ mod group_expansion_tests {
         let (a, b, c, standalone) = (line(0.0), line(1.0), line(2.0), line(10.0));
         scene.create_group("triangle".into(), vec![a, b, c]);
 
-        let units = scene.selected_object_units(&[a, b, c, standalone]);
+        let units = scene.session.selected_object_units(&[a, b, c, standalone]);
         assert_eq!(units.len(), 2);
         assert!(units.iter().any(|unit| unit == &vec![a, b, c]));
         assert!(units.iter().any(|unit| unit == &vec![standalone]));

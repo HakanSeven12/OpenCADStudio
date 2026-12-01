@@ -92,7 +92,7 @@ impl OpenCADStudio {
                     .collect();
                 handles.sort_unstable_by_key(|handle| handle.value());
                 handles.dedup();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entities(&handles);
                 self.refresh_selected_grips();
                 self.refresh_properties();
@@ -696,7 +696,7 @@ impl OpenCADStudio {
                     .selection
                     .borrow_mut()
                     .clear_left_selection_gesture();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.select_entity(handle, false);
                 self.refresh_properties();
                 return Task::none();
@@ -2148,7 +2148,7 @@ properties={:.1}ms picked={}",
                                 .borrow_mut()
                                 .clear_left_selection_gesture();
                             if !remove && !selection_pick_add {
-                                tab.scene.deselect_all();
+                                tab.scene.session.deselect_all();
                             }
                             self.command_line.push_info(&format!(
                                 "{} {}",
@@ -2179,7 +2179,7 @@ properties={:.1}ms picked={}",
                         })
                         .flatten();
                     if let Some(id) = glyph_hit {
-                        self.tabs[i].scene.deselect_all();
+                        self.tabs[i].scene.session.deselect_all();
                         self.tabs[i].scene.session.selection_set.selected_constraint = Some(id);
                         self.refresh_properties();
                         selection_just_completed = true;
@@ -2337,7 +2337,7 @@ properties={:.1}ms picked={}",
                                     if let Some(command) = self.tabs[i].active_cmd.as_mut() {
                                         command.selection_markers_mut().map(|c| c.clear_selection_markers());
                                     }
-                                    self.tabs[i].scene.deselect_all();
+                                    self.tabs[i].scene.session.deselect_all();
                                     self.tabs[i].last_crossing_window = None;
                                     self.queue_properties_refresh(i);
                                 }

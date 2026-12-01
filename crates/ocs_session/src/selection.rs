@@ -3,7 +3,6 @@
 
 use crate::*;
 
-
 impl Session {
     /// True when the selection filter is excluding at least one type.
     pub fn selection_filter_active(&self) -> bool {
@@ -16,4 +15,19 @@ impl Session {
             .filter(|cells| self.selection_set.selected.contains(&cells.table))
             .map(|cells| cells.table)
     }
+}
+
+impl Session {
+    pub fn deselect_all(&mut self) {
+        self.selection_set.selected_constraint = None;
+        self.selection_set.table_cells = None;
+        self.selection_set.sub_segments.clear();
+        if self.selection_set.selected.is_empty() {
+            return;
+        }
+        self.selection_set.selected.clear();
+        self.selection_set.selected_order.clear();
+        self.bump_selection_set();
+    }
+
 }

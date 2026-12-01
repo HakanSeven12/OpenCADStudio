@@ -629,7 +629,7 @@ impl OpenCADStudio {
         };
         self.tabs[i].scene.set_filter_preview_highlights(&[]);
         // The objects picked now are the ones searched.
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         let command = ScopeWindowCommand {
             qselect,
             filter,
@@ -1826,7 +1826,7 @@ mod tests {
         assert_eq!(state.scope, QSelectScope::CurrentSelection);
         let _ = app.update(Message::QSelect(QSelectMsg::Close));
         // FILTER: Esc leaves the scope alone.
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
         filter(&mut app, FilterMsg::Open(None));
         filter(&mut app, FilterMsg::Window);
         assert!(app.filter_dialog.is_none());

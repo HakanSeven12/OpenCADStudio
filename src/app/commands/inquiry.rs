@@ -41,7 +41,7 @@ impl OpenCADStudio {
 
         let bounds: Vec<_> = self.tabs[i]
             .scene
-            .selected_object_units(&handles)
+            .session.selected_object_units(&handles)
             .into_iter()
             .filter_map(|unit| {
                 let mut min_x = f64::INFINITY;
@@ -104,7 +104,7 @@ impl OpenCADStudio {
             }
 
             "DESELECT" | "DESELALL" => {
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.command_line
                     .push_output(crate::t!("Deselected.").as_ref());
                 self.refresh_properties();
@@ -241,7 +241,7 @@ impl OpenCADStudio {
                 tab.scene.remember_selection_set();
                 tab.prev_selection = tab.scene.session.selection_set.selected.iter().copied().collect();
                 if !self.pick_add_retains {
-                    tab.scene.deselect_all();
+                    tab.scene.session.deselect_all();
                     self.queue_properties_refresh(i);
                 }
             }
@@ -961,7 +961,7 @@ impl OpenCADStudio {
                     self.command_line
                         .push_output(crate::t!("QSELECT: no matching entities.").as_ref());
                 } else {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     for h in &matched {
                         self.tabs[i].scene.select_entity(*h, false);
                     }
@@ -1174,7 +1174,7 @@ impl OpenCADStudio {
         // overwrite the drawing's model-space UCS.
         self.tabs[i].refresh_active_ucs();
 
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         // The first click of a double-click selects the model-space
         // INSERT and populates the cached grip overlay. Clearing only
         // Scene::selected leaves that INSERT's grips active inside the
@@ -1214,7 +1214,7 @@ impl OpenCADStudio {
         saved: bool,
     ) {
         self.tabs[i].scene.block_edit.block_edit_block = None;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].active_grip = None;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
@@ -1326,7 +1326,7 @@ impl OpenCADStudio {
 
         // Clear the selection so adopting the properties as defaults doesn't
         // rewrite the template, and so the draw starts on a clean slate.
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
 
         // Snapshot the current drawing defaults so the override below reverts
         // once the launched draw command ends — ADDSELECTED must adopt the

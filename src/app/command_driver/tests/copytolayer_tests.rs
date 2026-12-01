@@ -212,7 +212,7 @@ mod copytolayer_tests {
             let (mut app, src, _) = fixture();
             let _ = app.dispatch_command(name);
             pick(&mut app, &[src]);
-            app.tabs[app.active_tab].scene.deselect_all();
+            app.tabs[app.active_tab].scene.session.deselect_all();
             selection_changed(&mut app);
             feed(&mut app, StepInput::Enter);
             assert!(

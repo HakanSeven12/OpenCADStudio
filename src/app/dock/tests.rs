@@ -2250,7 +2250,7 @@ fn block_edit_entry_dialog_answers_an_empty_name_when_ok_is_clicked() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let tab = app.active_tab;
-    app.tabs[tab].scene.deselect_all();
+    app.tabs[tab].scene.session.deselect_all();
     let _ = app.dispatch_command("BEDIT");
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditPicker));
     let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName(String::new())));

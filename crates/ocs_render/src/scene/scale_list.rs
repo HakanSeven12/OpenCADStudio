@@ -588,22 +588,6 @@ impl Scene {
         self.scale_handle_ensuring(&name)
     }
 
-    pub fn paper_annotation_scale_handle(&self) -> Option<Handle> {
-        self.session.scale_object_handle("1:1").or_else(|| {
-            self.session.document
-                .objects
-                .iter()
-                .find_map(|(handle, object)| match object {
-                    ObjectType::Scale(scale)
-                        if !scale.is_temporary && (scale.factor() - 1.0).abs() <= 1.0e-9 =>
-                    {
-                        Some(*handle)
-                    }
-                    _ => None,
-                })
-        })
-    }
-
     pub fn creation_annotation_scale_handle(&mut self) -> Option<Handle> {
         if self.session.current_layout == "Model" {
             return self.current_annotation_scale_handle();
@@ -613,7 +597,7 @@ impl Scene {
                 return Some(scale);
             }
         }
-        if let Some(scale) = self.paper_annotation_scale_handle() {
+        if let Some(scale) = self.session.paper_annotation_scale_handle() {
             return Some(scale);
         }
         self.scale_handle_ensuring("1:1")
@@ -899,7 +883,7 @@ impl Scene {
         }
         self.explicit_viewport_handle()
             .and_then(|viewport| self.viewport_scale_handle(viewport))
-            .or_else(|| self.paper_annotation_scale_handle())
+            .or_else(|| self.session.paper_annotation_scale_handle())
     }
 
     /// Resolve a named annotation scale to a real `Scale` object handle,

@@ -1278,7 +1278,7 @@ impl OpenCADStudio {
             .collect();
         let kept_printer = self.plot_dialog.printer.clone();
         let kept_to_file = self.plot_dialog.to_file;
-        if let Some(settings) = self.tabs[i].scene.effective_plot_settings() {
+        if let Some(settings) = self.tabs[i].scene.session.effective_plot_settings() {
             self.load_plotsettings_into_dialog(&settings);
         }
         self.plot_dialog.printer = kept_printer;
@@ -3173,7 +3173,7 @@ impl OpenCADStudio {
                     // extend anywhere on the canvas, including outside the sheet.
                     // Leave MSPACE so the floating viewport cannot constrain the
                     // two picks to its model view.
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.tabs[i].scene.session.active_viewport = None;
                     self.adopt_view_display(i);
                     self.tabs[i].refresh_active_ucs();

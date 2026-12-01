@@ -607,7 +607,7 @@ mod tests {
         entity.common_mut().invisible = true;
         scene.select_entity(handles[4], false);
         scene.hide_selected();
-        scene.deselect_all();
+        scene.session.deselect_all();
         scene.save_named_selection("A", &handles);
 
         let recall = scene.named_selection_recall("A").unwrap();
@@ -780,7 +780,7 @@ mod tests {
     }
 
     fn hide(scene: &mut Scene, handles: &[Handle]) {
-        scene.deselect_all();
+        scene.session.deselect_all();
         for &handle in handles {
             scene.select_entity(handle, false);
         }
@@ -788,7 +788,7 @@ mod tests {
     }
 
     fn isolate(scene: &mut Scene, handles: &[Handle]) {
-        scene.deselect_all();
+        scene.session.deselect_all();
         for &handle in handles {
             scene.select_entity(handle, false);
         }

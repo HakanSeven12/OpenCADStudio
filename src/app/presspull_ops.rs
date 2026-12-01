@@ -308,7 +308,7 @@ impl super::OpenCADStudio {
                 .register_prepared_solid_model(handle, result.body, result.display);
             handles.push(handle);
         }
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         for handle in &handles {
             self.tabs[i].scene.select_entity(*handle, false);
         }

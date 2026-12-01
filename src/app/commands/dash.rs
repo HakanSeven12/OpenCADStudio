@@ -1961,7 +1961,7 @@ impl OpenCADStudio {
                     crate::entities::dim_override::replace(doc, handle, Vec::new());
                 }
                 self.invalidate_property_targets(i, &handles);
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].dirty = true;
                 self.refresh_properties();
             }
@@ -1987,7 +1987,7 @@ impl OpenCADStudio {
                         }
                         _ => None,
                     });
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 if let Some(style) = style {
                     self.dash_dimstyle(i, &["RESTORE".to_string(), style]);
                 }

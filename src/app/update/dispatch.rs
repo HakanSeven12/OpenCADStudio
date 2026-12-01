@@ -8039,7 +8039,7 @@ impl OpenCADStudio {
                 }
                 // Clear paper-space selection before entering model space.
                 if !keep_command {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                 }
                 self.tabs[i].scene.session.active_viewport = Some(handle);
                 // Fold a stale UTM saved view onto the effective (auto-fit)
@@ -8093,7 +8093,7 @@ impl OpenCADStudio {
                     self.tabs[i].scene.clear_preview_wire();
                 }
                 // Clear model-space selection before returning to paper space.
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.tabs[i].scene.session.active_viewport = None;
                 // Grid/snap return to the paper sheet's own state.
                 self.adopt_view_display(i);

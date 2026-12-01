@@ -664,7 +664,7 @@ impl OpenCADStudio {
         session.unpersisted_pre_document = None;
         self.tabs[i].scene.block_edit.block_edit_block = Some(copied.record);
         self.reset_block_constraint_display(i);
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.tabs[i].active_grip = None;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;

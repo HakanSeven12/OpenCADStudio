@@ -11,3 +11,22 @@ impl Session {
         self.current_layout == "Model" || self.active_viewport.is_some()
     }
 }
+
+impl Session {
+    pub fn drawing_limit_check_enabled(&self) -> bool {
+        if self.input_uses_model_space() {
+            self.document.header.limit_check
+        } else {
+            self.document.header.paper_space_limit_check
+        }
+    }
+
+    pub fn set_drawing_limit_check(&mut self, enabled: bool) {
+        if self.input_uses_model_space() {
+            self.document.header.limit_check = enabled;
+        } else {
+            self.document.header.paper_space_limit_check = enabled;
+            self.persist_current_layout_state();
+        }
+    }
+}

@@ -507,9 +507,9 @@ impl OpenCADStudio {
             }
             "LIMITS ON" | "LIMITS OFF" => {
                 let enabled = cmd.ends_with("ON");
-                if self.tabs[i].scene.drawing_limit_check_enabled() != enabled {
+                if self.tabs[i].scene.session.drawing_limit_check_enabled() != enabled {
                     self.push_undo_snapshot(i, "LIMITS");
-                    self.tabs[i].scene.set_drawing_limit_check(enabled);
+                    self.tabs[i].scene.session.set_drawing_limit_check(enabled);
                     self.tabs[i].dirty = true;
                 }
                 self.command_line.push_output(
@@ -1754,7 +1754,7 @@ impl OpenCADStudio {
                             );
                             return Some(Task::none());
                         }
-                        let Some(ps) = self.tabs[i].scene.effective_plot_settings() else {
+                        let Some(ps) = self.tabs[i].scene.session.effective_plot_settings() else {
                             self.command_line.push_error(
                                 crate::t!("-PAGESETUP: this layout has no plot settings.")
                                     .as_ref(),
@@ -2021,7 +2021,7 @@ impl OpenCADStudio {
                     .map(|(h, _)| h)
                     .collect();
                 if chosen.is_empty() {
-                    self.tabs[i].scene.deselect_all();
+                    self.tabs[i].scene.session.deselect_all();
                     self.refresh_properties();
                     let command = crate::modules::draw::select::SelectObjectsCommand::filtered(
                         "IMAGEADJUST",
@@ -2156,7 +2156,7 @@ impl OpenCADStudio {
                     self.tabs[i].dirty = true;
                 }
                 // The command used the set up; nothing stays chosen.
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.refresh_properties();
             }
 
@@ -2758,7 +2758,7 @@ impl OpenCADStudio {
                         _ => None,
                     })
                     .collect();
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.refresh_properties();
                 self.refresh_selected_grips();
                 // Enter on nothing ends the command.
@@ -3301,7 +3301,7 @@ impl OpenCADStudio {
     fn start_adjust_selection(&mut self, i: usize, name: &str, mode: &str) {
         use crate::command::CadCommand;
         use crate::modules::insert::xadjust;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.refresh_properties();
         let command = crate::modules::draw::select::SelectObjectsCommand::filtered(
             name,
@@ -3393,7 +3393,7 @@ impl OpenCADStudio {
                     self.tabs[i].scene.bump_entities(&changed);
                     self.tabs[i].dirty = true;
                 }
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 self.refresh_properties();
             }
             _ => {}

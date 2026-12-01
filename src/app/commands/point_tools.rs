@@ -442,7 +442,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 let handles: Vec<Handle> = numbers.iter().filter_map(|n| cogo_point_entity(&self.tabs[i].scene.session.document, *n)).collect();
                 let scene = &mut self.tabs[i].scene;
-                scene.deselect_all();
+                scene.session.deselect_all();
                 for h in &handles {
                     scene.select_entity(*h, false);
                 }
@@ -487,7 +487,7 @@ impl OpenCADStudio {
             })
             .collect();
         self.tabs[i].active_cmd = None;
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.refresh_properties();
         self.refresh_selected_grips();
         if let Some(state) = self.point_tools.point_group.as_mut() {
@@ -1162,7 +1162,7 @@ impl OpenCADStudio {
                 Some(Legacy { insert: h, number, position: [ins.insert_point.x, ins.insert_point.y, z], description })
             })
             .collect();
-        self.tabs[i].scene.deselect_all();
+        self.tabs[i].scene.session.deselect_all();
         self.refresh_properties();
         self.refresh_selected_grips();
         self.tabs[i].active_cmd = None;

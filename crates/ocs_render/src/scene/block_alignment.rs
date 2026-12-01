@@ -228,7 +228,7 @@ impl Targets {
         let annotation = if scene.session.active_viewport.is_some() || scene.session.current_layout == "Model" {
             scene.displayed_annotation_scale_handle()
         } else {
-            scene.paper_annotation_scale_handle()
+            scene.session.paper_annotation_scale_handle()
         };
         let graph = render_graph::RenderSceneGraph::new(
             &scene.session.document,

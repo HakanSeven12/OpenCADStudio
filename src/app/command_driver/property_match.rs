@@ -54,7 +54,7 @@ impl OpenCADStudio {
             if copy && !dest.is_empty() {
                 use crate::modules::draw::modify::copy::CopyCommand;
                 let wires = self.tabs[i].scene.wire_models_for(&dest);
-                self.tabs[i].scene.deselect_all();
+                self.tabs[i].scene.session.deselect_all();
                 let cmd = CopyCommand::move_layer_copies(dest, wires);
                 self.command_line.push_info(&cmd.prompt());
                 self.command_line.set_step_options(cmd.options());
@@ -197,7 +197,7 @@ impl OpenCADStudio {
             self.command_line
                 .push_info(crate::tf!("Properties matched to {} object(s).", dest.len()).as_ref());
             // Clear the consumed target selection and keep prompting.
-            self.tabs[i].scene.deselect_all();
+            self.tabs[i].scene.session.deselect_all();
             self.tabs[i].scene.set_command_preview_hatches(Vec::new());
             let source_glow = self.tabs[i].scene.matchprop_source_highlight_wires(src);
             self.tabs[i].scene.set_preview_wires(source_glow);

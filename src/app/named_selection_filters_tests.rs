@@ -412,7 +412,7 @@ fn the_saved_names_list_fills_the_name() {
 fn no_target_row_for_another_command() {
     let (mut app, lines, _) = drawing();
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     let _ = app.run_command_line("MOVE");
     let _ = app.run_command_line("'QSELECT");
     assert!(app.transparent_select.is_some());
@@ -545,7 +545,7 @@ fn quick_select_asks_for_a_value_before_naming_the_set() {
 fn filter_for_another_command_sends_the_matches_to_it_not_to_a_set() {
     let (mut app, lines, _) = drawing();
     let i = app.active_tab;
-    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.session.deselect_all();
     let _ = app.run_command_line("MOVE");
     let _ = app.run_command_line("'QSELECT");
     qselect(&mut app, QSelectMsg::SetType(Some("Line".into())));

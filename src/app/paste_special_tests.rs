@@ -36,7 +36,7 @@ fn started_with(
             )));
         app.tabs[i].scene.select_entity(line, true);
         let _ = app.dispatch_command("COPYCLIP");
-        app.tabs[i].scene.deselect_all();
+        app.tabs[i].scene.session.deselect_all();
     }
     let _ = app.dispatch_command("PASTESPEC");
     let _ = app.update(Message::Clipboard(ClipboardMsg::PasteSpecial(

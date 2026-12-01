@@ -30,6 +30,31 @@ impl StretchAreaError {
     }
 }
 
+/// The single enforcement point for user-drawn STRETCH selection paths.
+///
+/// Call this before building any area (typed polygon, drag lasso, or imported
+/// fence). Oversize or non-finite paths are rejected with a localized message
+/// rather than silently truncated — truncation changes the polygon the user
+/// actually drew.
+pub fn validate_stretch_path(points: &[DVec3]) -> Result<(), StretchAreaError> {
+    if points.len() < 3 {
+        return Err(StretchAreaError::TooFewPoints {
+            count: points.len(),
+            min: 3,
+        });
+    }
+    if points.len() > MAX_STRETCH_POLYGON_POINTS {
+        return Err(StretchAreaError::TooManyPoints {
+            count: points.len(),
+            max: MAX_STRETCH_POLYGON_POINTS,
+        });
+    }
+    if points.iter().any(|point| !point.is_finite()) {
+        return Err(StretchAreaError::NonFinitePoint);
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct BoxArea {
     min: [f64; 2],
@@ -107,18 +132,7 @@ impl StretchArea {
         points: &[DVec3],
         plane: WorkingPlane,
     ) -> Result<Self, StretchAreaError> {
-        if points.len() < 3 {
-            return Err(StretchAreaError::TooFewPoints {
-                count: points.len(),
-                min: 3,
-            });
-        }
-        if points.len() > MAX_STRETCH_POLYGON_POINTS {
-            return Err(StretchAreaError::TooManyPoints {
-                count: points.len(),
-                max: MAX_STRETCH_POLYGON_POINTS,
-            });
-        }
+        validate_stretch_path(points)?;
         let mut pts = Vec::with_capacity(points.len());
         let mut aabb = [
             f64::INFINITY,
@@ -409,6 +423,40 @@ mod tests {
             StretchArea::polygon_world(&pts[..2]),
             Err(StretchAreaError::TooFewPoints { count: 2, min: 3 })
         );
+    }
+
+    #[test]
+    fn validate_stretch_path_is_the_single_cap_enforcement_point() {
+        let triangle = [
+            DVec3::ZERO,
+            DVec3::new(1.0, 0.0, 0.0),
+            DVec3::new(0.0, 1.0, 0.0),
+        ];
+        assert_eq!(validate_stretch_path(&triangle), Ok(()));
+        assert_eq!(validate_stretch_path(&triangle[..2]), Err(StretchAreaError::TooFewPoints { count: 2, min: 3 }));
+
+        let mut over: Vec<DVec3> = (0..=MAX_STRETCH_POLYGON_POINTS)
+            .map(|k| DVec3::new(k as f64, 0.0, 0.0))
+            .collect();
+        assert_eq!(
+            validate_stretch_path(&over),
+            Err(StretchAreaError::TooManyPoints {
+                count: MAX_STRETCH_POLYGON_POINTS + 1,
+                max: MAX_STRETCH_POLYGON_POINTS,
+            })
+        );
+        // The constructor delegates to the same check, so a caller cannot
+        // bypass the cap by building an area directly.
+        assert_eq!(
+            StretchArea::polygon_world(&over),
+            Err(StretchAreaError::TooManyPoints {
+                count: MAX_STRETCH_POLYGON_POINTS + 1,
+                max: MAX_STRETCH_POLYGON_POINTS,
+            })
+        );
+        over[1].x = f64::NAN;
+        over.truncate(3);
+        assert_eq!(validate_stretch_path(&over), Err(StretchAreaError::NonFinitePoint));
     }
 
     #[test]

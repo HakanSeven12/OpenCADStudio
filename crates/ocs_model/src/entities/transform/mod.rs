@@ -9,6 +9,8 @@ mod apply;
 pub use apply::*;
 pub mod stretch_area;
 pub use stretch_area::*;
+pub mod stretch_plan;
+pub use stretch_plan::*;
 
 // ── Working plane ─────────────────────────────────────────────────────────
 

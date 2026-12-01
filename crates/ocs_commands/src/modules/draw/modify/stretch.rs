@@ -29,6 +29,7 @@ use crate::command::{
     CadCommand, CmdOption, CmdResult, EntityTransform, SelectionPath, WorkingPlane,
 };
 use crate::command::result::{DocumentEdit, HostRequest};
+use crate::entities::transform::{plan_stretch, StretchPlan};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 pub(crate) use crate::entities::curve::{held_bulge, stretch_arc_endpoints};
@@ -209,11 +210,15 @@ pub fn stretch_entity_with_predicate(
             }
         }
         document::EntityType::Insert(ins) => {
-            if in_area(DVec3::new(
-                ins.insert_point.x,
-                ins.insert_point.y,
-                ins.insert_point.z,
-            )) {
+            // The insertion point is stored in the block's OCS, but users see
+            // (and Shift+click) its WCS position. Test the WCS point so the
+            // commit agrees with the highlight and the planner.
+            let normal = ins.normal;
+            let (x, y, z) = crate::entities::transform::ocs_point_to_wcs(
+                (ins.insert_point.x, ins.insert_point.y, ins.insert_point.z),
+                (normal.x, normal.y, normal.z),
+            );
+            if in_area(DVec3::new(x, y, z)) {
                 ins.insert_point.x += dx;
                 ins.insert_point.y += dy;
                 ins.insert_point.z += dz;
@@ -402,6 +407,17 @@ pub fn stretch_entity_with_predicate(
                 stretched = true;
             }
         }
+        // Non-associative hatches expose their boundary vertices as grips;
+        // stretch exactly those. Associative hatches follow their source
+        // geometry and are deliberately left alone.
+        document::EntityType::Hatch(hatch) => {
+            let ids: Vec<usize> = crate::entities::hatch::stretch_boundary_vertices(hatch)
+                .into_iter()
+                .filter(|(_, world)| in_area(*world))
+                .map(|(id, _)| id)
+                .collect();
+            stretched = crate::entities::hatch::translate_boundary_vertices(hatch, &ids, delta);
+        }
         _ => {}
     }
     stretched
@@ -565,13 +581,18 @@ impl StretchCommand {
     pub fn preselected_with_areas(
         handles: Vec<Handle>,
         wire_models: Vec<WireModel>,
-        mut areas: Vec<StretchArea>,
+        areas: Vec<StretchArea>,
     ) -> Self {
-        let mut cmd = Self {
+        // No crossing window means the preselection moves rigidly. Record that
+        // as `whole` up front instead of synthesizing a bounds box later at
+        // Enter: the host highlights `whole` entities immediately, so the
+        // highlight and the eventual move agree after any round-trip.
+        let whole = if areas.is_empty() { handles.clone() } else { Vec::new() };
+        Self {
             handles,
-            whole: Vec::new(),
+            whole,
             wire_models,
-            areas: Vec::new(),
+            areas,
             excluded_points: Vec::new(),
             removed: Vec::new(),
             removing: false,
@@ -580,19 +601,7 @@ impl StretchCommand {
             shift_down: false,
             plane: WorkingPlane::default(),
             step: Step::Base,
-        };
-        if areas.is_empty() {
-            if let Some((min, max)) = cmd.selection_bounds() {
-                areas.push(StretchArea::box_world(min, max));
-            } else {
-                areas.push(StretchArea::box_world(
-                    DVec3::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
-                    DVec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY),
-                ));
-            }
         }
-        cmd.areas = areas;
-        cmd
     }
 
     /// Backwards-compatible wrapper for preselected `(min, max)` crossing windows.
@@ -862,26 +871,11 @@ impl StretchCommand {
     }
 
     fn entity_moves(&self, handle: Handle, entity: &document::EntityType) -> bool {
-        if self.handle_is_whole(handle)
-            && !self
-                .excluded_points
-                .iter()
-                .any(|(owner, _)| *owner == handle)
-        {
-            return true;
-        }
-        let mut probe = entity.clone();
-        if self.handle_is_whole(handle) {
-            stretch_entity_with_predicate(&mut probe, handle, &|_| true, &self.excluded_points, DVec3::X)
-        } else {
-            stretch_entity_in_areas_except(
-                &mut probe,
-                handle,
-                &self.areas,
-                &self.excluded_points,
-                DVec3::X,
-            )
-        }
+        // One authoritative plan: the same answer the host uses for highlights
+        // and for the commit. No clone-and-probe duplicate decision.
+        let whole: std::collections::HashSet<Handle> = self.whole.iter().copied().collect();
+        let areas = CompiledStretchAreas::new(&self.areas);
+        plan_stretch(entity, handle, &areas, &whole, &self.excluded_points).moves_any()
     }
 }
 
@@ -1153,18 +1147,10 @@ impl CadCommand for StretchCommand {
     fn on_enter(&mut self) -> CmdResult {
         match std::mem::replace(&mut self.step, Step::Select) {
             Step::Select => {
-                // Preserve the existing preselection behaviour: if STRETCH started
-                // from a selected set and no explicit crossing window was drawn,
-                // treat its complete bounds as the stretch area.
-                if self.areas.is_empty()
-                    && !self.handles.is_empty()
-                    && self.whole.len() < self.handles.len()
-                {
-                    if let Some((win_min, win_max)) = self.selection_bounds() {
-                        self.areas.push(StretchArea::box_world(win_min, win_max));
-                    }
-                }
-
+                // Preselection without a crossing window is already recorded
+                // as `whole` by `preselected_with_areas`. Enter must not change
+                // the plan here, or entities the host just unhighlighted would
+                // move anyway.
                 if !self.handles.is_empty() && (!self.areas.is_empty() || !self.whole.is_empty()) {
                     self.step = Step::Base;
                     return CmdResult::NeedPoint;
@@ -1500,6 +1486,8 @@ impl crate::command::PreviewExtras for StretchCommand {
             Step::Displacement => pt,
             _ => return Vec::new(),
         };
+        let whole: std::collections::HashSet<Handle> = self.whole.iter().copied().collect();
+        let areas = CompiledStretchAreas::new(&self.areas);
         self.moving
             .iter()
             .flatten()
@@ -1507,31 +1495,24 @@ impl crate::command::PreviewExtras for StretchCommand {
             .filter_map(|handle| document.get_entity(*handle).map(|entity| (*handle, entity)))
             .map(|(handle, entity)| {
                 let mut entity = entity.clone();
-                let has_excluded = self
-                    .excluded_points
-                    .iter()
-                    .any(|(owner, _)| *owner == handle);
-                if self.handle_is_whole(handle) && !has_excluded {
-                    crate::entities::dispatch::apply_transform(
-                        &mut entity,
-                        &EntityTransform::Translate(delta),
-                    );
-                } else if self.handle_is_whole(handle) {
-                    stretch_entity_with_predicate(
-                        &mut entity,
-                        handle,
-                        &|_| true,
-                        &self.excluded_points,
-                        delta,
-                    );
-                } else {
-                    stretch_entity_in_areas_except(
-                        &mut entity,
-                        handle,
-                        &self.areas,
-                        &self.excluded_points,
-                        delta,
-                    );
+                let plan = plan_stretch(&entity, handle, &areas, &whole, &self.excluded_points);
+                match &plan {
+                    StretchPlan::Untouched => {}
+                    StretchPlan::Translate => {
+                        crate::entities::dispatch::apply_transform(
+                            &mut entity,
+                            &EntityTransform::Translate(delta),
+                        );
+                    }
+                    StretchPlan::Vertices(_) => {
+                        stretch_entity_with_predicate(
+                            &mut entity,
+                            handle,
+                            &|point| plan.moves_point(point),
+                            &[],
+                            delta,
+                        );
+                    }
                 }
                 entity
             })
@@ -1784,7 +1765,7 @@ mod shift_stretch_tests {
     }
 
     #[test]
-    fn preselected_without_windows_uses_selection_bounds_and_moves_all_vertices() {
+    fn preselected_without_windows_moves_the_whole_selection() {
         let handle = Handle::new(20);
         let wire = WireModel::solid_f64(
             "test".into(),
@@ -1801,7 +1782,7 @@ mod shift_stretch_tests {
         let result = cmd.on_point(DVec3::new(5.0, 5.0, 0.0));
         let CmdResult::Edit(DocumentEdit::StretchEntities {
             handles,
-            areas,
+            whole,
             delta,
             ..
         }) = result
@@ -1809,10 +1790,9 @@ mod shift_stretch_tests {
             panic!("expected StretchEntities");
         };
         assert_eq!(handles, vec![handle]);
-        assert_eq!(areas.len(), 1);
-        // Verify both vertices fall inside the area
-        assert!(areas[0].contains(DVec3::new(0.0, 0.0, 0.0)));
-        assert!(areas[0].contains(DVec3::new(10.0, 0.0, 0.0)));
+        // Rigid preselection is recorded up front as `whole`; no synthetic
+        // bounds box is left for Enter to invent later.
+        assert_eq!(whole, vec![handle]);
         assert_eq!(delta, DVec3::new(5.0, 5.0, 0.0));
     }
 

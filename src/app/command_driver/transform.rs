@@ -435,13 +435,19 @@ impl OpenCADStudio {
                     })
                     .collect()
             };
+            let filtered_set: std::collections::HashSet<Handle> =
+                filtered.iter().copied().collect();
+            let removed_set: std::collections::HashSet<Handle> =
+                removed_handles.iter().copied().collect();
             if sel_removing {
-                handles.retain(|h| !filtered.contains(h));
-                whole.retain(|h| !filtered.contains(h));
-                excluded_points.retain(|(owner, _)| handles.contains(owner));
+                handles.retain(|h| !filtered_set.contains(h));
+                whole.retain(|h| !filtered_set.contains(h));
+                let kept: std::collections::HashSet<Handle> =
+                    handles.iter().copied().collect();
+                excluded_points.retain(|(owner, _)| kept.contains(owner));
             } else {
                 for h in filtered {
-                    if removed_handles.contains(&h) {
+                    if removed_set.contains(&h) {
                         continue;
                     }
                     if !handles.contains(&h) {
@@ -454,15 +460,17 @@ impl OpenCADStudio {
             }
         }
 
-        let removed: rustc_hash::FxHashSet<_> = removed_handles.iter().copied().collect();
+        let removed_set: std::collections::HashSet<Handle> =
+            removed_handles.iter().copied().collect();
         handles.retain(|handle| {
-            !removed.contains(handle)
+            !removed_set.contains(handle)
                 && !self.tabs[i].scene.is_layer_locked(*handle)
                 && !self.tabs[i].scene.native_edit_disabled(*handle)
         });
         handles.sort_unstable_by_key(|handle| handle.value());
         handles.dedup();
-        whole.retain(|handle| handles.contains(handle));
+        let handle_set: std::collections::HashSet<Handle> = handles.iter().copied().collect();
+        whole.retain(|handle| handle_set.contains(handle));
         whole.sort_unstable_by_key(|handle| handle.value());
         whole.dedup();
 
@@ -475,76 +483,58 @@ impl OpenCADStudio {
             // Visual feedback must only highlight entities that actually move:
             // whole-selected entities or entities with at least one stretchable
             // point inside one of the accumulated areas.
+            use crate::entities::transform::{plan_stretch, StretchPlan};
             let compiled_areas = CompiledStretchAreas::new(&areas);
+            let whole_set: std::collections::HashSet<Handle> =
+                whole.iter().copied().collect();
 
-            let mut visual_handles = Vec::new();
+            // One authoritative plan per handle. Highlights, grips and the
+            // commit all read it, so none of them can disagree about which
+            // points actually move. No per-handle wire_models_for call.
+            let plans: Vec<(Handle, StretchPlan)> = handles
+                .iter()
+                .copied()
+                .filter_map(|handle| {
+                    let entity = self.tabs[i].scene.session.document.get_entity(handle)?;
+                    Some((
+                        handle,
+                        plan_stretch(
+                            entity,
+                            handle,
+                            &compiled_areas,
+                            &whole_set,
+                            &excluded_points,
+                        ),
+                    ))
+                })
+                .collect();
 
-            for &handle in &handles {
-                if whole.contains(&handle) {
-                    visual_handles.push(handle);
-                    continue;
-                }
-                let wires = self.tabs[i].scene.wire_models_for(&[handle]);
-                let active_point = |point: glam::DVec3| {
-                    compiled_areas.contains(point) && !is_excluded(&excluded_points, handle, point)
-                };
+            let plan_map: std::collections::HashMap<Handle, &StretchPlan> =
+                plans.iter().map(|(handle, plan)| (*handle, plan)).collect();
 
-                // A viewport has no key vertices: its corners are what stretches.
-                let viewport_hit = matches!(
-                    self.tabs[i].scene.session.document.get_entity(handle),
-                    Some(document::EntityType::Viewport(vp))
-                        if crate::entities::viewport::stretch_corners(vp)
-                            .into_iter()
-                            .any(&active_point)
-                );
-
-                let affected = wires.iter().any(|wire| {
-                    // LINE / LWPOLYLINE / other vertex-based entities.
-                    let vertex_hit = wire
-                        .key_vertices
-                        .iter()
-                        .any(|point| active_point(glam::DVec3::from_array(*point)));
-
-                    if vertex_hit {
-                        return true;
-                    }
-
-                    // Whole-object STRETCH cases such as circles/arcs/inserts/points:
-                    // use only their meaningful anchor snap, not quadrants or
-                    // tessellated display points.
-                    wire.snap_pts.iter().any(|(point, hint)| {
-                        matches!(
-                            hint,
-                            crate::scene::model::wire_model::SnapHint::Center
-                                | crate::scene::model::wire_model::SnapHint::Insertion
-                                | crate::scene::model::wire_model::SnapHint::Node
-                        ) && active_point(*point)
-                    })
-                });
-
-                if viewport_hit || affected {
-                    visual_handles.push(handle);
-                }
-            }
+            let visual_handles: Vec<Handle> = plans
+                .iter()
+                .filter(|(_, plan)| plan.moves_any())
+                .map(|(handle, _)| *handle)
+                .collect();
 
             self.tabs[i].scene.session.deselect_all();
             self.tabs[i].scene.select_entities(&visual_handles);
             self.refresh_selected_grips();
-            // STRETCH temporary grips: keep only the actual vertices/endpoints
-            // that move (whole-selected entities or inside one of the areas).
-            //
-            // Mid-segment grips are deliberately excluded: STRETCH moves vertices,
-            // not the midpoint affordances used by normal grip editing.
+
+            // Mid-segment grips are deliberately excluded: STRETCH moves
+            // vertices, not midpoint affordances. Every other grip must be a
+            // point the plan really moves.
             let mut stretch_grips = Vec::new();
             let mut stretch_grip_handles = Vec::new();
-
             for (handle, grip) in std::mem::take(&mut self.tabs[i].selected_grip_handles)
                 .into_iter()
                 .zip(std::mem::take(&mut self.tabs[i].selected_grips))
             {
                 if !grip.is_midpoint
-                    && (whole.contains(&handle) || compiled_areas.contains(grip.world))
-                    && !is_excluded(&excluded_points, handle, grip.world)
+                    && plan_map
+                        .get(&handle)
+                        .is_some_and(|plan| plan.moves_point(grip.world))
                 {
                     stretch_grip_handles.push(handle);
                     stretch_grips.push(grip);
@@ -560,9 +550,13 @@ impl OpenCADStudio {
 
         let wires = self.tabs[i].scene.wire_models_for(&handles);
 
-        let cmd = StretchCommand::with_areas(handles, whole, wires, areas, excluded_points)
-            .with_removed(removed_handles)
-            .with_removing(removing);
+        let mut cmd =
+            StretchCommand::with_areas(handles, whole, wires, areas, excluded_points)
+                .with_removed(removed_handles)
+                .with_removing(removing);
+        // with_areas resets transient modifier state; re-push it so a second
+        // Shift+click before any pointer event still runs in Remove mode.
+        cmd.modifier_keys_mut().map(|m| m.set_shift(self.keys.shift_down));
 
         self.command_line.push_info(&CadCommand::prompt(&cmd));
         self.command_line.set_step_options(CadCommand::options(&cmd));
@@ -580,139 +574,139 @@ impl OpenCADStudio {
         delta: glam::DVec3,
     ) -> Option<Task<Message>> {
         use crate::command::{CompiledStretchAreas, EntityTransform};
-        use crate::modules::draw::modify::stretch::{
-            is_excluded, stretch_entity_in_areas_except, stretch_entity_with_predicate,
-        };
+        use crate::entities::transform::{plan_stretch, StretchPlan};
+        use crate::modules::draw::modify::stretch::stretch_entity_with_predicate;
+        use crate::scene::parametric_constraints::ParametricRef;
+
         let i = self.active_tab;
+        let cleanup = |this: &mut Self| {
+            this.tabs[i].active_cmd = None;
+            this.tabs[i].snap_result = None;
+            this.tabs[i].scene.clear_preview_wire();
+            this.restore_pre_cmd_tangent();
+        };
+
         handles.retain(|handle| {
             !self.tabs[i].scene.is_layer_locked(*handle)
                 && !self.tabs[i].scene.native_edit_disabled(*handle)
         });
-        if handles.is_empty() {
-            self.tabs[i].active_cmd = None;
+
+        // One plan decides what moves. Everything downstream — the fixed
+        // check, undo capacity, constraints, mutation and the count — reads
+        // it instead of re-deriving containment.
+        let compiled_areas = CompiledStretchAreas::new(&areas);
+        let whole_set: std::collections::HashSet<Handle> = whole.iter().copied().collect();
+        let plans: Vec<(Handle, StretchPlan)> = handles
+            .iter()
+            .copied()
+            .filter_map(|handle| {
+                let entity = self.tabs[i].scene.session.document.get_entity(handle)?;
+                Some((
+                    handle,
+                    plan_stretch(
+                        entity,
+                        handle,
+                        &compiled_areas,
+                        &whole_set,
+                        &excluded_points,
+                    ),
+                ))
+            })
+            .filter(|(_, plan)| plan.moves_any())
+            .collect();
+
+        if plans.is_empty() {
+            cleanup(self);
             return Some(Task::none());
         }
-        // A stretch moves picked points, so a fixed object cannot take part.
-        // The whole command is refused rather than reporting a stretch that
-        // the solve then reverts.
-        if self.any_entity_is_fixed(i, &handles) {
+        let moving: Vec<Handle> = plans.iter().map(|(handle, _)| *handle).collect();
+
+        // A stretch moves picked points, so a fixed object among them cannot
+        // take part; untouched entities merely touched by the window are fine.
+        if self.any_entity_is_fixed(i, &moving) {
             self.command_line
                 .push_error(crate::app::properties::HELD_BY_FIXED);
-            self.tabs[i].active_cmd = None;
-            self.tabs[i].snap_result = None;
-            self.tabs[i].scene.clear_preview_wire();
-            self.restore_pre_cmd_tangent();
+            cleanup(self);
             return Some(Task::none());
         }
-        let structural = handles.iter().any(|handle| {
+
+        let structural = moving.iter().any(|handle| {
             matches!(
                 self.tabs[i].scene.session.document.get_entity(*handle),
                 Some(document::EntityType::Dimension(_))
             )
         });
-        let pending = self.begin_undo(i, "STRETCH", handles.len(), !structural);
+        let pending = self.begin_undo(i, "STRETCH", moving.len(), !structural);
         let mut count = 0usize;
         let mut changed_handles = Vec::new();
         let mut driven_refs = Vec::new();
-        let compiled_areas = CompiledStretchAreas::new(&areas);
 
-        // Dimensions whose points moved — their baked *D block is
-        // stale afterwards and must be dropped (see #398 / #372).
+        // Dimensions whose points moved — their baked *D block is stale
+        // afterwards and must be dropped (see #398 / #372).
         let mut stretched_dims: Vec<document::Handle> = Vec::new();
-        for handle in &handles {
-            let is_whole = whole.contains(handle);
-            let has_excluded = excluded_points.iter().any(|(owner, _)| owner == handle);
-            // Subtract only this entity's explicitly removed vertices. The same
-            // predicate gates preview, geometry mutation and inferred constraints.
-            let in_win = |point: glam::DVec3| -> bool {
-                (is_whole || compiled_areas.contains(point))
-                    && !is_excluded(&excluded_points, *handle, point)
-            };
+        for (handle, plan) in &plans {
             let before = self.tabs[i].scene.session.document.get_entity_arc(*handle);
-            if let Some(entity) = before.as_deref() {
-                use crate::scene::parametric_constraints::ParametricRef;
-                if is_whole && !has_excluded {
+            let is_arc_whole = matches!(
+                before.as_deref(),
+                Some(document::EntityType::Arc(_))
+            ) && plan.point_ids().contains(&0)
+                && plan.point_ids().contains(&1);
+
+            match plan {
+                StretchPlan::Translate => {
                     driven_refs.push(ParametricRef::whole(*handle));
-                } else {
-                    match entity {
-                        document::EntityType::Line(line) => {
-                            if in_win(glam::DVec3::new(line.start.x, line.start.y, line.start.z)) {
-                                driven_refs.push(ParametricRef::point(*handle, 0));
-                            }
-                            if in_win(glam::DVec3::new(line.end.x, line.end.y, line.end.z)) {
-                                driven_refs.push(ParametricRef::point(*handle, 1));
-                            }
-                        }
-                        document::EntityType::LwPolyline(polyline) => {
-                            if let Some(world) = crate::entities::curve::lwpolyline_world_xy(polyline)
-                            {
-                                let elev = world.elevation;
-                                for (index, vertex) in world.vertices.iter().enumerate() {
-                                    if in_win(glam::DVec3::new(
-                                        vertex.location.x,
-                                        vertex.location.y,
-                                        elev,
-                                    )) {
-                                        driven_refs
-                                            .push(ParametricRef::point(*handle, index as i32));
-                                    }
-                                }
-                            }
-                        }
-                        document::EntityType::Polyline2D(polyline) => {
-                            for (index, vertex) in polyline.vertices.iter().enumerate() {
-                                if in_win(glam::DVec3::new(
-                                    vertex.location.x,
-                                    vertex.location.y,
-                                    vertex.location.z,
-                                )) {
-                                    driven_refs.push(ParametricRef::point(*handle, index as i32));
-                                }
-                            }
-                        }
-                        document::EntityType::Circle(circle)
-                            if in_win(glam::DVec3::new(
-                                circle.center.x,
-                                circle.center.y,
-                                circle.center.z,
-                            )) =>
-                        {
-                            driven_refs.push(ParametricRef::center(*handle));
-                        }
-                        document::EntityType::Arc(arc)
-                            if in_win(glam::DVec3::new(arc.center.x, arc.center.y, arc.center.z)) =>
-                        {
-                            driven_refs.push(ParametricRef::center(*handle));
-                        }
-                        _ => {}
-                    }
                 }
+                StretchPlan::Vertices(points) => {
+                    if is_arc_whole {
+                        driven_refs.push(ParametricRef::whole(*handle));
+                    } else {
+                        for id in plan.point_ids() {
+                            let reference = match before.as_deref() {
+                                Some(document::EntityType::Circle(_))
+                                | Some(document::EntityType::Ellipse(_)) => {
+                                    Some(ParametricRef::center(*handle))
+                                }
+                                Some(document::EntityType::Arc(_)) => {
+                                    Some(ParametricRef::point(*handle, id))
+                                }
+                                Some(document::EntityType::Line(_))
+                                | Some(document::EntityType::LwPolyline(_))
+                                | Some(document::EntityType::Polyline2D(_))
+                                | Some(document::EntityType::Polyline(_))
+                                | Some(document::EntityType::Polyline3D(_)) => {
+                                    Some(ParametricRef::point(*handle, id))
+                                }
+                                _ => None,
+                            };
+                            if let Some(reference) = reference {
+                                driven_refs.push(reference);
+                            }
+                        }
+                    }
+                    let _ = points;
+                }
+                StretchPlan::Untouched => unreachable!("filtered out above"),
             }
+
             let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) else {
                 continue;
             };
-            let stretched = if is_whole && !has_excluded {
-                crate::entities::dispatch::apply_transform(
-                    entity,
-                    &EntityTransform::Translate(delta),
-                );
-                true
-            } else if is_whole {
-                stretch_entity_with_predicate(
-                    entity,
-                    *handle,
-                    &|_| true,
-                    &excluded_points,
-                    delta,
-                )
-            } else {
-                stretch_entity_in_areas_except(
+            let stretched = match plan {
+                StretchPlan::Translate => {
+                    crate::entities::dispatch::apply_transform(
+                        entity,
+                        &EntityTransform::Translate(delta),
+                    );
+                    true
+                }
+                StretchPlan::Vertices(_) => stretch_entity_with_predicate(
                     entity,
                     *handle,
-                    &areas,
-                    &excluded_points,
+                    &|point| plan.moves_point(point),
+                    &[],
                     delta,
-                )
+                ),
+                StretchPlan::Untouched => false,
             };
             if stretched && matches!(entity, document::EntityType::Dimension(_)) {
                 stretched_dims.push(*handle);
@@ -726,17 +720,10 @@ impl OpenCADStudio {
                 count += 1;
             }
         }
-        // A stretched dimension renders through its baked *D block when
-        // one exists (file roundtrip) — drop it so tessellation falls
-        // back to the live points and the next save re-bakes. (#372)
         for h in stretched_dims {
             self.tabs[i].scene.invalidate_dim_block_recorded(h);
         }
 
-        // Geometry was edited in place via get_entity_mut, which the
-        // scene's tessellation cache doesn't observe. Re-tessellate the
-        // moved entities so the viewport reflects the stretch right away
-        // instead of only on the next unrelated redraw. See #95.
         if count > 0 {
             let changes: Vec<_> = changed_handles
                 .iter()
@@ -748,18 +735,17 @@ impl OpenCADStudio {
                 self.prefs.constraint_solve_mode && !driven_refs.is_empty(),
             );
             self.apply_inferred_constraints(i, &changed_handles);
+            self.tabs[i].dirty = true;
         }
-        self.tabs[i].dirty = true;
-        self.tabs[i].active_cmd = None;
+        cleanup(self);
         self.tabs[i].last_crossing_window = None;
-        self.tabs[i].snap_result = None;
-        self.tabs[i].scene.clear_preview_wire();
-        self.restore_pre_cmd_tangent();
         self.command_line
             .push_output(crate::tf!("STRETCH: {count} entity(ies) stretched.").as_ref());
         self.refresh_properties();
-        if let Some(pending) = pending {
-            self.commit_undo_delta(i, pending);
+        if count > 0 {
+            if let Some(pending) = pending {
+                self.commit_undo_delta(i, pending);
+            }
         }
         None
     }

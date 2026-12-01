@@ -3298,20 +3298,6 @@ bg={bg_ms:.1}ms n={view_count}"
                 }
             }
 
-            // The civil Create Points menu, over the right-edge toolbars.
-            if self.palettes.points_menu.open && !tab.is_start {
-                let groups: Vec<(String, usize)> = if self.palettes.points_menu.groups_open {
-                    crate::app::commands::point_tools::point_groups(&tab.scene.session.document)
-                        .into_iter()
-                        .map(|g| (g.0, g.2.len()))
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                viewport_stack =
-                    viewport_stack.push(crate::ui::points_menu::view(&self.palettes.points_menu, command_line_inset(self), &groups));
-            }
-
             // In-place block edit (REFEDIT): right-edge toolbar with Save / Discard
             // so the edit can be finished by clicking. (#136)
             if let (Some(session), false) = (tab.refedit_session.as_ref(), tab.is_start) {

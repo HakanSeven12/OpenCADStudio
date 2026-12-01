@@ -116,9 +116,33 @@ pub fn point_groups(doc: &document::Document) -> Vec<(String, String, Vec<u32>, 
     out
 }
 
+/// The drawing's point group named `name` (`_All Points` included).
+fn point_group_handle(doc: &document::Document, name: &str) -> Option<Handle> {
+    doc.objects.iter().find_map(|(h, o)| {
+        let d = arch(o).filter(|o| o.dxf_name == "AECC_POINT_PG")?.decode();
+        let own = if d.strings.iter().any(|s| s == "AeccImpAllPointsPG") { "_All Points" } else { d.strings.first()?.as_str() };
+        (own == name).then_some(*h)
+    })
+}
+
 impl OpenCADStudio {
-    /// CREATEPOINTGROUP: the Point Group Properties window of a new group.
-    pub(in crate::app) fn open_point_group_window(&mut self) {
+    /// The Create Points button: show the pallet (docked on the right the
+    /// first time), or close it when it is showing.
+    pub(crate) fn toggle_points_pallet(&mut self) -> Task<Message> {
+        use crate::ui::dock::PanelId;
+        if self.dock_panel_visible(PanelId::CreatePoints) {
+            return self.on_dock(crate::ui::dock::DockMsg::Close(PanelId::CreatePoints));
+        }
+        self.palettes.points_menu.open = true;
+        self.dock_open_at_default(PanelId::CreatePoints);
+        self.save_config();
+        Task::none()
+    }
+
+    /// CREATEPOINTGROUP: the Point Group Properties window of a new group,
+    /// or with `edit` of the drawing's group of that name, filled from it:
+    /// OK rewrites that group.
+    pub(in crate::app) fn open_point_group_window(&mut self, edit: Option<&str>) {
         let i = self.active_tab;
         let doc = &self.tabs[i].scene.session.document;
         let mut points: Vec<Point> = c3d::cogo_points(doc).iter().map(Point::of).collect();
@@ -174,9 +198,24 @@ impl OpenCADStudio {
         let index = |list: &[(String, u64)], h: Option<u64>| h.and_then(|h| list.iter().position(|s| s.1 == h)).unwrap_or(0);
         let point_style = index(&point_styles, all.map(|g| g.3));
         let label_style = index(&label_styles, all.map(|g| g.4));
-        let name = self.next_group_name(i, groups.len());
+        // The group edited: its handle, row, query and overrides.
+        let edited = edit.and_then(|name| {
+            let h = point_group_handle(doc, name)?;
+            let row = groups.iter().find(|g| g.0 == name)?.clone();
+            let group = doc.objects.get(&h).and_then(arch);
+            Some((h, row, c3d::point_group_query(doc, h).map(|q| pq::loaded(&q)), group.and_then(|g| g.point_group_overrides())))
+        });
+        let name = match &edited {
+            Some((_, row, ..)) => row.0.clone(),
+            None => self.next_group_name(i, groups.len()),
+        };
         let applied = (name.clone(), String::new());
-        let groups = groups.into_iter().map(|(name, description, numbers, ..)| GroupRow { name, description, numbers, picked: false }).collect();
+        // The group edited does not list itself on Point Groups.
+        let groups = groups
+            .into_iter()
+            .filter(|g| edited.is_none() || g.0 != name)
+            .map(|(name, description, numbers, ..)| GroupRow { name, description, numbers, picked: false })
+            .collect();
         self.point_ui.point_tools.point_group = Some(PointGroupWindow {
             tab: PgTab::Information,
             name,
@@ -206,7 +245,37 @@ impl OpenCADStudio {
             locked: false,
             applied,
             unit,
+            fixed: false,
         });
+        if let (Some((h, row, loaded, overrides)), Some(w)) = (edited, self.point_ui.point_tools.point_group.as_mut()) {
+            w.description = row.1.clone();
+            w.point_style = index(&w.point_styles, Some(row.3));
+            w.label_style = index(&w.label_styles, Some(row.4));
+            w.written = Some(h);
+            w.applied = (row.0, row.1);
+            // _All Points and a query this window cannot read keep their
+            // query: only the styles change.
+            match loaded {
+                Some(l) => {
+                    w.include = l.include;
+                    w.include_all = l.include_all;
+                    w.exclude = l.exclude;
+                    w.case_sensitive = l.case_sensitive;
+                    if let Some(rows) = l.rows {
+                        w.modify_query = true;
+                        w.rows = rows;
+                    }
+                }
+                None => w.fixed = true,
+            }
+            if let Some(o) = overrides {
+                w.override_style = o.point_style.is_some();
+                w.override_label = o.label_style.is_some();
+                w.override_elevation = (o.elevation.is_some(), o.elevation.map_or_else(|| "0".into(), |e| e.to_string()));
+                w.override_raw = (o.raw_description.is_some(), o.raw_description.unwrap_or_default());
+                w.locked = o.locked;
+            }
+        }
         self.active_modal = Some(crate::app::ModalKind::PointGroup);
     }
 
@@ -247,7 +316,7 @@ impl OpenCADStudio {
                 | PointGroupMsg::Ok
                 | PointGroupMsg::Help
         );
-        if state.locked && editing {
+        if (state.locked && editing) || (state.fixed && (editing || matches!(message, PointGroupMsg::Locked(_)))) {
             return Task::none();
         }
         match message {
@@ -508,6 +577,27 @@ impl OpenCADStudio {
         // A locked group keeps the name and description last written
         // (measured: a name typed and then locked before Apply is not
         // taken; the group refuses a new name or description).
+        // A group whose query stays (_All Points, a query not read) takes
+        // only its styles.
+        if state.fixed {
+            let (Some(h), true) = (state.written, state.styles_picked) else { return true };
+            let style = state.point_styles.get(state.point_style).map(|s| s.1).unwrap_or(0);
+            let label = state.label_styles.get(state.label_style).map(|s| s.1).unwrap_or(0);
+            self.push_undo_snapshot(i, "CREATEPOINTGROUP");
+            return match c3d::set_point_group_styles(&mut self.tabs[i].scene.session.document, h, style, label) {
+                Ok(()) => {
+                    self.tabs[i].dirty = true;
+                    self.tabs[i].scene.bump_geometry();
+                    true
+                }
+                Err(e) => {
+                    if let Some(state) = self.point_ui.point_tools.point_group.as_mut() {
+                        state.error = Some(e.to_string());
+                    }
+                    false
+                }
+            };
+        }
         let (name, description) = if state.locked { state.applied.clone() } else { (state.name.clone(), state.description.clone()) };
         let name = pq::clean_name(name.trim());
         let refuse = |s: &mut Self, error: String| {
@@ -578,6 +668,10 @@ impl OpenCADStudio {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
                 if let Some(state) = self.point_ui.point_tools.point_group.as_mut() {
+                    // The pallet's pick follows the group it names.
+                    if self.palettes.points_menu.selected.as_deref() == Some(state.applied.0.as_str()) {
+                        self.palettes.points_menu.selected = Some(name.clone());
+                    }
                     state.written = Some(h);
                     state.applied = (name.clone(), description);
                     state.name = name;

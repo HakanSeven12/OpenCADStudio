@@ -763,6 +763,7 @@ impl OpenCADStudio {
                     }
                     PanelId::QuickCalc => self.palettes.quick_calc.show = true,
                     PanelId::Assistant => self.palettes.assistant.opened(),
+                    PanelId::CreatePoints => self.palettes.points_menu.open = true,
                     PanelId::CommandHistory => {
                         self.panels_shown.show_command_history = true;
                         self.sync_command_history_panel();
@@ -876,6 +877,7 @@ impl OpenCADStudio {
             PanelId::Laywalk => self.close_layer_walk(false),
             PanelId::QuickCalc => self.palettes.quick_calc.show = false,
             PanelId::Assistant => self.palettes.assistant.show = false,
+            PanelId::CreatePoints => self.palettes.points_menu.open = false,
             PanelId::CommandHistory => {
                 self.panels_shown.show_command_history = false;
                 self.save_config();
@@ -1018,6 +1020,7 @@ impl OpenCADStudio {
             }
             PanelId::QuickCalc => self.palettes.quick_calc.show,
             PanelId::Assistant => self.palettes.assistant.show,
+            PanelId::CreatePoints => self.palettes.points_menu.open,
             PanelId::CommandHistory => self.panels_shown.show_command_history,
             PanelId::GraphicAttributes => self.panels_shown.show_graphic_attributes,
             PanelId::Plugin(num) => {

@@ -343,7 +343,7 @@ impl OpenCADStudio {
             }
 
             "ULAYERS" => self.open_underlay_layers_dialog(i),
-            "CREATEPOINTGROUP" => self.open_point_group_window(),
+            "CREATEPOINTGROUP" => self.open_point_group_window(None),
             "CREATEPOINTSFROMCORRIDOR" => self.start_corridor_points(),
             "CREATESURFACE" => self.open_create_surface(crate::ui::window::surface_dialogs::Purpose::Create),
             "CREATEDETACHEDGRADINGSURF" => self.start_detached_grading_surface(),
@@ -3926,9 +3926,8 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_next_step,
 });
 
-fn start_open_command(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    app.palettes.points_menu.open = !app.palettes.points_menu.open;
-    Some(app.finish_dispatch(command_text))
+fn start_open_command(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.toggle_points_pallet())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {

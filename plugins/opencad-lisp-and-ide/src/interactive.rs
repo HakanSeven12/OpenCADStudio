@@ -1048,6 +1048,24 @@ impl LispInteractiveBridge {
         if !handle.is_null() {
             entity.as_entity_mut().set_handle(handle);
         }
+        // An INSERT's attributes take handles from the same reserved range: the host
+        // gave them its next free handles, which the later pending entities already
+        // held (IncArray copies: ATTRIB and INSERT with one handle).
+        if let EntityType::Insert(ins) = &mut entity {
+            for a in ins.attributes.iter_mut() {
+                let ah = self.allocate_handle();
+                if !ah.is_null() {
+                    a.common.handle = ah;
+                }
+            }
+            // and its SEQEND (the writer reused the first attribute's handle)
+            if !ins.attributes.is_empty() {
+                let sh = self.allocate_handle();
+                if !sh.is_null() {
+                    ins.seqend_handle = Some(sh);
+                }
+            }
+        }
         let val = entity.common().handle.value();
         if let Ok(mut list) = self.coordinator.pending_entities.lock() {
             list.push(entity.clone());
@@ -1385,4 +1403,30 @@ mod tests {
             }
         );
     }
-}
+
+    /// IncArray copies blocks with entmakex INSERT/ATTRIB/SEQEND inside a command: the
+    /// attributes and SEQEND of each pending INSERT must take handles of their own, not ones
+    /// the next pending INSERT already holds (247f: ATTRIB and INSERT shared a handle).
+    #[test]
+    fn test_pending_insert_attributes_and_seqend_get_unique_handles() {
+        use ocs_plugin_api::host::codec::entities::{AttributeEntity, Insert};
+        let (bridge, _cmd) = LispInteractiveBridge::new(String::new(), InteractionMode::Point, 100, None);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..3 {
+            let mut ins = Insert::new("B", ocs_plugin_api::host::codec::types::Vector3::new(0.0, 0.0, 0.0));
+            ins.attributes.push(AttributeEntity::new("N".into(), "1".into()));
+            ins.attributes.push(AttributeEntity::new("P".into(), "5 kW".into()));
+            let h = bridge.add_pending_entity(EntityType::Insert(ins));
+            assert!(seen.insert(h), "INSERT handle {h:x} used twice");
+        }
+        let list = bridge.coordinator.pending_entities.lock().unwrap().clone();
+        for e in &list {
+            let EntityType::Insert(ins) = e else { panic!("not an INSERT") };
+            for a in &ins.attributes {
+                let v = a.common.handle.value();
+                assert!(v != 0 && seen.insert(v), "attribute handle {v:x} null or used twice");
+            }
+            let sq = ins.seqend_handle.map(|h| h.value()).unwrap_or(0);
+            assert!(sq != 0 && seen.insert(sq), "SEQEND handle {sq:x} null or used twice");
+        }
+    }}

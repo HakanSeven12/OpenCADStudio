@@ -6219,6 +6219,26 @@ mod tests {
         assert_eq!(entered_value_type("{\\C1;2}"), entered_value_type("2"));
     }
 
+    /// A formula fits a cell of any data type: it is stored as a formula
+    /// field, and the type is for the value it shows. One colour over the
+    /// whole formula is the cell's text colour; a code inside the formula,
+    /// or text that is not a formula, has to read as the type.
+    #[test]
+    fn a_formula_fits_a_cell_of_any_data_type() {
+        use document::entities::table::{CellStyle, CellStylePropertyFlags as P};
+        let document = document::Document::new();
+        let mut table = sample_table();
+        let mut style = CellStyle::default();
+        style.property_flags.insert(P::DATA_TYPE);
+        style.value_data_type = 2;
+        table.cell_mut(0, 0).unwrap().style = Some(style);
+        assert!(typed_text_fits(&document, &table, 0, 0, "=B1*2"));
+        assert!(typed_text_fits(&document, &table, 0, 0, "=B1"));
+        assert!(typed_text_fits(&document, &table, 0, 0, "{\\C1;=B1*2}"));
+        assert!(!typed_text_fits(&document, &table, 0, 0, "=B1{\\C1;*2}"));
+        assert!(!typed_text_fits(&document, &table, 0, 0, "=B1*"));
+    }
+
     /// Delimiters located independently (`find('(')` forward, `rfind(')')`
     /// backward) must not produce a reversed slice: `=)(` used to build
     /// `&body[2..0]` — `slice index starts at 2 but ends at 0` — killing the
@@ -7796,6 +7816,7 @@ pub fn typed_text_fits(
     column: usize,
     text: &str,
 ) -> bool {
+    let typed = text;
     let text = strip_inline_format_codes(text);
     let text = text.as_str();
     let Some((kind, picture)) = cell_data_kind(table, row, column) else {
@@ -7805,8 +7826,11 @@ pub fn typed_text_fits(
         return true;
     }
     // A formula is stored as a formula field whatever the cell's type; the
-    // type and picture are for the value it shows.
-    if evaluate_table_formula(table, text).is_some() {
+    // type and picture are for the value it shows. One colour over the whole
+    // formula is the cell's text colour; any other code makes it plain text,
+    // which has to read as the type.
+    let formula = whole_text_formula_color(typed).map_or(typed, |(formula, _)| formula);
+    if evaluate_table_formula(table, formula).is_some() {
         return true;
     }
     // Numbers apart by commas are a point, never a number.

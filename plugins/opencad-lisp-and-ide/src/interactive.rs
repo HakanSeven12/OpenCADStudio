@@ -1044,13 +1044,13 @@ impl LispInteractiveBridge {
     }
 
     pub fn add_pending_entity(&self, mut entity: EntityType) -> u64 {
-        let handle = self.allocate_handle();
-        if !handle.is_null() {
-            entity.as_entity_mut().set_handle(handle);
-        }
         // An INSERT's attributes take handles from the same reserved range: the host
         // gave them its next free handles, which the later pending entities already
-        // held (IncArray copies: ATTRIB and INSERT with one handle).
+        // held (IncArray copies: ATTRIB and INSERT with one handle). They and the
+        // SEQEND (the writer reused the first attribute's handle) are allocated
+        // before the INSERT: the host moves its handle seed past a committed
+        // entity's own handle only, so the INSERT has to hold the highest one, or
+        // objects made later (the scale list on save) reused the SEQEND's handle.
         if let EntityType::Insert(ins) = &mut entity {
             for a in ins.attributes.iter_mut() {
                 let ah = self.allocate_handle();
@@ -1058,13 +1058,16 @@ impl LispInteractiveBridge {
                     a.common.handle = ah;
                 }
             }
-            // and its SEQEND (the writer reused the first attribute's handle)
             if !ins.attributes.is_empty() {
                 let sh = self.allocate_handle();
                 if !sh.is_null() {
                     ins.seqend_handle = Some(sh);
                 }
             }
+        }
+        let handle = self.allocate_handle();
+        if !handle.is_null() {
+            entity.as_entity_mut().set_handle(handle);
         }
         let val = entity.common().handle.value();
         if let Ok(mut list) = self.coordinator.pending_entities.lock() {
@@ -1428,5 +1431,11 @@ mod tests {
             }
             let sq = ins.seqend_handle.map(|h| h.value()).unwrap_or(0);
             assert!(sq != 0 && seen.insert(sq), "SEQEND handle {sq:x} null or used twice");
+            // The host moves its seed past the INSERT's own handle only.
+            let top = ins.common.handle.value();
+            assert!(
+                ins.attributes.iter().all(|a| a.common.handle.value() < top) && sq < top,
+                "INSERT {top:x} must hold the highest handle of its attributes and SEQEND"
+            );
         }
     }}

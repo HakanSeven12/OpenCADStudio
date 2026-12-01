@@ -5403,3 +5403,56 @@ fn plot_ordered_layouts_writes_merged_multipage_pdf() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn viewport_create_builds_locked_scaled_viewport_with_frozen_layers() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+
+    let _ = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"vp-seed","document_id":{doc},"entities":[{"type":"Point","location":[0,0],"layer":"Clutter"}]}"#,
+    );
+
+    let res = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"viewport_create","request_id":"vp-1","document_id":{doc},"layout":"Layout1","rect":[10,20,210,120],"model_center":[500,300],"scale":"1:100","locked":true,"layer":"VP_FRAME","freeze_layers":["Clutter"]}"#,
+    );
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(
+        app.tabs[app.active_tab].scene.session.current_layout,
+        "Model",
+        "viewport_create must not switch the active tab"
+    );
+    assert_eq!(res["result"]["layout"], "Layout1");
+    assert_eq!(res["result"]["width"], 200.0);
+    assert_eq!(res["result"]["height"], 100.0);
+    assert_eq!(res["result"]["locked"], true);
+    let h = document::Handle::new(
+        u64::from_str_radix(res["result"]["handle"].as_str().unwrap(), 16).unwrap(),
+    );
+    let ent = app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .get_entity(h)
+        .unwrap();
+    match ent {
+        document::EntityType::Viewport(vp) => {
+            assert!((vp.custom_scale - 0.01).abs() < 1e-9);
+            assert!((vp.view_height - 10_000.0).abs() < 1e-6);
+            assert!(vp.status.locked);
+            assert_eq!(vp.frozen_layers.len(), 1);
+            assert_eq!(vp.common.layer, "VP_FRAME");
+        }
+        other => panic!("expected Viewport, got {other:?}"),
+    }
+
+    // Refuses Model space.
+    let bad = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"viewport_create","request_id":"vp-2","document_id":{doc},"layout":"Model","rect":[0,0,10,10]}"#,
+    );
+    assert_eq!(bad["ok"], false, "{bad}");
+    assert_eq!(bad["code"], "model_space_unsupported", "{bad}");
+}

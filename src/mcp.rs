@@ -79,8 +79,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `plot` gained `layouts` for ordered multi-layout merged PDF export.
 /// `ocs_read`, `ocs_execute`, and `ocs_capture` made `ocs_session_id` optional when one session is open;
 /// `ocs_find_text` gained `text` alias; intent tools gained optional `document_id`.
+/// `viewport_create` joined execute for declarative Paper Space viewport creation.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "02f8d87fa52c5a39ba624a679281a895c2a365960cfc00b87fcc791f01ff4b79";
+const TOOL_SCHEMA_DIGEST: &str = "a6b146c16cdcdbb864e68e34fe37a26888d972bf0a798bb25e4d578ad54c82d4";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -185,6 +186,7 @@ const EXECUTE_OPS: &[&str] = &[
     "layout_activate",
     "layout_delete",
     "page_setup_set",
+    "viewport_create",
     "file_identity",
     "save",
     "save_verified",

@@ -616,6 +616,223 @@ impl OpenCADStudio {
         Ok(Task::none())
     }
 
+    /// `viewport_create` — declaratively create a Paper Space viewport on a
+    /// target layout (without switching the active tab) with paper rectangle,
+    /// model center, scale (`"1:100"` or numeric), lock flag, and frozen layers.
+    pub(super) fn control_viewport_create(&mut self, req: &Value) -> Result<Task<Message>, Value> {
+        let i = self.active_tab;
+        let layout = if let Some(raw) = req.get("layout").filter(|v| !v.is_null()) {
+            let raw_str = raw
+                .as_str()
+                .ok_or_else(|| failure("invalid_request", "layout must be a string"))?;
+            canonical_layout_name(&self.tabs[i].scene, raw_str)?
+        } else {
+            self.tabs[i].scene.session.current_layout.clone()
+        };
+        if layout.eq_ignore_ascii_case("Model") {
+            return Err(failure(
+                "model_space_unsupported",
+                "Viewports can only be created on Paper Space layouts",
+            ));
+        }
+
+        let rect = req["rect"]
+            .as_array()
+            .filter(|a| a.len() == 4)
+            .and_then(|a| {
+                Some([
+                    a[0].as_f64()?,
+                    a[1].as_f64()?,
+                    a[2].as_f64()?,
+                    a[3].as_f64()?,
+                ])
+            })
+            .ok_or_else(|| {
+                failure(
+                    "invalid_rect",
+                    "rect must be [min_x, min_y, max_x, max_y] in paper units",
+                )
+            })?;
+        let width = (rect[2] - rect[0]).abs();
+        let height = (rect[3] - rect[1]).abs();
+        if !width.is_finite() || !height.is_finite() || width <= 1e-6 || height <= 1e-6 {
+            return Err(failure(
+                "invalid_rect",
+                "rect must have positive width and height",
+            ));
+        }
+        let center = document::types::Vector3::new(
+            (rect[0] + rect[2]) * 0.5,
+            (rect[1] + rect[3]) * 0.5,
+            0.0,
+        );
+
+        let model_center = if let Some(mc) = req.get("model_center").filter(|v| !v.is_null()) {
+            let arr = mc
+                .as_array()
+                .filter(|a| a.len() >= 2 && a.len() <= 3)
+                .ok_or_else(|| {
+                    failure(
+                        "invalid_point",
+                        "model_center must be [x, y] or [x, y, z]",
+                    )
+                })?;
+            let x = arr[0]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| failure("invalid_point", "model_center x must be finite"))?;
+            let y = arr[1]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| failure("invalid_point", "model_center y must be finite"))?;
+            let z = arr.get(2).and_then(Value::as_f64).unwrap_or(0.0);
+            document::types::Vector3::new(x, y, z)
+        } else {
+            document::types::Vector3::ZERO
+        };
+
+        let scale: f64 = if let Some(s) = req.get("scale").filter(|v| !v.is_null()) {
+            if let Some(n) = s.as_f64() {
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(failure(
+                        "invalid_scale",
+                        "scale must be a positive number or ratio like '1:100'",
+                    ));
+                }
+                n
+            } else if let Some(text) = s.as_str() {
+                let trimmed = text.trim();
+                let sep = if trimmed.contains(':') { ':' } else { '/' };
+                let parts: Vec<&str> = trimmed.split(sep).collect();
+                if parts.len() == 2 {
+                    let num = parts[0].trim().parse::<f64>().unwrap_or(0.0);
+                    let den = parts[1].trim().parse::<f64>().unwrap_or(0.0);
+                    if !num.is_finite() || !den.is_finite() || num <= 0.0 || den <= 0.0 {
+                        return Err(failure(
+                            "invalid_scale",
+                            format!("Invalid scale ratio '{text}'; use e.g. '1:100'"),
+                        ));
+                    }
+                    num / den
+                } else {
+                    let parsed = trimmed.parse::<f64>().unwrap_or(0.0);
+                    if !parsed.is_finite() || parsed <= 0.0 {
+                        return Err(failure(
+                            "invalid_scale",
+                            format!("Invalid scale '{text}'; use a positive number or '1:100'"),
+                        ));
+                    }
+                    parsed
+                }
+            } else {
+                return Err(failure(
+                    "invalid_scale",
+                    "scale must be a positive number or ratio string like '1:100'",
+                ));
+            }
+        } else {
+            1.0
+        };
+
+        let locked = req["locked"].as_bool().unwrap_or(false);
+        let layer_name = req["layer"].as_str().filter(|l| !l.is_empty());
+
+        let mut frozen_handles = Vec::new();
+        if let Some(list) = req
+            .get("freeze_layers")
+            .or_else(|| req.get("frozen_layers"))
+            .filter(|v| !v.is_null())
+        {
+            let arr = list.as_array().ok_or_else(|| {
+                failure("invalid_request", "freeze_layers must be an array")
+            })?;
+            let doc = &self.tabs[i].scene.session.document;
+            for item in arr {
+                if let Some(n) = item.as_u64() {
+                    frozen_handles.push(document::Handle::new(n));
+                } else if let Some(s) = item.as_str() {
+                    let trimmed = s.trim();
+                    if let Some(layer) = doc.layers.get(trimmed).or_else(|| {
+                        doc.layers
+                            .iter()
+                            .find(|l| l.name.eq_ignore_ascii_case(trimmed))
+                    }) {
+                        frozen_handles.push(layer.handle);
+                    } else if let Ok(hex) = u64::from_str_radix(trimmed.trim_start_matches("0x"), 16)
+                    {
+                        frozen_handles.push(document::Handle::new(hex));
+                    } else {
+                        return Err(failure(
+                            "layer_missing",
+                            format!("Unknown layer name or hex handle '{trimmed}' in freeze_layers"),
+                        ));
+                    }
+                } else {
+                    return Err(failure(
+                        "invalid_request",
+                        "freeze_layers entries must be layer names, hex strings, or integer handles",
+                    ));
+                }
+            }
+        }
+
+        self.push_undo_snapshot(i, "VIEWPORTCREATE");
+        if let Some(l_name) = layer_name {
+            let doc = &mut self.tabs[i].scene.session.document;
+            if !doc.layers.contains(l_name) {
+                let mut layer_record = document::tables::Layer::new(l_name.to_string());
+                layer_record.handle = doc.allocate_handle();
+                let _ = doc.layers.add(layer_record);
+            }
+        }
+
+        let mut vp = document::entities::Viewport::new();
+        vp.center = center;
+        vp.width = width;
+        vp.height = height;
+        vp.view_direction = document::types::Vector3::UNIT_Z;
+        vp.view_target = model_center;
+        vp.custom_scale = scale;
+        vp.view_height = height / scale;
+        vp.status.locked = locked;
+        vp.frozen_layers = frozen_handles.clone();
+        if let Some(l_name) = layer_name {
+            vp.common.layer = l_name.to_string();
+        }
+        vp.turn_on();
+
+        let (handle, vp_id) = self.tabs[i]
+            .scene
+            .with_transient_layout(&layout, |scene| {
+                let id = scene.next_viewport_id();
+                vp.id = id;
+                let h = scene.add_entity(document::EntityType::Viewport(Box::new(vp)));
+                (h, id)
+            });
+        if handle.is_null() {
+            self.discard_last_undo_entry(i);
+            return Err(failure("create_failed", "Could not create viewport"));
+        }
+        if layer_name.is_some() {
+            self.refresh_layer_panel();
+        }
+        self.post_ref_op(i);
+        self.tabs[i].dirty = true;
+        self.set_control_result(json!({
+            "handle": format!("{:X}", handle.value()),
+            "id": vp_id,
+            "layout": layout,
+            "center": [center.x, center.y],
+            "width": width,
+            "height": height,
+            "model_center": [model_center.x, model_center.y, model_center.z],
+            "scale": scale,
+            "locked": locked,
+            "frozen_layers": frozen_handles.iter().map(|h| format!("{:X}", h.value())).collect::<Vec<_>>(),
+        }));
+        Ok(Task::none())
+    }
+
     /// `entities_copy_to` — copy entities into another open document
     /// The dependency snapshot the interactive copy takes travels with them:
     /// referenced layers, linetypes and styles, and every block definition the

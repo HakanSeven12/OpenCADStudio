@@ -1331,6 +1331,48 @@ pub static PAGE_SETUP_SET: OpDef = OpDef {
     example: r#"{"op":"page_setup_set","layout":"Sheet1","paper":"A4"}"#,
 };
 
+pub static VIEWPORT_CREATE: OpDef = OpDef {
+    name: "viewport_create",
+    doc: "Create a Paper Space viewport on a layout with paper rectangle, model center, scale, lock state, and frozen layers without switching the active tab.",
+    batchable: true,
+    params: &[
+        opt(
+            "layout",
+            Ty::Str,
+            "Target Paper Space layout name (defaults to active layout; Model is refused).",
+        ),
+        req(
+            "rect",
+            Ty::Window,
+            "Paper-space rectangle [min_x, min_y, max_x, max_y].",
+        ),
+        opt(
+            "model_center",
+            Ty::Point,
+            "Model-space target center [x, y] or [x, y, z] (defaults to [0, 0]).",
+        ),
+        opt(
+            "scale",
+            Ty::Raw(r#"{"anyOf":[{"type":"number","exclusiveMinimum":0},{"type":"string","minLength":1}]}"#),
+            "Viewport scale as a positive number (e.g. 0.01) or ratio string (e.g. \"1:100\").",
+        ),
+        opt("locked", Ty::Bool, "Lock viewport display (defaults to false)."),
+        opt(
+            "layer",
+            Ty::Str,
+            "Layer for the viewport entity (auto-created if missing).",
+        ),
+        opt(
+            "freeze_layers",
+            Ty::ArrayOf(&Ty::Raw(r#"{"anyOf":[{"type":"string"},{"type":"integer","minimum":0}]}"#)),
+            "Layer names, hex handles, or integer handles to freeze inside this viewport.",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: true,
+    example: r#"{"op":"viewport_create","layout":"Layout1","rect":[10,10,200,150],"model_center":[500,300],"scale":"1:100","locked":true}"#,
+};
+
 pub static XREF_RELOAD: OpDef = OpDef {
     name: "xref_reload",
     doc: "Reload one direct external reference by id, preserving prior content on load failure.",
@@ -1847,6 +1889,7 @@ pub static OPS: &[&OpDef] = &[
     &LAYOUT_ACTIVATE,
     &LAYOUT_DELETE,
     &PAGE_SETUP_SET,
+    &VIEWPORT_CREATE,
     &XREF_RELOAD,
     &XREF_UNLOAD,
     &XREF_DETACH,

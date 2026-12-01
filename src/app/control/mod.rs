@@ -1555,6 +1555,7 @@ impl OpenCADStudio {
             "layout_activate" => self.control_layout_activate(req)?,
             "layout_delete" => self.control_layout_delete(req)?,
             "page_setup_set" => self.control_page_setup_set(req)?,
+            "viewport_create" => self.control_viewport_create(req)?,
             "file_identity" => self.control_file_identity(req)?,
             #[cfg(not(target_arch = "wasm32"))]
             "view_focus" => self.control_view_focus(req)?,

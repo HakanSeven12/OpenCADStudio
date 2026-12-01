@@ -282,7 +282,7 @@ impl OpenCADStudio {
             CompiledStretchAreas, StretchAction, StretchKeyword, StretchSelection,
             StretchSelectionState,
         };
-        use crate::modules::draw::modify::stretch::is_excluded;
+        use crate::entities::transform::{stretch_point_id_at, StretchExclusion};
         let StretchSelectionState {
             mut handles,
             mut whole,
@@ -316,8 +316,18 @@ impl OpenCADStudio {
                 .zip(self.tabs[i].selected_grips.iter())
             {
                 let world = grip.world;
-                if compiled_sub.contains(world) && !is_excluded(&excluded_points, handle, world) {
-                    excluded_points.push((handle, world));
+                if !compiled_sub.contains(world) {
+                    continue;
+                }
+                let Some(point) = self.tabs[i]
+                    .scene.session.document.get_entity(handle)
+                    .and_then(|entity| stretch_point_id_at(entity, world))
+                else {
+                    continue;
+                };
+                let exclusion = StretchExclusion::new(handle, point);
+                if !excluded_points.contains(&exclusion) {
+                    excluded_points.push(exclusion);
                 }
             }
         }
@@ -345,7 +355,8 @@ impl OpenCADStudio {
                         use crate::entities::transform::stretchable_points;
                         match crate::command::StretchArea::try_box_on_plane(a, b, plane) {
                             Ok(area) => {
-                                let compiled = CompiledStretchAreas::new(std::slice::from_ref(&area));
+                                let compiled =
+                                    CompiledStretchAreas::new(std::slice::from_ref(&area));
                                 self.tabs[i]
                                     .scene.session.document.entities()
                                     .filter(|entity| {
@@ -370,12 +381,10 @@ impl OpenCADStudio {
                             .viewport_edit_frame(canvas)
                             .map(|(cam, _)| cam);
                         let (view_rot, eye, _) = self.pick_view(i, &edit_cam, bounds);
-                        let sa = crate::scene::pick::hit_test::world_to_screen(
-                            a, view_rot, eye, bounds,
-                        );
-                        let sb = crate::scene::pick::hit_test::world_to_screen(
-                            b, view_rot, eye, bounds,
-                        );
+                        let sa =
+                            crate::scene::pick::hit_test::world_to_screen(a, view_rot, eye, bounds);
+                        let sb =
+                            crate::scene::pick::hit_test::world_to_screen(b, view_rot, eye, bounds);
                         self.box_selection_handles(i, &edit_cam, bounds, sa, sb, crossing)
                             .0
                     } else {
@@ -432,14 +441,14 @@ impl OpenCADStudio {
                         .resolve_selection_keyword_handles(i, kw)
                         .unwrap_or_default();
                     if hs.is_empty() {
-                        self.command_line.push_info(
-                            crate::t!(match keyword {
-                                StretchKeyword::Previous => "No previous selection set.",
-                                StretchKeyword::All => "Nothing to select.",
-                                StretchKeyword::Last => "No last object.",
-                            })
-                            .as_ref(),
-                        );
+                        // Separate literals so translation extractors can see
+                        // each message (`t!(match …)` hides all three).
+                        let message = match keyword {
+                            StretchKeyword::Previous => crate::t!("No previous selection set."),
+                            StretchKeyword::All => crate::t!("Nothing to select."),
+                            StretchKeyword::Last => crate::t!("No last object."),
+                        };
+                        self.command_line.push_info(message.as_ref());
                     }
                     (hs, true, rem)
                 }
@@ -463,9 +472,8 @@ impl OpenCADStudio {
             if sel_removing {
                 handles.retain(|h| !filtered_set.contains(h));
                 whole.retain(|h| !filtered_set.contains(h));
-                let kept: std::collections::HashSet<Handle> =
-                    handles.iter().copied().collect();
-                excluded_points.retain(|(owner, _)| kept.contains(owner));
+                let kept: std::collections::HashSet<Handle> = handles.iter().copied().collect();
+                excluded_points.retain(|excluded| kept.contains(&excluded.handle));
             } else {
                 for h in filtered {
                     if removed_set.contains(&h) {
@@ -506,8 +514,7 @@ impl OpenCADStudio {
             // point inside one of the accumulated areas.
             use crate::entities::transform::{plan_stretch, StretchPlan};
             let compiled_areas = CompiledStretchAreas::new(&areas);
-            let whole_set: std::collections::HashSet<Handle> =
-                whole.iter().copied().collect();
+            let whole_set: std::collections::HashSet<Handle> = whole.iter().copied().collect();
 
             // One authoritative plan per handle. Highlights, grips and the
             // commit all read it, so none of them can disagree about which
@@ -571,16 +578,16 @@ impl OpenCADStudio {
 
         let wires = self.tabs[i].scene.wire_models_for(&handles);
 
-        let mut cmd =
-            StretchCommand::with_areas(handles, whole, wires, areas, excluded_points)
-                .with_removed(removed_handles)
-                .with_removing(removing);
+        let mut cmd = StretchCommand::with_areas(handles, whole, wires, areas, excluded_points)
+            .with_removed(removed_handles)
+            .with_removing(removing);
         // with_areas resets transient modifier state; re-push it so a second
         // Shift+click before any pointer event still runs in Remove mode.
         cmd.modifier_keys_mut().map(|m| m.set_shift(self.keys.shift_down));
 
         self.command_line.push_info(&CadCommand::prompt(&cmd));
-        self.command_line.set_step_options(CadCommand::options(&cmd));
+        self.command_line
+            .set_step_options(CadCommand::options(&cmd));
         self.tabs[i].active_cmd = Some(Box::new(cmd));
         self.push_ucs_to_cmd(i);
         self.sync_dyn_fields();
@@ -591,7 +598,7 @@ impl OpenCADStudio {
         mut handles: Vec<Handle>,
         whole: Vec<Handle>,
         areas: Vec<crate::command::StretchArea>,
-        excluded_points: Vec<(Handle, glam::DVec3)>,
+        excluded_points: Vec<crate::entities::transform::StretchExclusion>,
         delta: glam::DVec3,
     ) -> Option<Task<Message>> {
         use crate::command::{CompiledStretchAreas, EntityTransform};
@@ -673,39 +680,33 @@ impl OpenCADStudio {
             ) && plan.point_ids().contains(&0)
                 && plan.point_ids().contains(&1);
 
+            // The plan already says which points move, so the constraint
+            // references follow from it instead of a second containment test.
             match plan {
                 StretchPlan::Translate => {
                     driven_refs.push(ParametricRef::whole(*handle));
                 }
-                StretchPlan::Vertices(points) => {
-                    if is_arc_whole {
+                StretchPlan::Vertices(points) => match before.as_deref() {
+                    Some(document::EntityType::Circle(_))
+                    | Some(document::EntityType::Ellipse(_)) => {
+                        driven_refs.push(ParametricRef::center(*handle));
+                    }
+                    // An arc has no addressable endpoint markers; any moved
+                    // endpoint is a structural change to the whole arc.
+                    Some(document::EntityType::Arc(_)) => {
                         driven_refs.push(ParametricRef::whole(*handle));
-                    } else {
-                        for id in plan.point_ids() {
-                            let reference = match before.as_deref() {
-                                Some(document::EntityType::Circle(_))
-                                | Some(document::EntityType::Ellipse(_)) => {
-                                    Some(ParametricRef::center(*handle))
-                                }
-                                Some(document::EntityType::Arc(_)) => {
-                                    Some(ParametricRef::point(*handle, id))
-                                }
-                                Some(document::EntityType::Line(_))
-                                | Some(document::EntityType::LwPolyline(_))
-                                | Some(document::EntityType::Polyline2D(_))
-                                | Some(document::EntityType::Polyline(_))
-                                | Some(document::EntityType::Polyline3D(_)) => {
-                                    Some(ParametricRef::point(*handle, id))
-                                }
-                                _ => None,
-                            };
-                            if let Some(reference) = reference {
-                                driven_refs.push(reference);
-                            }
+                    }
+                    Some(document::EntityType::Line(_))
+                    | Some(document::EntityType::LwPolyline(_))
+                    | Some(document::EntityType::Polyline2D(_))
+                    | Some(document::EntityType::Polyline(_))
+                    | Some(document::EntityType::Polyline3D(_)) => {
+                        for point in points {
+                            driven_refs.push(ParametricRef::point(*handle, point.id));
                         }
                     }
-                    let _ = points;
-                }
+                    _ => {}
+                },
                 StretchPlan::Untouched => unreachable!("filtered out above"),
             }
 
@@ -763,10 +764,10 @@ impl OpenCADStudio {
         self.command_line
             .push_output(crate::tf!("STRETCH: {count} entity(ies) stretched.").as_ref());
         self.refresh_properties();
-        if count > 0 {
-            if let Some(pending) = pending {
-                self.commit_undo_delta(i, pending);
-            }
+        // Always close the recording: `commit_undo_delta` discards an empty
+        // delta, and leaving it open would leak into the next operation.
+        if let Some(pending) = pending {
+            self.commit_undo_delta(i, pending);
         }
         None
     }
@@ -834,12 +835,13 @@ mod stretch_window_feedback_tests {
     #[test]
     fn an_excluded_corner_does_not_highlight_the_viewport() {
         let (mut app, i, handle) = app_with_viewport();
-        let corner = DVec3::new(20.0, 10.0, 0.0);
+        // `stretch_corners` order is (left,bottom),(right,bottom),(left,top),
+        // (right,top), so this corner is point id 3.
         app.handle_stretch_window(
             crate::command::StretchSelectionState {
                 handles: vec![handle],
                 areas: vec![box_area(OVER_TOP_RIGHT)],
-                excluded_points: vec![(handle, corner)],
+                excluded_points: vec![crate::entities::transform::StretchExclusion::new(handle, 3)],
                 ..Default::default()
             },
             None,
@@ -958,14 +960,18 @@ mod stretch_window_feedback_tests {
             1600.0 / 900.0,
         );
 
-        let crossed = app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
-            Vector3::new(0.0, 5.0, 0.0),
-            Vector3::new(10.0, 5.0, 0.0),
-        )));
-        let untouched = app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
-            Vector3::new(0.0, 15.0, 0.0),
-            Vector3::new(10.0, 15.0, 0.0),
-        )));
+        let crossed = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Line(Line::from_points(
+                Vector3::new(0.0, 5.0, 0.0),
+                Vector3::new(10.0, 5.0, 0.0),
+            )));
+        let untouched = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Line(Line::from_points(
+                Vector3::new(0.0, 15.0, 0.0),
+                Vector3::new(10.0, 15.0, 0.0),
+            )));
 
         app.handle_stretch_window(
             crate::command::StretchSelectionState::default(),
@@ -1017,17 +1023,16 @@ mod stretch_window_feedback_tests {
             1600.0 / 900.0,
         );
 
-        let plane = crate::command::WorkingPlane::new(
-            DVec3::new(10.0, 10.0, 5.0),
-            DVec3::Y,
-            DVec3::NEG_X,
-        );
+        let plane =
+            crate::command::WorkingPlane::new(DVec3::new(10.0, 10.0, 5.0), DVec3::Y, DVec3::NEG_X);
         let p_in = plane.to_world(DVec3::new(2.0, 2.0, 0.0));
         let p_out = plane.to_world(DVec3::new(12.0, 2.0, 0.0));
-        let line_h = app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
-            Vector3::new(p_in.x, p_in.y, p_in.z),
-            Vector3::new(p_out.x, p_out.y, p_out.z),
-        )));
+        let line_h = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Line(Line::from_points(
+                Vector3::new(p_in.x, p_in.y, p_in.z),
+                Vector3::new(p_out.x, p_out.y, p_out.z),
+            )));
 
         let poly_pts = vec![
             plane.to_world(DVec3::new(0.0, 0.0, 0.0)),
@@ -1037,13 +1042,8 @@ mod stretch_window_feedback_tests {
         ];
         let area = crate::command::StretchArea::try_polygon_on_plane(&poly_pts, plane).unwrap();
         let delta = plane.vector_to_world(DVec3::new(3.0, 0.0, 0.0));
-        let _ = app.handle_stretch_entities(
-            vec![line_h],
-            Vec::new(),
-            vec![area],
-            Vec::new(),
-            delta,
-        );
+        let _ =
+            app.handle_stretch_entities(vec![line_h], Vec::new(), vec![area], Vec::new(), delta);
 
         let EntityType::Line(after) = app.tabs[i].scene.session.document.get_entity(line_h).unwrap()
         else {

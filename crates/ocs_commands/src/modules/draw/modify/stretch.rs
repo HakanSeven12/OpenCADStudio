@@ -32,6 +32,7 @@ use crate::command::result::{DocumentEdit, HostRequest};
 use crate::entities::transform::{plan_stretch, StretchPlan};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
+use crate::entities::transform::StretchExclusion;
 pub(crate) use crate::entities::curve::{held_bulge, stretch_arc_endpoints};
 
 // ── Stretching one entity ──────────────────────────────────────────────────
@@ -88,13 +89,7 @@ pub fn stretch_entity_in_areas_except(
     delta: DVec3,
 ) -> bool {
     let compiled = CompiledStretchAreas::new(areas);
-    stretch_entity_with_predicate(
-        entity,
-        handle,
-        &|pt| compiled.contains(pt),
-        excluded,
-        delta,
-    )
+    stretch_entity_with_predicate(entity, handle, &|pt| compiled.contains(pt), excluded, delta)
 }
 
 /// Stretch `entity` by `delta` using an arbitrary 3D containment predicate
@@ -539,7 +534,7 @@ pub struct StretchCommand {
     wire_models: Vec<WireModel>,
     /// Independent box or polygon stretch areas accumulated during selection.
     areas: Vec<StretchArea>,
-    excluded_points: Vec<(Handle, DVec3)>,
+    excluded_points: Vec<StretchExclusion>,
     /// Objects taken out with Shift+click; later selections keep them out.
     removed: Vec<Handle>,
     /// Remove mode (`R`) vs Add mode (`A`).
@@ -587,7 +582,11 @@ impl StretchCommand {
         // as `whole` up front instead of synthesizing a bounds box later at
         // Enter: the host highlights `whole` entities immediately, so the
         // highlight and the eventual move agree after any round-trip.
-        let whole = if areas.is_empty() { handles.clone() } else { Vec::new() };
+        let whole = if areas.is_empty() {
+            handles.clone()
+        } else {
+            Vec::new()
+        };
         Self {
             handles,
             whole,
@@ -634,7 +633,7 @@ impl StretchCommand {
         whole: Vec<Handle>,
         wire_models: Vec<WireModel>,
         areas: Vec<StretchArea>,
-        excluded_points: Vec<(Handle, DVec3)>,
+        excluded_points: Vec<StretchExclusion>,
     ) -> Self {
         Self {
             handles,
@@ -658,7 +657,7 @@ impl StretchCommand {
         handles: Vec<Handle>,
         wire_models: Vec<WireModel>,
         windows: Vec<(DVec3, DVec3)>,
-        excluded_points: Vec<(Handle, DVec3)>,
+        excluded_points: Vec<StretchExclusion>,
     ) -> Self {
         let areas = windows
             .into_iter()
@@ -798,9 +797,7 @@ impl StretchCommand {
                 let crossing = mode.kind == StretchSelectKind::CPolygon;
                 let mut areas = self.areas.clone();
                 if !self.removing {
-                    if let Ok(area) =
-                        StretchArea::try_polygon_on_plane(pts, self.plane)
-                    {
+                    if let Ok(area) = StretchArea::try_polygon_on_plane(pts, self.plane) {
                         areas.push(area);
                     }
                 }
@@ -948,7 +945,6 @@ impl StretchCommand {
             }),
         ))
     }
-
 }
 
 impl CadCommand for StretchCommand {
@@ -965,6 +961,14 @@ impl CadCommand for StretchCommand {
                     t!("STRETCH  Remove objects:").into_owned()
                 } else if self.areas.is_empty() && self.handles.is_empty() {
                     t!("STRETCH  Specify first corner of crossing window:").into_owned()
+                } else if self.areas.is_empty() {
+                    // Preselected objects: show the count, matching the catalog
+                    // key rather than the generic "another window" prompt.
+                    t!(
+                        "STRETCH  Specify first corner of crossing window  [%{count} objects]:",
+                        count = self.handles.len()
+                    )
+                    .into_owned()
                 } else {
                     t!(
                         "STRETCH  Specify first corner of another crossing window, or press Enter to continue:"
@@ -972,7 +976,9 @@ impl CadCommand for StretchCommand {
                     .into_owned()
                 }
             }
-            Step::BoxCorner2 { subtract: false, .. } => {
+            Step::BoxCorner2 {
+                subtract: false, ..
+            } => {
                 format!("STRETCH  {}", crate::command::box_corner_prompt())
             }
             Step::BoxCorner2 { subtract: true, .. } => {
@@ -990,7 +996,9 @@ impl CadCommand for StretchCommand {
                     format!("STRETCH  {}", crate::command::box_corner_prompt())
                 }
                 (
-                    StretchSelectKind::Window | StretchSelectKind::Crossing | StretchSelectKind::Box,
+                    StretchSelectKind::Window
+                    | StretchSelectKind::Crossing
+                    | StretchSelectKind::Box,
                     false,
                 ) => t!("STRETCH  Specify opposite corner:").into_owned(),
                 (StretchSelectKind::Fence, true) => {
@@ -1145,8 +1153,9 @@ impl CadCommand for StretchCommand {
                 // Remember Shift at the FIRST corner. The user can release it
                 // while choosing the second corner without turning subtraction
                 // into an ordinary additive window.
-                let subtract =
-                    self.shift_down && !self.removing && (!self.areas.is_empty() || !self.whole.is_empty());
+                let subtract = self.shift_down
+                    && !self.removing
+                    && (!self.areas.is_empty() || !self.whole.is_empty());
                 self.step = Step::BoxCorner2 {
                     first: pt,
                     subtract,
@@ -1159,11 +1168,7 @@ impl CadCommand for StretchCommand {
                 let subtract = *subtract;
                 if subtract {
                     let sub_area = StretchArea::box_on_plane(first, pt, self.plane);
-                    return self.emit_stretch_window(
-                        self.areas.clone(),
-                        Some(sub_area),
-                        None,
-                    );
+                    return self.emit_stretch_window(self.areas.clone(), Some(sub_area), None);
                 }
                 let crossing = self.plane.to_local(pt).x < self.plane.to_local(first).x;
                 let mut areas = self.areas.clone();
@@ -1430,10 +1435,9 @@ impl crate::command::DragSelection for StretchCommand {
             Step::Mode(mode) => match mode.kind {
                 StretchSelectKind::Window => false,
                 StretchSelectKind::Crossing => true,
-                StretchSelectKind::Box => mode
-                    .pts
-                    .first()
-                    .is_some_and(|first| self.plane.to_local(cursor).x < self.plane.to_local(*first).x),
+                StretchSelectKind::Box => mode.pts.first().is_some_and(|first| {
+                    self.plane.to_local(cursor).x < self.plane.to_local(*first).x
+                }),
                 _ => true,
             },
             _ => true,
@@ -1472,15 +1476,19 @@ impl crate::command::ModifierKeys for StretchCommand {
 }
 
 impl crate::command::StretchEdit for StretchCommand {
-    fn remove_stretch_point(&mut self, handle: Handle, world: DVec3) -> bool {
-        if !matches!(self.step, Step::Select)
-            || !self.handles.contains(&handle)
-            || (!self.whole.contains(&handle) && !self.areas.iter().any(|area| area.contains(world)))
-        {
+    fn remove_stretch_point(&mut self, handle: Handle, point: Option<i32>) -> bool {
+        if !matches!(self.step, Step::Select) || !self.handles.contains(&handle) {
             return false;
         }
-        if !is_excluded(&self.excluded_points, handle, world) {
-            self.excluded_points.push((handle, world));
+        // The host resolves the clicked grip to the entity's stable point id;
+        // storing the id (not the world position) keeps coincident vertices
+        // distinct and cannot drift.
+        let Some(point) = point else {
+            return false;
+        };
+        let exclusion = StretchExclusion::new(handle, point);
+        if !self.excluded_points.contains(&exclusion) {
+            self.excluded_points.push(exclusion);
         }
         self.remove_release_pending = true;
         true
@@ -1493,7 +1501,7 @@ impl crate::command::StretchEdit for StretchCommand {
         self.whole.retain(|owned| *owned != handle);
         self.wire_models
             .retain(|wire| crate::scene::Scene::handle_from_wire_name(&wire.name) != Some(handle));
-        self.excluded_points.retain(|(owner, _)| *owner != handle);
+        self.excluded_points.retain(|excluded| excluded.handle != handle);
         if !self.removed.contains(&handle) {
             self.removed.push(handle);
         }
@@ -1619,9 +1627,11 @@ mod shift_stretch_tests {
     #[test]
     fn shift_window_subtracts_selected_vertices_without_adding_a_crossing_window() {
         let original = vec![(DVec3::ZERO, DVec3::new(20.0, 20.0, 0.0))];
-        let expected_areas = vec![StretchArea::box_world(DVec3::ZERO, DVec3::new(20.0, 20.0, 0.0))];
-        let mut cmd =
-            StretchCommand::with_windows(vec![Handle::NULL], vec![], original, vec![]);
+        let expected_areas = vec![StretchArea::box_world(
+            DVec3::ZERO,
+            DVec3::new(20.0, 20.0, 0.0),
+        )];
+        let mut cmd = StretchCommand::with_windows(vec![Handle::NULL], vec![], original, vec![]);
         // The first corner latches subtraction: releasing Shift before the
         // second click must not turn it back into an additive selection.
         cmd.set_shift(true);
@@ -1674,10 +1684,10 @@ mod shift_stretch_tests {
         let window = [(DVec3::new(-1.0, -1.0, -1.0), DVec3::new(11.0, 1.0, 1.0))];
         let handle = Handle::new(7);
         let excluded = [(handle, DVec3::ZERO)];
-        assert!(stretch_entity_except(
+        assert!(stretch_entity_in_areas_except(
             &mut entity,
             handle,
-            &window,
+            &[StretchArea::box_world(window[0].0, window[0].1)],
             &excluded,
             DVec3::new(5.0, 0.0, 0.0),
         ));
@@ -1733,10 +1743,10 @@ mod shift_stretch_tests {
             (handle, DVec3::new(20.0, 0.0, 0.0)),
             (handle, DVec3::new(20.0, 20.0, 0.0)),
         ];
-        assert!(!stretch_entity_except(
+        assert!(!stretch_entity_in_areas_except(
             &mut entity,
             handle,
-            &[window],
+            &[StretchArea::box_world(window.0, window.1)],
             &excluded,
             DVec3::new(5.0, 0.0, 0.0),
         ));
@@ -1747,10 +1757,10 @@ mod shift_stretch_tests {
 
         // Without exclusions the same window widens it.
         let mut entity = document::EntityType::Viewport(Box::new(viewport));
-        assert!(stretch_entity_except(
+        assert!(stretch_entity_in_areas_except(
             &mut entity,
             handle,
-            &[window],
+            &[StretchArea::box_world(window.0, window.1)],
             &[],
             DVec3::new(5.0, 0.0, 0.0),
         ));
@@ -1765,7 +1775,7 @@ mod shift_stretch_tests {
         let handle = Handle::new(42);
         let window = (DVec3::new(-1.0, -1.0, -1.0), DVec3::new(11.0, 1.0, 1.0));
         let mut cmd = StretchCommand::with_windows(vec![handle], vec![], vec![window], Vec::new());
-        assert!(cmd.remove_stretch_point(handle, DVec3::ZERO));
+        assert!(cmd.remove_stretch_point(handle, Some(0)));
         assert!(cmd.consume_stretch_remove_release());
         assert!(!cmd.consume_stretch_remove_release());
         assert!(matches!(cmd.on_enter(), CmdResult::NeedPoint));
@@ -1776,7 +1786,7 @@ mod shift_stretch_tests {
         else {
             panic!("expected STRETCH result")
         };
-        assert_eq!(excluded_points, vec![(handle, DVec3::ZERO)]);
+        assert_eq!(excluded_points, vec![StretchExclusion::new(handle, 0)]);
     }
 
     #[test]
@@ -1957,7 +1967,11 @@ mod shift_stretch_tests {
         // Implied right-to-left => crossing = true; left-to-right => crossing = false.
         for (a, b, expect_crossing) in [
             (DVec3::new(10.0, 0.0, 0.0), DVec3::new(0.0, 10.0, 0.0), true),
-            (DVec3::new(0.0, 0.0, 0.0), DVec3::new(10.0, 10.0, 0.0), false),
+            (
+                DVec3::new(0.0, 0.0, 0.0),
+                DVec3::new(10.0, 10.0, 0.0),
+                false,
+            ),
         ] {
             let mut cmd = StretchCommand::new(vec![], vec![]);
             assert!(matches!(cmd.on_point(a), CmdResult::NeedPoint));
@@ -1974,10 +1988,30 @@ mod shift_stretch_tests {
 
         // Explicit BOX follows direction; C forces crossing; W forces window.
         for (kw, a, b, expect_crossing) in [
-            ("BOX", DVec3::new(10.0, 0.0, 0.0), DVec3::new(0.0, 10.0, 0.0), true),
-            ("BOX", DVec3::new(0.0, 0.0, 0.0), DVec3::new(10.0, 10.0, 0.0), false),
-            ("C", DVec3::new(0.0, 0.0, 0.0), DVec3::new(10.0, 10.0, 0.0), true),
-            ("W", DVec3::new(10.0, 0.0, 0.0), DVec3::new(0.0, 10.0, 0.0), false),
+            (
+                "BOX",
+                DVec3::new(10.0, 0.0, 0.0),
+                DVec3::new(0.0, 10.0, 0.0),
+                true,
+            ),
+            (
+                "BOX",
+                DVec3::new(0.0, 0.0, 0.0),
+                DVec3::new(10.0, 10.0, 0.0),
+                false,
+            ),
+            (
+                "C",
+                DVec3::new(0.0, 0.0, 0.0),
+                DVec3::new(10.0, 10.0, 0.0),
+                true,
+            ),
+            (
+                "W",
+                DVec3::new(10.0, 0.0, 0.0),
+                DVec3::new(0.0, 10.0, 0.0),
+                false,
+            ),
         ] {
             let mut cmd = StretchCommand::new(vec![], vec![]);
             assert!(matches!(cmd.on_text_input(kw), Some(CmdResult::NeedPoint)));
@@ -2006,7 +2040,10 @@ mod shift_stretch_tests {
         );
         assert!(matches!(cmd.on_text_input("R"), Some(CmdResult::NeedPoint)));
         assert_eq!(cmd.prompt(), "STRETCH  Remove objects:");
-        assert!(matches!(cmd.on_text_input("CP"), Some(CmdResult::NeedPoint)));
+        assert!(matches!(
+            cmd.on_text_input("CP"),
+            Some(CmdResult::NeedPoint)
+        ));
         for pt in [
             DVec3::new(0.0, 0.0, 0.0),
             DVec3::new(10.0, 0.0, 0.0),
@@ -2023,7 +2060,11 @@ mod shift_stretch_tests {
         };
         assert!(removing);
         assert!(sel_rem);
-        assert_eq!(areas, vec![existing], "removing must not add a stretch area");
+        assert_eq!(
+            areas,
+            vec![existing],
+            "removing must not add a stretch area"
+        );
 
         assert!(matches!(cmd.on_text_input("A"), Some(CmdResult::NeedPoint)));
         assert!(!cmd.removing);
@@ -2033,9 +2074,18 @@ mod shift_stretch_tests {
     fn polygon_and_fence_preview_wires_and_bounds() {
         // Polygon closes back to first point; Fence stays open to cursor.
         let mut poly = StretchCommand::new(vec![], vec![]);
-        assert!(matches!(poly.on_text_input("WP"), Some(CmdResult::NeedPoint)));
-        assert!(matches!(poly.on_point(DVec3::new(0.0, 0.0, 0.0)), CmdResult::NeedPoint));
-        assert!(matches!(poly.on_point(DVec3::new(10.0, 0.0, 0.0)), CmdResult::NeedPoint));
+        assert!(matches!(
+            poly.on_text_input("WP"),
+            Some(CmdResult::NeedPoint)
+        ));
+        assert!(matches!(
+            poly.on_point(DVec3::new(0.0, 0.0, 0.0)),
+            CmdResult::NeedPoint
+        ));
+        assert!(matches!(
+            poly.on_point(DVec3::new(10.0, 0.0, 0.0)),
+            CmdResult::NeedPoint
+        ));
         let wires = poly.on_preview_wires(DVec3::new(5.0, 5.0, 0.0));
         assert_eq!(wires.len(), 1);
         assert_eq!(
@@ -2050,9 +2100,18 @@ mod shift_stretch_tests {
         assert_eq!(wires[0].pattern_length, 0.0, "WP preview is solid");
 
         let mut fence = StretchCommand::new(vec![], vec![]);
-        assert!(matches!(fence.on_text_input("F"), Some(CmdResult::NeedPoint)));
-        assert!(matches!(fence.on_point(DVec3::new(0.0, 0.0, 0.0)), CmdResult::NeedPoint));
-        assert!(matches!(fence.on_point(DVec3::new(10.0, 0.0, 0.0)), CmdResult::NeedPoint));
+        assert!(matches!(
+            fence.on_text_input("F"),
+            Some(CmdResult::NeedPoint)
+        ));
+        assert!(matches!(
+            fence.on_point(DVec3::new(0.0, 0.0, 0.0)),
+            CmdResult::NeedPoint
+        ));
+        assert!(matches!(
+            fence.on_point(DVec3::new(10.0, 0.0, 0.0)),
+            CmdResult::NeedPoint
+        ));
         let wires = fence.on_preview_wires(DVec3::new(5.0, 5.0, 0.0));
         assert_eq!(wires.len(), 1);
         assert_eq!(
@@ -2079,11 +2138,7 @@ mod shift_stretch_tests {
     #[test]
     fn ucs_plane_polygon_contains_in_working_plane() {
         // Plane at z = 10, X = +Y, Y = -X (90° rotated in XY, lifted in Z).
-        let plane = WorkingPlane::new(
-            DVec3::new(100.0, 200.0, 10.0),
-            DVec3::Y,
-            DVec3::NEG_X,
-        );
+        let plane = WorkingPlane::new(DVec3::new(100.0, 200.0, 10.0), DVec3::Y, DVec3::NEG_X);
         let p0 = plane.to_world(DVec3::new(0.0, 0.0, 0.0));
         let p1 = plane.to_world(DVec3::new(10.0, 0.0, 0.0));
         let p2 = plane.to_world(DVec3::new(10.0, 10.0, 0.0));
@@ -2091,6 +2146,75 @@ mod shift_stretch_tests {
         let area = StretchArea::try_polygon_on_plane(&[p0, p1, p2, p3], plane).unwrap();
         assert!(area.contains(plane.to_world(DVec3::new(5.0, 5.0, 0.0))));
         assert!(!area.contains(plane.to_world(DVec3::new(15.0, 5.0, 0.0))));
+    }
+
+    #[test]
+    fn an_insert_is_tested_at_its_wcs_insertion_point() {
+        // The insertion point is stored in the block's OCS. A window drawn
+        // around what the user sees (WCS) must still catch it.
+        let mut insert = document::entities::Insert::new("B", Vector3::new(1.0, 2.0, 3.0));
+        insert.normal = Vector3::new(0.0, 1.0, 0.0);
+        let handle = Handle::new(9);
+        let (wx, wy, wz) =
+            crate::entities::transform::ocs_point_to_wcs((1.0, 2.0, 3.0), (0.0, 1.0, 0.0));
+        assert_ne!(
+            (wx, wy, wz),
+            (1.0, 2.0, 3.0),
+            "the test needs an offset normal"
+        );
+        let area = StretchArea::box_world(
+            DVec3::new(wx - 1.0, wy - 1.0, wz - 1.0),
+            DVec3::new(wx + 1.0, wy + 1.0, wz + 1.0),
+        );
+        let mut entity = document::EntityType::Insert(insert);
+        assert!(stretch_entity_in_areas_except(
+            &mut entity,
+            handle,
+            &[area],
+            &[],
+            DVec3::new(5.0, 0.0, 0.0),
+        ));
+        let document::EntityType::Insert(insert) = &entity else {
+            panic!("insert")
+        };
+        assert_eq!(insert.insert_point, Vector3::new(6.0, 2.0, 3.0));
+    }
+
+    #[test]
+    fn a_non_associative_hatch_stretches_its_boundary_vertices() {
+        use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge};
+        use document::types::Vector2;
+
+        let mut hatch = Hatch::new();
+        hatch.is_solid = true;
+        let mut path = BoundaryPath::new();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+            [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+                .into_iter()
+                .map(|p| Vector2::new(p[0], p[1]))
+                .collect(),
+            true,
+        )));
+        hatch.paths.push(path);
+        let mut entity = document::EntityType::Hatch(Box::new(hatch));
+
+        // Window over the two right-hand boundary vertices.
+        let area = StretchArea::box_world(DVec3::new(5.0, -1.0, 0.0), DVec3::new(15.0, 11.0, 0.0));
+        assert!(stretch_entity_in_areas_except(
+            &mut entity,
+            Handle::new(1),
+            &[area],
+            &[],
+            DVec3::new(2.0, 0.0, 0.0),
+        ));
+        let document::EntityType::Hatch(hatch) = &entity else {
+            panic!("hatch")
+        };
+        let xs: Vec<f64> = crate::entities::hatch::stretch_boundary_vertices(hatch)
+            .into_iter()
+            .map(|(_, point)| point.x)
+            .collect();
+        assert_eq!(xs, vec![0.0, 12.0, 12.0, 0.0]);
     }
 }
 

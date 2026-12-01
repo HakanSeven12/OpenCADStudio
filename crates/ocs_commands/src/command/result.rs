@@ -940,7 +940,7 @@ pub enum DocumentEdit {
         /// Plane-aware areas; a vertex moves if inside any of them.
         areas: Vec<StretchArea>,
         /// Vertices explicitly removed from this operation using Shift+click.
-        excluded_points: Vec<(document::Handle, glam::DVec3)>,
+        excluded_points: Vec<crate::entities::transform::StretchExclusion>,
         /// Translation vector applied once to every selected point.
         delta: glam::DVec3,
     },

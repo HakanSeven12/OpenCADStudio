@@ -16,7 +16,8 @@ ribbon: Draw tab › Modify panel
   - click a highlighted grip to keep just that point from moving;
   - click an object to take it out of the stretch;
   - draw a window to keep the points inside it from moving.
-- If you select objects first and press Enter at the first prompt without drawing a window, a window around the whole selection is used.
+- If you select objects first and press Enter at the first prompt without drawing a window, the whole selection moves rigidly (the same result as MOVE).
+- The window is drawn on the current working plane, so a rotated UCS stretches points on that plane rather than in world XY.
 - How each object type stretches:
   - Lines, polylines (2D and 3D), splines: only the points inside the window move. Arc segments keep their height as their chord changes.
   - Arcs: an end inside the window moves; the arc keeps its height.
@@ -24,6 +25,7 @@ ribbon: Draw tab › Modify panel
   - Single-line text: Aligned and Fit text stretch by their two baseline points; other text moves when its insertion point is inside.
   - Dimensions: the definition points inside the window move.
   - Layout viewports also stretch.
+  - Hatches: a non-associative hatch stretches its boundary vertices; an associative hatch follows the geometry it is bound to.
   - Other objects are not changed.
 - Ortho and Polar do not affect the window corners.
 - The preview shows the result while you move the cursor to the new point.

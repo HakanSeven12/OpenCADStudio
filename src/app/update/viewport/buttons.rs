@@ -296,10 +296,18 @@ impl OpenCADStudio {
             };
             if let Some((index, grip_id, _, world)) = grip_hit {
                 if let Some(&handle) = self.tabs[i].selected_grip_handles.get(index) {
+                    // Resolve the clicked grip to the entity's stable point id
+                    // before mutating the command, so the exclusion is keyed by
+                    // index rather than by a float world position.
+                    let point = self.tabs[i]
+                        .scene.session.document.get_entity(handle)
+                        .and_then(|entity| {
+                            crate::entities::transform::stretch_point_id_at(entity, world)
+                        });
                     let removed = self.tabs[i]
                         .active_cmd
                         .as_mut()
-                        .is_some_and(|command| command.stretch_edit_mut().is_some_and(|c| c.remove_stretch_point(handle, world)));
+                        .is_some_and(|command| command.stretch_edit_mut().is_some_and(|c| c.remove_stretch_point(handle, point)));
                     if removed {
                         self.tabs[i].selected_grips.remove(index);
                         self.tabs[i].selected_grip_handles.remove(index);
@@ -1962,11 +1970,7 @@ impl OpenCADStudio {
                 // anchor since it replaced the picked coordinate.
                 self.refresh_command_point_pick_context(i);
                 let handled = self.tabs[i].active_cmd.as_mut().and_then(|c| {
-                    c.on_point_with_deferred(
-                        world_pt,
-                        tangent_obj_at_click,
-                        deferred_at_click,
-                    )
+                    c.on_point_with_deferred(world_pt, tangent_obj_at_click, deferred_at_click)
                 });
                 if handled.is_some() {
                     if let Some(a) = self.tabs[i]
@@ -2104,7 +2108,10 @@ impl OpenCADStudio {
                         })
                         .collect::<Vec<_>>();
                     let (min, max) = fence.iter().fold(
-                        (glam::DVec3::splat(f64::INFINITY), glam::DVec3::splat(f64::NEG_INFINITY)),
+                        (
+                            glam::DVec3::splat(f64::INFINITY),
+                            glam::DVec3::splat(f64::NEG_INFINITY),
+                        ),
                         |(min, max), point| (min.min(*point), max.max(*point)),
                     );
                     Some((fence, (!poly_fence).then_some((min, max))))
@@ -2121,7 +2128,10 @@ impl OpenCADStudio {
                         .map(|point| self.cursor_model_point(i, &edit_cam, point, bounds))
                         .collect::<Vec<_>>();
                     let (min, max) = fence.iter().fold(
-                        (glam::DVec3::splat(f64::INFINITY), glam::DVec3::splat(f64::NEG_INFINITY)),
+                        (
+                            glam::DVec3::splat(f64::INFINITY),
+                            glam::DVec3::splat(f64::NEG_INFINITY),
+                        ),
                         |(min, max), point| (min.min(*point), max.max(*point)),
                     );
                     Some((fence, Some((min, max))))
@@ -2146,7 +2156,11 @@ impl OpenCADStudio {
                     } else {
                         crate::command::WorkingPlane::default()
                     };
-                    let crossing = if poly_drag { poly_crossing } else { box_crossing };
+                    let crossing = if poly_drag {
+                        poly_crossing
+                    } else {
+                        box_crossing
+                    };
                     let result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
                         if let Some(c) = command.modifier_keys_mut() {
                             c.set_shift(self.keys.shift_down);
@@ -2577,7 +2591,10 @@ was_selected={}",
                         && !self.selection_ui.select_remove_mode
                     {
                         self.tabs[i].last_crossing_window = if crossing {
-                            Some(([command_min.x, command_min.y], [command_max.x, command_max.y]))
+                            Some((
+                                [command_min.x, command_min.y],
+                                [command_max.x, command_max.y],
+                            ))
                         } else {
                             None
                         };
@@ -2850,5 +2867,4 @@ properties={:.1}ms picked={}",
 
         Task::none()
     }
-
 }

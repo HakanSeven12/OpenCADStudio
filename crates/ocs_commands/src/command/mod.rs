@@ -15,16 +15,17 @@ pub mod aliases;
 pub mod prompt;
 pub mod requests;
 pub mod result;
+
+pub use crate::scene::dimension_assoc::ReassociateTarget;
 use crate::scene::model::hatch_model::HatchModel;
+pub use crate::scene::model::loft_command_model::{LoftOptions, LoftSectionSelection};
+pub use crate::scene::model::sweep_model::{ExtrudeMode, SweepOptions};
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::Scene;
+pub use crate::scene::{AreaPreviewRegion, AreaPreviewSource};
+pub use crate::snap::PointPickContext;
 use document::{EntityType, Handle};
 use glam::DVec3;
-pub use crate::snap::PointPickContext;
-pub use crate::scene::dimension_assoc::ReassociateTarget;
-pub use crate::scene::{AreaPreviewRegion, AreaPreviewSource};
-pub use crate::scene::model::sweep_model::{ExtrudeMode, SweepOptions};
-pub use crate::scene::model::loft_command_model::{LoftOptions, LoftSectionSelection};
 
 /// Dash and gap, in screen pixels, of tracking and alignment lines.
 pub const TRACKING_DASH_PX: [f32; 2] = [6.0, 4.0];
@@ -1232,7 +1233,11 @@ impl crate::command::PointStepDetails for PointFilterCommand {
 /// `TK`, `TRACK` or `TRACKING` typed at a point prompt.
 pub fn is_tracking_token(token: &str) -> bool {
     matches!(
-        token.trim().trim_start_matches('_').to_ascii_uppercase().as_str(),
+        token
+            .trim()
+            .trim_start_matches('_')
+            .to_ascii_uppercase()
+            .as_str(),
         "TK" | "TRACK" | "TRACKING"
     )
 }
@@ -1241,7 +1246,11 @@ pub fn is_tracking_token(token: &str) -> bool {
 /// point, then resume the parked command without placing a point.
 pub fn is_temporary_tracking_token(token: &str) -> bool {
     matches!(
-        token.trim().trim_start_matches('_').to_ascii_uppercase().as_str(),
+        token
+            .trim()
+            .trim_start_matches('_')
+            .to_ascii_uppercase()
+            .as_str(),
         "TT" | "TEMPTRACK"
     )
 }
@@ -1845,17 +1854,42 @@ pub enum FacePick {
 /// What a solid edit does to the faces, edges or body it collected.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SolidEditAction {
-    ExtrudeFaces { height: f64, taper: f64 },
-    MoveFaces { from: DVec3, to: DVec3 },
-    RotateFaces { origin: DVec3, axis: DVec3, angle: f64 },
-    OffsetFaces { distance: f64 },
-    TaperFaces { base: DVec3, toward: DVec3, angle: f64 },
+    ExtrudeFaces {
+        height: f64,
+        taper: f64,
+    },
+    MoveFaces {
+        from: DVec3,
+        to: DVec3,
+    },
+    RotateFaces {
+        origin: DVec3,
+        axis: DVec3,
+        angle: f64,
+    },
+    OffsetFaces {
+        distance: f64,
+    },
+    TaperFaces {
+        base: DVec3,
+        toward: DVec3,
+        angle: f64,
+    },
     DeleteFaces,
-    CopyFaces { from: DVec3, to: DVec3 },
+    CopyFaces {
+        from: DVec3,
+        to: DVec3,
+    },
     ColorFaces(document::types::Color),
-    CopyEdges { from: DVec3, to: DVec3 },
+    CopyEdges {
+        from: DVec3,
+        to: DVec3,
+    },
     ColorEdges(document::types::Color),
-    Imprint { tool: Handle, delete_tool: bool },
+    Imprint {
+        tool: Handle,
+        delete_tool: bool,
+    },
     Separate,
     Clean,
     Check,
@@ -2299,7 +2333,7 @@ pub struct StretchSelectionState {
     pub handles: Vec<Handle>,
     pub whole: Vec<Handle>,
     pub areas: Vec<StretchArea>,
-    pub excluded_points: Vec<(Handle, DVec3)>,
+    pub excluded_points: Vec<crate::entities::transform::StretchExclusion>,
     pub removed_handles: Vec<Handle>,
     pub removing: bool,
 }
@@ -3799,7 +3833,7 @@ pub trait StretchEdit {
 
     /// Remove one selected vertex in STRETCH's crossing-window collection stage.
     /// Other commands keep the normal Shift+grip behavior.
-    fn remove_stretch_point(&mut self, _handle: Handle, _world: DVec3) -> bool {
+    fn remove_stretch_point(&mut self, _handle: Handle, _point: Option<i32>) -> bool {
         false
     }
     /// Remove a whole object in STRETCH's crossing-window collection stage.

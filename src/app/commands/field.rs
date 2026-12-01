@@ -363,6 +363,18 @@ impl OpenCADStudio {
                 let (label, _, _) =
                     document::fields::BLOCK_PLACEHOLDER_PROPERTIES[state.placeholder_property];
                 text_case(label, state.text_case)
+            } else if state.name == "Formula" {
+                // A formula that cannot be evaluated says why, instead of "----".
+                let value = crate::entities::field::evaluate(
+                    &self.tabs[self.active_tab].scene.session.document,
+                    &code,
+                    &objects,
+                    self.field_preview_host(),
+                );
+                match value {
+                    Some(shown) if shown != "####" => shown,
+                    other => formula_problem(&state.formula, other.is_none()),
+                }
             } else {
                 self.field_value(&code, &objects)
             }
@@ -540,6 +552,7 @@ impl OpenCADStudio {
             FieldDialogMsg::Suffix(v) => state.suffix = v,
             FieldDialogMsg::DecimalSeparator(k) => state.decimal_separator = k,
             FieldDialogMsg::ThousandsSeparator(k) => state.thousands_separator = k,
+            FieldDialogMsg::ZeroSuppression(bit) => state.zeros ^= bit,
             FieldDialogMsg::Coordinates(k) => state.coordinates = k,
             // The preview is evaluated again below, as after every change.
             FieldDialogMsg::Evaluate => {}
@@ -873,6 +886,83 @@ fn text_case(value: &str, case: usize) -> String {
             .collect::<Vec<_>>()
             .join(" "),
         _ => value.to_string(),
+    }
+}
+
+/// Why a formula has no value, in a few words for the dialog's preview:
+/// the first syntax fault found, else that a value in it cannot be read
+/// (`unresolved`: a field or cell that is missing or not a number).
+fn formula_problem(formula: &str, unresolved: bool) -> String {
+    // An operand `%<...>%` counts as one value.
+    let mut text = String::new();
+    let mut rest = formula;
+    while let Some(start) = rest.find("%<") {
+        text.push_str(&rest[..start]);
+        text.push_str(" 1 ");
+        rest = match rest[start..].find(">%") {
+            Some(end) => &rest[start + end + 2..],
+            None => "",
+        };
+    }
+    text.push_str(rest);
+    let mut depth = 0i32;
+    // Whether the last thing read is a value (a number, a name or a closing bracket).
+    let mut after_value = false;
+    let mut last_operator = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c.is_whitespace() => {}
+            c if c.is_alphanumeric() || c == '.' || c == '_' || c == '$' => {
+                while chars
+                    .peek()
+                    .is_some_and(|n| n.is_alphanumeric() || matches!(n, '.' | '_' | '$' | ':'))
+                {
+                    chars.next();
+                }
+                if after_value {
+                    return crate::t!("Invalid formula: an operator is missing between two values")
+                        .into_owned();
+                }
+                after_value = true;
+                last_operator = false;
+            }
+            '(' => {
+                // A name followed by a bracket is a function call.
+                if after_value && !last_operator {
+                    after_value = false;
+                }
+                depth += 1;
+                last_operator = false;
+            }
+            ')' => {
+                depth -= 1;
+                if depth < 0 || last_operator {
+                    return crate::t!("Invalid formula: check the brackets").into_owned();
+                }
+                after_value = true;
+                last_operator = false;
+            }
+            '+' | '-' | '*' | '/' | '^' | ',' | ';' => {
+                if last_operator && !matches!(c, '+' | '-') {
+                    return crate::t!("Invalid formula: two operators in a row").into_owned();
+                }
+                after_value = false;
+                last_operator = true;
+            }
+            _ => return crate::t!("Invalid formula: unexpected character").into_owned(),
+        }
+    }
+    if depth != 0 {
+        return crate::t!("Invalid formula: check the brackets").into_owned();
+    }
+    if last_operator {
+        return crate::t!("Invalid formula: it ends with an operator").into_owned();
+    }
+    if unresolved {
+        crate::t!("A field or cell in the formula has no value").into_owned()
+    } else {
+        crate::t!("The formula cannot be evaluated").into_owned()
     }
 }
 
@@ -1249,6 +1339,141 @@ mod tests {
         let _ = app.on_field_dialog(FieldDialogMsg::Name("Formula"));
         let _ = app.on_field_dialog(FieldDialogMsg::Formula("B3+1".into()));
         assert_eq!(app.field_dialogs.field_dialog.as_ref().unwrap().preview, "6");
+    }
+
+    /// A table cell formula with a custom drawing property inside previews
+    /// its value; a formula that cannot be evaluated says why.
+    #[test]
+    fn a_cell_formula_with_a_custom_property_previews_its_value() {
+        use document::entities::Table;
+        use document::types::Vector3;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document.summary_info.custom_properties =
+            vec![("Panou_Putere".into(), "455".into())];
+        let mut cells = Table::new(Vector3::ZERO, 8, 3);
+        cells.set_cell_text(6, 1, "10");
+        let table = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Table(Box::new(cells)));
+
+        app.open_field_dialog(FieldTarget::TableCell(table, 7, 2));
+        let _ = app.on_field_dialog(FieldDialogMsg::Name("Formula"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Formula(
+            r"(B7*%<\AcVar CustomDP.Panou_Putere>%)/1000".into(),
+        ));
+        let _ = app.on_field_dialog(FieldDialogMsg::Evaluate);
+        assert_eq!(app.field_dialogs.field_dialog.as_ref().unwrap().preview, "4.55");
+
+        let _ = app.on_field_dialog(FieldDialogMsg::Formula(
+            r"(B7*%<\AcVar CustomDP.X>%)/1000%<\AcVar CustomDP.Y>%".into(),
+        ));
+        let preview = app.field_dialogs.field_dialog.as_ref().unwrap().preview.clone();
+        assert!(
+            preview.contains("operator is missing"),
+            "an invalid formula gives its reason, got {preview:?}"
+        );
+
+        // A well-formed formula whose property does not exist says so.
+        let _ = app.on_field_dialog(FieldDialogMsg::Formula(
+            r"(B7*%<\AcVar CustomDP.X>%)/1000".into(),
+        ));
+        let preview = app.field_dialogs.field_dialog.as_ref().unwrap().preview.clone();
+        assert!(
+            preview.contains("has no value"),
+            "a missing value gives its reason, got {preview:?}"
+        );
+    }
+
+    /// The dialog lays out in the window with its left list reaching down to
+    /// the row above the footer, with no empty band under it.
+    #[test]
+    fn the_field_list_fills_the_dialog_down_to_the_footer() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.open_field_dialog(FieldTarget::NewText);
+        // The dialog dragged 200 px taller than its natural size.
+        app.modal_frame.modal_resize = iced::Vector::new(0.0, 200.0);
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1600.0, 900.0),
+            app.view_main(),
+        );
+        let list = ui
+            .find(iced::widget::Id::new(
+                crate::ui::window::field_dialog::FIELD_LIST_ID,
+            ))
+            .expect("the field list is laid out")
+            .bounds();
+        let cancel = ui
+            .find(crate::t!("Cancel").into_owned())
+            .expect("the footer is laid out")
+            .bounds();
+        assert!(
+            list.height > 500.0,
+            "the list keeps its fixed height: list {list:?}, footer {cancel:?}"
+        );
+        assert!(
+            cancel.y - (list.y + list.height) < 200.0,
+            "the list stops far above the footer: list {list:?}, footer {cancel:?}"
+        );
+    }
+
+    /// Ctrl+F in the formula box asks for the Insert Field dialog.
+    #[test]
+    fn ctrl_f_in_the_formula_box_opens_insert_field() {
+        use iced::keyboard::{self, key, Key, Modifiers};
+        let (app, _) = formula_dialog("2*");
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1600.0, 900.0),
+            app.view_main(),
+        );
+        // The box sits above the row of buttons; click into it to focus it.
+        let sum = ui
+            .find(crate::t!("Sum").into_owned())
+            .expect("the formula buttons are laid out")
+            .bounds();
+        ui.point_at(iced::Point::new(sum.x + 20.0, sum.y - 24.0));
+        ui.simulate([
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)),
+            iced::Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::CTRL)),
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Character("f".into()),
+                modified_key: Key::Character("f".into()),
+                physical_key: key::Physical::Code(key::Code::KeyF),
+                location: keyboard::Location::Standard,
+                modifiers: Modifiers::CTRL,
+                text: None,
+                repeat: false,
+            }),
+        ]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(
+            messages.iter().any(|m| matches!(
+                m,
+                crate::app::Message::FieldDialog(FieldDialogMsg::InsertField)
+            )),
+            "{messages:?}"
+        );
+    }
+
+    /// The zero suppression boxes write `%zs` into the field's picture.
+    #[test]
+    fn the_zero_suppression_boxes_write_the_zs_code() {
+        let (mut app, _) = formula_dialog("1.5");
+        let _ = app.on_field_dialog(FieldDialogMsg::FormulaFormat(2));
+        let _ = app.on_field_dialog(FieldDialogMsg::ZeroSuppression(8));
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
+        assert!(state.code().0.contains("%lu2%zs8"), "{}", state.code().0);
+        let _ = app.on_field_dialog(FieldDialogMsg::ZeroSuppression(4));
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
+        assert!(state.code().0.contains("%zs12"), "{}", state.code().0);
+        let _ = app.on_field_dialog(FieldDialogMsg::ZeroSuppression(12));
+        let state = app.field_dialogs.field_dialog.as_ref().unwrap();
+        assert!(!state.code().0.contains("%zs"), "{}", state.code().0);
     }
 
     /// A hatch has no boundary wire, so Select object must hit-test fills

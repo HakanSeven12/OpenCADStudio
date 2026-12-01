@@ -2145,7 +2145,7 @@ impl Scene {
             return None;
         };
         if !matches!(
-            dim,
+            &**dim,
             document::entities::Dimension::Linear(_) | document::entities::Dimension::Aligned(_)
         ) {
             return None;

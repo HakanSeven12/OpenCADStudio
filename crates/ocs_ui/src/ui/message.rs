@@ -356,6 +356,7 @@ pub enum Message {
     SurfaceList(crate::ui::window::surface_list::SurfaceListMsg),
     PointGroup(crate::ui::window::point_group::PointGroupMsg),
     PointTool(crate::ui::window::point_tools::PointToolMsg),
+    PointSettings(crate::ui::window::point_settings::PointSettingsMsg),
     /// An edit in a window of the Surfaces menu.
     SurfaceDialog(crate::ui::window::surface_dialogs::SurfaceDialogMsg),
     MTextDialog(crate::ui::window::mtext_dialogs::MTextDialogMsg),

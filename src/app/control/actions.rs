@@ -168,6 +168,7 @@ pub(super) const NAMES: &[&str] = &[
     "dimstyle_dialog",
     "anno_scale_prompt",
     "points_pallet",
+    "points_settings",
     "points_tool_dialog",
     "surface_list_dialog",
     "surface_dialog",
@@ -3899,7 +3900,8 @@ impl OpenCADStudio {
             // open or shut, "groups" drops the point group list down or
             // closes it, "close_groups" closes it, "select=<name>" picks a
             // group, "properties" opens the picked group's Point Group
-            // Properties, "tools" folds the tools, "float" floats the docked
+            // Properties, "settings" opens Point Creation Settings, "float"
+            // floats the docked
             // pallet and "dock=left|right" docks it again.
             "points_pallet" => {
                 use crate::ui::dock::{DockMsg, PanelId};
@@ -3913,7 +3915,7 @@ impl OpenCADStudio {
                     "close_groups" => Message::PointsMenu(P::CloseGroups),
                     "select" => Message::PointsMenu(P::SelectGroup(value.to_string())),
                     "properties" => Message::PointsMenu(P::GroupProperties),
-                    "tools" => Message::PointsMenu(P::ToggleTools),
+                    "settings" => Message::PointsMenu(P::Settings),
                     "float" => Message::Dock(DockMsg::FloatOut(PanelId::CreatePoints)),
                     "dock" => Message::Dock(DockMsg::DockTo(
                         PanelId::CreatePoints,
@@ -3924,6 +3926,46 @@ impl OpenCADStudio {
                         },
                     )),
                     _ => return Err(bad()),
+                }
+            }
+            // Point Creation Settings, one "key=value" per call: "open",
+            // "fold=<group 0-4>", "layer=<name>" (empty = the current
+            // layer), "<field>=<option label>" for local_coordinates,
+            // grid_coordinates, geographic_coordinates, prompt_elevations,
+            // prompt_names, prompt_descriptions, match_parameters,
+            // disable_keys, echo_coordinates, use_sequential,
+            // supplied_numbers, force_names, existing_numbers,
+            // existing_names, assign_numbers; "<field>=<text>" for
+            // default_elevation, default_description,
+            // point_group_name_template, point_name_template,
+            // next_point_number, point_number_offset, start_point_number;
+            // "ok", "cancel".
+            "points_settings" => {
+                use crate::ui::window::point_settings::{Choice, Entry, PointSettingsMsg as S};
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                if key == "open" {
+                    Message::PointsMenu(crate::ui::points_menu::PointsMenuMsg::Settings)
+                } else {
+                    if self.active_modal != Some(crate::app::ModalKind::PointSettings) && !self.focus_dialog(crate::app::ModalKind::PointSettings) {
+                        return Err(failure("not_open", "Point Creation Settings"));
+                    }
+                    match key {
+                        "cancel" => Message::CloseModal,
+                        "ok" => Message::PointSettings(S::Ok),
+                        "fold" => Message::PointSettings(S::Fold(value.parse::<usize>().ok().filter(|g| *g < 5).ok_or_else(bad)?)),
+                        "layer" => Message::PointSettings(S::Layer(value.to_string())),
+                        _ => {
+                            if let Some(c) = Choice::ALL.into_iter().find(|c| c.key() == key && *c != Choice::Layer) {
+                                Message::PointSettings(S::Pick(c, value.to_string()))
+                            } else if let Some(e) = Entry::ALL.into_iter().find(|e| e.key() == key) {
+                                Message::PointSettings(S::Text(e, value.to_string()))
+                            } else {
+                                return Err(bad());
+                            }
+                        }
+                    }
                 }
             }
             // The windows of the Create Points tools, one "key=value" per
@@ -3937,8 +3979,8 @@ impl OpenCADStudio {
             // "include_off=<k>", "exclude_off=<k>", "include_all=0|1",
             // "pick=include|exclude", "case=0|1", "modify=0|1",
             // "insert_row", "delete_row", "select_row=<k>",
-            // "row=<k>:<set operator>:<0|1 open>:<property 0-4>:<operator>:
-            // <value>:<0|1 close>", "reset", "override=<k>:0|1",
+            // "row=<k>:<set operator>:<0-3 open>:<property 0-4>:<operator>:
+            // <value>:<0-3 close>", "reset", "override=<k>:0|1",
             // "override_text=<k>:<text>", "list_filter=<text>",
             // "list_sort=<column title>", "list_switch=grid|full|name|raw|styles|
             // columns", "list_pick=<number>", "list_show[=<number>]",
@@ -3994,10 +4036,11 @@ impl OpenCADStudio {
                             let joint = Joint::ALL.into_iter().find(|j| j.label().eq_ignore_ascii_case(p[1])).ok_or_else(bad)?;
                             let attr = *Attr::ALL.get(p[3].parse::<usize>().map_err(|_| bad())?).ok_or_else(bad)?;
                             let op = Op::ALL.into_iter().find(|o| o.label() == p[4]).ok_or_else(bad)?;
-                            for m in [G::RowJoint(k, joint), G::RowOpen(k, on(p[2])), G::RowAttr(k, attr), G::RowOp(k, op), G::RowValue(k, p[5].into())] {
+                            let count = |v: &str| v.parse::<u8>().unwrap_or(u8::from(on(v))).min(crate::modules::civil::point_group_query::MAX_PARENS);
+                            for m in [G::RowJoint(k, joint), G::RowOpen(k, count(p[2])), G::RowAttr(k, attr), G::RowOp(k, op), G::RowValue(k, p[5].into())] {
                                 let _ = self.on_point_group(m);
                             }
-                            G::RowClose(k, on(p[6]))
+                            G::RowClose(k, count(p[6]))
                         }
                         "reset" => G::Reset,
                         "override" => pair().map(|(k, v)| G::Override(k, on(&v))).ok_or_else(bad)?,

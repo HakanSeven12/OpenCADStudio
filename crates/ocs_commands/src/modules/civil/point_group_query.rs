@@ -121,20 +121,24 @@ impl Joint {
 }
 
 /// One row of Query Builder: a new row compares the name with `*`
-/// (measured).
+/// (measured). `open` and `close` count the parentheses before and after
+/// its comparison, so groups nest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub joint: Joint,
-    pub open: bool,
+    pub open: u8,
     pub attr: Attr,
     pub op: Op,
     pub value: String,
-    pub close: bool,
+    pub close: u8,
 }
+
+/// Most parentheses a Query Builder row opens or closes.
+pub const MAX_PARENS: u8 = 3;
 
 impl Default for Row {
     fn default() -> Self {
-        Row { joint: Joint::None, open: false, attr: Attr::Name, op: Op::Eq, value: "*".into(), close: false }
+        Row { joint: Joint::None, open: 0, attr: Attr::Name, op: Op::Eq, value: "*".into(), close: 0 }
     }
 }
 
@@ -379,6 +383,8 @@ pub struct Query {
     /// Query Builder rows in place of the rules, when modified.
     pub custom: Option<Vec<Row>>,
     pub case_sensitive: bool,
+    /// The point groups taken in (Point Groups tab), each with its points.
+    pub groups: Vec<(String, Vec<u32>)>,
 }
 
 /// A parsed Query Builder expression.
@@ -425,13 +431,9 @@ fn tokens(rows: &[Row]) -> Result<Vec<Token>, Bad> {
             Joint::Or => out.push(Token::Or),
             Joint::Not => out.push(Token::Not),
         }
-        if row.open {
-            out.push(Token::Open);
-        }
+        out.extend((0..row.open).map(|_| Token::Open));
         out.push(Token::Term(row_term(row)?));
-        if row.close {
-            out.push(Token::Close);
-        }
+        out.extend((0..row.close).map(|_| Token::Close));
     }
     Ok(out)
 }
@@ -522,17 +524,17 @@ pub fn rows_of(include: &[Term], exclude: &[Term]) -> Vec<Row> {
                         Value::Number(v) => short(*v),
                         Value::Pattern(p) => p.clone(),
                     };
-                    rows.push(Row { joint, open: false, attr: *attr, op: *op, value, close: false });
+                    rows.push(Row { joint, open: 0, attr: *attr, op: *op, value, close: 0 });
                 }
                 Term::Range(attr, a, b) => {
-                    rows.push(Row { joint, open: false, attr: *attr, op: Op::Ge, value: short(*a), close: false });
-                    rows.push(Row { joint: Joint::And, open: false, attr: *attr, op: Op::Le, value: short(*b), close: false });
+                    rows.push(Row { joint, open: 0, attr: *attr, op: Op::Ge, value: short(*a), close: 0 });
+                    rows.push(Row { joint: Joint::And, open: 0, attr: *attr, op: Op::Le, value: short(*b), close: 0 });
                 }
             }
         }
         if rows.len() > start {
-            rows[start].open = true;
-            rows.last_mut().unwrap().close = true;
+            rows[start].open = 1;
+            rows.last_mut().unwrap().close = 1;
         }
     };
     if !exclude.is_empty() {
@@ -551,7 +553,7 @@ impl Query {
             return parse(&tokens(rows)?).map(Some).ok_or(Bad::Mismatch);
         }
         let chain = |terms: &[Term]| terms.iter().cloned().map(Expr::Term).reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)));
-        let include = if self.include_all { None } else { chain(&self.include) };
+        let include = if self.include_all { None } else { chain(&self.include_terms()) };
         Ok(match (include, chain(&self.exclude)) {
             (Some(i), None) => Some(i),
             (Some(i), Some(e)) => Some(Expr::And(Box::new(Expr::Not(Box::new(Expr::Parens(Box::new(e))))), Box::new(Expr::Parens(Box::new(i))))),
@@ -560,11 +562,20 @@ impl Query {
         })
     }
 
+    /// The Include terms with the points of the groups taken in.
+    fn include_terms(&self) -> Vec<Term> {
+        let mut terms = self.include.clone();
+        for (_, numbers) in &self.groups {
+            terms.extend(numbers.iter().map(|n| Term::Compare(Attr::Number, Op::Eq, Value::Number(*n as f64))));
+        }
+        terms
+    }
+
     /// Whether the query selects nothing at all: no rule on, nothing picked.
     pub fn is_empty(&self) -> bool {
         match &self.custom {
             Some(rows) => rows.is_empty(),
-            None => !self.include_all && self.include.is_empty(),
+            None => !self.include_all && self.include.is_empty() && self.groups.is_empty(),
         }
     }
 
@@ -588,7 +599,7 @@ impl Query {
                 .map(|r| {
                     let joint = if r.joint == Joint::None { String::new() } else { format!("{} ", r.joint.label()) };
                     let term = row_term(r).map(|t| t.statement()).unwrap_or_else(|_| format!("{} {} {}", r.attr.label(), r.op.label(), r.value));
-                    format!("{joint}{}{term}{}", if r.open { "( " } else { "" }, if r.close { " )" } else { "" })
+                    format!("{joint}{}{term}{}", "( ".repeat(r.open.into()), " )".repeat(r.close.into()))
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -597,7 +608,14 @@ impl Query {
             let lines: Vec<String> = terms.iter().enumerate().map(|(k, t)| format!("{}{}", if k == 0 { "( " } else { "OR " }, t.statement())).collect();
             if lines.is_empty() { None } else { Some(format!("{} )", lines.join("\n"))) }
         };
-        let include = if self.include_all { None } else { group(&self.include) };
+        let include = if self.include_all {
+            None
+        } else {
+            let mut lines: Vec<String> = self.include.iter().map(Term::statement).collect();
+            lines.extend(self.groups.iter().map(|(name, _)| format!("Point Group = {name}")));
+            let lines: Vec<String> = lines.into_iter().enumerate().map(|(k, l)| format!("{}{l}", if k == 0 { "( " } else { "OR " })).collect();
+            if lines.is_empty() { None } else { Some(format!("{} )", lines.join("\n"))) }
+        };
         match (include, group(&self.exclude)) {
             (Some(i), Some(e)) => format!("{i}\nAND\nNOT {e}"),
             (Some(i), None) => i,
@@ -649,7 +667,27 @@ impl Query {
             }
         };
         let case = |q: PointQuery| if self.case_sensitive { PointQuery::CaseSensitive(Box::new(q)) } else { q };
-        if self.custom.is_none() {
+        // Groups taken in are stored by name with the rules of a single
+        // kind; anything else takes their points in as numbers.
+        if self.custom.is_none() && !self.include_all && !self.groups.is_empty() {
+            let rule = match self.include.is_empty() {
+                true => Some(None),
+                false => native(&self.include).map(|q| Some(Box::new(q))),
+            };
+            let exclude = match self.exclude.is_empty() {
+                true => Some(None),
+                false => native(&self.exclude).map(Some),
+            };
+            if let (Some(rule), Some(exclude)) = (rule, exclude) {
+                let q = PointQuery::WithGroups(rule, self.groups.iter().map(|g| g.0.clone()).collect());
+                match exclude {
+                    None => return Ok(case(q)),
+                    Some(e) if !self.case_sensitive => return Ok(PointQuery::Excluding(Some(Box::new(q)), Box::new(e))),
+                    _ => {}
+                }
+            }
+        }
+        if self.custom.is_none() && self.groups.is_empty() {
             let include = if self.include_all { Some(None) } else { native(&self.include).map(Some) };
             match (include, self.exclude.is_empty()) {
                 (Some(Some(q)), true) => return Ok(case(q)),
@@ -682,6 +720,8 @@ pub struct Loaded {
     pub case_sensitive: bool,
     /// The rows of a custom query (the window opens with Modify query on).
     pub rows: Option<Vec<Row>>,
+    /// The point groups the query takes in, by name.
+    pub groups: Vec<String>,
 }
 
 fn op_of(c: Comparison) -> Op {
@@ -726,7 +766,7 @@ fn expression_rows(e: &QueryExpression, out: &mut Vec<Row>) {
                 QueryConstant::Elevation(f) => short(*f),
                 QueryConstant::Pattern(p) => p.clone(),
             };
-            out.push(Row { joint: Joint::None, open: false, attr, op: op_of(*c), value, close: false });
+            out.push(Row { joint: Joint::None, open: 0, attr, op: op_of(*c), value, close: 0 });
         }
         QueryExpression::And(a, b) | QueryExpression::Or(a, b) => {
             expression_rows(a, out);
@@ -747,8 +787,8 @@ fn expression_rows(e: &QueryExpression, out: &mut Vec<Row>) {
             let k = out.len();
             expression_rows(a, out);
             if out.len() > k {
-                out[k].open = true;
-                out.last_mut().unwrap().close = true;
+                out[k].open += 1;
+                *out.last_mut().map(|r| &mut r.close).unwrap() += 1;
             }
         }
     }
@@ -767,12 +807,27 @@ pub fn loaded(q: &PointQuery) -> Loaded {
     let set = |rules: &mut Rules, (attr, text): (Attr, String)| *rules.get_mut(attr) = Rule { on: true, text };
     let nobody = QueryExpression::Compare(PointAttribute::Number, Comparison::Less, QueryConstant::Number(1));
     let everybody = QueryExpression::Compare(PointAttribute::Number, Comparison::GreaterOrEqual, QueryConstant::Number(1));
+    let take_in = |w: &mut Loaded, q: &PointQuery| -> Option<()> {
+        let PointQuery::WithGroups(rule, names) = q else { return None };
+        if let Some(r) = rule.as_deref().and_then(native_rule) {
+            set(&mut w.include, r);
+        }
+        w.groups = names.clone();
+        Some(())
+    };
     match q {
+        PointQuery::WithGroups(..) => {
+            take_in(&mut w, q);
+        }
         PointQuery::Excluding(include, exclude) => {
-            match include.as_deref().map(native_rule) {
+            match include.as_deref() {
                 None => w.include_all = true,
-                Some(Some(r)) => set(&mut w.include, r),
-                Some(None) => {}
+                Some(q) if take_in(&mut w, q).is_some() => {}
+                Some(q) => {
+                    if let Some(r) = native_rule(q) {
+                        set(&mut w.include, r);
+                    }
+                }
             }
             if let Some(r) = native_rule(exclude) {
                 set(&mut w.exclude, r);
@@ -842,6 +897,7 @@ mod tests {
                 exclude: rules_terms(exclude).unwrap(),
                 custom: None,
                 case_sensitive: case,
+                groups: Vec::new(),
             }
             .to_codec()
             .unwrap()
@@ -863,6 +919,21 @@ mod tests {
         let rows = loaded(&q).rows.unwrap();
         let back = Query { custom: Some(rows), ..Default::default() }.to_codec().unwrap();
         assert_eq!(back, q);
+        // Groups taken in keep their names, with a rule of one kind.
+        let with = Query { include: rules_terms(&rules(Attr::Number, "5")).unwrap(), groups: vec![("G".into(), vec![2, 4])], ..Default::default() }.to_codec().unwrap();
+        let w = loaded(&with);
+        assert_eq!((w.include, w.groups), (rules(Attr::Number, "5"), vec!["G".to_string()]));
+        // Nested parentheses: `((n >= 2 OR n = 5) AND (z < 9))` back and forth.
+        let row = |joint, open, attr, op, value: &str, close| Row { joint, open, attr, op, value: value.into(), close };
+        let nested = vec![
+            row(Joint::None, 2, Attr::Number, Op::Ge, "2", 0),
+            row(Joint::Or, 0, Attr::Number, Op::Eq, "5", 1),
+            row(Joint::And, 1, Attr::Elevation, Op::Lt, "9", 2),
+        ];
+        let q = Query { custom: Some(nested.clone()), ..Default::default() };
+        let back = loaded(&q.to_codec().unwrap()).rows.unwrap();
+        assert_eq!(back, nested);
+        assert_eq!(Query { custom: Some(back), ..Default::default() }.statement(), q.statement());
     }
 
     fn pts() -> Vec<Point> {

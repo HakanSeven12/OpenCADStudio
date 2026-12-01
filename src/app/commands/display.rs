@@ -3598,7 +3598,16 @@ fn start_createpointmanual(app: &mut OpenCADStudio, command_text: &str, i: usize
         "CREATEPOINTDEFLECTION" => Mode::Deflection,
         _ => Mode::Manual,
     };
-    let c = CreatePointManualCommand::with_mode(mode);
+    // The drawing's point creation settings say what is asked.
+    let prompts = document::classes::civil::point_creation_settings(&app.tabs[i].scene.session.document).map_or_else(Default::default, |s| {
+        crate::modules::civil::point_manual::Prompts {
+            description: s.prompt_descriptions,
+            elevation: s.prompt_elevations,
+            default_description: s.default_description,
+            default_elevation: s.default_elevation,
+        }
+    });
+    let c = CreatePointManualCommand::with_mode(mode).with_prompts(prompts);
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))

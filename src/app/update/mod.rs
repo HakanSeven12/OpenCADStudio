@@ -521,6 +521,7 @@ impl OpenCADStudio {
             // Cancel or ✕ ends the command that asked (measured).
             // Cancel or ✕ drops the window; what Apply wrote stays.
             Some(PointGroup) => self.point_ui.point_tools.point_group = None,
+            Some(PointSettings) => self.point_ui.point_tools.settings = None,
             Some(CorridorPoints) => self.point_ui.point_tools.corridor = None,
             Some(CreateSurface) => self.dialogs.surface_dialogs.create = None,
             Some(GradingGroupSelect) => self.dialogs.surface_dialogs.grading = None,

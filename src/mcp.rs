@@ -71,6 +71,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// The Create Points pallet's bars fold, its point group list drops down and
 /// picks, the picked group's properties open, and it floats and docks from a
 /// script: `points_pallet`.
+/// The Create Points pallet's Point Creation Settings window: `points_settings`.
 /// `wblock` refuses an existing target unless it is given `overwrite`.
 /// `query`, `text_search`, `entities_create`, `entities_set`, `entities_transform`,
 /// `set_properties`, and `embed_image` gained optional `layout` targeting;
@@ -87,7 +88,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `compare_captures` joined `ocs_read` for stateless visual diffing of cached captures (with optional `include_diff_image`).
 /// `takeoff` gained optional `output_path` and `format` for direct CSV/JSON file export.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "8b4962a08c50dfe5168406224c7a7ec5ff1c4e47b601c54776d2c22c7ffcd1a0";
+const TOOL_SCHEMA_DIGEST: &str = "d8fa41833639fc5dd42b3c0321d6594920b3fbb32fdef023ff6d6ea9f8db6320";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

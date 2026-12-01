@@ -234,30 +234,141 @@ pub fn register(env: &mut Env) {
     });
 }
 
-/// Wildcard matching for OpenCAD LISP `wcmatch` patterns (*, ?, etc.)
+/// `wcmatch`: `pattern` is a comma-separated list; the text matches when it
+/// matches any of them. A pattern starting with `~` matches what the rest does
+/// not. Case-sensitive.
 pub(crate) fn wcmatch(text: &str, pattern: &str) -> bool {
-    let patterns = pattern.split(',');
-    for pat in patterns {
-        if wcmatch_single(text, pat) {
-            return true;
-        }
-    }
-    false
+    split_wc_patterns(pattern)
+        .iter()
+        .any(|pat| match pat.strip_prefix('~') {
+            Some(rest) if !rest.is_empty() => !wc_single(text, rest, false),
+            _ => wc_single(text, pat, false),
+        })
 }
 
-fn wcmatch_single(text: &str, pattern: &str) -> bool {
-    let t_chars: Vec<char> = text.chars().collect();
-    let p_chars: Vec<char> = pattern.chars().collect();
+/// Split a wildcard list at commas that are not escaped with a backquote.
+pub fn split_wc_patterns(pattern: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '`' => {
+                out.last_mut().unwrap().push(c);
+                if let Some(next) = chars.next() {
+                    out.last_mut().unwrap().push(next);
+                }
+            }
+            ',' => out.push(String::new()),
+            _ => out.last_mut().unwrap().push(c),
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone)]
+enum WcToken {
+    Lit(char),
+    Any,
+    Star,
+    Digit,
+    Alpha,
+    NonAlnum,
+    Class { negated: bool, items: Vec<(char, char)> },
+}
+
+fn wc_tokens(pattern: &str, fold: bool) -> Vec<WcToken> {
+    let f = |c: char| if fold { c.to_uppercase().next().unwrap_or(c) } else { c };
+    let p: Vec<char> = pattern.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < p.len() {
+        let c = p[i];
+        i += 1;
+        out.push(match c {
+            '`' if i < p.len() => {
+                i += 1;
+                WcToken::Lit(f(p[i - 1]))
+            }
+            '*' => WcToken::Star,
+            '?' => WcToken::Any,
+            '#' => WcToken::Digit,
+            '@' => WcToken::Alpha,
+            '.' => WcToken::NonAlnum,
+            '[' => {
+                // A class runs to the next `]`; a `]` right after `[` or `[~` is literal.
+                let mut j = i;
+                let negated = p.get(j) == Some(&'~');
+                if negated {
+                    j += 1;
+                }
+                let body_start = j;
+                while j < p.len() && (p[j] != ']' || j == body_start) {
+                    j += 1;
+                }
+                if j >= p.len() {
+                    WcToken::Lit('[')
+                } else {
+                    let body = &p[body_start..j];
+                    let mut items = Vec::new();
+                    let mut k = 0;
+                    while k < body.len() {
+                        let mut lo = body[k];
+                        if lo == '`' && k + 1 < body.len() {
+                            k += 1;
+                            lo = body[k];
+                        }
+                        if k + 2 < body.len() && body[k + 1] == '-' {
+                            items.push((f(lo), f(body[k + 2])));
+                            k += 3;
+                        } else {
+                            items.push((f(lo), f(lo)));
+                            k += 1;
+                        }
+                    }
+                    i = j + 1;
+                    WcToken::Class { negated, items }
+                }
+            }
+            other => WcToken::Lit(f(other)),
+        });
+    }
+    out
+}
+
+fn wc_token_matches(token: &WcToken, c: char) -> bool {
+    match token {
+        WcToken::Lit(l) => *l == c,
+        WcToken::Any => true,
+        WcToken::Star => true,
+        WcToken::Digit => c.is_ascii_digit(),
+        WcToken::Alpha => c.is_alphabetic(),
+        WcToken::NonAlnum => !c.is_alphanumeric(),
+        WcToken::Class { negated, items } => {
+            items.iter().any(|(lo, hi)| (*lo..=*hi).contains(&c)) != *negated
+        }
+    }
+}
+
+/// One wildcard pattern (no comma list, no leading `~`): `*` any run, `?` one
+/// character, `#` a digit, `@` a letter, `.` a character that is neither,
+/// `[...]` / `[~...]` a class with `a-z` ranges, and a backquote takes the next
+/// character literally. `fold` ignores case.
+pub fn wc_single(text: &str, pattern: &str, fold: bool) -> bool {
+    let tokens = wc_tokens(pattern, fold);
+    let t: Vec<char> = if fold {
+        text.chars().map(|c| c.to_uppercase().next().unwrap_or(c)).collect()
+    } else {
+        text.chars().collect()
+    };
     let (mut ti, mut pi) = (0, 0);
     let (mut star_pi, mut star_ti) = (None, 0);
-
-    while ti < t_chars.len() {
-        if pi < p_chars.len() && (p_chars[pi] == '?' || p_chars[pi] == t_chars[ti]) {
-            ti += 1;
-            pi += 1;
-        } else if pi < p_chars.len() && p_chars[pi] == '*' {
+    while ti < t.len() {
+        if pi < tokens.len() && matches!(tokens[pi], WcToken::Star) {
             star_pi = Some(pi);
             star_ti = ti;
+            pi += 1;
+        } else if pi < tokens.len() && wc_token_matches(&tokens[pi], t[ti]) {
+            ti += 1;
             pi += 1;
         } else if let Some(sp) = star_pi {
             pi = sp + 1;
@@ -267,10 +378,35 @@ fn wcmatch_single(text: &str, pattern: &str) -> bool {
             return false;
         }
     }
-
-    while pi < p_chars.len() && p_chars[pi] == '*' {
+    while pi < tokens.len() && matches!(tokens[pi], WcToken::Star) {
         pi += 1;
     }
+    pi == tokens.len()
+}
 
-    pi == p_chars.len()
+#[cfg(test)]
+mod wcmatch_tests {
+    use super::wcmatch;
+
+    #[test]
+    fn wcmatch_reads_every_wildcard() {
+        assert!(wcmatch("Run - R07", "Run - R##"));
+        assert!(!wcmatch("Run - RAB", "Run - R##"));
+        assert!(wcmatch("A5", "@#"));
+        assert!(wcmatch("A-5", "@.#"));
+        assert!(!wcmatch("AB5", "@.#"));
+        assert!(wcmatch("B", "[A-Z]"));
+        assert!(!wcmatch("b", "[A-Z]"), "case-sensitive");
+        assert!(wcmatch("7", "[~A-Z]"));
+        assert!(wcmatch("PV12", "PV[0-9]#"));
+        assert!(wcmatch("a*b", "a`*b"));
+        assert!(!wcmatch("axb", "a`*b"));
+        assert!(wcmatch("a,b", "a`,b"));
+        assert!(wcmatch("x", "a*,x"));
+        assert!(!wcmatch("abc", "~a*"));
+        assert!(wcmatch("xbc", "~a*"));
+        assert!(wcmatch("test.dwg", "*.dwg"), "`.` matches the dot");
+        assert!(wcmatch("LINE123", "LINE*"));
+        assert!(wcmatch("", "*"));
+    }
 }

@@ -451,6 +451,59 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
     });
 
+    // (ocs-vplayer-color layers color [layout [except]]): per-viewport layer
+    // colour on every layer matching `layers` (comma-separated patterns, `*`
+    // `?` `#`) in every floating viewport of `layout` (nil = all paper-space
+    // layouts), minus the viewport enames in `except`. `color` is an index or
+    // (r g b). One undo step; returns T.
+    let b = bridge.clone();
+    env.def_subr("OCS-VPLAYER-COLOR", move |args, _| {
+        if !(2..=4).contains(&args.len()) {
+            return Err(LispError::WrongArgCount { expected: "2-4", actual: args.len() });
+        }
+        let layers = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => return Err(LispError::TypeError { expected: "layer pattern string", actual: other.to_string() }),
+        };
+        let byte = |v: &Value| match v {
+            Value::Int(n) if (0..=255).contains(n) => Some(*n as u8),
+            _ => None,
+        };
+        let color = match &args[1] {
+            Value::Int(n) if (1..=255).contains(n) => crate::bridge::VpColor::Index(*n as u8),
+            list @ Value::Cons(_) => match list.to_vec().as_deref() {
+                Some([r, g, b]) => match (byte(r), byte(g), byte(b)) {
+                    (Some(r), Some(g), Some(b)) => crate::bridge::VpColor::Rgb([r, g, b]),
+                    _ => return Err(LispError::TypeError { expected: "(r g b) with 0-255", actual: list.to_string() }),
+                },
+                _ => return Err(LispError::TypeError { expected: "(r g b)", actual: list.to_string() }),
+            },
+            other => return Err(LispError::TypeError { expected: "colour index 1-255 or (r g b)", actual: other.to_string() }),
+        };
+        let layout = match args.get(2) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(s.clone()),
+            Some(other) => return Err(LispError::TypeError { expected: "layout name or nil", actual: other.to_string() }),
+        };
+        let mut except = Vec::new();
+        match args.get(3) {
+            None | Some(Value::Nil) => {}
+            Some(Value::Ename(h)) => except.push(*h),
+            Some(list @ Value::Cons(_)) => {
+                for item in list.to_vec().unwrap_or_default() {
+                    match item {
+                        Value::Ename(h) => except.push(h),
+                        other => return Err(LispError::TypeError { expected: "viewport ename", actual: other.to_string() }),
+                    }
+                }
+            }
+            Some(other) => return Err(LispError::TypeError { expected: "list of viewport enames", actual: other.to_string() }),
+        }
+        let mut br = b.lock().unwrap();
+        br.vp_layer_color(&layers, color, layout.as_deref(), &except).map_err(LispError::Cad)?;
+        Ok(Value::T)
+    });
+
     // ── 3. Selection Sets: (ssget ...) ────────────────────────────────────────
 
     let b = bridge.clone();

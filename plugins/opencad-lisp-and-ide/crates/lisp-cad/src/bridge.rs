@@ -16,6 +16,13 @@ pub enum DxfValue {
     XData(Vec<(String, Vec<(i16, DxfValue)>)>),
 }
 
+/// A colour for [`CadBridge::vp_layer_color`]: an index 1-255 or RGB.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VpColor {
+    Index(u8),
+    Rgb([u8; 3]),
+}
+
 pub trait CadBridge: Send + Sync {
     fn execute_command(&mut self, cmd: &str) -> Result<(), String>;
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
@@ -24,6 +31,19 @@ pub trait CadBridge: Send + Sync {
     fn register_command(&mut self, name: &str, description: &str) -> Result<(), String>;
     fn reg_app(&mut self, _name: &str) -> Result<bool, String> {
         Ok(true)
+    }
+    /// Per-viewport layer colour (VPLAYER COLOR) for every layer matching the
+    /// comma-separated patterns `layers`, in the floating viewports of
+    /// `layout` (every paper-space layout when `None`) minus `except`, in one
+    /// undo step.
+    fn vp_layer_color(
+        &mut self,
+        _layers: &str,
+        _color: VpColor,
+        _layout: Option<&str>,
+        _except: &[u64],
+    ) -> Result<(), String> {
+        Err("per-viewport layer colour is not available in this host".into())
     }
 
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String>;

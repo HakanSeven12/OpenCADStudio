@@ -1004,6 +1004,8 @@ impl OpenCADStudio {
         // boundary announces `DocumentOpened` to native plugins exactly once
         // for this load (API v9).
         self.tabs[i].note_document_loaded(ifccad_session);
+        // Create Cropped Surface waiting for this drawing.
+        self.crop_into_opened(i);
         // The tab list just changed (and the active tab with it): remember
         // it for the next boot's restore flow (web session memory).
         #[cfg(target_arch = "wasm32")]

@@ -716,6 +716,10 @@ impl OpenCADStudio {
                         link_codes: vec![(code.to_string(), true)],
                         feature_line_codes: Vec::new(),
                         overhang_correction: *correction,
+                        // The writer gives the default style and material.
+                        surface: 0,
+                        style: 0,
+                        render_material: 0,
                     })
                     .collect();
                 let boundaries = surfaces

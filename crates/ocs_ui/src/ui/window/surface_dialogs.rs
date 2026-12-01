@@ -224,6 +224,12 @@ pub struct CropSurfaceWindow {
     pub open_pick: usize,
     pub name: String,
     pub description: String,
+    /// The target drawing's surface styles and layers, known once the
+    /// drawing is (measured: the rows stay off until then).
+    pub styles: Option<Vec<String>>,
+    pub style: String,
+    pub layers: Option<Vec<String>>,
+    pub layer: String,
     pub error: Option<String>,
 }
 
@@ -295,6 +301,8 @@ pub enum SurfaceDialogMsg {
     CropOpen(String),
     CropName(String),
     CropDescription(String),
+    CropStyle(String),
+    CropLayer(String),
     CropOk,
     /// The new drawing is open: the cropped surface goes into it.
     CropIntoNew,
@@ -668,6 +676,20 @@ pub fn view_crop<'a>(state: &'a CropSurfaceWindow, sizing: crate::ui::modal::Mod
         place,
         labelled(t!("New surface name").into_owned(), field(&state.name, Some(SurfaceDialogMsg::CropName))),
         labelled(t!("New surface description").into_owned(), field(&state.description, Some(SurfaceDialogMsg::CropDescription))),
+        labelled(
+            t!("Surface Style").into_owned(),
+            match &state.styles {
+                Some(styles) => choice(state.style.clone(), styles.clone(), SurfaceDialogMsg::CropStyle),
+                None => field(&state.style, None),
+            },
+        ),
+        labelled(
+            t!("Layer").into_owned(),
+            match &state.layers {
+                Some(layers) => choice(state.layer.clone(), layers.clone(), SurfaceDialogMsg::CropLayer),
+                None => field(&state.layer, None),
+            },
+        ),
     ]
     .spacing(8);
     let mut body = column![

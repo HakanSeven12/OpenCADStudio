@@ -22,11 +22,15 @@ pub struct CropAreaCommand {
     mode: Mode,
     points: Vec<DVec3>,
     picked: Option<Vec<[f64; 2]>>,
+    /// The closed outlines picked with Object, and whether the point in the
+    /// area is asked for (measured: "Select objects:", then the point).
+    outlines: Vec<Vec<[f64; 2]>>,
+    in_point: bool,
 }
 
 impl Default for CropAreaCommand {
     fn default() -> Self {
-        CropAreaCommand { mode: Mode::Window, points: Vec::new(), picked: None }
+        CropAreaCommand { mode: Mode::Window, points: Vec::new(), picked: None, outlines: Vec::new(), in_point: false }
     }
 }
 
@@ -47,6 +51,18 @@ fn closed_outline(entity: &EntityType) -> Option<Vec<[f64; 2]>> {
     }
 }
 
+/// Whether `p` lies inside the outline (even-odd).
+fn inside(o: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut c = false;
+    for k in 0..o.len() {
+        let (a, b) = (o[k], o[(k + 1) % o.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            c = !c;
+        }
+    }
+    c
+}
+
 impl CadCommand for CropAreaCommand {
     fn name(&self) -> &'static str {
         "CREATECROPSURFACE"
@@ -58,7 +74,8 @@ impl CadCommand for CropAreaCommand {
             (Mode::Window, _) => crate::t!("Select the second corner:"),
             (Mode::Polygon, 0) => crate::t!("Specify first polygon point:"),
             (Mode::Polygon, _) => crate::t!("Specify next polygon point or [Undo]:"),
-            (Mode::Object, _) => crate::t!("Select a closed polyline:"),
+            (Mode::Object, _) if self.in_point => crate::t!("Select point in the area to crop:"),
+            (Mode::Object, _) => crate::t!("Select objects:"),
         }
         .into_owned()
     }
@@ -76,7 +93,12 @@ impl CadCommand for CropAreaCommand {
     }
 
     fn needs_entity_pick(&self) -> bool {
-        self.mode == Mode::Object
+        self.mode == Mode::Object && !self.in_point
+    }
+
+    // The outline is read before the pick is handled.
+    fn inject_before_entity_pick(&self) -> bool {
+        true
     }
 
     fn inject_picked_entity(&mut self, entity: EntityType) {
@@ -84,10 +106,9 @@ impl CadCommand for CropAreaCommand {
     }
 
     fn on_entity_pick(&mut self, _handle: Handle, _pt: DVec3) -> CmdResult {
-        match self.picked.take() {
-            Some(points) => outline("Object", &points),
-            None => CmdResult::ReportError(crate::t!("Select a closed polyline.").into_owned()),
-        }
+        // Anything is picked; only closed outlines bound an area.
+        self.outlines.extend(self.picked.take());
+        CmdResult::NeedPoint
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -119,13 +140,24 @@ impl CadCommand for CropAreaCommand {
                 self.points.push(pt);
                 CmdResult::NeedPoint
             }
-            Mode::Object => CmdResult::NeedPoint,
+            // The smallest picked outline around the point.
+            Mode::Object => {
+                let area = |o: &Vec<[f64; 2]>| (0..o.len()).map(|k| o[k][0] * o[(k + 1) % o.len()][1] - o[(k + 1) % o.len()][0] * o[k][1]).sum::<f64>().abs();
+                match self.outlines.iter().filter(|o| inside(o, [pt.x, pt.y])).min_by(|a, b| area(a).total_cmp(&area(b))) {
+                    Some(o) => outline("Object", o),
+                    None => CmdResult::NeedPoint,
+                }
+            }
         }
     }
 
     fn on_enter(&mut self) -> CmdResult {
         match self.mode {
             Mode::Polygon if self.points.len() >= 3 => outline("Polygon", &self.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()),
+            Mode::Object if !self.in_point && !self.outlines.is_empty() => {
+                self.in_point = true;
+                CmdResult::NeedPoint
+            }
             _ => CmdResult::Dispatch(CROP_AREA_PICKED.into()),
         }
     }

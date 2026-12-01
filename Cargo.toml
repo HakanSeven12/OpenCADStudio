@@ -683,3 +683,8 @@ path = "tests/zoom_extents_xline.rs"
 name = "entity_roundtrip"
 path = "tests/entity_roundtrip.rs"
 
+
+# The command settings surface style and the corridor surfaces' render
+# material (hakanaktt/acadrust PR #788, merged after the document pin).
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "7479b7a1496614ee362a5c45789eb026c93ad2b6" }

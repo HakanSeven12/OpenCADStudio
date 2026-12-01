@@ -1537,6 +1537,9 @@ pub(super) struct OpenCADStudio {
     /// Staged PDMODE selection; the document is changed only when the dialog
     /// is accepted.
     point_mode_buf: Option<i16>,
+    /// The Point Style grid takes the arrow keys: on at open and after a
+    /// click in the grid, off after a key in the size field.
+    point_style_keys_active: bool,
     /// Point Style size mode: `true` = relative to screen, `false` = absolute.
     /// Tracked separately from the PDSIZE sign so a size of 0 (sign-less) still
     /// remembers which radio is active.
@@ -3334,6 +3337,7 @@ impl OpenCADStudio {
             point_size_buf: String::new(),
             point_style_tab_id: None,
             point_mode_buf: None,
+            point_style_keys_active: false,
             point_size_relative: true,
             default_assoc_prompted: false,
             check_missing_fonts: true,

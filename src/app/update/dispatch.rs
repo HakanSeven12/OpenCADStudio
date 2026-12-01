@@ -7999,6 +7999,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::PointStyle(PointStyleMsg::SetMode(mode)) => {
+                self.point_style_keys_active = true;
                 self.set_point_mode_bits(!0, mode);
                 Task::none()
             }
@@ -8007,6 +8008,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::PointStyle(PointStyleMsg::SizeInput(s)) => {
+                // The size field keeps the arrows until a cell is picked again.
+                self.point_style_keys_active = false;
                 self.point_size_buf = s;
                 Task::none()
             }

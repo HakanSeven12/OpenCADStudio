@@ -948,6 +948,9 @@ impl OpenCADStudio {
             (super::ModalKind::LinetypeManager, ArrowKey::Down, false) => {
                 Some(self.linetype_list_step(true))
             }
+            (super::ModalKind::PointStyle, direction, false) => {
+                Some(self.point_style_arrow(direction))
+            }
             _ => None,
         }
     }

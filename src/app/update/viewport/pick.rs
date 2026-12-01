@@ -315,9 +315,30 @@ impl OpenCADStudio {
         let size = header.point_display_size;
         self.point_style_tab_id = Some(self.tabs[i].id);
         self.point_mode_buf = Some(mode);
+        self.point_style_keys_active = true;
         self.point_size_relative = size <= 0.0;
         self.point_size_buf = format!("{}", size.abs());
         self.active_modal = Some(ModalKind::PointStyle);
+    }
+
+    /// An arrow key in the Point Style grid: the cell beside, above or
+    /// below, picked as a click picks it. It stops at the grid's edges.
+    pub(in crate::app) fn point_style_arrow(
+        &mut self,
+        direction: crate::ui::messages::ArrowKey,
+    ) -> iced::Task<Message> {
+        use crate::ui::style::point_style::{grid_index, grid_mode, GRID_CELLS, GRID_COLUMNS};
+        let Some(mode) = self.point_mode_buf.filter(|_| self.point_style_keys_active) else {
+            return iced::Task::none();
+        };
+        let next =
+            crate::ui::list_keys::step(grid_index(mode), GRID_CELLS, GRID_COLUMNS, direction);
+        match next.and_then(grid_mode) {
+            Some(mode) => self.update(Message::PointStyle(
+                crate::ui::messages::PointStyleMsg::SetMode(mode),
+            )),
+            None => iced::Task::none(),
+        }
     }
 
     /// Parse and validate the dialog's magnitude without changing the drawing.

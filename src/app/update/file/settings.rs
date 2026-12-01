@@ -154,8 +154,6 @@ impl OpenCADStudio {
             command_line_opacity: self.command_line.opacity_percent(),
             command_line_font: self.command_line.font_family().to_owned(),
             command_line_font_size: self.command_line.font_size(),
-            snap_spacing_x: self.snapper.snap_spacing_x,
-            snap_spacing_y: self.snapper.snap_spacing_y,
             block_recent: self.block_dialogs.block_palette.recent.clone(),
             block_favorites: self.block_dialogs.block_palette.favorites.clone(),
             block_libraries: self.block_dialogs.block_palette.libraries.clone(),
@@ -380,8 +378,10 @@ impl OpenCADStudio {
             crate::app::settings::clamp_commandline_fade_ms(s.commandline_fade_ms);
         self.command_line
             .set_commandline_fade_ms(self.prefs.commandline_fade_ms.clamp(0, 60000) as u32);
-        self.snapper.snap_spacing_x = crate::app::settings::sanitize_snap_spacing(s.snap_spacing_x);
-        self.snapper.snap_spacing_y = crate::app::settings::sanitize_snap_spacing(s.snap_spacing_y);
+        self.prefs.snap_spacing_x = crate::app::settings::sanitize_snap_spacing(s.snap_spacing_x);
+        self.prefs.snap_spacing_y = crate::app::settings::sanitize_snap_spacing(s.snap_spacing_y);
+        self.snapper.snap_spacing_x = self.prefs.snap_spacing_x;
+        self.snapper.snap_spacing_y = self.prefs.snap_spacing_y;
         self.prefs.grid_spacing_x = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_x);
         self.prefs.grid_spacing_y = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_y);
         self.prefs.grid_major_every = crate::app::settings::sanitize_grid_major(s.grid_major_every);

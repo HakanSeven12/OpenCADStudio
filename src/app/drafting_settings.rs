@@ -139,6 +139,8 @@ impl OpenCADStudio {
         self.prefs.grid_beyond_limits = state.grid_beyond_limits;
         self.prefs.grid_axes = state.grid_axes;
         self.snapper.grid_snap_on = state.snap_on;
+        self.prefs.snap_spacing_x = sx;
+        self.prefs.snap_spacing_y = sy;
         self.snapper.snap_spacing_x = sx;
         self.snapper.snap_spacing_y = sy;
         self.prefs.isometric_drafting = state.isometric;

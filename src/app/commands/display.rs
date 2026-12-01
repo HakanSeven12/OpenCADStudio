@@ -3784,6 +3784,34 @@ mod tests {
         assert_eq!(active_vport_icon_bits(&app), vec![(true, true)]);
     }
 
+    // Every new paper-space viewport shows its UCS icon, at the origin.
+    #[test]
+    fn new_paper_space_viewports_show_the_ucs_icon_at_the_origin() {
+        use crate::modules::layout::mview::MviewCommand;
+        use glam::DVec3;
+        let vp = MviewCommand::viewport_from_corners(DVec3::ZERO, DVec3::new(10.0, 5.0, 0.0))
+            .expect("viewport");
+        assert!(vp.status.ucs_icon_visible);
+        assert!(vp.status.ucs_icon_at_origin);
+
+        let mut app = fresh_app();
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document.add_layout("Sheet").unwrap();
+        // The viewport a new layout opens with is OCS's own.
+        app.tabs[i].scene.set_current_layout("Sheet".into());
+        app.tabs[i].scene.add_layout_default_viewport("Sheet");
+        let content = app.tabs[i].scene.layout_content_viewports();
+        assert!(!content.is_empty());
+        for h in content.iter() {
+            match app.tabs[i].scene.session.document.get_entity(*h) {
+                Some(document::EntityType::Viewport(v)) => {
+                    assert!(v.status.ucs_icon_visible && v.status.ucs_icon_at_origin)
+                }
+                _ => panic!("content viewport missing"),
+            }
+        }
+    }
+
     // The UCS Icon ribbon button flips the icon on each click (and its
     // highlight follows) instead of opening the UCSICON prompt.
     #[test]

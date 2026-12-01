@@ -244,6 +244,7 @@ impl OpenCADStudio {
         viewport.width = max_x - min_x;
         viewport.height = max_y - min_y;
         viewport.id = 2;
+        ocs_model::entities::layout_sheet::show_ucs_icon_at_origin(&mut viewport);
         viewport.clip_boundary_handle = clip_handle;
         viewport.status.non_rectangular_clipping = !clip_handle.is_null();
         let viewport = document::EntityType::Viewport(Box::new(viewport));

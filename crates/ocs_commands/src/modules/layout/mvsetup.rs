@@ -135,6 +135,7 @@ impl MvsetupCommand {
         for row in 0..rows {
             for column in 0..columns {
                 let mut viewport = Viewport::new();
+                ocs_model::entities::layout_sheet::show_ucs_icon_at_origin(&mut viewport);
                 viewport.center = Vector3::new(
                     min.x + column as f64 * (width + gap_x) + width / 2.0,
                     max.y - row as f64 * (height + gap_y) - height / 2.0,

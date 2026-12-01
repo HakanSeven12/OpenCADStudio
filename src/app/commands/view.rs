@@ -1250,6 +1250,7 @@ impl OpenCADStudio {
             vp.width = *w;
             vp.height = *h;
             vp.id = 2; // re-numbered below
+            ocs_model::entities::layout_sheet::show_ucs_icon_at_origin(&mut vp);
             match self.tabs[i]
                 .scene
                 .session.document

@@ -325,6 +325,7 @@ impl MviewCommand {
         viewport.width = width;
         viewport.height = height;
         viewport.id = 2;
+        ocs_model::entities::layout_sheet::show_ucs_icon_at_origin(&mut viewport);
         Some(viewport)
     }
 
@@ -359,6 +360,7 @@ impl MviewCommand {
         viewport.lens_length = view.lens_length;
         viewport.twist_angle = view.twist_angle;
         viewport.status.perspective = view.perspective;
+        ocs_model::entities::layout_sheet::show_ucs_icon_at_origin(&mut viewport);
         Some(viewport)
     }
 

@@ -954,6 +954,9 @@ impl OpenCADStudio {
             (super::ModalKind::Plotstyle, ArrowKey::Up | ArrowKey::Down, false) => {
                 Some(self.plotstyle_list_step(direction))
             }
+            (super::ModalKind::AnnoObjectScale, ArrowKey::Up | ArrowKey::Down, shift) => {
+                Some(self.anno_object_arrow(direction, shift))
+            }
             _ => None,
         }
     }

@@ -7132,8 +7132,8 @@ mod arrow_tip_grips_tests {
         let grips = &app.tabs[i].selected_grips;
         assert_eq!(
             grips.len(),
-            6,
-            "selected dimension must retain both arrow-tip grips"
+            5,
+            "selected dimension must retain both arrow-tip grips (one middle grip: the text)"
         );
         let text_grip = grips.iter().find(|g| g.id == 3).unwrap();
         assert!(text_grip.world.distance(DVec3::new(text.x, text.y, text.z)) < 1e-9);

@@ -1409,6 +1409,10 @@ impl OpenCADStudio {
                 return self.finish_pdf_import_prompt_read(tab_id, &path, read);
             }
             PdfDialogMsg::ImportRead(ticket, path, read) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.import_dialogs.docx_drop_read == Some(ticket.id) {
+                    self.import_dialogs.docx_drop_read = None;
+                }
                 return self.open_pdf_import_window(ticket, &path, &read)
             }
             PdfDialogMsg::ImportConverted(tab_id, generation, job, converted) => {

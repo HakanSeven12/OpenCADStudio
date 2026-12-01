@@ -292,6 +292,10 @@ impl OpenCADStudio {
     pub(in crate::app) fn close_active_modal(&mut self) {
         self.mark_startup_modal_shown();
         use super::ModalKind::*;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.active_modal == Some(DocxDrop) {
+            self.import_dialogs.docx_drop = None;
+        }
         if self.active_modal == Some(IfccadAlphaWarning) {
             self.pending.pending_ifccad_alpha_save = None;
             self.pending.pending_conversion_save = None;
@@ -1025,6 +1029,16 @@ impl OpenCADStudio {
             return task;
         }
         if self.active_modal.is_some() {
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.active_modal == Some(super::ModalKind::DocxDrop)
+                && (matches!(
+                    &msg,
+                    Message::CommandLine(CommandLineMsg::Submit | CommandLineMsg::Finalize)
+                ) || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key))
+                    if matches!(key.as_str(), "ENTER" | "RETURN")))
+            {
+                return self.choose_docx_drop(true);
+            }
             if self.active_modal == Some(super::ModalKind::Unsaved) {
                 let letter = match &msg {
                     Message::CommandLine(CommandLineMsg::AppendChar(s)) if s.chars().count() == 1 => {

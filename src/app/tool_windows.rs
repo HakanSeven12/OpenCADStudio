@@ -222,6 +222,12 @@ impl OpenCADStudio {
             );
         }
         let settled = self.settle_tool_windows();
+        #[cfg(not(target_arch = "wasm32"))]
+        let settled = if self.present_next_docx_drop() {
+            Task::batch([settled, self.settle_tool_windows()])
+        } else {
+            settled
+        };
         // The Quick Access User Interface menu shows these as switches.
         self.ribbon.command_line_hidden = self.prefs.command_line_hidden;
         self.ribbon.status_bar_hidden = self.prefs.status_bar_hidden;

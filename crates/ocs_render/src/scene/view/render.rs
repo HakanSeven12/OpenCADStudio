@@ -5851,7 +5851,8 @@ impl Scene {
         uniforms.highlight_widen = self.display_settings.selection_widen;
         uniforms.edge_rgb = crate::scene::pipeline::uniforms::edge_rgb_bits(self.display_settings.edge_color);
         uniforms.viewport_background = display.background.base;
-        uniforms.view_tone = [display.brightness, display.contrast, 0.0, 0.0];
+        let sharp_lines = if self.display_settings.line_smoothing { 0.0 } else { 1.0 };
+        uniforms.view_tone = [display.brightness, display.contrast, 0.0, sharp_lines];
         uniforms.background_top = display.background.colors[0];
         uniforms.background_middle = display.background.colors[1];
         uniforms.background_bottom = display.background.colors[2];

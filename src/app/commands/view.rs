@@ -354,15 +354,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── Viewport arrangement shortcuts ────────────────────────────
-            // Tile the model viewports into preset splits. Each delegates to the
-            // matching VPORTS configuration so the Model/paper handling stays in
-            // one place.
-            "HORIZONTAL" => return self.dispatch_view("VPORTS 2H", i),
-            "VERTICAL" => return self.dispatch_view("VPORTS 2V", i),
-            "VPJOIN" => return self.dispatch_view("VPORTS SINGLE", i),
-            "CASCADE" => return self.dispatch_view("VPORTS 4", i),
-
             // ── VPORTS — list or create preset viewport configurations ────
             //   VPORTS                    list the viewports in this layout
             //   VPORTS 2H|2V|4|SINGLE     apply a preset arrangement
@@ -689,56 +680,6 @@ impl OpenCADStudio {
                         ),
                     }
                 }
-            }
-
-            // SYNCPVIEWPORTS — copy the first selected viewport's display settings
-            // (view direction/target, scale, snap/grid, frozen layers) to the rest.
-            "SYNCPVIEWPORTS" | "VPSYNC" => {
-                let vps: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| matches!(e, document::EntityType::Viewport(_)))
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if vps.len() < 2 {
-                    self.command_line.push_error(
-                        crate::t!("SYNCPVIEWPORTS: select two or more viewports (the first is the master).").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let src = match self.tabs[i].scene.session.document.get_entity(vps[0]) {
-                    Some(document::EntityType::Viewport(vp)) => vp.clone(),
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("SYNCPVIEWPORTS: master is not a viewport.").as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                };
-                self.push_undo_snapshot(i, "SYNCPVIEWPORTS");
-                let mut n = 0usize;
-                for h in &vps[1..] {
-                    if let Some(document::EntityType::Viewport(vp)) =
-                        self.tabs[i].scene.session.document.get_entity_mut(*h)
-                    {
-                        vp.view_direction = src.view_direction;
-                        vp.view_target = src.view_target;
-                        vp.view_height = src.view_height;
-                        vp.snap_base = src.snap_base;
-                        vp.snap_spacing = src.snap_spacing;
-                        vp.snap_angle = src.snap_angle;
-                        vp.grid_spacing = src.grid_spacing;
-                        vp.grid_major = src.grid_major;
-                        vp.frozen_layers = src.frozen_layers.clone();
-                        n += 1;
-                    }
-                }
-                self.tabs[i].dirty = true;
-                self.command_line.push_output(
-                    crate::tf!("SYNCPVIEWPORTS: synced {n} viewport(s) to the master.").as_ref(),
-                );
             }
 
             _ => return None,
@@ -1512,7 +1453,7 @@ fn start_report(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opti
     );
     app.command_line
         .push_info(crate::t!("Opening feedback page...").as_ref());
-    return Some(crate::sys::open_url(&url, app.windows.main_window));
+    Some(crate::sys::open_url(&url, app.windows.main_window))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1548,7 +1489,7 @@ fn start_popmenu(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Opt
     }
     app.menus.menu_bar_popup = None;
     app.menus.context_menu_editing = None;
-    return Some(app.unfocus_widgets());
+    Some(app.unfocus_widgets())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1650,7 +1591,7 @@ fn start_parametersclose(app: &mut OpenCADStudio, _command_text: &str, _i: usize
         app.named_parameter_editor_rows.clear();
         app.reset_modal_geometry();
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1865,7 +1806,7 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         )
         .as_ref(),
     );
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1914,7 +1855,7 @@ fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
         )
         .as_ref(),
     );
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2366,7 +2307,7 @@ fn start_help_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     let url = help_url(topic.as_deref());
     app.command_line
         .push_info(crate::tf!("Opening help: {}", url).as_ref());
-    return Some(crate::sys::open_url(&url, app.windows.main_window));
+    Some(crate::sys::open_url(&url, app.windows.main_window))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2457,7 +2398,7 @@ fn start_cuiimport_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
         );
         return Some(Task::none());
     }
-    return Some(app.import_shortcuts_file(path));
+    Some(app.import_shortcuts_file(path))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2652,7 +2593,7 @@ fn start_parameters(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
         let open = !app.dock_panel_visible(id);
         return Some(app.dock_set_open(id, open));
     }
-    return Some(Task::done(Message::NamedParameters(NamedParametersMsg::Open)));
+    Some(Task::done(Message::NamedParameters(NamedParametersMsg::Open)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2889,7 +2830,7 @@ fn start_hatchtoback(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         .as_ref(),
     );
 
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2925,6 +2866,102 @@ fn start_hide(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["HIDE"],
     start: start_hide,
+});
+
+/// SYNCPVIEWPORTS — copy the first selected viewport's display settings
+/// (view direction/target, scale, snap/grid, frozen layers) to the rest.
+fn start_syncpviewports(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let vps: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| matches!(e, document::EntityType::Viewport(_)))
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if vps.len() < 2 {
+        app.command_line.push_error(
+            crate::t!("SYNCPVIEWPORTS: select two or more viewports (the first is the master).").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let src = match app.tabs[i].scene.session.document.get_entity(vps[0]) {
+        Some(document::EntityType::Viewport(vp)) => vp.clone(),
+        _ => {
+            app.command_line.push_error(
+                crate::t!("SYNCPVIEWPORTS: master is not a viewport.").as_ref(),
+            );
+            return Some(Task::none());
+        }
+    };
+    app.push_undo_snapshot(i, "SYNCPVIEWPORTS");
+    let mut n = 0usize;
+    for h in &vps[1..] {
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(*h)
+        {
+            vp.view_direction = src.view_direction;
+            vp.view_target = src.view_target;
+            vp.view_height = src.view_height;
+            vp.snap_base = src.snap_base;
+            vp.snap_spacing = src.snap_spacing;
+            vp.snap_angle = src.snap_angle;
+            vp.grid_spacing = src.grid_spacing;
+            vp.grid_major = src.grid_major;
+            vp.frozen_layers = src.frozen_layers.clone();
+            n += 1;
+        }
+    }
+    app.tabs[i].dirty = true;
+    app.command_line.push_output(
+        crate::tf!("SYNCPVIEWPORTS: synced {n} viewport(s) to the master.").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SYNCPVIEWPORTS", "VPSYNC"],
+    start: start_syncpviewports,
+});
+
+/// ── Viewport arrangement shortcuts ────────────────────────────
+/// Tile the model viewports into preset splits. Each delegates to the
+/// matching VPORTS configuration so the Model/paper handling stays in
+/// one place.
+fn start_horizontal(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 2H", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["HORIZONTAL"],
+    start: start_horizontal,
+});
+
+fn start_vertical(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 2V", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VERTICAL"],
+    start: start_vertical,
+});
+
+fn start_vpjoin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS SINGLE", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VPJOIN"],
+    start: start_vpjoin,
+});
+
+fn start_cascade(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    return app.dispatch_view("VPORTS 4", i);
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CASCADE"],
+    start: start_cascade,
 });
 
 #[cfg(test)]

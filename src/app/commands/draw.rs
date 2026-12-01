@@ -419,195 +419,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "ARC_CONT" => {
-                use crate::modules::draw::draw::arc::{continue_anchor, ArcContCommand};
-                // Prefer the anchor recorded when the last line/arc was drawn (it
-                // knows the true drawing-end tangent); otherwise fall back to the
-                // last line/arc found in the document (e.g. after a file load).
-                let seed = self.point_input.cont_anchor.or_else(|| {
-                    self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities()
-                        .filter_map(|e| continue_anchor(e, None))
-                        .last()
-                });
-                match seed {
-                    Some((s, tangent)) => {
-                        self.point_input.last_point = Some(s);
-                        let new_cmd = ArcContCommand::new(s, tangent);
-                        self.command_line.push_info(&new_cmd.prompt());
-                        self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                    }
-                    None => {
-                        self.command_line.push_info(
-                            crate::t!("ARC Continue  No previous line or arc to continue.")
-                                .as_ref(),
-                        );
-                    }
-                }
-            }
-
-            // CENTERRESET / CENTERDISASSOCIATE work on the preselected centre
-            // objects, or ask for them.
-            "CENTERRESET" | "CENTERDISASSOCIATE"
-                if !self.tabs[i]
-                    .scene
-                    .selected_handles_in_order()
-                    .iter()
-                    .any(|handle| self.tabs[i].scene.is_center_object(*handle)) =>
-            {
-                use crate::modules::draw::select::SelectObjectsCommand;
-                let (prompt, apply) = if cmd == "CENTERRESET" {
-                    (
-                        crate::tr!("center-cmd", "reset-select"),
-                        "_CENTERRESET_APPLY",
-                    )
-                } else {
-                    (
-                        crate::tr!("center-cmd", "disassociate-select"),
-                        "_CENTERDISASSOCIATE_APPLY",
-                    )
-                };
-                let prompt: &'static str = Box::leak(prompt.into_boxed_str());
-                let select = SelectObjectsCommand::filtered(
-                    cmd,
-                    apply,
-                    prompt,
-                    crate::scene::centerline::is_center_carrier,
-                );
-                self.command_line.push_info(&select.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(select));
-            }
-
-            "CENTERRESET" | "_CENTERRESET_APPLY" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_handles_in_order()
-                    .into_iter()
-                    .filter(|handle| self.tabs[i].scene.is_center_object(*handle))
-                    .collect();
-                self.tabs[i].scene.session.deselect_all();
-                // An empty selection ends the command without a report.
-                if handles.is_empty() {
-                    return Some(self.finish_dispatch(cmd));
-                }
-                self.push_undo_snapshot(i, "CENTERRESET");
-                let count = self.tabs[i].scene.reset_centerlines(&handles)
-                    + self.tabs[i].scene.reset_center_marks(&handles);
-                if count > 0 {
-                    self.tabs[i].dirty = true;
-                }
-                self.command_line.push_output(&crate::tr!(
-                    "center-cmd",
-                    "reset-done",
-                    count = count
-                ));
-            }
-
-            "CENTERDISASSOCIATE" | "_CENTERDISASSOCIATE_APPLY" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_handles_in_order()
-                    .into_iter()
-                    .filter(|handle| self.tabs[i].scene.is_center_object(*handle))
-                    .collect();
-                self.tabs[i].scene.session.deselect_all();
-                if handles.is_empty() {
-                    return Some(self.finish_dispatch(cmd));
-                }
-                let was_associated: Vec<(bool, bool)> = handles
-                    .iter()
-                    .filter_map(|handle| self.tabs[i].scene.session.center_object_state(*handle))
-                    .collect();
-                self.push_undo_snapshot(i, "CENTERDISASSOCIATE");
-                let count = self.tabs[i]
-                    .scene
-                    .set_centerline_association(&handles, false)
-                    + self.tabs[i]
-                        .scene
-                        .set_center_mark_association(&handles, false);
-                if count > 0 {
-                    self.tabs[i].dirty = true;
-                }
-                self.command_line.push_output(&crate::tr!(
-                    "center-cmd",
-                    "disassociate-done",
-                    count = count
-                ));
-                for (mark, associated) in was_associated {
-                    if associated {
-                        self.command_line.push_output(&if mark {
-                            crate::tr!("center-cmd", "mark-disassociated")
-                        } else {
-                            crate::tr!("center-cmd", "line-disassociated")
-                        });
-                    }
-                }
-            }
-
-            "SCALE" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("SCALE");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::scale::ScaleCommand;
-                    let wires = self.tabs[i].scene.wire_models_for(&handles);
-                    let new_cmd = ScaleCommand::new(handles, wires);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
-            "PCONSTRAINT" | "LCONSTRAINT" | "NRCONSTRAINT" | "GCPARALLEL" | "GCCOLLINEAR" => {
-                match cmd {
-                    "PCONSTRAINT" | "GCPARALLEL" => self.constraint_ui.geom_constraint_last = "Parallel",
-                    "LCONSTRAINT" | "GCCOLLINEAR" => self.constraint_ui.geom_constraint_last = "Collinear",
-                    _ => {}
-                }
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let sel = SelectObjectsCommand::new(cmd);
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else if handles.len() != 2 {
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_error(
-                        "Select exactly two entities (first = reference, second = the one that moves), then run this constraint again.",
-                    );
-                } else {
-                    use crate::command::CmdResult;
-                    use crate::scene::parametric_constraints::{ConstraintKind, ParametricRef};
-                    let (kind, label) = match cmd {
-                        "PCONSTRAINT" | "GCPARALLEL" => {
-                            (ConstraintKind::Parallel, "Parallel constraint")
-                        }
-                        "LCONSTRAINT" | "GCCOLLINEAR" => {
-                            (ConstraintKind::Colinear, "Colinear constraint")
-                        }
-                        _ => (ConstraintKind::Normal, "Normal constraint"),
-                    };
-                    return Some(self.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
-                        kind,
-                        refs: vec![
-                            ParametricRef::whole(handles[0]),
-                            ParametricRef::whole(handles[1]),
-                        ],
-                        driving_param: None,
-                        label,
-                    })));
-                }
-            }
-
             // 3DALIGN <18 numbers> — align the selected solid by 3 source→3 dest points.
             cmd if cmd == "3DALIGN"
                 || cmd == "ALIGN3D"
@@ -636,6 +447,40 @@ impl OpenCADStudio {
             _ => return None,
         }
         Some(self.finish_dispatch(cmd))
+    }
+
+    /// CENTERRESET / CENTERDISASSOCIATE with no centre object preselected:
+    /// ask for them.
+    fn start_center_object_select(&mut self, cmd: &str, i: usize) {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let (prompt, apply) = if cmd == "CENTERRESET" {
+            (
+                crate::tr!("center-cmd", "reset-select"),
+                "_CENTERRESET_APPLY",
+            )
+        } else {
+            (
+                crate::tr!("center-cmd", "disassociate-select"),
+                "_CENTERDISASSOCIATE_APPLY",
+            )
+        };
+        let prompt: &'static str = Box::leak(prompt.into_boxed_str());
+        let select = SelectObjectsCommand::filtered(
+            cmd,
+            apply,
+            prompt,
+            crate::scene::centerline::is_center_carrier,
+        );
+        self.command_line.push_info(&select.prompt());
+        self.tabs[i].active_cmd = Some(Box::new(select));
+    }
+
+    fn has_selected_center_object(&self, i: usize) -> bool {
+        self.tabs[i]
+            .scene
+            .selected_handles_in_order()
+            .iter()
+            .any(|handle| self.tabs[i].scene.is_center_object(*handle))
     }
 }
 
@@ -2799,7 +2644,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_unionapply(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     use crate::modules::model::boolean_cmd::BoolOp;
-    return Some(app.solid_boolean(BoolOp::Union));
+    Some(app.solid_boolean(BoolOp::Union))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -3147,7 +2992,7 @@ fn start_wipeout_frames_args(app: &mut OpenCADStudio, command_text: &str, i: usi
             .push_output(crate::t!("Regenerating model.").as_ref());
         return Some(task);
     }
-    return Some(Task::none());
+    Some(Task::none())
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -3535,7 +3380,7 @@ fn start_3dmirror_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
             return None;
         }
     };
-    return Some(app.solid_mirror3d(axis));
+    Some(app.solid_mirror3d(axis))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -4534,4 +4379,204 @@ fn start_dclinear(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["DCLINEAR", "DCHORIZONTAL", "DCVERTICAL", "DCALIGNED"],
     start: start_dclinear,
+});
+
+fn start_centerreset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    // They work on the preselected centre objects, or ask for them.
+    if cmd == "CENTERRESET" && !app.has_selected_center_object(i) {
+        app.start_center_object_select(cmd, i);
+        return Some(app.finish_dispatch(cmd));
+    }
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_handles_in_order()
+        .into_iter()
+        .filter(|handle| app.tabs[i].scene.is_center_object(*handle))
+        .collect();
+    app.tabs[i].scene.session.deselect_all();
+    // An empty selection ends the command without a report.
+    if handles.is_empty() {
+        return Some(app.finish_dispatch(cmd));
+    }
+    app.push_undo_snapshot(i, "CENTERRESET");
+    let count = app.tabs[i].scene.reset_centerlines(&handles)
+        + app.tabs[i].scene.reset_center_marks(&handles);
+    if count > 0 {
+        app.tabs[i].dirty = true;
+    }
+    app.command_line.push_output(&crate::tr!(
+        "center-cmd",
+        "reset-done",
+        count = count
+    ));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CENTERRESET", "_CENTERRESET_APPLY"],
+    start: start_centerreset,
+});
+
+fn start_centerdisassociate(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    // They work on the preselected centre objects, or ask for them.
+    if cmd == "CENTERDISASSOCIATE" && !app.has_selected_center_object(i) {
+        app.start_center_object_select(cmd, i);
+        return Some(app.finish_dispatch(cmd));
+    }
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_handles_in_order()
+        .into_iter()
+        .filter(|handle| app.tabs[i].scene.is_center_object(*handle))
+        .collect();
+    app.tabs[i].scene.session.deselect_all();
+    if handles.is_empty() {
+        return Some(app.finish_dispatch(cmd));
+    }
+    let was_associated: Vec<(bool, bool)> = handles
+        .iter()
+        .filter_map(|handle| app.tabs[i].scene.session.center_object_state(*handle))
+        .collect();
+    app.push_undo_snapshot(i, "CENTERDISASSOCIATE");
+    let count = app.tabs[i]
+        .scene
+        .set_centerline_association(&handles, false)
+        + app.tabs[i]
+            .scene
+            .set_center_mark_association(&handles, false);
+    if count > 0 {
+        app.tabs[i].dirty = true;
+    }
+    app.command_line.push_output(&crate::tr!(
+        "center-cmd",
+        "disassociate-done",
+        count = count
+    ));
+    for (mark, associated) in was_associated {
+        if associated {
+            app.command_line.push_output(&if mark {
+                crate::tr!("center-cmd", "mark-disassociated")
+            } else {
+                crate::tr!("center-cmd", "line-disassociated")
+            });
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CENTERDISASSOCIATE", "_CENTERDISASSOCIATE_APPLY"],
+    start: start_centerdisassociate,
+});
+
+fn start_pconstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    match cmd {
+        "PCONSTRAINT" | "GCPARALLEL" => app.constraint_ui.geom_constraint_last = "Parallel",
+        "LCONSTRAINT" | "GCCOLLINEAR" => app.constraint_ui.geom_constraint_last = "Collinear",
+        _ => {}
+    }
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let sel = SelectObjectsCommand::new(cmd);
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else if handles.len() != 2 {
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_error(
+            "Select exactly two entities (first = reference, second = the one that moves), then run this constraint again.",
+        );
+    } else {
+        use crate::command::CmdResult;
+        use crate::scene::parametric_constraints::{ConstraintKind, ParametricRef};
+        let (kind, label) = match cmd {
+            "PCONSTRAINT" | "GCPARALLEL" => {
+                (ConstraintKind::Parallel, "Parallel constraint")
+            }
+            "LCONSTRAINT" | "GCCOLLINEAR" => {
+                (ConstraintKind::Colinear, "Colinear constraint")
+            }
+            _ => (ConstraintKind::Normal, "Normal constraint"),
+        };
+        return Some(app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddParametricConstraint {
+            kind,
+            refs: vec![
+                ParametricRef::whole(handles[0]),
+                ParametricRef::whole(handles[1]),
+            ],
+            driving_param: None,
+            label,
+        })));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PCONSTRAINT", "LCONSTRAINT", "NRCONSTRAINT", "GCPARALLEL", "GCCOLLINEAR"],
+    start: start_pconstraint,
+});
+
+fn start_scale(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("SCALE");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::scale::ScaleCommand;
+        let wires = app.tabs[i].scene.wire_models_for(&handles);
+        let new_cmd = ScaleCommand::new(handles, wires);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SCALE"],
+    start: start_scale,
+});
+
+fn start_arc_cont(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::draw::arc::{continue_anchor, ArcContCommand};
+    // Prefer the anchor recorded when the last line/arc was drawn (it
+    // knows the true drawing-end tangent); otherwise fall back to the
+    // last line/arc found in the document (e.g. after a file load).
+    let seed = app.point_input.cont_anchor.or_else(|| {
+        app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .filter_map(|e| continue_anchor(e, None))
+            .last()
+    });
+    match seed {
+        Some((s, tangent)) => {
+            app.point_input.last_point = Some(s);
+            let new_cmd = ArcContCommand::new(s, tangent);
+            app.command_line.push_info(&new_cmd.prompt());
+            app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+        }
+        None => {
+            app.command_line.push_info(
+                crate::t!("ARC Continue  No previous line or arc to continue.")
+                    .as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ARC_CONT"],
+    start: start_arc_cont,
 });

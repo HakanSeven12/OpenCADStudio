@@ -1461,7 +1461,7 @@ mod tests {
             let (id, _) = list_ids(control).unwrap();
             ribbon.toggle_dropdown(id);
             let opens = ribbon
-                .dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], &[])
+                .dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], 0, &[])
                 .is_some();
             assert!(opens, "{id}");
             ribbon.close_dropdown();
@@ -1480,7 +1480,7 @@ mod tests {
             .qat_add(QatItem::Builtin(QatBuiltin::DimStyle));
         ribbon.toggle_dropdown("QAT_DIM_STYLE");
         assert!(ribbon
-            .dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], &[])
+            .dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], 0, &[])
             .is_some());
         // More Commands still says where it is.
         let found = ribbon

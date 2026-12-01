@@ -575,6 +575,7 @@ impl OpenCADStudio {
             return;
         }
         tab.scene.display_settings.model_lineweight_scale = self.prefs.lineweight_display_scale as f32 / 100.0;
+        tab.scene.display_settings.line_smoothing = self.prefs.line_smoothing;
         tab.scene.display_settings.selection_color = self.theme.model_space.resolve_selection_color();
         tab.scene.display_settings.selection_effect = self.theme.model_space.selection_effect;
         tab.scene.display_settings.selection_widen = f32::from(self.theme.model_space.selection_highlight_widen.min(6));

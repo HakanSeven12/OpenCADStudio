@@ -174,13 +174,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "ZOOM" | "ZOOM WINDOW" | "ZOOM W" | "ZW" => {
-                use crate::modules::view::zoom_window::ZoomWindowCommand;
-                let new_cmd = ZoomWindowCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             _ => return None,
         }
         Some(self.finish_dispatch(cmd))
@@ -1327,7 +1320,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 
 fn start_txt2mtxtsel(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     app.apply_txt2mtxt(i);
-    return Some(app.finish_dispatch("TXT2MTXT"));
+    Some(app.finish_dispatch("TXT2MTXT"))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1496,7 +1489,7 @@ fn start_dimreassociate_disassociated(app: &mut OpenCADStudio, command_text: &st
     let found = handles.len();
     app.command_line.push_output(&crate::tf!("{found} found"));
     app.tabs[i].scene.select_entities(&handles);
-    return Some(app.dispatch_command("DIMREASSOCIATE"));
+    Some(app.dispatch_command("DIMREASSOCIATE"))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2133,7 +2126,7 @@ fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     app.tabs[i].dirty = true;
     app.command_line
         .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
-    return app.dispatch_view("DRAWORDER FRONT", i);
+    app.dispatch_view("DRAWORDER FRONT", i)
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -2806,7 +2799,7 @@ fn start_dimoverridelist(app: &mut OpenCADStudio, command_text: &str, i: usize) 
         app.command_line
             .push_output(crate::t!("No overrides.").as_ref());
     }
-    return Some(app.finish_dispatch(cmd));
+    Some(app.finish_dispatch(cmd))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -2964,4 +2957,17 @@ fn start_mleaderedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["MLEADEREDIT", "AIMLEADEREDITADD", "AIMLEADEREDITREMOVE"],
     start: start_mleaderedit,
+});
+
+fn start_zoom(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::zoom_window::ZoomWindowCommand;
+    let new_cmd = ZoomWindowCommand::new();
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ZOOM", "ZOOM WINDOW", "ZOOM W", "ZW"],
+    start: start_zoom,
 });

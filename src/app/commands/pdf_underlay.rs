@@ -290,18 +290,10 @@ impl OpenCADStudio {
     }
 
     /// The right-edge tools (host-only command names).
-    pub(super) fn dispatch_pdf_underlay(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_pdf_underlay(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-            "_PCCROPINVERT" => self.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
-                for crop in &mut data.croppings {
-                    crop.inverted = !crop.inverted;
-                }
-            }),
-            "_PCUNCROP" => self
-                .edit_selected_point_clouds(i, "POINTCLOUDUNCROP", |data| data.croppings.clear()),
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 }
 
@@ -369,7 +361,7 @@ fn start_xrefedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     } else {
         "XOPEN"
     };
-    return Some(app.dispatch_command(command));
+    Some(app.dispatch_command(command))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -596,4 +588,29 @@ fn start_pccroprect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["_PCCROPRECT", "_PCCROPPOLY", "_PCCROPCIRC"],
     start: start_pccroprect,
+});
+
+fn start_pccropinvert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.edit_selected_point_clouds(i, "POINTCLOUDCROP", |data| {
+    for crop in &mut data.croppings {
+        crop.inverted = !crop.inverted;
+    }
+});
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PCCROPINVERT"],
+    start: start_pccropinvert,
+});
+
+fn start_pcuncrop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app
+    .edit_selected_point_clouds(i, "POINTCLOUDUNCROP", |data| data.croppings.clear());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_PCUNCROP"],
+    start: start_pcuncrop,
 });

@@ -4147,6 +4147,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.tabs[self.active_tab].is_start,
                     &self.tabs[self.active_tab].recent_colors,
                     &self.recent.recent_files,
+                    self.recent.recent_pinned,
                     &self.open_drawing_names(),
                 )
                 .or_else(|| {

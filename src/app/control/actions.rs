@@ -746,20 +746,54 @@ impl OpenCADStudio {
         self.stamp_plot_fields();
         let i = self.active_tab;
         let names = self.tabs[i].scene.layout_names();
-        let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
-        let targets: Vec<String> = if requested.eq_ignore_ascii_case("all") {
-            names
-        } else {
-            vec![names
-                .iter()
-                .find(|name| name.eq_ignore_ascii_case(&requested))
-                .cloned()
+        let targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
+        {
+            if req.get("layout").is_some_and(|v| !v.is_null()) {
+                return Err(failure(
+                    "invalid_request",
+                    "Supply either layout or layouts, not both",
+                ));
+            }
+            let arr = raw_list
+                .as_array()
+                .filter(|a| !a.is_empty())
                 .ok_or_else(|| {
                     failure(
-                        "layout_missing",
-                        format!("Layout '{requested}' does not exist"),
+                        "invalid_request",
+                        "layouts must be a non-empty array of layout names",
                     )
-                })?]
+                })?;
+            let mut ordered = Vec::with_capacity(arr.len());
+            for item in arr {
+                let name = item.as_str().ok_or_else(|| {
+                    failure("invalid_request", "each entry in layouts must be a string")
+                })?;
+                let canonical = names
+                    .iter()
+                    .find(|existing| existing.eq_ignore_ascii_case(name))
+                    .cloned()
+                    .ok_or_else(|| {
+                        failure("layout_missing", format!("Layout '{name}' does not exist"))
+                    })?;
+                ordered.push(canonical);
+            }
+            ordered
+        } else {
+            let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
+            if requested.eq_ignore_ascii_case("all") {
+                names
+            } else {
+                vec![names
+                    .iter()
+                    .find(|name| name.eq_ignore_ascii_case(&requested))
+                    .cloned()
+                    .ok_or_else(|| {
+                        failure(
+                            "layout_missing",
+                            format!("Layout '{requested}' does not exist"),
+                        )
+                    })?]
+            }
         };
 
         // Optional plot style table: a CTB path or a folder-discovered name.
@@ -1177,6 +1211,7 @@ impl OpenCADStudio {
         self.set_control_result(json!({
             "path": path,
             "pages": pages.len(),
+            "layouts": targets,
             "page_sizes": pages
                 .iter()
                 .map(|page| json!([page.paper_w, page.paper_h]))
@@ -3697,8 +3732,10 @@ impl OpenCADStudio {
             // "orientation=", "base=<surface>", "comparison=<surface>",
             // "cut=", "fill=", "ok". Select Grading Group: "site=<name>",
             // "group=<name>", "description=", "ok". Create Corridor
-            // Surfaces: "pick=<k>:0|1", "all=on|off", "select=<k>",
-            // "style=<k>:<style>", "material=<k>:<material>", "ok". Create
+            // Surfaces: "pick=<k>:0|1", "select_all=on|off" (or "all="),
+            // "filter=all|selected", "search=", "style=<k>:<style>",
+            // "material=<k>:<material>", "bulk_style=", "bulk_material=",
+            // "ok". Create
             // Cropped Surface:
             // "source=<surface>", "area" (the pick), "target=new|open|existing",
             // "template=", "existing_path=", "open=<drawing>",
@@ -3781,8 +3818,15 @@ impl OpenCADStudio {
                             let (k, on) = value.split_once(':').ok_or_else(bad)?;
                             D::CorridorPick(k.parse().map_err(|_| bad())?, on == "1" || on == "on")
                         }
-                        (K::CorridorSurfaces, "all") => D::CorridorAll(value != "off"),
-                        (K::CorridorSurfaces, "select") => D::CorridorSelect(value.parse().map_err(|_| bad())?),
+                        (K::CorridorSurfaces, "all") | (K::CorridorSurfaces, "select_all") => D::CorridorAll(value != "off"),
+                        (K::CorridorSurfaces, "filter") => D::CorridorFilter(match value {
+                            "all" => false,
+                            "selected" => true,
+                            _ => return Err(bad()),
+                        }),
+                        (K::CorridorSurfaces, "search") => D::CorridorSearch(value.into()),
+                        (K::CorridorSurfaces, "bulk_style") => D::CorridorBulkStyle(value.into()),
+                        (K::CorridorSurfaces, "bulk_material") => D::CorridorBulkMaterial(value.into()),
                         (K::CorridorSurfaces, "style") | (K::CorridorSurfaces, "material") => {
                             let (k, v) = value.split_once(':').ok_or_else(bad)?;
                             let k = k.parse().map_err(|_| bad())?;

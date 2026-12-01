@@ -496,6 +496,26 @@ pub struct PluginProcess {
     /// Command-line messages the plugin sent during calls that had no host
     /// surface, in order. `replay_held_messages` shows them.
     held_messages: Mutex<Vec<HeldMessage>>,
+    /// Temp shadow copy of the cdylib so the OS does not lock the original
+    /// binary while the runner is alive (enables live rebuild + reload on Windows).
+    shadow_copy: Option<PathBuf>,
+}
+
+static SHADOW_COPY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Copy `cdylib_path` into a process-unique temp file so the runner loads the
+/// shadow copy and leaves the original binary unlocked for live rebuilds.
+fn shadow_copy_cdylib(cdylib_path: &Path) -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join("ocs-plugin-shadow");
+    std::fs::create_dir_all(&dir).ok()?;
+    let file_name = cdylib_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "plugin.bin".to_string());
+    let seq = SHADOW_COPY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dest = dir.join(format!("{}-{seq}-{file_name}", std::process::id()));
+    std::fs::copy(cdylib_path, &dest).ok()?;
+    Some(dest)
 }
 
 static HOST_LANGUAGE: Mutex<String> = Mutex::new(String::new());
@@ -535,6 +555,8 @@ impl PluginProcess {
         // Create the listener before spawning so the runner can connect immediately.
         let listener = ListenerOptions::new().name(socket_name_ref).create_sync()?;
 
+        let shadow_copy = shadow_copy_cdylib(cdylib_path);
+        let load_path = shadow_copy.as_deref().unwrap_or(cdylib_path);
         let mut command = Command::new(&runner_path);
         let language = HOST_LANGUAGE
             .lock()
@@ -544,7 +566,7 @@ impl PluginProcess {
             .env(crate::HOST_LANGUAGE_ENV, language)
             .arg("--ocs-plugin-runner")
             .arg(&socket_name)
-            .arg(cdylib_path)
+            .arg(load_path)
             .env(PLUGIN_TOKEN_ENV, &token)
             .env(
                 crate::version_info::WIRE_SCHEMA_ENV,
@@ -789,6 +811,7 @@ impl PluginProcess {
             ribbon_title,
             io_lines: Mutex::new(Some(io_rx)),
             held_messages: Mutex::new(Vec::new()),
+            shadow_copy,
         })
     }
 
@@ -1505,6 +1528,9 @@ impl PluginProcess {
 impl Drop for PluginProcess {
     fn drop(&mut self) {
         self.shutdown();
+        if let Some(ref shadow) = self.shadow_copy {
+            let _ = std::fs::remove_file(shadow);
+        }
     }
 }
 
@@ -2051,6 +2077,7 @@ impl PluginProcess {
             ribbon_title: None,
             io_lines: Mutex::new(None),
             held_messages: Mutex::new(Vec::new()),
+            shadow_copy: None,
         }
     }
 }
@@ -2310,6 +2337,7 @@ mod timeout_tests {
             ribbon_title: None,
             io_lines: Mutex::new(None),
             held_messages: Mutex::new(Vec::new()),
+            shadow_copy: None,
         };
         (process, runner_stream)
     }

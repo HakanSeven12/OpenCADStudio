@@ -7,6 +7,7 @@ use document::{Document, EntityType, Handle};
 use iced::Task;
 use crate::command::result::DocumentEdit;
 use crate::command::CadCommand;
+use crate::modules::draw::modify::bvstate::{BvStateCommand, SEP};
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -622,26 +623,28 @@ impl OpenCADStudio {
         }
     }
 
-    pub(super) fn dispatch_bvisibility(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        use crate::command::CadCommand;
-        use crate::modules::draw::modify::bvstate::{BvStateCommand, SEP};
-        if matches!(cmd, "BVSTATE" | "BVHIDE" | "BVSHOW" | "_BVHIDE" | "_BVSHOW")
-            || cmd.starts_with("_BVSTATE")
-        {
-            if let Some(block) = self.tabs[i]
-                .active_block_edit_session()
-                .map(|session| session.br_handle)
-            {
-                if visibility::parameter(&self.tabs[i].scene.session.document, block).is_none() {
-                    if let Some(error) =
-                        visibility::placement_error(&self.tabs[i].scene.session.document, block)
-                    {
-                        self.command_line.push_error(crate::t!(error).as_ref());
-                        return Some(Task::none());
-                    }
-                }
-            }
+    /// BVSTATE, BVHIDE and BVSHOW refuse a block whose visibility
+    /// parameter cannot be placed; reports why and answers `true`.
+    fn bv_placement_refused(&mut self, i: usize) -> bool {
+        let Some(block) = self.tabs[i]
+            .active_block_edit_session()
+            .map(|session| session.br_handle)
+        else {
+            return false;
+        };
+        if visibility::parameter(&self.tabs[i].scene.session.document, block).is_some() {
+            return false;
         }
+        match visibility::placement_error(&self.tabs[i].scene.session.document, block) {
+            Some(error) => {
+                self.command_line.push_error(crate::t!(error).as_ref());
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn dispatch_bvisibility(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         let variable = cmd.strip_prefix("SETVAR ").unwrap_or(cmd);
         if variable == "BVMODE" || variable.starts_with("BVMODE ") {
             let value = variable.strip_prefix("BVMODE").unwrap().trim();
@@ -677,8 +680,6 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         match cmd {
-            "BACTIONSET" => Some(self.start_block_action_set()),
-            "BASSOCIATE" => Some(self.start_block_action_association()),
             cmd if cmd == "BACTION"
                 || cmd.starts_with("BACTION ")
                 || cmd == "BACTIONTOOL"
@@ -699,118 +700,6 @@ impl OpenCADStudio {
                 || cmd.starts_with("BPROPERTIESTABLE ") =>
             {
                 Some(self.open_block_properties_table())
-            }
-            "BVSTATE" => {
-                let block = self.visibility_block(i, "BVSTATE")?;
-                let document = &self.tabs[i].scene.session.document;
-                let names = visibility::parameter(document, block)
-                    .map(|parameter| visibility::state_names(document, parameter.handle))
-                    .unwrap_or_else(|| vec!["VisibilityState0".to_string()]);
-                let current = self.visibility_current(i, block);
-                if let Some(name) = names.get(current) {
-                    self.command_line
-                        .push_output(crate::tf!("Current visibility state: {}", name).as_ref());
-                }
-                let command = BvStateCommand::new(names, current);
-                self.command_line.push_info(&command.prompt());
-                self.command_line.set_step_options(command.options());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-                Some(Task::none())
-            }
-            cmd if cmd.starts_with("_BVSTATE") => {
-                let block = self.visibility_block(i, "BVSTATE")?;
-                let fields: Vec<&str> = cmd.split(SEP).skip(1).collect();
-                self.push_undo_snapshot(i, "BVSTATE");
-                let parameter = self.visibility_parameter(i, block)?;
-                let current = self.visibility_current(i, block);
-                let document = &mut self.tabs[i].scene.session.document;
-                let index = |document: &Document, name: &str| {
-                    visibility::state_names(document, parameter)
-                        .iter()
-                        .position(|candidate| candidate.eq_ignore_ascii_case(name))
-                };
-                let shown = match fields.as_slice() {
-                    ["NEW", name] => visibility::add_state(document, parameter, name, current),
-                    ["NEW", name, choice] => {
-                        let mode = if choice.eq_ignore_ascii_case("SHOW") {
-                            visibility::NewStateVisibility::Show
-                        } else if choice.eq_ignore_ascii_case("HIDE") {
-                            visibility::NewStateVisibility::Hide
-                        } else {
-                            visibility::NewStateVisibility::Keep
-                        };
-                        visibility::add_state_with(document, block, parameter, name, current, mode)
-                    }
-                    ["SET", name] => index(document, name),
-                    ["RENAME", from, to] => {
-                        if let Some(state) = index(document, from) {
-                            visibility::rename_state(document, parameter, state, to);
-                        }
-                        Some(current)
-                    }
-                    ["DELETE", name] => index(document, name).map(|state| {
-                        visibility::delete_state(document, parameter, state);
-                        let count = visibility::state_names(document, parameter).len();
-                        if current == state || current >= count {
-                            0
-                        } else if current > state {
-                            current - 1
-                        } else {
-                            current
-                        }
-                    }),
-                    _ => None,
-                };
-                self.show_visibility_state(i, block, parameter, shown.unwrap_or(current));
-                self.tabs[i].active_cmd = None;
-                Some(Task::none())
-            }
-            "BVHIDE" | "BVSHOW" => {
-                self.visibility_block(i, cmd)?;
-                let hide = cmd == "BVHIDE";
-                let pending = if hide { "_BVHIDE" } else { "_BVSHOW" };
-                if !self.tabs[i].scene.session.selection_set.selected.is_empty() {
-                    return Some(self.dispatch_command(pending));
-                }
-                let prompt = if hide {
-                    "Select objects to hide:"
-                } else {
-                    "Select objects to make visible:"
-                };
-                use crate::modules::draw::select::SelectObjectsCommand;
-                let command = SelectObjectsCommand::with_prompt(cmd, pending, prompt);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-                Some(Task::none())
-            }
-            "_BVHIDE" | "_BVSHOW" => {
-                let block = self.visibility_block(i, &cmd[1..])?;
-                let handles: Vec<Handle> = self.tabs[i]
-                    .scene
-                    .selected_handles_in_order()
-                    .into_iter()
-                    .filter(|handle| {
-                        self.tabs[i]
-                            .scene
-                            .session.document
-                            .get_entity(*handle)
-                            .is_some_and(|entity| entity.common().owner_handle == block)
-                    })
-                    .collect();
-                self.push_undo_snapshot(i, &cmd[1..]);
-                let parameter = self.visibility_parameter(i, block)?;
-                let current = self.visibility_current(i, block);
-                visibility::set_visible(
-                    &mut self.tabs[i].scene.session.document,
-                    parameter,
-                    current,
-                    &handles,
-                    cmd == "_BVSHOW",
-                );
-                self.tabs[i].scene.session.deselect_all();
-                self.show_visibility_state(i, block, parameter, current);
-                self.tabs[i].active_cmd = None;
-                Some(Task::none())
             }
             _ => None,
         }
@@ -1116,4 +1005,173 @@ fn start_bvstate_dialog(app: &mut OpenCADStudio, _command_text: &str, _i: usize)
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["BVSTATE DIALOG"],
     start: start_bvstate_dialog,
+});
+
+fn start_bvstate(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.bv_placement_refused(i) {
+        return Some(Task::none());
+    }
+    let block = app.visibility_block(i, "BVSTATE")?;
+    let document = &app.tabs[i].scene.session.document;
+    let names = visibility::parameter(document, block)
+        .map(|parameter| visibility::state_names(document, parameter.handle))
+        .unwrap_or_else(|| vec!["VisibilityState0".to_string()]);
+    let current = app.visibility_current(i, block);
+    if let Some(name) = names.get(current) {
+        app.command_line
+            .push_output(crate::tf!("Current visibility state: {}", name).as_ref());
+    }
+    let command = BvStateCommand::new(names, current);
+    app.command_line.push_info(&command.prompt());
+    app.command_line.set_step_options(command.options());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BVSTATE"],
+    start: start_bvstate,
+});
+
+fn start_bvhide_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.bv_placement_refused(i) {
+        return Some(Task::none());
+    }
+    app.visibility_block(i, cmd)?;
+    let hide = cmd == "BVHIDE";
+    let pending = if hide { "_BVHIDE" } else { "_BVSHOW" };
+    if !app.tabs[i].scene.session.selection_set.selected.is_empty() {
+        return Some(app.dispatch_command(pending));
+    }
+    let prompt = if hide {
+        "Select objects to hide:"
+    } else {
+        "Select objects to make visible:"
+    };
+    use crate::modules::draw::select::SelectObjectsCommand;
+    let command = SelectObjectsCommand::with_prompt(cmd, pending, prompt);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BVHIDE", "BVSHOW"],
+    start: start_bvhide_2,
+});
+
+fn start_bvhide(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.bv_placement_refused(i) {
+        return Some(Task::none());
+    }
+    let block = app.visibility_block(i, &cmd[1..])?;
+    let handles: Vec<Handle> = app.tabs[i]
+        .scene
+        .selected_handles_in_order()
+        .into_iter()
+        .filter(|handle| {
+            app.tabs[i]
+                .scene
+                .session.document
+                .get_entity(*handle)
+                .is_some_and(|entity| entity.common().owner_handle == block)
+        })
+        .collect();
+    app.push_undo_snapshot(i, &cmd[1..]);
+    let parameter = app.visibility_parameter(i, block)?;
+    let current = app.visibility_current(i, block);
+    visibility::set_visible(
+        &mut app.tabs[i].scene.session.document,
+        parameter,
+        current,
+        &handles,
+        cmd == "_BVSHOW",
+    );
+    app.tabs[i].scene.session.deselect_all();
+    app.show_visibility_state(i, block, parameter, current);
+    app.tabs[i].active_cmd = None;
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_BVHIDE", "_BVSHOW"],
+    start: start_bvhide,
+});
+
+fn start_bvstate_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.bv_placement_refused(i) {
+        return Some(Task::none());
+    }
+    let block = app.visibility_block(i, "BVSTATE")?;
+    let fields: Vec<&str> = cmd.split(SEP).skip(1).collect();
+    app.push_undo_snapshot(i, "BVSTATE");
+    let parameter = app.visibility_parameter(i, block)?;
+    let current = app.visibility_current(i, block);
+    let document = &mut app.tabs[i].scene.session.document;
+    let index = |document: &Document, name: &str| {
+        visibility::state_names(document, parameter)
+            .iter()
+            .position(|candidate| candidate.eq_ignore_ascii_case(name))
+    };
+    let shown = match fields.as_slice() {
+        ["NEW", name] => visibility::add_state(document, parameter, name, current),
+        ["NEW", name, choice] => {
+            let mode = if choice.eq_ignore_ascii_case("SHOW") {
+                visibility::NewStateVisibility::Show
+            } else if choice.eq_ignore_ascii_case("HIDE") {
+                visibility::NewStateVisibility::Hide
+            } else {
+                visibility::NewStateVisibility::Keep
+            };
+            visibility::add_state_with(document, block, parameter, name, current, mode)
+        }
+        ["SET", name] => index(document, name),
+        ["RENAME", from, to] => {
+            if let Some(state) = index(document, from) {
+                visibility::rename_state(document, parameter, state, to);
+            }
+            Some(current)
+        }
+        ["DELETE", name] => index(document, name).map(|state| {
+            visibility::delete_state(document, parameter, state);
+            let count = visibility::state_names(document, parameter).len();
+            if current == state || current >= count {
+                0
+            } else if current > state {
+                current - 1
+            } else {
+                current
+            }
+        }),
+        _ => None,
+    };
+    app.show_visibility_state(i, block, parameter, shown.unwrap_or(current));
+    app.tabs[i].active_cmd = None;
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "_BVSTATE",
+    start: start_bvstate_args,
+});
+
+fn start_bactionset(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.start_block_action_set())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BACTIONSET"],
+    start: start_bactionset,
+});
+
+fn start_bassociate(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.start_block_action_association())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BASSOCIATE"],
+    start: start_bassociate,
 });

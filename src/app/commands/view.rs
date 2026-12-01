@@ -691,56 +691,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // SYNCPVIEWPORTS — copy the first selected viewport's display settings
-            // (view direction/target, scale, snap/grid, frozen layers) to the rest.
-            "SYNCPVIEWPORTS" | "VPSYNC" => {
-                let vps: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| matches!(e, document::EntityType::Viewport(_)))
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if vps.len() < 2 {
-                    self.command_line.push_error(
-                        crate::t!("SYNCPVIEWPORTS: select two or more viewports (the first is the master).").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let src = match self.tabs[i].scene.session.document.get_entity(vps[0]) {
-                    Some(document::EntityType::Viewport(vp)) => vp.clone(),
-                    _ => {
-                        self.command_line.push_error(
-                            crate::t!("SYNCPVIEWPORTS: master is not a viewport.").as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                };
-                self.push_undo_snapshot(i, "SYNCPVIEWPORTS");
-                let mut n = 0usize;
-                for h in &vps[1..] {
-                    if let Some(document::EntityType::Viewport(vp)) =
-                        self.tabs[i].scene.session.document.get_entity_mut(*h)
-                    {
-                        vp.view_direction = src.view_direction;
-                        vp.view_target = src.view_target;
-                        vp.view_height = src.view_height;
-                        vp.snap_base = src.snap_base;
-                        vp.snap_spacing = src.snap_spacing;
-                        vp.snap_angle = src.snap_angle;
-                        vp.grid_spacing = src.grid_spacing;
-                        vp.grid_major = src.grid_major;
-                        vp.frozen_layers = src.frozen_layers.clone();
-                        n += 1;
-                    }
-                }
-                self.tabs[i].dirty = true;
-                self.command_line.push_output(
-                    crate::tf!("SYNCPVIEWPORTS: synced {n} viewport(s) to the master.").as_ref(),
-                );
-            }
-
             _ => return None,
         }
         Some(self.finish_dispatch(cmd))
@@ -2925,6 +2875,62 @@ fn start_hide(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["HIDE"],
     start: start_hide,
+});
+
+/// SYNCPVIEWPORTS — copy the first selected viewport's display settings
+/// (view direction/target, scale, snap/grid, frozen layers) to the rest.
+fn start_syncpviewports(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let vps: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| matches!(e, document::EntityType::Viewport(_)))
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if vps.len() < 2 {
+        app.command_line.push_error(
+            crate::t!("SYNCPVIEWPORTS: select two or more viewports (the first is the master).").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let src = match app.tabs[i].scene.session.document.get_entity(vps[0]) {
+        Some(document::EntityType::Viewport(vp)) => vp.clone(),
+        _ => {
+            app.command_line.push_error(
+                crate::t!("SYNCPVIEWPORTS: master is not a viewport.").as_ref(),
+            );
+            return Some(Task::none());
+        }
+    };
+    app.push_undo_snapshot(i, "SYNCPVIEWPORTS");
+    let mut n = 0usize;
+    for h in &vps[1..] {
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(*h)
+        {
+            vp.view_direction = src.view_direction;
+            vp.view_target = src.view_target;
+            vp.view_height = src.view_height;
+            vp.snap_base = src.snap_base;
+            vp.snap_spacing = src.snap_spacing;
+            vp.snap_angle = src.snap_angle;
+            vp.grid_spacing = src.grid_spacing;
+            vp.grid_major = src.grid_major;
+            vp.frozen_layers = src.frozen_layers.clone();
+            n += 1;
+        }
+    }
+    app.tabs[i].dirty = true;
+    app.command_line.push_output(
+        crate::tf!("SYNCPVIEWPORTS: synced {n} viewport(s) to the master.").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SYNCPVIEWPORTS", "VPSYNC"],
+    start: start_syncpviewports,
 });
 
 #[cfg(test)]

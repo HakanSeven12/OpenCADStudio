@@ -79,42 +79,7 @@ impl OpenCADStudio {
             // prompt the tab-close handler already runs).
             // Unsaved changes are asked about on the command line where a
             // script can answer (FILEDIA 0 or a running script).
-            "CLOSE"
-                if self.tabs[i].dirty
-                    && !self.tabs[i].is_start
-                    && self.file_prompts_on_command_line() =>
-            {
-                let name = self.drawing_file_name(i);
-                let prompt = crate::t!(
-                    "CLOSE  Save changes to %{name}? [Yes/No] <Yes>:",
-                    name = name
-                );
-                self.ask_save_changes("CLOSE", prompt.into_owned());
-            }
             "CLOSE YES" => return Some(self.save_then(i, false)),
-            "CLOSE" => {
-                return Some(match self.tabs.get(self.active_tab) {
-                    Some(tab) => Task::done(Message::Tab(TabMsg::Close(tab.id))),
-                    None => Task::none(),
-                });
-            }
-
-            // With FILEDIA 0 or in a script, each unsaved drawing is asked
-            // about on the command line, so a script can end the program.
-            "EXIT" | "QUIT"
-                if cfg!(not(target_arch = "wasm32")) && self.file_prompts_on_command_line() =>
-            {
-                return Some(self.exit_from_command_line());
-            }
-            "EXIT" | "QUIT" => {
-                // Funnel through the OS close path so the unsaved-changes
-                // dialog runs before `iced::exit()`. Falls back to a hard
-                // exit if there's no main window registered yet.
-                if let Some(id) = self.windows.main_window {
-                    return Some(Task::done(Message::Window(WindowMsg::CloseRequested(id))));
-                }
-                return Some(self.exit_app());
-            }
 
             // ORTHO toggles the orthogonal cursor constraint — the standard
             // drafting aid, the same state the status-bar pill drives. Camera
@@ -126,7 +91,6 @@ impl OpenCADStudio {
 
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 
     /// Announce a script and feed its rows to the same runner the `--script`
@@ -922,13 +886,15 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 fn start_archive(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     #[cfg(not(target_arch = "wasm32"))]
-    app.archive_native(i, cmd);
+    {
+        app.archive_native(i, cmd);
+        Some(app.finish_dispatch(cmd))
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let task = app.archive_web(i, cmd);
-        return Some(Task::batch([task, app.finish_dispatch(cmd)]));
+        Some(Task::batch([task, app.finish_dispatch(cmd)]))
     }
-    Some(app.finish_dispatch(command_text))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
@@ -1472,6 +1438,51 @@ fn start_background(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["BACKGROUND"],
     start: start_background,
+});
+
+fn start_close(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if app.tabs[i].dirty
+        && !app.tabs[i].is_start
+        && app.file_prompts_on_command_line()
+    {
+        let name = app.drawing_file_name(i);
+        let prompt = crate::t!(
+            "CLOSE  Save changes to %{name}? [Yes/No] <Yes>:",
+            name = name
+        );
+        app.ask_save_changes("CLOSE", prompt.into_owned());
+        return Some(app.finish_dispatch(cmd));
+    }
+    return Some(match app.tabs.get(app.active_tab) {
+        Some(tab) => Task::done(Message::Tab(TabMsg::Close(tab.id))),
+        None => Task::none(),
+    });
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLOSE"],
+    start: start_close,
+});
+
+/// With FILEDIA 0 or in a script, each unsaved drawing is asked
+/// about on the command line, so a script can end the program.
+fn start_exit(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    if cfg!(not(target_arch = "wasm32")) && app.file_prompts_on_command_line() {
+        return Some(app.exit_from_command_line());
+    }
+    // Funnel through the OS close path so the unsaved-changes
+    // dialog runs before `iced::exit()`. Falls back to a hard
+    // exit if there's no main window registered yet.
+    if let Some(id) = app.windows.main_window {
+        return Some(Task::done(Message::Window(WindowMsg::CloseRequested(id))));
+    }
+    return Some(app.exit_app());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXIT", "QUIT"],
+    start: start_exit,
 });
 
 #[cfg(test)]

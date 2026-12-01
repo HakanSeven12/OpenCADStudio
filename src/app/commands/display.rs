@@ -366,10 +366,6 @@ impl OpenCADStudio {
                 }
                 _ => self.command_line.push_error(&crate::t!("Coordinate transformations must be enabled for this command.")),
             },
-            "RECAP" | "SYNCPVIEWPORTS" => {
-                self.command_line
-                    .push_info(crate::tf!("{cmd}: not yet implemented.").as_ref());
-            }
 
             _ => return None,
         }
@@ -4138,6 +4134,18 @@ fn start_pending_points(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
 inventory::submit!(crate::app::commands::AppCommandMatch {
     matches: |cmd| crate::ui::points_menu::is_pending(cmd) || crate::modules::civil::SURFACES_PENDING.contains(&cmd),
     start: start_pending_points,
+});
+
+fn start_recap(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.command_line
+        .push_info(crate::tf!("{cmd}: not yet implemented.").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["RECAP"],
+    start: start_recap,
 });
 
 #[cfg(test)]

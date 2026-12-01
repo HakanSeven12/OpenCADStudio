@@ -7,8 +7,9 @@ ribbon: Annotate tab › Annotation Scaling panel
 ## Usage
 1. Select one annotative object, such as text, multiline text, a block reference or a multileader.
 2. Run the command. The Annotation Object Scale dialog opens.
-3. Click a scale in the list to add the object's representation for that scale, or click a checked scale to remove it.
-4. Click **Close**.
+3. The list shows the scales of the selected objects. Click a scale to select it; Ctrl+click adds or removes one, and Shift+click selects a run. Use the Up and Down arrow keys to move through the list, and Shift+Up or Shift+Down to extend the selection. The keys stop at the first and the last scale.
+4. Click **Add...** to add scales from the drawing's scale list, or **Delete** to remove the selected scales.
+5. Click **OK** to apply the changes as one undo step, or **Cancel** to drop them.
 
 ## Command-line form
 - `OBJECTSCALE ADD` adds the current annotation scale to the selected objects. `OBJECTSCALE ADD <scale>` adds the named scale.

@@ -276,226 +276,6 @@ impl OpenCADStudio {
             // Bare PURGE opens the Purge dialog (-PURGE asks on the command
             // line); PURGE <sub> (typed or scripted) runs directly.
             "PURGE" => self.open_purge_dialog(),
-            cmd if cmd.starts_with("PURGE ") => {
-                use super::purge::{self as pk, KINDS};
-                let sub = cmd
-                    .split_whitespace()
-                    .nth(1)
-                    .unwrap_or("ALL")
-                    .to_uppercase();
-                // An optional third word limits the purge to matching names
-                // (`PURGE LAYERS A*,TMP`).
-                let pattern = cmd.split_whitespace().nth(2).unwrap_or("*").to_string();
-                let wanted = |name: &str| {
-                    pattern
-                        .split(',')
-                        .any(|p| crate::io::xref_model::wildcard_match(name, p.trim()))
-                };
-                // The Purge dialog's choice, when it runs the command.
-                let only = self.dialogs.purge_only.take();
-                let chosen =
-                    |kind: usize, name: &str| only.as_ref().is_none_or(|o| o.allows(kind, name));
-                let mut kinds = [false; KINDS];
-                match sub.as_str() {
-                    // ALL takes every named kind; geometry only when asked
-                    // for, or by the dialog that lists it.
-                    "ALL" | "A" => kinds[..pk::ZERO_LENGTH].fill(true),
-                    "DIALOG" => kinds = [true; KINDS],
-                    "LAYERS" | "LAYER" | "LA" => kinds[pk::LAYERS] = true,
-                    "TEXTSTYLES" | "STYLES" | "ST" => kinds[pk::TEXT_STYLES] = true,
-                    "LINETYPES" | "LTYPES" | "LT" => kinds[pk::LINETYPES] = true,
-                    "BLOCKS" | "BLOCK" | "B" => kinds[pk::BLOCKS] = true,
-                    "DIMSTYLES" | "D" => kinds[pk::DIM_STYLES] = true,
-                    "MLEADERSTYLES" | "ML" => kinds[pk::MLEADER_STYLES] = true,
-                    "TABLESTYLES" | "T" => kinds[pk::TABLE_STYLES] = true,
-                    "MLINESTYLES" | "M" => kinds[pk::MLINE_STYLES] = true,
-                    "GROUPS" | "G" => kinds[pk::GROUPS] = true,
-                    "MATERIALS" | "MA" => kinds[pk::MATERIALS] = true,
-                    "REGAPPS" | "R" => kinds[pk::REGAPPS] = true,
-                    "ZEROLENGTH" | "Z" => kinds[pk::ZERO_LENGTH] = true,
-                    "EMPTYTEXT" | "E" => kinds[pk::EMPTY_TEXT] = true,
-                    _ => {
-                        self.command_line.push_error(&crate::tr!(
-                            "purge-dialog",
-                            "unknown-type",
-                            kind = sub.as_str()
-                        ));
-                        return Some(Task::none());
-                    }
-                }
-
-                // Purging a block frees whatever only its members referenced
-                // (nested blocks, layers, linetypes, styles), so those become
-                // purgeable on the next pass — repeat until a pass removes
-                // nothing, so one PURGE does what re-running it used to.
-                let mut removed = [0usize; KINDS];
-                let mut snapshot_pushed = false;
-                loop {
-                    let open_edits: Vec<document::Handle> = self.tabs[i]
-                        .block_edits
-                        .iter()
-                        .map(|session| session.br_handle)
-                        .collect();
-                    let lists = pk::purge_pass(
-                        &self.tabs[i].scene.session.document,
-                        &open_edits,
-                        kinds,
-                        &self.tabs[i].active_mleader_style,
-                    );
-                    let mut lists = lists;
-                    for (kind, list) in lists.iter_mut().enumerate() {
-                        list.retain(|n| wanted(n) && chosen(kind, n));
-                    }
-                    if lists.iter().all(Vec::is_empty) {
-                        break;
-                    }
-                    // Snapshot the pre-purge document once, before the first
-                    // removal, so a single UNDO restores everything.
-                    if !snapshot_pushed {
-                        self.push_undo_snapshot(i, "Purge");
-                        snapshot_pushed = true;
-                    }
-
-                    // Count what actually went: an entry that cannot be
-                    // removed would otherwise be listed again on every pass
-                    // and never let the loop end.
-                    let mut gone = [0usize; KINDS];
-                    for (kind, list) in lists.iter().enumerate() {
-                        let scene = &mut self.tabs[i].scene;
-                        gone[kind] = match kind {
-                            // The service erases the definitions, their
-                            // members, both delimiters and any stale
-                            // draw-order table, as a delete does, all in one
-                            // pass.
-                            pk::BLOCKS => crate::scene::block_service::erase_unreferenced(scene, list),
-                            pk::ZERO_LENGTH | pk::EMPTY_TEXT => {
-                                let handles: Vec<document::Handle> =
-                                    list.iter().filter_map(|n| pk::item_handle(n)).collect();
-                                scene.erase_entities(&handles);
-                                handles
-                                    .iter()
-                                    .filter(|h| scene.session.document.get_entity(**h).is_none())
-                                    .count()
-                            }
-                            _ => {
-                                let doc = &mut scene.session.document;
-                                list.iter()
-                                    .filter(|n| match kind {
-                                        pk::LAYERS => doc.layers.remove(n).is_some(),
-                                        pk::TEXT_STYLES => doc.text_styles.remove(n).is_some(),
-                                        pk::LINETYPES => doc.line_types.remove(n).is_some(),
-                                        pk::REGAPPS => doc.app_ids.remove(n).is_some(),
-                                        pk::GROUPS | pk::MATERIALS => {
-                                            let handle =
-                                                doc.objects.values().find_map(|o| match o {
-                                                    document::objects::ObjectType::Group(g)
-                                                        if kind == pk::GROUPS && g.name == **n =>
-                                                    {
-                                                        Some(g.handle)
-                                                    }
-                                                    document::objects::ObjectType::Material(m)
-                                                        if kind == pk::MATERIALS
-                                                            && m.name == **n =>
-                                                    {
-                                                        Some(m.handle)
-                                                    }
-                                                    _ => None,
-                                                });
-                                            handle.is_some_and(|h| {
-                                                crate::app::style_ops::remove_object(doc, h)
-                                            })
-                                        }
-                                        _ => pk::style_kind(kind).is_some_and(|style| {
-                                            crate::app::style_ops::remove_style(doc, style, n)
-                                        }),
-                                    })
-                                    .count()
-                            }
-                        };
-                    }
-                    for (total, n) in removed.iter_mut().zip(gone) {
-                        *total += n;
-                    }
-                    if gone.iter().sum::<usize>() == 0 {
-                        break;
-                    }
-                }
-                if removed[pk::GROUPS] > 0 {
-                    self.tabs[i].scene.bump_groups_epoch();
-                }
-
-                // Remove draw-order tables whose owning blocks are gone.
-                let mut n_sortents = 0usize;
-                if kinds[pk::BLOCKS] {
-                    let live_blocks: rustc_hash::FxHashSet<document::Handle> = self.tabs[i]
-                        .scene
-                        .session.document
-                        .block_records
-                        .iter()
-                        .map(|br| br.handle)
-                        .collect();
-                    let orphans: Vec<document::Handle> = self.tabs[i]
-                        .scene
-                        .session.document
-                        .objects
-                        .iter()
-                        .filter_map(|(h, o)| match o {
-                            document::objects::ObjectType::SortEntitiesTable(s)
-                                if !live_blocks.contains(&s.block_owner_handle) =>
-                            {
-                                Some(*h)
-                            }
-                            _ => None,
-                        })
-                        .collect();
-                    if !orphans.is_empty() {
-                        if !snapshot_pushed {
-                            self.push_undo_snapshot(i, "Purge");
-                        }
-                        for h in &orphans {
-                            self.tabs[i].scene.session.document.objects.remove(h);
-                        }
-                        n_sortents = orphans.len();
-                    }
-                }
-
-                let purged: usize = removed.iter().sum();
-                if purged > 0 || n_sortents > 0 {
-                    self.tabs[i].dirty = true;
-                    // Rebuild the layer/style/linetype panel and the ribbon's
-                    // style lists so the removed definitions disappear.
-                    self.refresh_layer_panel();
-                    self.sync_ribbon_styles();
-                    // Per-kind breakdown so the user sees exactly what went.
-                    let mut parts: Vec<String> = crate::ui::window::purge::ORDER
-                        .iter()
-                        .filter(|kind| removed[**kind] > 0)
-                        .map(|kind| {
-                            format!(
-                                "{}: {}",
-                                crate::ui::window::purge::kind_label(*kind),
-                                removed[*kind]
-                            )
-                        })
-                        .collect();
-                    if n_sortents > 0 {
-                        parts.push(
-                            crate::tf!("{n_sortents} stale draw-order table(s)").into_owned(),
-                        );
-                    }
-                    self.command_line.push_output(
-                        crate::tf!(
-                            "PURGE: {} item(s) removed — {}.",
-                            purged + n_sortents,
-                            parts.join(", ")
-                        )
-                        .as_ref(),
-                    );
-                } else {
-                    self.command_line
-                        .push_output(crate::t!("PURGE: nothing to purge.").as_ref());
-                }
-            }
 
             // ── CHPROP — change entity properties from command line ───────
             "CHPROP" => {
@@ -531,83 +311,6 @@ impl OpenCADStudio {
                 );
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            value if value.starts_with("OVERKILL_APPLY ") => {
-                use document::objects::ObjectType;
-                let values: Vec<_> = value.split_whitespace().skip(1).collect();
-                if values.len() != 6 {
-                    return Some(self.finish_dispatch(cmd));
-                }
-                let settings = crate::modules::draw::modify::overkill::Settings {
-                    tolerance: values[0].parse::<f64>().unwrap_or(1e-6),
-                    ignore: values[1].parse::<u16>().unwrap_or(0),
-                    optimize: values[2] == "1",
-                    overlap: values[3] == "1",
-                    end_to_end: values[4] == "1",
-                    associativity: values[5] == "1",
-                };
-                let scene = &self.tabs[i].scene;
-                // Reactors that are groups only record membership; any other
-                // live reactor (dimension association, hatch boundary, ...)
-                // makes the object associative.
-                let associative = |e: &document::EntityType| {
-                    e.common().reactors.iter().any(|r| {
-                        scene.session.document.get_entity(*r).is_some()
-                            || scene
-                                .session.document
-                                .objects
-                                .get(r)
-                                .is_some_and(|o| !matches!(o, ObjectType::Group(_)))
-                    })
-                };
-                let selected = scene.selected_entities();
-                let found = selected.len();
-                let mut candidates: Vec<_> = selected
-                    .into_iter()
-                    .filter(|(h, e)| {
-                        !scene.is_layer_locked(*h) && !(settings.associativity && associative(e))
-                    })
-                    .map(|(h, e)| (h, e.clone()))
-                    .collect();
-                let (changed, removed) =
-                    crate::modules::draw::modify::overkill::run(&mut candidates, &settings);
-                if !changed.is_empty() || !removed.is_empty() {
-                    self.push_undo_snapshot(i, "OVERKILL");
-                    let mut changes = Vec::new();
-                    for (handle, entity) in candidates {
-                        if !changed.contains(&handle) {
-                            continue;
-                        }
-                        if let Some(target) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
-                            *target = entity;
-                            changes.push((handle, crate::scene::ChangeKind::Modified));
-                        }
-                    }
-                    self.tabs[i].scene.bump_entities(&changes);
-                    let mut handles: Vec<_> = removed.iter().copied().collect();
-                    handles.sort_by_key(|handle| handle.value());
-                    self.tabs[i].scene.erase_entities(&handles);
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                    self.command_line.push_output(
-                        crate::tf!(
-                            "OVERKILL: {} object(s) checked, {} removed, {} modified.",
-                            found,
-                            removed.len(),
-                            changed.len()
-                        )
-                        .as_ref(),
-                    );
-                } else {
-                    self.command_line.push_output(
-                        crate::tf!(
-                            "OVERKILL: {} object(s) checked, no duplicates found.",
-                            found
-                        )
-                        .as_ref(),
-                    );
-                }
             }
 
             // ── SETVAR — read / write system variables ───────────────────
@@ -2237,6 +1940,319 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "SCRIPTCOMMANDS ",
     start: start_scriptcommands_args,
+});
+
+fn start_purge_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use super::purge::{self as pk, KINDS};
+    let sub = cmd
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or("ALL")
+        .to_uppercase();
+    // An optional third word limits the purge to matching names
+    // (`PURGE LAYERS A*,TMP`).
+    let pattern = cmd.split_whitespace().nth(2).unwrap_or("*").to_string();
+    let wanted = |name: &str| {
+        pattern
+            .split(',')
+            .any(|p| crate::io::xref_model::wildcard_match(name, p.trim()))
+    };
+    // The Purge dialog's choice, when it runs the command.
+    let only = app.dialogs.purge_only.take();
+    let chosen =
+        |kind: usize, name: &str| only.as_ref().is_none_or(|o| o.allows(kind, name));
+    let mut kinds = [false; KINDS];
+    match sub.as_str() {
+        // ALL takes every named kind; geometry only when asked
+        // for, or by the dialog that lists it.
+        "ALL" | "A" => kinds[..pk::ZERO_LENGTH].fill(true),
+        "DIALOG" => kinds = [true; KINDS],
+        "LAYERS" | "LAYER" | "LA" => kinds[pk::LAYERS] = true,
+        "TEXTSTYLES" | "STYLES" | "ST" => kinds[pk::TEXT_STYLES] = true,
+        "LINETYPES" | "LTYPES" | "LT" => kinds[pk::LINETYPES] = true,
+        "BLOCKS" | "BLOCK" | "B" => kinds[pk::BLOCKS] = true,
+        "DIMSTYLES" | "D" => kinds[pk::DIM_STYLES] = true,
+        "MLEADERSTYLES" | "ML" => kinds[pk::MLEADER_STYLES] = true,
+        "TABLESTYLES" | "T" => kinds[pk::TABLE_STYLES] = true,
+        "MLINESTYLES" | "M" => kinds[pk::MLINE_STYLES] = true,
+        "GROUPS" | "G" => kinds[pk::GROUPS] = true,
+        "MATERIALS" | "MA" => kinds[pk::MATERIALS] = true,
+        "REGAPPS" | "R" => kinds[pk::REGAPPS] = true,
+        "ZEROLENGTH" | "Z" => kinds[pk::ZERO_LENGTH] = true,
+        "EMPTYTEXT" | "E" => kinds[pk::EMPTY_TEXT] = true,
+        _ => {
+            app.command_line.push_error(&crate::tr!(
+                "purge-dialog",
+                "unknown-type",
+                kind = sub.as_str()
+            ));
+            return Some(Task::none());
+        }
+    }
+
+    // Purging a block frees whatever only its members referenced
+    // (nested blocks, layers, linetypes, styles), so those become
+    // purgeable on the next pass — repeat until a pass removes
+    // nothing, so one PURGE does what re-running it used to.
+    let mut removed = [0usize; KINDS];
+    let mut snapshot_pushed = false;
+    loop {
+        let open_edits: Vec<document::Handle> = app.tabs[i]
+            .block_edits
+            .iter()
+            .map(|session| session.br_handle)
+            .collect();
+        let lists = pk::purge_pass(
+            &app.tabs[i].scene.session.document,
+            &open_edits,
+            kinds,
+            &app.tabs[i].active_mleader_style,
+        );
+        let mut lists = lists;
+        for (kind, list) in lists.iter_mut().enumerate() {
+            list.retain(|n| wanted(n) && chosen(kind, n));
+        }
+        if lists.iter().all(Vec::is_empty) {
+            break;
+        }
+        // Snapshot the pre-purge document once, before the first
+        // removal, so a single UNDO restores everything.
+        if !snapshot_pushed {
+            app.push_undo_snapshot(i, "Purge");
+            snapshot_pushed = true;
+        }
+
+        // Count what actually went: an entry that cannot be
+        // removed would otherwise be listed again on every pass
+        // and never let the loop end.
+        let mut gone = [0usize; KINDS];
+        for (kind, list) in lists.iter().enumerate() {
+            let scene = &mut app.tabs[i].scene;
+            gone[kind] = match kind {
+                // The service erases the definitions, their
+                // members, both delimiters and any stale
+                // draw-order table, as a delete does, all in one
+                // pass.
+                pk::BLOCKS => crate::scene::block_service::erase_unreferenced(scene, list),
+                pk::ZERO_LENGTH | pk::EMPTY_TEXT => {
+                    let handles: Vec<document::Handle> =
+                        list.iter().filter_map(|n| pk::item_handle(n)).collect();
+                    scene.erase_entities(&handles);
+                    handles
+                        .iter()
+                        .filter(|h| scene.session.document.get_entity(**h).is_none())
+                        .count()
+                }
+                _ => {
+                    let doc = &mut scene.session.document;
+                    list.iter()
+                        .filter(|n| match kind {
+                            pk::LAYERS => doc.layers.remove(n).is_some(),
+                            pk::TEXT_STYLES => doc.text_styles.remove(n).is_some(),
+                            pk::LINETYPES => doc.line_types.remove(n).is_some(),
+                            pk::REGAPPS => doc.app_ids.remove(n).is_some(),
+                            pk::GROUPS | pk::MATERIALS => {
+                                let handle =
+                                    doc.objects.values().find_map(|o| match o {
+                                        document::objects::ObjectType::Group(g)
+                                            if kind == pk::GROUPS && g.name == **n =>
+                                        {
+                                            Some(g.handle)
+                                        }
+                                        document::objects::ObjectType::Material(m)
+                                            if kind == pk::MATERIALS
+                                                && m.name == **n =>
+                                        {
+                                            Some(m.handle)
+                                        }
+                                        _ => None,
+                                    });
+                                handle.is_some_and(|h| {
+                                    crate::app::style_ops::remove_object(doc, h)
+                                })
+                            }
+                            _ => pk::style_kind(kind).is_some_and(|style| {
+                                crate::app::style_ops::remove_style(doc, style, n)
+                            }),
+                        })
+                        .count()
+                }
+            };
+        }
+        for (total, n) in removed.iter_mut().zip(gone) {
+            *total += n;
+        }
+        if gone.iter().sum::<usize>() == 0 {
+            break;
+        }
+    }
+    if removed[pk::GROUPS] > 0 {
+        app.tabs[i].scene.bump_groups_epoch();
+    }
+
+    // Remove draw-order tables whose owning blocks are gone.
+    let mut n_sortents = 0usize;
+    if kinds[pk::BLOCKS] {
+        let live_blocks: rustc_hash::FxHashSet<document::Handle> = app.tabs[i]
+            .scene
+            .session.document
+            .block_records
+            .iter()
+            .map(|br| br.handle)
+            .collect();
+        let orphans: Vec<document::Handle> = app.tabs[i]
+            .scene
+            .session.document
+            .objects
+            .iter()
+            .filter_map(|(h, o)| match o {
+                document::objects::ObjectType::SortEntitiesTable(s)
+                    if !live_blocks.contains(&s.block_owner_handle) =>
+                {
+                    Some(*h)
+                }
+                _ => None,
+            })
+            .collect();
+        if !orphans.is_empty() {
+            if !snapshot_pushed {
+                app.push_undo_snapshot(i, "Purge");
+            }
+            for h in &orphans {
+                app.tabs[i].scene.session.document.objects.remove(h);
+            }
+            n_sortents = orphans.len();
+        }
+    }
+
+    let purged: usize = removed.iter().sum();
+    if purged > 0 || n_sortents > 0 {
+        app.tabs[i].dirty = true;
+        // Rebuild the layer/style/linetype panel and the ribbon's
+        // style lists so the removed definitions disappear.
+        app.refresh_layer_panel();
+        app.sync_ribbon_styles();
+        // Per-kind breakdown so the user sees exactly what went.
+        let mut parts: Vec<String> = crate::ui::window::purge::ORDER
+            .iter()
+            .filter(|kind| removed[**kind] > 0)
+            .map(|kind| {
+                format!(
+                    "{}: {}",
+                    crate::ui::window::purge::kind_label(*kind),
+                    removed[*kind]
+                )
+            })
+            .collect();
+        if n_sortents > 0 {
+            parts.push(
+                crate::tf!("{n_sortents} stale draw-order table(s)").into_owned(),
+            );
+        }
+        app.command_line.push_output(
+            crate::tf!(
+                "PURGE: {} item(s) removed — {}.",
+                purged + n_sortents,
+                parts.join(", ")
+            )
+            .as_ref(),
+        );
+    } else {
+        app.command_line
+            .push_output(crate::t!("PURGE: nothing to purge.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "PURGE ",
+    start: start_purge_args,
+});
+
+fn start_overkill_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let value = command_text;
+    let cmd = command_text;
+    use document::objects::ObjectType;
+    let values: Vec<_> = value.split_whitespace().skip(1).collect();
+    if values.len() != 6 {
+        return Some(app.finish_dispatch(cmd));
+    }
+    let settings = crate::modules::draw::modify::overkill::Settings {
+        tolerance: values[0].parse::<f64>().unwrap_or(1e-6),
+        ignore: values[1].parse::<u16>().unwrap_or(0),
+        optimize: values[2] == "1",
+        overlap: values[3] == "1",
+        end_to_end: values[4] == "1",
+        associativity: values[5] == "1",
+    };
+    let scene = &app.tabs[i].scene;
+    // Reactors that are groups only record membership; any other
+    // live reactor (dimension association, hatch boundary, ...)
+    // makes the object associative.
+    let associative = |e: &document::EntityType| {
+        e.common().reactors.iter().any(|r| {
+            scene.session.document.get_entity(*r).is_some()
+                || scene
+                    .session.document
+                    .objects
+                    .get(r)
+                    .is_some_and(|o| !matches!(o, ObjectType::Group(_)))
+        })
+    };
+    let selected = scene.selected_entities();
+    let found = selected.len();
+    let mut candidates: Vec<_> = selected
+        .into_iter()
+        .filter(|(h, e)| {
+            !scene.is_layer_locked(*h) && !(settings.associativity && associative(e))
+        })
+        .map(|(h, e)| (h, e.clone()))
+        .collect();
+    let (changed, removed) =
+        crate::modules::draw::modify::overkill::run(&mut candidates, &settings);
+    if !changed.is_empty() || !removed.is_empty() {
+        app.push_undo_snapshot(i, "OVERKILL");
+        let mut changes = Vec::new();
+        for (handle, entity) in candidates {
+            if !changed.contains(&handle) {
+                continue;
+            }
+            if let Some(target) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
+                *target = entity;
+                changes.push((handle, crate::scene::ChangeKind::Modified));
+            }
+        }
+        app.tabs[i].scene.bump_entities(&changes);
+        let mut handles: Vec<_> = removed.iter().copied().collect();
+        handles.sort_by_key(|handle| handle.value());
+        app.tabs[i].scene.erase_entities(&handles);
+        app.tabs[i].dirty = true;
+        app.refresh_properties();
+        app.command_line.push_output(
+            crate::tf!(
+                "OVERKILL: {} object(s) checked, {} removed, {} modified.",
+                found,
+                removed.len(),
+                changed.len()
+            )
+            .as_ref(),
+        );
+    } else {
+        app.command_line.push_output(
+            crate::tf!(
+                "OVERKILL: {} object(s) checked, no duplicates found.",
+                found
+            )
+            .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "OVERKILL_APPLY ",
+    start: start_overkill_apply_args,
 });
 
 #[cfg(test)]

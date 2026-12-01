@@ -203,69 +203,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("TEXTFIT ") => {
-                let target: f64 = match cmd.split_whitespace().nth(1).and_then(|s| s.parse().ok()) {
-                    Some(v) if v > 0.0 => v,
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!("Usage: TEXTFIT <target width>   (fits selected text to that width)").as_ref(),
-                        );
-                        return Some(Task::none());
-                    }
-                };
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .filter(|(_, e)| matches!(e, document::EntityType::Text(_)))
-                    .map(|(h, _)| *h)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("TEXTFIT: select single-line text first.").as_ref());
-                    return Some(Task::none());
-                }
-                self.push_undo_snapshot(i, "TEXTFIT");
-                let mut n = 0usize;
-                for h in &handles {
-                    let wires = self.tabs[i].scene.wire_models_for(&[*h]);
-                    let (mut minx, mut maxx) = (f32::MAX, f32::MIN);
-                    for w in &wires {
-                        for p in &w.points {
-                            minx = minx.min(p[0]);
-                            maxx = maxx.max(p[0]);
-                        }
-                    }
-                    let cur_w = (maxx - minx) as f64;
-                    if cur_w <= 1e-9 {
-                        continue;
-                    }
-                    if let Some(document::EntityType::Text(t)) = self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities_mut()
-                        .find(|e| e.common().handle == *h)
-                    {
-                        let old = if t.width_factor.abs() > 1e-9 {
-                            t.width_factor
-                        } else {
-                            1.0
-                        };
-                        t.width_factor = old * target / cur_w;
-                        n += 1;
-                    }
-                }
-                self.tabs[i].dirty = true;
-                let changes: Vec<_> = handles
-                    .into_iter()
-                    .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                    .collect();
-                self.tabs[i].scene.bump_entities(&changes);
-                self.command_line.push_output(
-                    crate::tf!("TEXTFIT: fitted {n} text object(s) to width {target}.").as_ref(),
-                );
-            }
 
             // (text sequential numbering)
             // TCOUNT [start] — prefix selected single-line text with sequential
@@ -2815,4 +2752,75 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "DIMUPDATE ",
     start: start_dimupdate_args,
+});
+
+fn start_textfit_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let target: f64 = match cmd.split_whitespace().nth(1).and_then(|s| s.parse().ok()) {
+        Some(v) if v > 0.0 => v,
+        _ => {
+            app.command_line.push_info(
+                crate::t!("Usage: TEXTFIT <target width>   (fits selected text to that width)").as_ref(),
+            );
+            return Some(Task::none());
+        }
+    };
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .filter(|(_, e)| matches!(e, document::EntityType::Text(_)))
+        .map(|(h, _)| *h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("TEXTFIT: select single-line text first.").as_ref());
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "TEXTFIT");
+    let mut n = 0usize;
+    for h in &handles {
+        let wires = app.tabs[i].scene.wire_models_for(&[*h]);
+        let (mut minx, mut maxx) = (f32::MAX, f32::MIN);
+        for w in &wires {
+            for p in &w.points {
+                minx = minx.min(p[0]);
+                maxx = maxx.max(p[0]);
+            }
+        }
+        let cur_w = (maxx - minx) as f64;
+        if cur_w <= 1e-9 {
+            continue;
+        }
+        if let Some(document::EntityType::Text(t)) = app.tabs[i]
+            .scene
+            .session.document
+            .entities_mut()
+            .find(|e| e.common().handle == *h)
+        {
+            let old = if t.width_factor.abs() > 1e-9 {
+                t.width_factor
+            } else {
+                1.0
+            };
+            t.width_factor = old * target / cur_w;
+            n += 1;
+        }
+    }
+    app.tabs[i].dirty = true;
+    let changes: Vec<_> = handles
+        .into_iter()
+        .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+        .collect();
+    app.tabs[i].scene.bump_entities(&changes);
+    app.command_line.push_output(
+        crate::tf!("TEXTFIT: fitted {n} text object(s) to width {target}.").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTFIT ",
+    start: start_textfit_args,
 });

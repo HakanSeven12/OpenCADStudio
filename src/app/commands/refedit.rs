@@ -69,18 +69,6 @@ impl OpenCADStudio {
                 self.close_refedit(i, false);
                 Some(Task::none())
             }
-            _ if cmd.starts_with("REFEDIT_PICKED:") => {
-                self.refedit_picked(i, &cmd["REFEDIT_PICKED:".len()..]);
-                Some(Task::none())
-            }
-            _ if cmd.starts_with("REFEDIT_BEGIN:") => {
-                self.begin_refedit(i, &cmd["REFEDIT_BEGIN:".len()..]);
-                Some(Task::none())
-            }
-            _ if cmd.starts_with("REFSET_APPLY:") => {
-                self.apply_refset(i, cmd.ends_with("ADD"));
-                Some(Task::none())
-            }
             _ => None,
         }
     }
@@ -1001,3 +989,36 @@ impl OpenCADStudio {
         }
     }
 }
+
+fn start_refedit_picked_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.refedit_picked(i, &cmd["REFEDIT_PICKED:".len()..]);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "REFEDIT_PICKED:",
+    start: start_refedit_picked_args,
+});
+
+fn start_refedit_begin_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.begin_refedit(i, &cmd["REFEDIT_BEGIN:".len()..]);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "REFEDIT_BEGIN:",
+    start: start_refedit_begin_args,
+});
+
+fn start_refset_apply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.apply_refset(i, cmd.ends_with("ADD"));
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "REFSET_APPLY:",
+    start: start_refset_apply_args,
+});

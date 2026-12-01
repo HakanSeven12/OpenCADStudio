@@ -884,12 +884,15 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = Some(command);
             return Some(self.finish_dispatch(cmd));
         }
-        // Application commands registered by name (`AppCommandStart`).
+        // Application commands registered by name (`AppCommandStart`). A
+        // start that answers `None` leaves the command to the families.
         if let Some(start) = inventory::iter::<AppCommandStart>
             .into_iter()
             .find(|start| start.names.contains(&cmd))
         {
-            return (start.start)(self, cmd, i);
+            if let Some(task) = (start.start)(self, cmd, i) {
+                return Some(task);
+            }
         }
         // Application commands that take their arguments on the line
         // (`AppCommandPrefix`); the longest registered prefix wins.
@@ -898,7 +901,9 @@ impl OpenCADStudio {
             .filter(|start| cmd.starts_with(start.prefix))
             .max_by_key(|start| start.prefix.len())
         {
-            return (start.start)(self, cmd, i);
+            if let Some(task) = (start.start)(self, cmd, i) {
+                return Some(task);
+            }
         }
         if let Some(t) = self.dispatch_text_layer(cmd, i) {
             return Some(t);

@@ -435,101 +435,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[self.active_tab].active_cmd = Some(Box::new(c));
             }
-            cmd if cmd.starts_with("FIND ") || cmd.starts_with("FINDALL ") => {
-                let all_mode = cmd.starts_with("FINDALL");
-                let rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-
-                // Split at " REPLACE " keyword (case-insensitive). ASCII case
-                // mapping keeps byte offsets valid for slicing `rest`.
-                let (search, replacement) =
-                    if let Some(pos) = rest.to_ascii_uppercase().find(" REPLACE ") {
-                        (&rest[..pos], Some(rest[pos + 9..].trim()))
-                    } else {
-                        (rest, None)
-                    };
-
-                if search.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("FIND: specify search text.").as_ref());
-                } else {
-                    let search_lc = search.to_lowercase();
-                    let mut count = 0usize;
-                    let handles: Vec<document::Handle> = self.tabs[i]
-                        .scene
-                        .session.document
-                        .entities()
-                        .filter_map(|e| {
-                            use crate::entities::traits::EntityTypeOps;
-                            let txt = e.text_content()?;
-                            if txt.to_lowercase().contains(&search_lc) {
-                                Some(e.common().handle)
-                            } else {
-                                None
-                            }
-                        })
-                        .collect();
-
-                    if let Some(rep) = replacement {
-                        // Replace mode
-                        let targets: Vec<_> = if all_mode {
-                            handles.clone()
-                        } else {
-                            handles.iter().copied().take(1).collect()
-                        }
-                        .into_iter()
-                        .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                        .collect();
-                        if targets.is_empty() {
-                            self.command_line.push_output(
-                                crate::tf!("FIND: \"{}\" not found.", search).as_ref(),
-                            );
-                        } else {
-                            self.push_undo_snapshot(i, "FIND/REPLACE");
-                            for h in &targets {
-                                if let Some(e) = self.tabs[i].scene.session.document.get_entity_mut(*h) {
-                                    crate::entities::traits::EntityTypeOps::replace_text(
-                                        e, search, rep,
-                                    );
-                                    count += 1;
-                                }
-                            }
-                            self.tabs[i].dirty = true;
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "FIND/REPLACE: replaced {} occurrence(s) of \"{}\" → \"{}\".",
-                                    count,
-                                    search,
-                                    rep
-                                )
-                                .as_ref(),
-                            );
-                            self.refresh_properties();
-                        }
-                    } else {
-                        // List mode
-                        if handles.is_empty() {
-                            self.command_line.push_output(
-                                crate::tf!("FIND: \"{}\" not found.", search).as_ref(),
-                            );
-                        } else {
-                            for h in &handles {
-                                if let Some(e) = self.tabs[i].scene.session.document.get_entity(*h) {
-                                    use crate::entities::traits::EntityTypeOps;
-                                    let txt = e.text_content().unwrap_or_default();
-                                    self.command_line.push_output(
-                                        crate::tf!("  Handle {:X}: \"{}\"", h.value(), txt)
-                                            .as_ref(),
-                                    );
-                                }
-                            }
-                            self.command_line.push_output(
-                                crate::tf!("FIND: {} match(es) for \"{}\".", handles.len(), search)
-                                    .as_ref(),
-                            );
-                        }
-                    }
-                }
-            }
 
             _ => return None,
         }
@@ -2137,4 +2042,112 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BEDIT_OPEN:",
     start: start_bedit_begin_args,
+});
+
+fn start_find_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let all_mode = cmd.starts_with("FINDALL");
+    let rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+
+    // Split at " REPLACE " keyword (case-insensitive). ASCII case
+    // mapping keeps byte offsets valid for slicing `rest`.
+    let (search, replacement) =
+        if let Some(pos) = rest.to_ascii_uppercase().find(" REPLACE ") {
+            (&rest[..pos], Some(rest[pos + 9..].trim()))
+        } else {
+            (rest, None)
+        };
+
+    if search.is_empty() {
+        app.command_line
+            .push_error(crate::t!("FIND: specify search text.").as_ref());
+    } else {
+        let search_lc = search.to_lowercase();
+        let mut count = 0usize;
+        let handles: Vec<document::Handle> = app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .filter_map(|e| {
+                use crate::entities::traits::EntityTypeOps;
+                let txt = e.text_content()?;
+                if txt.to_lowercase().contains(&search_lc) {
+                    Some(e.common().handle)
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        if let Some(rep) = replacement {
+            // Replace mode
+            let targets: Vec<_> = if all_mode {
+                handles.clone()
+            } else {
+                handles.iter().copied().take(1).collect()
+            }
+            .into_iter()
+            .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+            .collect();
+            if targets.is_empty() {
+                app.command_line.push_output(
+                    crate::tf!("FIND: \"{}\" not found.", search).as_ref(),
+                );
+            } else {
+                app.push_undo_snapshot(i, "FIND/REPLACE");
+                for h in &targets {
+                    if let Some(e) = app.tabs[i].scene.session.document.get_entity_mut(*h) {
+                        crate::entities::traits::EntityTypeOps::replace_text(
+                            e, search, rep,
+                        );
+                        count += 1;
+                    }
+                }
+                app.tabs[i].dirty = true;
+                app.command_line.push_output(
+                    crate::tf!(
+                        "FIND/REPLACE: replaced {} occurrence(s) of \"{}\" → \"{}\".",
+                        count,
+                        search,
+                        rep
+                    )
+                    .as_ref(),
+                );
+                app.refresh_properties();
+            }
+        } else {
+            // List mode
+            if handles.is_empty() {
+                app.command_line.push_output(
+                    crate::tf!("FIND: \"{}\" not found.", search).as_ref(),
+                );
+            } else {
+                for h in &handles {
+                    if let Some(e) = app.tabs[i].scene.session.document.get_entity(*h) {
+                        use crate::entities::traits::EntityTypeOps;
+                        let txt = e.text_content().unwrap_or_default();
+                        app.command_line.push_output(
+                            crate::tf!("  Handle {:X}: \"{}\"", h.value(), txt)
+                                .as_ref(),
+                        );
+                    }
+                }
+                app.command_line.push_output(
+                    crate::tf!("FIND: {} match(es) for \"{}\".", handles.len(), search)
+                        .as_ref(),
+                );
+            }
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "FIND ",
+    start: start_find_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "FINDALL ",
+    start: start_find_args,
 });

@@ -74,10 +74,6 @@ impl OpenCADStudio {
             return Some(task);
         }
         match cmd {
-            cmd if cmd.starts_with("GRAPHICATTRIBUTELAYER ") => {
-                let name = cmd.trim_start_matches("GRAPHICATTRIBUTELAYER").trim();
-                return Some(self.create_graphic_attributes_layer(name));
-            }
             // ── Layer object commands ──────────────────────────────────────
             "LAYOFF" => {
                 let selected = self.tabs[i].scene.selected_entities();
@@ -229,21 +225,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            // `DWGUNITS <unit>` asks whether to scale the objects;
-            // `DWGUNITS <unit> Yes|No` answers it.
-            cmd if cmd.starts_with("DWGUNITS ") => {
-                let args: Vec<&str> = cmd["DWGUNITS".len()..].split_whitespace().collect();
-                match args.as_slice() {
-                    [unit] => self.ask_drawing_units_scale(unit),
-                    [unit, answer] => {
-                        let scale = !answer.to_ascii_uppercase().starts_with('N');
-                        return Some(self.convert_drawing_units(unit, scale));
-                    }
-                    _ => self.command_line.push_error(
-                        crate::t!("DWGUNITS: usage DWGUNITS <unit> [Yes|No].").as_ref(),
-                    ),
-                }
-            }
 
             // LAYTRANS — translate this drawing's layers onto a set taken from
             // another drawing. Bare opens the mapping dialog; with a file it
@@ -251,10 +232,6 @@ impl OpenCADStudio {
             // which is what most drawings coming from outside need. (#624)
             "LAYTRANS" => {
                 return Some(self.open_layer_translator(None));
-            }
-            cmd if cmd.starts_with("LAYTRANS ") => {
-                let path = std::path::PathBuf::from(cmd.trim_start_matches("LAYTRANS").trim());
-                return Some(self.layer_translate_same(&path));
             }
             // -LAYTRANS — the scriptable translator. It never opens the
             // dialog, so a script can map source layers onto a standards file
@@ -272,56 +249,6 @@ impl OpenCADStudio {
                     .map(|(_, tail)| tail.trim())
                     .unwrap_or("");
                 return Some(self.layer_translate_scripted(rest));
-            }
-
-            cmd if cmd.starts_with("LAYDEL ") => {
-                let name = cmd.trim_start_matches("LAYDEL").trim();
-                if name.is_empty() {
-                    self.command_line
-                        .push_info(crate::t!("Usage: LAYDEL <layer name>").as_ref());
-                    return Some(Task::none());
-                }
-                let resolved = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .names()
-                    .find(|k| k.eq_ignore_ascii_case(name))
-                    .map(|s| s.to_string());
-                let Some(layer) = resolved else {
-                    self.command_line
-                        .push_error(crate::tf!("LAYDEL: no layer named \"{name}\".").as_ref());
-                    return Some(Task::none());
-                };
-                if layer == "0" {
-                    self.command_line
-                        .push_error(crate::t!("LAYDEL: layer \"0\" cannot be deleted.").as_ref());
-                    return Some(Task::none());
-                }
-                if layer.eq_ignore_ascii_case(&self.tabs[i].active_layer) {
-                    self.command_line.push_error(
-                        crate::t!("LAYDEL: cannot delete the current layer. Make another layer current first.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .entities()
-                    .filter(|e| e.common().layer == layer)
-                    .map(|e| e.common().handle)
-                    .collect();
-                self.push_undo_snapshot(i, "LAYDEL");
-                let n = handles.len();
-                if !handles.is_empty() {
-                    self.tabs[i].scene.erase_entities(&handles);
-                }
-                self.tabs[i].scene.session.document.layers.remove(&layer);
-                self.tabs[i].dirty = true;
-                self.refresh_layer_panel();
-                self.command_line.push_output(
-                    crate::tf!("LAYDEL: deleted layer \"{layer}\" and {n} object(s).").as_ref(),
-                );
             }
 
             // Interactive LAYMRG gathers source layers and confirms a target.
@@ -344,56 +271,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.command_line.set_step_options(c.options());
                 self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if cmd.starts_with("LAYMRG ") => {
-                let rest = cmd.trim_start_matches("LAYMRG").trim();
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                if parts.len() != 2 {
-                    self.command_line.push_info(
-                        crate::t!("Usage: LAYMRG <source layer> <target layer>").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let keys: Vec<String> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .names()
-                    .map(|s| s.to_string())
-                    .collect();
-                let src = keys
-                    .iter()
-                    .find(|k| k.eq_ignore_ascii_case(parts[0]))
-                    .cloned();
-                let dst = keys
-                    .iter()
-                    .find(|k| k.eq_ignore_ascii_case(parts[1]))
-                    .cloned();
-                let (Some(src), Some(dst)) = (src, dst) else {
-                    self.command_line.push_error(
-                        crate::t!("LAYMRG: source and target layers must both exist.").as_ref(),
-                    );
-                    return Some(Task::none());
-                };
-                if src == dst {
-                    self.command_line.push_error(
-                        crate::t!("LAYMRG: source and target are the same layer.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                if src == "0" {
-                    self.command_line.push_error(
-                        crate::t!("LAYMRG: layer \"0\" cannot be merged away.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                if src.eq_ignore_ascii_case(&self.tabs[i].active_layer) {
-                    self.command_line.push_error(
-                        crate::t!("LAYMRG: cannot merge the current layer. Make another layer current first.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                self.merge_layers(i, vec![src], dst);
             }
 
             // LAYERSTATE — save / restore named snapshots of all layer states
@@ -902,69 +779,6 @@ impl OpenCADStudio {
                 let command = QuickLayerCommand::new_with_entries(layers, selected);
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            cmd if cmd.starts_with("QLAYER_APPLY_HEX ") => {
-                use crate::modules::draw::layers::quick_layer::QuickLayerCommand;
-
-                let encoded = cmd.trim_start_matches("QLAYER_APPLY_HEX").trim();
-
-                let Some(requested) = QuickLayerCommand::decode_layer_name(encoded) else {
-                    self.command_line
-                        .push_error(crate::t!("QLAYER: invalid encoded layer name.").as_ref());
-                    return Some(Task::none());
-                };
-
-                let resolved = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .names()
-                    .find(|name| name.eq_ignore_ascii_case(&requested))
-                    .map(|name| name.to_string());
-
-                let Some(layer) = resolved else {
-                    self.command_line
-                        .push_error(crate::tf!("QLAYER: no layer named \"{requested}\".").as_ref());
-                    return Some(Task::none());
-                };
-
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(handle, _)| handle)
-                    .collect();
-
-                if handles.is_empty() {
-                    match self.set_current_layer_name(i, &layer) {
-                        Ok(()) => {
-                            self.command_line.push_info(
-                                crate::tf!("QLAYER: current layer set to \"{layer}\".").as_ref(),
-                            );
-                        }
-                        Err(error) => {
-                            self.command_line.push_error(&error);
-                        }
-                    }
-                } else {
-                    let count = handles.len();
-
-                    self.apply_property_op(i, "QLAYER", &handles, |app, handle| {
-                        if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
-                            crate::scene::view::dispatch::apply_common_prop(
-                                entity, "layer", &layer,
-                            );
-                        }
-                    });
-
-                    self.ribbon.active_layer = layer.clone();
-
-                    self.command_line.push_info(
-                        crate::tf!("QLAYER: moved {count} object(s) to layer \"{layer}\".")
-                            .as_ref(),
-                    );
-                }
             }
 
             // LAYCUR: the selected objects move to the current layer.
@@ -2883,4 +2697,234 @@ fn start_group_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "GROUP ",
     start: start_group_args,
+});
+
+fn start_graphicattributelayer_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let name = cmd.trim_start_matches("GRAPHICATTRIBUTELAYER").trim();
+    return Some(app.create_graphic_attributes_layer(name));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "GRAPHICATTRIBUTELAYER ",
+    start: start_graphicattributelayer_args,
+});
+
+/// `DWGUNITS <unit>` asks whether to scale the objects;
+/// `DWGUNITS <unit> Yes|No` answers it.
+fn start_dwgunits_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let args: Vec<&str> = cmd["DWGUNITS".len()..].split_whitespace().collect();
+    match args.as_slice() {
+        [unit] => app.ask_drawing_units_scale(unit),
+        [unit, answer] => {
+            let scale = !answer.to_ascii_uppercase().starts_with('N');
+            return Some(app.convert_drawing_units(unit, scale));
+        }
+        _ => app.command_line.push_error(
+            crate::t!("DWGUNITS: usage DWGUNITS <unit> [Yes|No].").as_ref(),
+        ),
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DWGUNITS ",
+    start: start_dwgunits_args,
+});
+
+fn start_laytrans_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let path = std::path::PathBuf::from(cmd.trim_start_matches("LAYTRANS").trim());
+    return Some(app.layer_translate_same(&path));
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYTRANS ",
+    start: start_laytrans_args,
+});
+
+fn start_laydel_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let name = cmd.trim_start_matches("LAYDEL").trim();
+    if name.is_empty() {
+        app.command_line
+            .push_info(crate::t!("Usage: LAYDEL <layer name>").as_ref());
+        return Some(Task::none());
+    }
+    let resolved = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .names()
+        .find(|k| k.eq_ignore_ascii_case(name))
+        .map(|s| s.to_string());
+    let Some(layer) = resolved else {
+        app.command_line
+            .push_error(crate::tf!("LAYDEL: no layer named \"{name}\".").as_ref());
+        return Some(Task::none());
+    };
+    if layer == "0" {
+        app.command_line
+            .push_error(crate::t!("LAYDEL: layer \"0\" cannot be deleted.").as_ref());
+        return Some(Task::none());
+    }
+    if layer.eq_ignore_ascii_case(&app.tabs[i].active_layer) {
+        app.command_line.push_error(
+            crate::t!("LAYDEL: cannot delete the current layer. Make another layer current first.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .session.document
+        .entities()
+        .filter(|e| e.common().layer == layer)
+        .map(|e| e.common().handle)
+        .collect();
+    app.push_undo_snapshot(i, "LAYDEL");
+    let n = handles.len();
+    if !handles.is_empty() {
+        app.tabs[i].scene.erase_entities(&handles);
+    }
+    app.tabs[i].scene.session.document.layers.remove(&layer);
+    app.tabs[i].dirty = true;
+    app.refresh_layer_panel();
+    app.command_line.push_output(
+        crate::tf!("LAYDEL: deleted layer \"{layer}\" and {n} object(s).").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYDEL ",
+    start: start_laydel_args,
+});
+
+fn start_laymrg_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd.trim_start_matches("LAYMRG").trim();
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() != 2 {
+        app.command_line.push_info(
+            crate::t!("Usage: LAYMRG <source layer> <target layer>").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let keys: Vec<String> = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .names()
+        .map(|s| s.to_string())
+        .collect();
+    let src = keys
+        .iter()
+        .find(|k| k.eq_ignore_ascii_case(parts[0]))
+        .cloned();
+    let dst = keys
+        .iter()
+        .find(|k| k.eq_ignore_ascii_case(parts[1]))
+        .cloned();
+    let (Some(src), Some(dst)) = (src, dst) else {
+        app.command_line.push_error(
+            crate::t!("LAYMRG: source and target layers must both exist.").as_ref(),
+        );
+        return Some(Task::none());
+    };
+    if src == dst {
+        app.command_line.push_error(
+            crate::t!("LAYMRG: source and target are the same layer.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    if src == "0" {
+        app.command_line.push_error(
+            crate::t!("LAYMRG: layer \"0\" cannot be merged away.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    if src.eq_ignore_ascii_case(&app.tabs[i].active_layer) {
+        app.command_line.push_error(
+            crate::t!("LAYMRG: cannot merge the current layer. Make another layer current first.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    app.merge_layers(i, vec![src], dst);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYMRG ",
+    start: start_laymrg_args,
+});
+
+fn start_qlayer_apply_hex_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::draw::layers::quick_layer::QuickLayerCommand;
+
+    let encoded = cmd.trim_start_matches("QLAYER_APPLY_HEX").trim();
+
+    let Some(requested) = QuickLayerCommand::decode_layer_name(encoded) else {
+        app.command_line
+            .push_error(crate::t!("QLAYER: invalid encoded layer name.").as_ref());
+        return Some(Task::none());
+    };
+
+    let resolved = app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .names()
+        .find(|name| name.eq_ignore_ascii_case(&requested))
+        .map(|name| name.to_string());
+
+    let Some(layer) = resolved else {
+        app.command_line
+            .push_error(crate::tf!("QLAYER: no layer named \"{requested}\".").as_ref());
+        return Some(Task::none());
+    };
+
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .collect();
+
+    if handles.is_empty() {
+        match app.set_current_layer_name(i, &layer) {
+            Ok(()) => {
+                app.command_line.push_info(
+                    crate::tf!("QLAYER: current layer set to \"{layer}\".").as_ref(),
+                );
+            }
+            Err(error) => {
+                app.command_line.push_error(&error);
+            }
+        }
+    } else {
+        let count = handles.len();
+
+        app.apply_property_op(i, "QLAYER", &handles, |app_name, handle| {
+            if let Some(entity) = app_name.tabs[i].scene.session.document.get_entity_mut(handle) {
+                crate::scene::view::dispatch::apply_common_prop(
+                    entity, "layer", &layer,
+                );
+            }
+        });
+
+        app.ribbon.active_layer = layer.clone();
+
+        app.command_line.push_info(
+            crate::tf!("QLAYER: moved {count} object(s) to layer \"{layer}\".")
+                .as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "QLAYER_APPLY_HEX ",
+    start: start_qlayer_apply_hex_args,
 });

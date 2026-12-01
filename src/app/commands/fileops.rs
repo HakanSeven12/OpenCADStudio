@@ -9,6 +9,7 @@ use crate::ui::messages::HistoryMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::messages::DocumentFileMsg;
 use crate::ui::messages::RenderMenuMsg;
+use crate::ui::messages::ScriptMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -496,7 +497,7 @@ impl OpenCADStudio {
                             let _ = &p;
                             return Some(Task::perform(
                                 crate::io::pick_script_web(),
-                                Message::ScriptFilePicked,
+                                |v0| Message::Script(ScriptMsg::FilePicked(v0)),
                             ));
                         }
                     }
@@ -522,7 +523,7 @@ impl OpenCADStudio {
             crate::tf!("SCRIPT: running {} command(s) from {p}.", lines.len()).as_ref(),
         );
         self.scripts.script_queue.extend(lines);
-        Task::done(Message::ScriptPump)
+        Task::done(Message::Script(ScriptMsg::Pump))
     }
 
     /// Unattended run with no window (`--batch` / `--each`): the script's
@@ -573,7 +574,7 @@ impl OpenCADStudio {
             }
             self.scripts.script_running = true;
             self.command_line.history.clear();
-            let task = self.update(Message::ScriptLine(row));
+            let task = self.update(Message::Script(ScriptMsg::Line(row)));
             if let Err(error) = self.drive_headless_task(task) {
                 if !self.lifecycle.exit_requested {
                     self.command_line.push_error(&error);
@@ -619,7 +620,7 @@ impl OpenCADStudio {
         };
         self.scripts.script_running = true;
         self.feed_script_line(&line)
-            .chain(Task::done(Message::ScriptPump))
+            .chain(Task::done(Message::Script(ScriptMsg::Pump)))
     }
 
     /// An open, a save or a plugin command running beside the window is not
@@ -1374,7 +1375,7 @@ mod tests {
             "CLOSE".to_string(),
             "Y".to_string(),
         ]);
-        let t = app.update(Message::ScriptPump);
+        let t = app.update(Message::Script(crate::ui::messages::ScriptMsg::Pump));
         app.drive_headless_task(t).unwrap();
         assert!(out.is_file());
         assert!(app
@@ -1417,20 +1418,20 @@ mod tests {
         let before_count = app.tabs[i].scene.session.document.entities().count();
 
         // Feed standard multi-line CAD script sequence
-        let _ = app.update(Message::ScriptLine("LINE".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("LINE".into())));
         assert!(
             app.tabs[i].active_cmd.is_some(),
             "LINE command should be active"
         );
 
-        let _ = app.update(Message::ScriptLine("0,0".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("0,0".into())));
         assert!(
             app.tabs[i].active_cmd.is_some(),
             "LINE command should stay active after first point"
         );
 
-        let _ = app.update(Message::ScriptLine("10,10".into()));
-        let _ = app.update(Message::ScriptLine("".into())); // Enter to finish
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("10,10".into())));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("".into()))); // Enter to finish
 
         let after_count = app.tabs[i].scene.session.document.entities().count();
         assert_eq!(
@@ -1450,7 +1451,7 @@ mod tests {
         let i = app.active_tab;
         let before_count = app.tabs[i].scene.session.document.entities().count();
 
-        let _ = app.update(Message::ScriptLine("CIRCLE 5,5 2".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("CIRCLE 5,5 2".into())));
 
         let after_count = app.tabs[i].scene.session.document.entities().count();
         assert_eq!(
@@ -1470,7 +1471,7 @@ mod tests {
         let i = app.active_tab;
         let before_count = app.tabs[i].scene.session.document.entities().count();
 
-        let _ = app.update(Message::ScriptLine("_CIRCLE 10,10 3".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("_CIRCLE 10,10 3".into())));
 
         let after_count = app.tabs[i].scene.session.document.entities().count();
         assert_eq!(
@@ -1513,7 +1514,7 @@ ZOOM EXTENTS
             .map(str::trim)
             .filter(|l| !l.starts_with('#') && !l.starts_with(';'))
         {
-            let _ = app.update(Message::ScriptLine(line.to_string()));
+            let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line(line.to_string())));
         }
         // 4 square edges + 2 diagonal lines + 2 circles = 8 entities
         assert_eq!(app.tabs[i].scene.session.document.entities().count(), 8);
@@ -1525,42 +1526,42 @@ ZOOM EXTENTS
         let i = app.active_tab;
 
         // Blank line before any command does nothing and does not panic
-        let _ = app.update(Message::ScriptLine("".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("".into())));
         assert!(app.tabs[i].active_cmd.is_none());
 
         // 1. Draw a line
-        let _ = app.update(Message::ScriptLine("LINE".into()));
-        let _ = app.update(Message::ScriptLine("0,0".into()));
-        let _ = app.update(Message::ScriptLine("10,10".into()));
-        let _ = app.update(Message::ScriptLine("".into())); // finishes LINE
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("LINE".into())));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("0,0".into())));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("10,10".into())));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("".into()))); // finishes LINE
         assert_eq!(app.tabs[i].scene.session.document.entities().count(), 1);
         assert!(app.tabs[i].active_cmd.is_none());
 
         // 2. Blank line when idle repeats LINE
-        let _ = app.update(Message::ScriptLine("".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("".into())));
         assert!(
             app.tabs[i].active_cmd.is_some(),
             "Blank line should repeat LINE"
         );
-        let _ = app.update(Message::ScriptLine("20,20".into()));
-        let _ = app.update(Message::ScriptLine("30,30".into()));
-        let _ = app.update(Message::ScriptLine("".into())); // finishes second LINE
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("20,20".into())));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("30,30".into())));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("".into()))); // finishes second LINE
         assert_eq!(app.tabs[i].scene.session.document.entities().count(), 2);
         assert!(app.tabs[i].active_cmd.is_none());
 
         // 3. Single-line command repeat
-        let _ = app.update(Message::ScriptLine("CIRCLE 5,5 2".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("CIRCLE 5,5 2".into())));
         assert_eq!(app.tabs[i].scene.session.document.entities().count(), 3);
         assert!(app.tabs[i].active_cmd.is_none());
 
         // Blank line repeats CIRCLE
-        let _ = app.update(Message::ScriptLine("".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("".into())));
         assert!(
             app.tabs[i].active_cmd.is_some(),
             "Blank line should repeat CIRCLE"
         );
-        let _ = app.update(Message::ScriptLine("15,15".into()));
-        let _ = app.update(Message::ScriptLine("3".into()));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("15,15".into())));
+        let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line("3".into())));
         assert_eq!(app.tabs[i].scene.session.document.entities().count(), 4);
         assert!(app.tabs[i].active_cmd.is_none());
     }

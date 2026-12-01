@@ -21,6 +21,7 @@ use iced::Task;
 
 use super::{Message, OpenCADStudio};
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::ScriptMsg;
 
 /// How long a command waits at most for its frame: a hidden window may not
 /// draw at all.
@@ -147,9 +148,9 @@ impl OpenCADStudio {
                     Some(line) => {
                         self.scripts.script_running = true;
                         self.feed_script_line(&line)
-                            .chain(Task::done(Message::ScriptPump))
+                            .chain(Task::done(Message::Script(ScriptMsg::Pump)))
                     }
-                    None => Task::done(Message::ScriptPump),
+                    None => Task::done(Message::Script(ScriptMsg::Pump)),
                 },
                 Resume::Lines(lines, restricted) => self.run_script_lines(lines, restricted),
                 Resume::Direct(line) => self.dispatch_plugin_answer(&line, true),

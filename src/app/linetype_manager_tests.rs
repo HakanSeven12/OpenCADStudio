@@ -11,6 +11,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::messages::StyleRenameMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ScriptMsg;
 
 fn fresh() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -148,7 +149,7 @@ fn a_script_keeps_the_prompts() {
     let mut app = fresh();
     add_simple(&mut app, "FENCE", &[8.0, -2.0]);
     for line in ["LINETYPE", "SET", "FENCE"] {
-        let _ = app.update(Message::ScriptLine(line.into()));
+        let _ = app.update(Message::Script(ScriptMsg::Line(line.into())));
     }
     assert!(!is_open(&app));
     assert_eq!(doc(&app).header.current_linetype_name, "FENCE");

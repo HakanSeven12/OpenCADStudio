@@ -93,6 +93,7 @@ use crate::ui::messages::SelectionEditMsg;
 use crate::ui::messages::DocumentFileMsg;
 use crate::ui::messages::ChromeMsg;
 use crate::ui::messages::RenderMenuMsg;
+use crate::ui::messages::ScriptMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -2777,15 +2778,15 @@ impl OpenCADStudio {
                 self.dispatch_command(&cmd)
             }
 
-            Message::ScriptLine(line) => self.feed_script_line(&line),
-            Message::ScriptPump => self.pump_script(),
+            Message::Script(ScriptMsg::Line(line)) => self.feed_script_line(&line),
+            Message::Script(ScriptMsg::Pump) => self.pump_script(),
 
             // Web SCRIPT: the picked .scr file arrived — run it through the
             // same runner the native path feeds.
             #[cfg(target_arch = "wasm32")]
-            Message::ScriptFilePicked(Some((name, text))) => self.run_script(&name, &text),
+            Message::Script(ScriptMsg::FilePicked(Some((name, text)))) => self.run_script(&name, &text),
             #[cfg(target_arch = "wasm32")]
-            Message::ScriptFilePicked(None) => Task::none(),
+            Message::Script(ScriptMsg::FilePicked(None)) => Task::none(),
 
             // Web DATALINK: the picked .csv's bytes arrived — register them
             // as the link's in-session source, then run the same table-insert

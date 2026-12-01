@@ -691,7 +691,7 @@ fn renaming_the_current_linetype_keeps_new_lines_on_it() {
 // ── Scripts and the existing options ─────────────────────────────────────
 
 fn script(app: &mut OpenCADStudio, line: &str) {
-    let _ = app.update(Message::ScriptLine(line.into()));
+    let _ = app.update(Message::Script(ScriptMsg::Line(line.into())));
 }
 
 #[test]
@@ -810,6 +810,7 @@ fn split_quoted_keeps_quoted_runs_together() {
 
 use super::linetype_library_lock as library_lock;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ScriptMsg;
 
 fn file_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(

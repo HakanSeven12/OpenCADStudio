@@ -2519,7 +2519,7 @@ mod tests {
             "-STYLE ROMANS romans.shx 0 1 0 N N N",
             "-RENAME LA TMP1 KEEP",
         ] {
-            let _ = app.update(Message::ScriptLine(line.into()));
+            let _ = app.update(Message::Script(crate::ui::messages::ScriptMsg::Line(line.into())));
             assert!(
                 app.tabs[app.active_tab].active_cmd.is_none(),
                 "{line} still asks"

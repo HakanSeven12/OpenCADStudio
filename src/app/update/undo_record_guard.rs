@@ -62,11 +62,12 @@ pub(super) fn message_name(debug: &str) -> String {
     name
 }
 
-/// The messages that carry a line of the command line.
-const COMMAND_LINES: [&str; 2] = ["ScriptLine", "CommandInput"];
+/// The messages that carry a line of the command line, as their `Debug`
+/// text starts.
+const COMMAND_LINES: [&str; 2] = ["Script(Line", "CommandInput"];
 
 /// The command that a command line message starts: the first word of its
-/// text (`ScriptLine("tilemode 0")` gives `TILEMODE`).
+/// text (`Script(Line("tilemode 0"))` gives `TILEMODE`).
 pub(super) fn command_word(debug: &str) -> Option<String> {
     let (variant, rest) = debug.split_once("(\"")?;
     if !COMMAND_LINES.contains(&variant) {

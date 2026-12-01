@@ -3,6 +3,7 @@ use super::*;
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::ScriptMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_open_file(&mut self) -> Task<Message> {
@@ -1052,7 +1053,7 @@ impl OpenCADStudio {
         let startup_script_task = if !self.pending.pending_startup_script_lines.is_empty() {
             let lines = std::mem::take(&mut self.pending.pending_startup_script_lines);
             self.scripts.script_queue.extend(lines);
-            Task::done(Message::ScriptPump)
+            Task::done(Message::Script(ScriptMsg::Pump))
         } else {
             Task::none()
         };

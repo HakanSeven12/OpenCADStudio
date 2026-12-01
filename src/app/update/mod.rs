@@ -29,6 +29,7 @@ use crate::ui::messages::BackgroundMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::SelectionEditMsg;
+use crate::ui::messages::ScriptMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -830,7 +831,7 @@ impl OpenCADStudio {
         // however that open or save ended.
         if self.scripts.script_paused && !self.script_busy() {
             self.scripts.script_paused = false;
-            task = Task::batch([task, Task::done(Message::ScriptPump)]);
+            task = Task::batch([task, Task::done(Message::Script(ScriptMsg::Pump))]);
         }
         self.restore_dynamic_ucs_after_command();
         self.sync_block_visibility_display();

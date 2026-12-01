@@ -153,16 +153,8 @@ pub enum Message {
     // ─────────────────────────────────────────────────────────────────────
     CommandInput(String),
     Command(String),
-    /// Execute one complete line read from a command script. Unlike UI/ribbon
-    /// dispatch, this accepts an interactive verb and all of its arguments on
-    /// the same line (`BOX 0,0,0 10,10,0 10`).
-    ScriptLine(String),
-    /// Run the next queued script row (see `script_queue`).
-    ScriptPump,
-    /// Web SCRIPT: the picked .scr file's name and text. `None` = the
-    /// browser dialog was cancelled.
-    #[cfg(target_arch = "wasm32")]
-    ScriptFilePicked(Option<(String, String)>),
+    /// Command scripts: a line to run, the next queued line and the picked file.
+    Script(crate::ui::messages::ScriptMsg),
     /// The Data Link Manager.
     DataLink(crate::ui::window::annotation_data::DataLinkMsg),
     /// Paper and model space in viewports, and splitting or closing a Model viewport.

@@ -2459,3 +2459,18 @@ pub enum RenderMenuMsg {
     /// Switch camera projection: true = Orthographic, false = Perspective.
     SetProjection(bool),
 }
+
+/// Command scripts: a line to run, the next queued line and the picked file: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ScriptMsg {
+    /// Execute one complete line read from a command script. Unlike UI/ribbon
+    /// dispatch, this accepts an interactive verb and all of its arguments on
+    /// the same line (`BOX 0,0,0 10,10,0 10`).
+    Line(String),
+    /// Run the next queued script row (see `script_queue`).
+    Pump,
+    /// Web SCRIPT: the picked .scr file's name and text. `None` = the
+    /// browser dialog was cancelled.
+    #[cfg(target_arch = "wasm32")]
+    FilePicked(Option<(String, String)>),
+}

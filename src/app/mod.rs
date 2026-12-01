@@ -4325,7 +4325,7 @@ impl OpenCADStudio {
             Task::none()
         } else {
             s.scripts.script_queue.extend(cfg.script_lines);
-            Task::done(Message::ScriptPump)
+            Task::done(Message::Script(ScriptMsg::Pump))
         };
         // Unsaved drawings a crashed session left behind.
         #[cfg(not(target_arch = "wasm32"))]
@@ -4562,3 +4562,4 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::messages::StartPageMsg;
+use crate::ui::messages::ScriptMsg;

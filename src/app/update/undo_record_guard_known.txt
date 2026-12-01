@@ -6,8 +6,8 @@
 DocumentFile(FileOpened)
 Save(Finished)
 UnsavedDialog(Save)
-ScriptLine during EXIT
-ScriptPump
+Script(Line) during EXIT
+Script(Pump)
 Tab(New)
 automation:new
 automation:open
@@ -51,8 +51,8 @@ control:layout_activate
 # palette and the ribbon record an undo step for these.)
 CommandInput LINETYPE
 Linetype(SetCurrent)
-ScriptLine -LINETYPE
-ScriptLine during LINETYPE
+Script(Line) -LINETYPE
+Script(Line) during LINETYPE
 automation:run CLAYER
 automation:run COLOR
 automation:run LINETYPE

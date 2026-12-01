@@ -14,6 +14,7 @@ use crate::io::dsd::{Sheet, SheetList, Target};
 use iced::Task;
 use std::path::{Path, PathBuf};
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::ScriptMsg;
 
 /// The script row that plots the drawing just opened and opens the next.
 pub(crate) const NEXT_STEP: &str = "PUBLISHNEXT";
@@ -147,7 +148,7 @@ impl OpenCADStudio {
         if self.scripts.script_running {
             Task::none()
         } else {
-            Task::done(Message::ScriptPump)
+            Task::done(Message::Script(ScriptMsg::Pump))
         }
     }
 
@@ -591,7 +592,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.scripts.script_queue
             .push_back(format!("OPEN \"{}\"", a.display()));
-        let task = app.update(crate::app::Message::ScriptPump);
+        let task = app.update(crate::app::Message::Script(crate::ui::messages::ScriptMsg::Pump));
         app.drive_headless_task(task).unwrap();
         assert!(!app.scripts.script_running);
         let task = app.dispatch_command(&format!("PUBLISH \"{}\"", list.display()));

@@ -29,6 +29,10 @@ pub trait CadBridge: Send + Sync {
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String>;
     fn ent_mod(&mut self, elist: &[(i16, DxfValue)]) -> Result<(), String>;
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String>;
+    /// Name of the block the last `ent_make` of an ENDBLK defined (`entmake` returns it, as in AutoLISP).
+    fn take_made_block_name(&mut self) -> Option<String> {
+        None
+    }
     fn ent_del(&mut self, handle: u64) -> Result<(), String>;
     fn ent_next(&self, handle: Option<u64>) -> Option<u64>;
     fn ent_last(&self) -> Option<u64>;

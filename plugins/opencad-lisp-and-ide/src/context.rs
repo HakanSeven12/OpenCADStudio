@@ -243,6 +243,12 @@ impl HostApi for DebugHost {
                 _ => {}
             }
         }
+        // No host connection (standalone / offline): replace in the local document.
+        let handle = entity.common().handle;
+        if let Some(slot) = self.ensure_doc().get_entity_mut(handle) {
+            *slot = entity;
+            return true;
+        }
         false
     }
     fn remove_entity(&mut self, handle: ocs_plugin_api::host::Handle) -> bool {

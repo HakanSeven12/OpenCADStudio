@@ -168,7 +168,12 @@ pub struct InteractiveCoordinator {
     pub is_point_only: AtomicBool,
     pub gr_vectors: Mutex<Vec<PreviewWire>>,
     pub gr_track_cursor: AtomicBool,
+    /// How long one host event waits for the worker to reach its next input prompt (ms).
+    step_timeout_ms: std::sync::atomic::AtomicU64,
 }
+
+/// Default wait for the worker's next prompt. Kept under the host's 30 s request timeout.
+const DEFAULT_STEP_TIMEOUT_MS: u64 = 20_000;
 
 impl InteractiveCoordinator {
     pub fn new(
@@ -203,7 +208,12 @@ impl InteractiveCoordinator {
             is_point_only: AtomicBool::new(false),
             gr_vectors: Mutex::new(Vec::new()),
             gr_track_cursor: AtomicBool::new(false),
+            step_timeout_ms: std::sync::atomic::AtomicU64::new(DEFAULT_STEP_TIMEOUT_MS),
         }
+    }
+
+    pub fn set_step_timeout(&self, d: Duration) {
+        self.step_timeout_ms.store(d.as_millis() as u64, Ordering::SeqCst);
     }
 
     pub fn push_gr_vector(&self, wire: PreviewWire) {
@@ -516,7 +526,9 @@ impl InteractiveCoordinator {
                         }
                     } else {
                         non_debug_elapsed += poll_interval;
-                        if non_debug_elapsed >= Duration::from_secs(3) {
+                        if non_debug_elapsed
+                            >= Duration::from_millis(self.step_timeout_ms.load(Ordering::SeqCst))
+                        {
                             break Err(std::sync::mpsc::RecvTimeoutError::Timeout);
                         }
                     }
@@ -574,6 +586,13 @@ impl InteractiveCoordinator {
                         CommandStep::Done
                     }
                 }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !self.is_done() => {
+                // The worker is alive but has not reached its next prompt yet (slow host
+                // round trips, a long computation). Ending the command here would drop it
+                // while the worker still waits for input; keep the session open instead.
+                dbg_trace("wait_for_step: worker still busy, keeping the step open");
+                CommandStep::NeedPoint
             }
             Err(e) => {
                 dbg_trace(&format!("wait_for_step: worker status channel {:?}, concluding step cleanly", e));
@@ -1025,6 +1044,27 @@ impl LispInteractiveBridge {
     }
 
     pub fn add_pending_entity(&self, mut entity: EntityType) -> u64 {
+        // An INSERT's attributes take handles from the same reserved range: the host
+        // gave them its next free handles, which the later pending entities already
+        // held (IncArray copies: ATTRIB and INSERT with one handle). They and the
+        // SEQEND (the writer reused the first attribute's handle) are allocated
+        // before the INSERT: the host moves its handle seed past a committed
+        // entity's own handle only, so the INSERT has to hold the highest one, or
+        // objects made later (the scale list on save) reused the SEQEND's handle.
+        if let EntityType::Insert(ins) = &mut entity {
+            for a in ins.attributes.iter_mut() {
+                let ah = self.allocate_handle();
+                if !ah.is_null() {
+                    a.common.handle = ah;
+                }
+            }
+            if !ins.attributes.is_empty() {
+                let sh = self.allocate_handle();
+                if !sh.is_null() {
+                    ins.seqend_handle = Some(sh);
+                }
+            }
+        }
         let handle = self.allocate_handle();
         if !handle.is_null() {
             entity.as_entity_mut().set_handle(handle);
@@ -1295,6 +1335,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_slow_worker_step_keeps_session_open() {
+        // A worker that needs longer than the step wait to reach its next prompt (nested host
+        // round trips between two inputs) must not end the command: the host would drop it
+        // while the worker still waits for input (bug 247).
+        let (bridge, _cmd_box) = LispInteractiveBridge::new(
+            "Pick point: ".to_string(),
+            InteractionMode::Point,
+            100,
+            None,
+        );
+        bridge.coordinator.set_step_timeout(Duration::from_millis(300));
+        let worker = Arc::clone(&bridge);
+        let handle = std::thread::spawn(move || {
+            let first = worker.get_point(Some("First: "));
+            std::thread::sleep(Duration::from_millis(1500));
+            let second = worker.get_point(Some("Second: "));
+            (first, second)
+        });
+        // The worker's first prompt
+        assert!(matches!(bridge.coordinator.wait_for_step(), CommandStep::NeedPoint));
+        let step = bridge.coordinator.handle_point([1.0, 2.0, 0.0]);
+        assert!(
+            matches!(step, CommandStep::NeedPoint),
+            "slow worker must keep the session open, got {:?}",
+            match step {
+                CommandStep::Done => "Done",
+                CommandStep::Cancel => "Cancel",
+                _ => "Other",
+            }
+        );
+        // The session is still alive: the next point reaches the worker.
+        let step = bridge.coordinator.handle_point([3.0, 4.0, 0.0]);
+        assert!(!matches!(step, CommandStep::Cancel | CommandStep::Done));
+        let (first, second) = handle.join().unwrap();
+        assert_eq!(first, Some([1.0, 2.0, 0.0]));
+        assert_eq!(second, Some([3.0, 4.0, 0.0]));
+    }
+
+    #[test]
     fn test_wait_for_step_does_not_timeout_while_debug_paused() {
         let (bridge, _cmd_box) = LispInteractiveBridge::new(
             "Pick point: ".to_string(),
@@ -1327,4 +1406,36 @@ mod tests {
             }
         );
     }
-}
+
+    /// IncArray copies blocks with entmakex INSERT/ATTRIB/SEQEND inside a command: the
+    /// attributes and SEQEND of each pending INSERT must take handles of their own, not ones
+    /// the next pending INSERT already holds (247f: ATTRIB and INSERT shared a handle).
+    #[test]
+    fn test_pending_insert_attributes_and_seqend_get_unique_handles() {
+        use ocs_plugin_api::host::codec::entities::{AttributeEntity, Insert};
+        let (bridge, _cmd) = LispInteractiveBridge::new(String::new(), InteractionMode::Point, 100, None);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..3 {
+            let mut ins = Insert::new("B", ocs_plugin_api::host::codec::types::Vector3::new(0.0, 0.0, 0.0));
+            ins.attributes.push(AttributeEntity::new("N".into(), "1".into()));
+            ins.attributes.push(AttributeEntity::new("P".into(), "5 kW".into()));
+            let h = bridge.add_pending_entity(EntityType::Insert(ins));
+            assert!(seen.insert(h), "INSERT handle {h:x} used twice");
+        }
+        let list = bridge.coordinator.pending_entities.lock().unwrap().clone();
+        for e in &list {
+            let EntityType::Insert(ins) = e else { panic!("not an INSERT") };
+            for a in &ins.attributes {
+                let v = a.common.handle.value();
+                assert!(v != 0 && seen.insert(v), "attribute handle {v:x} null or used twice");
+            }
+            let sq = ins.seqend_handle.map(|h| h.value()).unwrap_or(0);
+            assert!(sq != 0 && seen.insert(sq), "SEQEND handle {sq:x} null or used twice");
+            // The host moves its seed past the INSERT's own handle only.
+            let top = ins.common.handle.value();
+            assert!(
+                ins.attributes.iter().all(|a| a.common.handle.value() < top) && sq < top,
+                "INSERT {top:x} must hold the highest handle of its attributes and SEQEND"
+            );
+        }
+    }}

@@ -162,7 +162,7 @@ impl std::fmt::Display for QSelectPropertyChoice {
 }
 
 /// One committed condition in the Quick Select filter list.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QSelectCondition {
     pub type_filter: Option<String>,
     pub property: Option<QSelectPropertyChoice>,

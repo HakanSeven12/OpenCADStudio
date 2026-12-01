@@ -4527,6 +4527,12 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
+        let qselect_input = if self.dialogs.qselect_input_pending {
+            crate::app::tool_windows::main_window_frames()
+                .map(|_| Message::FramePulse(FramePulseMsg::QSelectInputTick))
+        } else {
+            Subscription::none()
+        };
         let snap_dwell = if self
             .snap_ui.snap_dwell
             .as_ref()
@@ -4776,6 +4782,7 @@ impl OpenCADStudio {
             box_preview,
             plugin_frame,
             properties_refresh,
+            qselect_input,
             nav_settle,
             gpu_probe,
             thumbnail_capture,

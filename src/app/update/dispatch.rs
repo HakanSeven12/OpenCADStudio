@@ -3931,6 +3931,7 @@ impl OpenCADStudio {
             Message::FramePulse(FramePulseMsg::MoveCoalesceTick) => self.on_move_coalesce_tick(),
             Message::FramePulse(FramePulseMsg::BoxPreviewTick) => self.on_box_preview_tick(),
             Message::FramePulse(FramePulseMsg::PropertiesRefreshTick) => self.on_properties_refresh_tick(),
+            Message::FramePulse(FramePulseMsg::QSelectInputTick) => self.on_qselect_input_tick(),
 
             Message::Snap(SnapMsg::DwellTick) => self.on_snap_dwell_tick(),
 

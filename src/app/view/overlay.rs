@@ -2731,7 +2731,7 @@ fn qselect_content<'a>(
                 };
                 let mut input = text_input("", &state.value).size(12).width(width);
                 if value_enabled {
-                    input = input.on_input(|v0| Message::QSelect(QSelectMsg::SetValue(v0)));
+                    input = input.on_input(|v0| Message::QSelect(QSelectMsg::InputValue(v0)));
                 }
                 input.into()
             }

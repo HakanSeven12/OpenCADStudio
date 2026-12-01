@@ -713,7 +713,7 @@ impl WireIndexEntries {
     fn with_capacity(chunk: &[WireModel]) -> Self {
         let total_segs: usize = chunk
             .iter()
-            .filter(|w| !w.is_display_only() && w.point_marker.is_none() && !w.is_node_marker())
+            .filter(|w| !w.is_display_only() && w.point_marker.is_none())
             .map(|w| w.points.len().saturating_sub(1).div_ceil(SEGMENTS_PER_RUN))
             .sum();
         let total_snaps: usize = chunk.iter().map(|w| w.snap_pts.len()).sum();
@@ -769,7 +769,9 @@ fn append_wire_index_entries(wire_idx: u32, wire: &WireModel, batch: &mut WireIn
             .max(marker.viewport_percent.max(0.0) * 0.01 * std::f32::consts::SQRT_2);
     }
 
-    if wire.point_marker.is_none() && !wire.is_node_marker() {
+    // A POINT's glyph strokes are indexed for picking; the snapper skips
+    // them, so the point still snaps as a Node only (#1570, #3954).
+    if wire.point_marker.is_none() {
         let segment_count = wire.points.len().saturating_sub(1);
         for start in (0..segment_count).step_by(SEGMENTS_PER_RUN) {
             let end = (start + SEGMENTS_PER_RUN).min(segment_count);

@@ -734,6 +734,7 @@ impl OpenCADStudio {
         sel.input.left_press_pos = Some(p_full);
         sel.input.left_press_time = Some(Instant::now());
         sel.input.left_dragging = false;
+        sel.input.click_window_first_press = false;
         sel.input.area_drag_blocked = false;
         drop(sel);
         if picks_on_press {
@@ -741,7 +742,67 @@ impl OpenCADStudio {
             // that follows finds nothing pressed and does nothing.
             return self.on_viewport_left_release();
         }
+        if self.pick_drag_mode == 0
+            && self.prefs.pick_auto & 1 != 0
+            && self.point_input.drag_move.is_none()
+            && self.tabs[i].scene.selection.borrow().gesture.box_anchor.is_none()
+            && self.tabs[i].active_cmd.as_ref().map_or(self.prefs.pick_first, |command| {
+                command.is_selection_gathering()
+                    && !command.drag_selection().is_some_and(|drag| drag.accepts_drag_selection())
+                    && command.selection_markers().is_none()
+                    && command.selection_options().and_then(|options| options.selection_path()).is_none()
+            })
+        {
+            let scene = &self.tabs[i].scene;
+            let anchor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
+            let cell_hit = self.tabs[i].active_cmd.is_none() && {
+                let aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
+                let edge = self.cursor_model_point(i, &edit_cam, Point::new(p.x + aperture, p.y), bounds);
+                self.table_cell_under(i, p, bounds, &edit_cam, (edge - anchor_world).length()).is_some()
+            };
+            let glyph_hit = self.tabs[i].active_cmd.is_some()
+                && scene.session.current_layout == "Model"
+                && scene.constraint_glyph_hit(
+                    self.tabs[i].current_parametric_scope(),
+                    vp_size,
+                    self.prefs.show_constraint_values,
+                    self.prefs.constraint_bar_display,
+                    self.prefs.constraint_bar_mode,
+                    p_full,
+                ).is_some();
+            if !cell_hit && !glyph_hit && self.selection_object_under(i, p, bounds, &edit_cam).is_none() {
+                self.arm_click_selection_window(i, p_full, anchor_world);
+                self.tabs[i].scene.selection.borrow_mut().input.click_window_first_press = true;
+            }
+        }
         Task::none()
+    }
+
+    fn arm_click_selection_window(&mut self, i: usize, anchor: Point, world: glam::DVec3) {
+        let mut sel = self.tabs[i].scene.selection.borrow_mut();
+        // The overlay uses canvas coordinates, and the world anchor lets a
+        // pan or zoom reproject the first corner.
+        sel.gesture.box_anchor = Some(anchor);
+        sel.gesture.box_current = Some(anchor);
+        sel.gesture.box_anchor_world = Some(world);
+        if !sel.gesture.box_crossing_locked {
+            sel.gesture.box_crossing = false;
+        }
+        drop(sel);
+        self.push_box_corner_prompt();
+    }
+
+    fn prepare_empty_selection_click(&mut self, i: usize, selection_pick_add: bool) {
+        if selection_pick_add || self.keys.shift_down {
+            return;
+        }
+        // PICKADD 0 drops the old selection on an empty click.
+        if let Some(command) = self.tabs[i].active_cmd.as_mut() {
+            command.selection_markers_mut().map(|markers| markers.clear_selection_markers());
+        }
+        self.tabs[i].scene.session.deselect_all();
+        self.tabs[i].last_crossing_window = None;
+        self.queue_properties_refresh(i);
     }
 
     pub(in crate::app) fn on_viewport_left_release(&mut self) -> Task<Message> {
@@ -764,7 +825,12 @@ impl OpenCADStudio {
         self.snap_ui.snap_dwell = None;
         self.pointer_pulses.box_preview_pending = None;
         self.pointer_pulses.box_preview_due = None;
-        let box_preview = self.pointer_pulses.box_preview_cache.take();
+        let first_window_release = self.tabs[i].scene.selection.borrow().input.click_window_first_press;
+        let box_preview = if first_window_release {
+            None
+        } else {
+            self.pointer_pulses.box_preview_cache.take()
+        };
         // The release commits (or restarts) any box; its preview is done. A
         // Fence / polygon being picked keeps its own: the click only adds a
         // vertex where the cursor already stands.
@@ -772,7 +838,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .is_some_and(|command| command.selection_options().and_then(|c| c.selection_path()).is_some());
-        if !path {
+        if !path && !first_window_release {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
         }
         // A block dragged from the Blocks palette lands here.
@@ -1900,7 +1966,12 @@ impl OpenCADStudio {
             y: a.y - tile_off.y,
         });
 
-        if is_down2 && !self.prefs.pick_first && self.tabs[i].active_cmd.is_none() {
+        if first_window_release {
+            // The first press set the anchor. Keep the box and its live corner
+            // armed across mouse-up; only the next click commits it in mode 0.
+            self.prepare_empty_selection_click(i, selection_pick_add);
+            self.tabs[i].scene.selection.borrow_mut().input.clear_left_buttons();
+        } else if is_down2 && !self.prefs.pick_first && self.tabs[i].active_cmd.is_none() {
             self.tabs[i]
                 .scene
                 .selection
@@ -2336,16 +2407,7 @@ properties={:.1}ms picked={}",
                                 // add to it (issue #83). The box completion
                                 // (or Esc) decides what happens to the
                                 // selection.
-                                // PICKADD 0 (#226): OS convention — the
-                                // empty click also drops the selection.
-                                if !selection_pick_add && !self.keys.shift_down {
-                                    if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-                                        command.selection_markers_mut().map(|c| c.clear_selection_markers());
-                                    }
-                                    self.tabs[i].scene.session.deselect_all();
-                                    self.tabs[i].last_crossing_window = None;
-                                    self.queue_properties_refresh(i);
-                                }
+                                self.prepare_empty_selection_click(i, selection_pick_add);
                                 if self.prefs.pick_auto & 1 == 0 || self.pick_drag_mode == 1 {
                                     self.tabs[i]
                                         .scene
@@ -2371,18 +2433,7 @@ was_selected={}",
                                         );
                                     }
                                 }
-                                let mut sel = self.tabs[i].scene.selection.borrow_mut();
-                                // Full-canvas space: ViewportMove updates
-                                // box_current in canvas coords and the overlay
-                                // draws there; release maps back into the tile.
-                                sel.gesture.box_anchor = Some(p_full);
-                                sel.gesture.box_current = Some(p_full);
-                                sel.gesture.box_anchor_world = Some(anchor_world);
-                                if !sel.gesture.box_crossing_locked {
-                                    sel.gesture.box_crossing = false;
-                                }
-                                drop(sel);
-                                self.push_box_corner_prompt();
+                                self.arm_click_selection_window(i, p_full, anchor_world);
                             }
                         }
                     }
@@ -2551,7 +2602,7 @@ properties={:.1}ms picked={}",
         // ── Double-click in Model Space: DDEDIT for Text/MText ────
         if is_click
             && is_down
-            && box_anchor.is_none()
+            && (box_anchor.is_none() || first_window_release)
             && self.prefs.pick_first
             && self.tabs[i].active_cmd.is_none()
             && self.tabs[i].scene.session.current_layout == "Model"

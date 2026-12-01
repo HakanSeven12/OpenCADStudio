@@ -11,7 +11,7 @@ fn picked_plot_style_rebinds_same_basename_across_ifccad_save_and_open() {
     let mut app = OpenCADStudio::new_for_test();
     let i = app.active_tab;
     let layout = app.tabs[i].scene.session.current_layout.clone();
-    let file = "review-binding.stb";
+    let file = "../PlotStyles/review-binding.stb";
     app.tabs[i].scene.session.document.header.plotstyle_mode = false;
     let make_pick = |rgb| {
         let mut table = PlotStyleTable::identity(file);

@@ -4022,7 +4022,7 @@ impl OpenCADStudio {
         if picked.table.is_stb == doc.header.plotstyle_mode {
             return Err(format!(
                 "Plot style table {:?} is incompatible with the drawing mode.",
-                picked.source.file_name
+                picked.source.name
             ));
         }
         let (handle, layout) = doc
@@ -4036,7 +4036,8 @@ impl OpenCADStudio {
             })
             .ok_or_else(|| format!("Layout {name:?} no longer exists."))?;
         picked.remember()?;
-        layout.plot_style_sheet.clone_from(&picked.source.file_name);
+        layout.plot_style_sheet =
+            document::external_source_cad_path(&picked.source).map_err(|e| e.to_string())?;
         layout.plot_flags.plot_plot_styles = true;
         tab.ifccad_session
             .get_or_insert_with(Default::default)

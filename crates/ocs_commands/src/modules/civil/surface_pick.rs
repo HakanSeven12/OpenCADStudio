@@ -1,7 +1,7 @@
 //! The crop area Create Cropped Surface steps aside for: a window, a
 //! polygon or a closed polyline.
 
-use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
+use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, SelectionEntity};
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -21,7 +21,6 @@ enum Mode {
 pub struct CropAreaCommand {
     mode: Mode,
     points: Vec<DVec3>,
-    picked: Option<Vec<[f64; 2]>>,
     /// The closed outlines picked with Object, and whether the point in the
     /// area is asked for (measured: "Select objects:", then the point).
     outlines: Vec<Vec<[f64; 2]>>,
@@ -30,7 +29,7 @@ pub struct CropAreaCommand {
 
 impl Default for CropAreaCommand {
     fn default() -> Self {
-        CropAreaCommand { mode: Mode::Window, points: Vec::new(), picked: None, outlines: Vec::new(), in_point: false }
+        CropAreaCommand { mode: Mode::Window, points: Vec::new(), outlines: Vec::new(), in_point: false }
     }
 }
 
@@ -92,22 +91,17 @@ impl CadCommand for CropAreaCommand {
         InputKind::Point
     }
 
-    fn needs_entity_pick(&self) -> bool {
+    // Object: a full object selection (picks, windows, Last, ...) until
+    // Enter; only closed outlines bound an area.
+    fn is_selection_gathering(&self) -> bool {
         self.mode == Mode::Object && !self.in_point
     }
 
-    // The outline is read before the pick is handled.
-    fn inject_before_entity_pick(&self) -> bool {
-        true
+    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
+        self.outlines = entities.iter().filter_map(|e| closed_outline(&e.entity)).collect();
     }
 
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = closed_outline(&entity);
-    }
-
-    fn on_entity_pick(&mut self, _handle: Handle, _pt: DVec3) -> CmdResult {
-        // Anything is picked; only closed outlines bound an area.
-        self.outlines.extend(self.picked.take());
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         CmdResult::NeedPoint
     }
 

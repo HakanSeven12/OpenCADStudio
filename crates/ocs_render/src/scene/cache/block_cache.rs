@@ -93,6 +93,11 @@ pub struct LocalWire {
     /// expand-time transform (`emit_wire`) maps each vertex to world exactly
     /// like `points`, so block-instance text lands at the right place/scale.
     pub text_verts: Vec<crate::scene::pipeline::text_gpu::TextVertex>,
+    /// The ranges of `text_verts` drawn for `\C256;` (ByLayer) runs of a
+    /// member on layer 0: like a `color_l0` wire, they take the colour of the
+    /// layer the block reference is on. Empty for members on other layers,
+    /// whose runs already carry their own layer's colour.
+    pub text_by_layer: Vec<std::ops::Range<usize>>,
     pub searchable_text: Vec<crate::display::wire_model::SearchableTextRun>,
     pub key_vertices: Vec<[f64; 3]>,
     pub snap_pts: Vec<(glam::DVec3, SnapHint)>,
@@ -1767,6 +1772,19 @@ fn build_nested_ref(
     }
 }
 
+/// An MLEADER whose content is text. One with block content draws that block
+/// as a nested reference instead.
+fn text_leader(entity: &EntityType) -> Option<&document::entities::MultiLeader> {
+    match entity {
+        EntityType::MultiLeader(leader)
+            if leader.content_type == document::entities::LeaderContentType::MText =>
+        {
+            Some(leader)
+        }
+        _ => None,
+    }
+}
+
 fn tessellate_sub_local(
     doc: &Document,
     sub: &EntityType,
@@ -1842,6 +1860,26 @@ fn tessellate_sub_local(
             None,
             None,
             &HashSet::default(),
+            display_options,
+        )
+    } else if let Some(leader) = text_leader(sub) {
+        // As at the top level: the leader's text in its text colour and its
+        // inline colours, as glyphs, not strokes in the entity colour.
+        use crate::scene::convert::multileader_tess::MultiLeaderTess;
+        leader.tessellate(
+            doc,
+            h,
+            false,
+            sub_color,
+            lw_px,
+            anno_scale,
+            viewport,
+            annotation_scale_handle,
+            None,
+            None,
+            None,
+            bg_color,
+            1.0,
             display_options,
         )
     } else {
@@ -1996,11 +2034,15 @@ fn tessellate_sub_local(
             }
             None => (wire.color, aci, pat_len, pat),
         };
+        // The strokes of a `\C256;` run are in the member's layer colour,
+        // which on layer 0 inherits like a ByLayer colour.
+        let strokes_by_layer = geom.strokes_by_layer;
         let (wire_color_is_byblock, wire_color_l0) = match element {
             Some((color, _)) => (
                 color == AcadColor::ByBlock,
                 on_l0 && color == AcadColor::ByLayer,
             ),
+            None if strokes_by_layer => (false, on_l0),
             None => (
                 color_is_byblock && wire_on_base_color,
                 color_l0 && wire_on_base_color,
@@ -2050,6 +2092,11 @@ fn tessellate_sub_local(
             is_point: matches!(sub, EntityType::Point(_)),
             point_marker: wire.point_marker,
             text_verts: geom.text_verts,
+            text_by_layer: if on_l0 {
+                geom.text_by_layer
+            } else {
+                Vec::new()
+            },
             searchable_text: geom.searchable_text,
             key_vertices: geom.key_vertices,
             snap_pts: geom.snap_pts,
@@ -3516,11 +3563,17 @@ fn expand_defn(
 /// layer-0 rule → insert-layer colour, else the cached colour; finally xref
 /// fade. Shared by the stroke, fill, and greeked-text emit paths.
 fn resolve_wire_color(lw: &LocalWire, ctx: &ExpandCtx) -> [f32; 4] {
+    resolve_color(lw, ctx, lw.color_is_byblock, lw.color_l0)
+}
+
+/// [`resolve_wire_color`] for a colour that is ByBlock (`byblock`) or the
+/// ByLayer of a layer-0 member (`l0`), whatever the wire's own flags say.
+fn resolve_color(lw: &LocalWire, ctx: &ExpandCtx, byblock: bool, l0: bool) -> [f32; 4] {
     let mut color = if ctx.selected {
         WireModel::SELECTED
-    } else if lw.color_is_byblock {
+    } else if byblock {
         ctx.ins_color
-    } else if lw.color_l0 {
+    } else if l0 {
         ctx.l0.color
     } else {
         lw.color
@@ -3540,7 +3593,7 @@ fn resolve_wire_color(lw: &LocalWire, ctx: &ExpandCtx) -> [f32; 4] {
     // ByBlock and layer-0 colours may already inherit the faded INSERT style.
     // Do not fade those a second time; an explicitly coloured child still
     // needs the current INSERT-layer fade applied here.
-    let inherited_color = lw.color_is_byblock || lw.color_l0;
+    let inherited_color = byblock || l0;
     if !ctx.selected && (lw.layer_locked || (ctx.insert_layer_locked && !inherited_color)) {
         color = fade_toward_bg(color, ctx.bg_color);
     }
@@ -4806,7 +4859,11 @@ fn emit_wire(
     // insert transform, re-split — same path as points/fills so block-instance
     // text lands at the right world place and scale. Colour resolves to the
     // batch's final colour (ByBlock / layer-0 block text follows the insert).
-    for tv in &lw.text_verts {
+    // Glyphs of a layer-0 member's `\C256;` runs take the colour layer 0
+    // inherits here, as the member's own ByLayer colour would.
+    let by_layer_color =
+        (!lw.text_by_layer.is_empty()).then(|| resolve_color(lw, ctx, false, true));
+    for (index, tv) in lw.text_verts.iter().enumerate() {
         let wx = tv.pos[0] as f64 + tv.pos_low[0] as f64;
         let wy = tv.pos[1] as f64 + tv.pos_low[1] as f64;
         let wz = tv.pos[2] as f64 + tv.pos_low[2] as f64;
@@ -4832,12 +4889,16 @@ fn emit_wire(
         // carrying an inline `\C` / `\c` override — colour differs from the
         // wire's base — keeps it, so block-nested colour-split MTEXT stays
         // multi-colour. Per-vertex analogue of PR #301's wire-level gate.
-        let rgb =
-            if [tv.color[0], tv.color[1], tv.color[2]] == [lw.color[0], lw.color[1], lw.color[2]] {
-                [final_color[0], final_color[1], final_color[2]]
-            } else {
-                [tv.color[0], tv.color[1], tv.color[2]]
-            };
+        let by_layer =
+            by_layer_color.filter(|_| lw.text_by_layer.iter().any(|run| run.contains(&index)));
+        let rgb = if let Some(color) = by_layer {
+            [color[0], color[1], color[2]]
+        } else if [tv.color[0], tv.color[1], tv.color[2]] == [lw.color[0], lw.color[1], lw.color[2]]
+        {
+            [final_color[0], final_color[1], final_color[2]]
+        } else {
+            [tv.color[0], tv.color[1], tv.color[2]]
+        };
         entry
             .text_verts
             .push(crate::scene::pipeline::text_gpu::TextVertex {

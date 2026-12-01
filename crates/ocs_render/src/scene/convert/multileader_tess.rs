@@ -660,7 +660,10 @@ impl MultiLeaderFrameTess for MultiLeader {
             // insertion point, so a first pass with the raw anchor measures
             // them; the final pass below places the strokes.
             let mtext_opts = MTextRenderOpts {
-                layer_color: None,
+                layer_color: crate::entities::text_support::layer_inline_color(
+                    &ml.common.layer,
+                    document,
+                ),
                 // Not an MTEXT: text in a fixed box, never columnar.
                 columns: Default::default(),
                 value: &ctx.text_string,
@@ -817,8 +820,18 @@ impl MultiLeaderFrameTess for MultiLeader {
                 // this mirrors the top-level Text arm (anno = 1, origin as-is).
                 // Base colour stays neutral — selection / hover recolouring is
                 // done by the text-highlight overlay.
-                let neutral = color_or_inherit(&ctx.text_color, entity_color);
+                // Colour 7 swaps white and black with what the text is drawn
+                // on, as for a plain MTEXT: the mask behind it when it has
+                // its own fill colour, the screen or sheet otherwise.
+                let contrast = if ctx.background_mask_fill_on && !ctx.background_fill_enabled {
+                    color_or_inherit(&ctx.background_fill_color, entity_color)
+                } else {
+                    bg_color
+                };
+                let adapt = |c: [f32; 4]| crate::scene::view::render::adapt_to_bg(c, contrast);
+                let neutral = adapt(color_or_inherit(&ctx.text_color, entity_color));
                 let mut sdf_verts: Vec<crate::display::text_vertex::TextVertex> = Vec::new();
+                let mut sdf_by_layer: Vec<std::ops::Range<usize>> = Vec::new();
                 // Run-less stroke groups are decoration geometry (underline /
                 // overline / strike-through, stacked-fraction bars) — they have
                 // no glyphs to replace them, so they must be drawn as lines.
@@ -827,6 +840,10 @@ impl MultiLeaderFrameTess for MultiLeader {
                 // cluster-position data.
                 let mut deco_pts: Vec<[f32; 3]> = Vec::new();
                 let mut deco_fill: Vec<[f32; 3]> = Vec::new();
+                // Decoration of a run with an inline colour, in that colour:
+                // (colour, `\C256;` run, strokes, fill).
+                type Deco = ([f32; 3], bool, Vec<[f32; 3]>, Vec<[f32; 3]>);
+                let mut coloured_deco: Vec<Deco> = Vec::new();
                 let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> =
                     Vec::new();
                 if let Ok(mut atlas) = crate::text::sdf_atlas::text_atlas().lock() {
@@ -835,27 +852,38 @@ impl MultiLeaderFrameTess for MultiLeader {
                             crate::text::web_font::requires_shaping(&r.text)
                         });
                         if ts.run.is_none() || is_shaped {
+                            let (pts, fill) = match ts.color.filter(|_| !selected) {
+                                Some(color) => {
+                                    let at = coloured_deco
+                                        .iter()
+                                        .position(|d| d.0 == color && d.1 == ts.by_layer)
+                                        .unwrap_or_else(|| {
+                                            coloured_deco.push((
+                                                color,
+                                                ts.by_layer,
+                                                Vec::new(),
+                                                Vec::new(),
+                                            ));
+                                            coloured_deco.len() - 1
+                                        });
+                                    let deco = &mut coloured_deco[at];
+                                    (&mut deco.2, &mut deco.3)
+                                }
+                                None => (&mut deco_pts, &mut deco_fill),
+                            };
                             for stroke in &ts.strokes {
                                 if stroke.len() < 2 {
                                     continue;
                                 }
-                                if !deco_pts.is_empty() {
-                                    deco_pts.push([f32::NAN; 3]);
+                                if !pts.is_empty() {
+                                    pts.push([f32::NAN; 3]);
                                 }
                                 for &[x, y] in stroke {
-                                    deco_pts.push([
-                                        ts.origin[0] as f32 + x,
-                                        ts.origin[1] as f32 + y,
-                                        z,
-                                    ]);
+                                    pts.push([ts.origin[0] as f32 + x, ts.origin[1] as f32 + y, z]);
                                 }
                             }
                             for &[x, y] in &ts.fill_tris {
-                                deco_fill.push([
-                                    ts.origin[0] as f32 + x,
-                                    ts.origin[1] as f32 + y,
-                                    z,
-                                ]);
+                                fill.push([ts.origin[0] as f32 + x, ts.origin[1] as f32 + y, z]);
                             }
                             continue;
                         }
@@ -875,8 +903,9 @@ impl MultiLeaderFrameTess for MultiLeader {
                         // colour, matching the top-level Text arm.
                         let gcolor = ts
                             .color
-                            .map(|c| [c[0], c[1], c[2], neutral[3]])
+                            .map(|c| adapt([c[0], c[1], c[2], neutral[3]]))
                             .unwrap_or(neutral);
+                        let first_vertex = sdf_verts.len();
                         crate::scene::pipeline::text_gpu::push_glyph_vertices(
                             &mut sdf_verts,
                             &quads,
@@ -885,6 +914,9 @@ impl MultiLeaderFrameTess for MultiLeader {
                             gcolor,
                             0.0,
                         );
+                        if ts.by_layer && sdf_verts.len() > first_vertex {
+                            sdf_by_layer.push(first_vertex..sdf_verts.len());
+                        }
                         {
                             use crate::display::wire_model::{
                                 clean_searchable_text, SearchableTextRun,
@@ -962,6 +994,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                             taper_widths: Vec::new(),
                             pattern_stations: Vec::new(),
                             text_verts: sdf_verts,
+                            text_by_layer: sdf_by_layer,
                             searchable_text: searchable,
                             points: deco_pts,
                             points_low: Default::default(),
@@ -978,6 +1011,35 @@ impl MultiLeaderFrameTess for MultiLeader {
                             .into_optional(),
                             ..crate::display::wire_model::WireGeom::default()
                         }),
+                    });
+                }
+                for (color, by_layer, points, fill_tris) in coloured_deco {
+                    let mut aabb = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                    for p in points.iter().chain(&fill_tris).filter(|p| p[0].is_finite()) {
+                        aabb = [
+                            aabb[0].min(p[0]),
+                            aabb[1].min(p[1]),
+                            aabb[2].max(p[0]),
+                            aabb[3].max(p[1]),
+                        ];
+                    }
+                    wires.push(WireModel {
+                        name: name.clone(),
+                        color: adapt([color[0], color[1], color[2], neutral[3]]),
+                        selected,
+                        line_weight_px,
+                        aabb,
+                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+                            points,
+                            strokes_by_layer: by_layer,
+                            surfaces: crate::display::wire_model::WireSurfaces {
+                                fill_tris,
+                                ..Default::default()
+                            }
+                            .into_optional(),
+                            ..crate::display::wire_model::WireGeom::default()
+                        }),
+                        ..WireModel::default()
                     });
                 }
             }

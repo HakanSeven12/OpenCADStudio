@@ -504,6 +504,7 @@ impl RenderConvertible for Tolerance {
                 strokes: box_strokes,
                 origin: [ins.x, ins.y],
                 color: frame_color,
+                by_layer: false,
                 fill_tris: vec![],
                 plane: Some(plane(ins)),
                 run: None,
@@ -517,6 +518,7 @@ impl RenderConvertible for Tolerance {
                     ins.y + x_axis.y * cell.origin[0] as f64 + y_axis.y * cell.origin[1] as f64,
                 ],
                 color: text_color,
+                by_layer: false,
                 fill_tris: vec![],
                 plane: Some(plane(
                     ins + x_axis * cell.origin[0] as f64 + y_axis * cell.origin[1] as f64,

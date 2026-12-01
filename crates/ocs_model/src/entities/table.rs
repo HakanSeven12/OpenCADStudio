@@ -2340,6 +2340,7 @@ pub fn tessellate_table(
     // SDF cell text: glyph quads (per-vertex coloured) collected across all
     // cells; emitted as one text-carrying wire at the end.
     let mut text_verts: Vec<crate::display::text_vertex::TextVertex> = Vec::new();
+    let mut text_by_layer: Vec<std::ops::Range<usize>> = Vec::new();
     let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> = Vec::new();
     #[allow(clippy::type_complexity)]
     let mut borders: HashMap<([u8; 4], u32, u64), ([f32; 4], f32, Vec<[f32; 3]>)> =
@@ -2885,7 +2886,10 @@ pub fn tessellate_table(
                     let field_boxes =
                         content.field_handle.is_some() && field_display;
                     let layout = layout_mtext(&MTextRenderOpts {
-                        layer_color: None,
+                        layer_color: crate::entities::text_support::layer_inline_color(
+                            &tab.common.layer,
+                            document,
+                        ),
                         columns: Default::default(),
                         value: text,
                         insertion: [to.x as f64, to.y as f64, to.z as f64],
@@ -2960,6 +2964,11 @@ pub fn tessellate_table(
                             let Some(run) = &stroke.run else {
                                 continue;
                             };
+                            // An inline `\C` / `\c` colour wins over the cell's.
+                            let tcol = match stroke.color {
+                                Some([r, g, b]) if !selected => [r, g, b, tcol[3]],
+                                _ => tcol,
+                            };
                             if crate::text::web_font::requires_shaping(&run.text) {
                                 if !stroke.fill_tris.is_empty() {
                                     let entry = fills
@@ -3007,6 +3016,7 @@ pub fn tessellate_table(
                                     run.bold,
                                     &run.text,
                                 );
+                            let first_vertex = text_verts.len();
                             crate::display::text_vertex::push_glyph_vertices(
                                 &mut text_verts,
                                 &quads,
@@ -3015,6 +3025,9 @@ pub fn tessellate_table(
                                 tcol,
                                 0.0,
                             );
+                            if stroke.by_layer && !selected && text_verts.len() > first_vertex {
+                                text_by_layer.push(first_vertex..text_verts.len());
+                            }
                             {
                                 use crate::display::wire_model::{
                                     clean_searchable_text, SearchableTextRun,
@@ -3133,6 +3146,7 @@ pub fn tessellate_table(
         let mut w = mk(entity_color, vec![], vec![], line_weight_px);
         w.aabb = [nx as f32, ny as f32, xx as f32, xy as f32];
         w.text_verts = text_verts;
+        w.text_by_layer = text_by_layer;
         w.searchable_text = searchable;
         out.push(w);
     }

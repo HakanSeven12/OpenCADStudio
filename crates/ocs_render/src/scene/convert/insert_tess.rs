@@ -94,10 +94,23 @@ pub fn append_insert_attribute_wires(
             };
             let attr_plottable = ins_layer_plottable && attr_plottable;
             let sub_aabb = crate::entities::bounds::entity_aabb(&attr_entity);
+            // A `\C256;` (ByLayer) run of a layer-0 attribute takes the colour
+            // of the insert's layer, as the attribute's own ByLayer colour does.
+            let on_insert_layer;
+            let drawn = if render::is_effective_layer_zero(&attr.layer)
+                && !render::is_effective_layer_zero(&ins.common.layer)
+            {
+                let mut relayered = attr_entity.clone();
+                relayered.common_mut().layer = ins.common.layer.clone();
+                on_insert_layer = relayered;
+                &on_insert_layer
+            } else {
+                &attr_entity
+            };
             let mut attr_wires = tessellate::tessellate(
                 document,
                 insert_handle,
-                &attr_entity,
+                drawn,
                 sel,
                 sub_color,
                 sub_plen * pslt_factor,

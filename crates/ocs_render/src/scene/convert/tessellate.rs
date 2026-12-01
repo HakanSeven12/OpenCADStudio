@@ -1422,6 +1422,7 @@ fn tessellate_wires(
                 // the editor preview can draw them with a wider pen.
                 struct TextBin {
                     color: Option<[f32; 3]>,
+                    by_layer: bool,
                     bold: bool,
                     pts: Vec<[f32; 3]>,
                     pts_low: Vec<[f32; 3]>,
@@ -1431,15 +1432,20 @@ fn tessellate_wires(
                 let mut bins: Vec<TextBin> = Vec::new();
                 let mut bin_first: Vec<bool> = Vec::new();
                 let find_or_make = |key: Option<[f32; 3]>,
+                                    by_layer: bool,
                                     bold: bool,
                                     bins: &mut Vec<TextBin>,
                                     firsts: &mut Vec<bool>|
                  -> usize {
-                    if let Some(i) = bins.iter().position(|b| b.color == key && b.bold == bold) {
+                    if let Some(i) = bins
+                        .iter()
+                        .position(|b| b.color == key && b.by_layer == by_layer && b.bold == bold)
+                    {
                         i
                     } else {
                         bins.push(TextBin {
                             color: key,
+                            by_layer,
                             bold,
                             pts: Vec::new(),
                             pts_low: Vec::new(),
@@ -1468,8 +1474,10 @@ fn tessellate_wires(
                     let slx_v = (lx_v - ref_lx_v) * anno + ref_lx_v;
                     let sly_v = (ly_v - ref_ly_v) * anno + ref_ly_v;
                     let bin_key = if split_by_color { group.color } else { None };
+                    let bin_by_layer = split_by_color && group.by_layer;
                     let group_bold = group.run.as_ref().is_some_and(|r| r.bold);
-                    let bi = find_or_make(bin_key, group_bold, &mut bins, &mut bin_first);
+                    let bi =
+                        find_or_make(bin_key, bin_by_layer, group_bold, &mut bins, &mut bin_first);
 
                     // 1. Process outline strokes
                     for stroke in &group.strokes {
@@ -1540,6 +1548,7 @@ fn tessellate_wires(
                 // materialisation and (for block content) the block-expand
                 // transform — no separate document-wide collector.
                 let mut sdf_verts: Vec<crate::display::text_vertex::TextVertex> = Vec::new();
+                let mut sdf_by_layer: Vec<std::ops::Range<usize>> = Vec::new();
                 let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> =
                     Vec::new();
                 {
@@ -1586,6 +1595,7 @@ fn tessellate_wires(
                                     run.bold,
                                     &run.text,
                                 );
+                            let first_vertex = sdf_verts.len();
                             if let Some(plane) = group.plane {
                                 let scaled_origin = [
                                     plane.scale_origin[0]
@@ -1614,6 +1624,9 @@ fn tessellate_wires(
                                     gcolor,
                                     0.0,
                                 );
+                            }
+                            if group.by_layer && sdf_verts.len() > first_vertex {
+                                sdf_by_layer.push(first_vertex..sdf_verts.len());
                             }
                             // Searchable run: same adapted colour as the quads,
                             // exact pen advance in world units (layout's final
@@ -1980,6 +1993,7 @@ fn tessellate_wires(
                             taper_widths: Vec::new(),
                             pattern_stations: Vec::new(),
                             text_verts: sdf_verts,
+                            text_by_layer: sdf_by_layer,
                             searchable_text: searchable,
                             points: Vec::new(),
                             points_low: Default::default(),
@@ -2048,6 +2062,7 @@ fn tessellate_wires(
                                 taper_widths: Vec::new(),
                                 pattern_stations: Vec::new(),
                                 text_verts: Vec::new(),
+                                strokes_by_layer: bin.by_layer,
                                 points: bin.pts,
                                 points_low: bin.pts_low.into(),
                                 snap_pts: snap,
@@ -2101,6 +2116,7 @@ fn tessellate_wires(
                                 snap_pts: snap,
                                 tangent_geoms: tangents,
                                 key_vertices: keys,
+                                strokes_by_layer: bin.by_layer,
                                 surfaces: crate::display::wire_model::WireSurfaces {
                                     fill_tris: bin.fill_tris,
                                     fill_tris_low: bin.fill_tris_low,
@@ -2155,6 +2171,7 @@ fn tessellate_wires(
                             taper_widths: Vec::new(),
                             pattern_stations: Vec::new(),
                             text_verts: sdf_verts,
+                            text_by_layer: sdf_by_layer,
                             searchable_text: searchable,
                             points: Vec::new(),
                             points_low: Default::default(),

@@ -1983,6 +1983,7 @@ impl Scene {
                 continue;
             };
             if !self.mesh_entity_visible(handle)
+                || self.ole_hidden(entity)
                 || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
             {
                 continue;

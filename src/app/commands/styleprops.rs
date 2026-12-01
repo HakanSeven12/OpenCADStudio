@@ -710,10 +710,9 @@ impl OpenCADStudio {
                                         | "GRIPOBJLIMIT"
                                         | "DELOBJ"
                                         // App-level, not part of the drawing:
-                                        // it lives in a process global and is
-                                        // snapshotted into the settings file.
-                                        // Without this it marked the drawing
-                                        // modified instead of persisting.
+                                        // a profile setting. Without this it
+                                        // marked the drawing modified instead
+                                        // of persisting.
                                         | "TEXTFILL"
                                         | "DYNMODE"
                                         | "DYNPIFORMAT"

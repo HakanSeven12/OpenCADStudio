@@ -380,6 +380,7 @@ impl Scene {
             crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
+        let edge_smooth = self.display_settings.edge_smooth;
         let mesh_seed = if matches!(
             &entity,
             EntityType::Solid3D(_)
@@ -397,6 +398,7 @@ impl Scene {
                 facet_res,
                 chordal_deflection,
                 isolines,
+                edge_smooth,
             )
             .map(offset_mesh_lod_set)
         } else {
@@ -787,6 +789,7 @@ impl Scene {
             crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
+        let edge_smooth = self.display_settings.edge_smooth;
         let mesh_seed = if matches!(
             &entity,
             EntityType::Solid3D(_)
@@ -804,6 +807,7 @@ impl Scene {
                 facet_res,
                 chordal_deflection,
                 isolines,
+                edge_smooth,
             )
             .map(offset_mesh_lod_set)
         } else {
@@ -1079,6 +1083,7 @@ impl Scene {
             crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
+        let edge_smooth = self.display_settings.edge_smooth;
         use crate::par::prelude::*;
         let built: Vec<(Handle, MeshLodSet, bool)> = entries
             .into_par_iter()
@@ -1089,6 +1094,7 @@ impl Scene {
                     facet_res,
                     chordal_deflection,
                     isolines,
+                    edge_smooth,
                 )
                 .map(|mut mesh| {
                     crate::scene::model::material_model::resolve_material_with_base(
@@ -3463,6 +3469,16 @@ impl Scene {
         ImageModel::from_underlay_for_print(u, def, background)
     }
 
+    /// VSEDGESMOOTH: draw mesh edges at `degrees`; the meshes are built
+    /// again when the angle changes (block definitions hold meshes too).
+    pub fn set_edge_smooth(&mut self, degrees: f32) {
+        let degrees = degrees.clamp(0.0, 180.0);
+        if (self.display_settings.edge_smooth - degrees).abs() > f32::EPSILON {
+            self.display_settings.edge_smooth = degrees;
+            self.populate_meshes_from_document();
+        }
+    }
+
     pub fn populate_meshes_from_document(&mut self) {
         self.populate_meshes_impl(false, true);
     }
@@ -3542,6 +3558,7 @@ impl Scene {
             crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
+        let edge_smooth = self.display_settings.edge_smooth;
         // Top-level solids: offset into the render frame, drawn flat.
         // Block-definition solids: keep block-local coords for per-INSERT
         // instancing (no offset applied here).
@@ -3554,6 +3571,7 @@ impl Scene {
                     facet_res,
                     chordal_deflection,
                     isolines,
+                    edge_smooth,
                 )
                 .map(|mut mesh| {
                     let material = crate::scene::model::material_model::resolve_material_with_base(

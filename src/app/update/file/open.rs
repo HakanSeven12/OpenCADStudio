@@ -879,6 +879,9 @@ impl OpenCADStudio {
         self.tabs[i].scene.models.images = caches.images;
         self.tabs[i].scene.models.meshes = caches.meshes;
         self.tabs[i].scene.models.block_meshes = caches.block_meshes;
+        // The open built the meshes at the default VSEDGESMOOTH.
+        self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
+        self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
         self.tabs[i].scene.caches.object_data_cache = caches.object_data;
         let prepared_geometry = caches.prepared_geometry.take();
         // Invalidate the wire cache so the new document is tessellated.

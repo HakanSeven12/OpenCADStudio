@@ -290,6 +290,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::TextFillChanged(filled) => {
+                self.prefs.textfill = filled;
                 crate::scene::text::sdf_atlas::set_textfill(filled);
                 self.invalidate_text_everywhere();
                 self.persist_settings_if_changed();

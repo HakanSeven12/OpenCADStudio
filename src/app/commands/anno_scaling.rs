@@ -276,6 +276,7 @@ impl OpenCADStudio {
     /// Gives every drawing's scene the profile's fade ratios. The callers
     /// redraw what the change affects.
     pub(crate) fn sync_display_options(&mut self) {
+        self.display_options.ole_hide = self.prefs.ole_hide;
         for tab in &mut self.tabs {
             tab.scene.display_settings.display_options = self.display_options;
         }

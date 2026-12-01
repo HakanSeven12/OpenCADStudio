@@ -52,7 +52,7 @@ impl OpenCADStudio {
         OptionsSnapshot {
             config: self.current_config(),
             header,
-            textfill: crate::scene::text::sdf_atlas::textfill(),
+            textfill: self.prefs.textfill,
         }
     }
 

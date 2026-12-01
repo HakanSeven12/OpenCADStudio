@@ -1279,32 +1279,21 @@ pub fn append_feature_edge(
     }
 }
 
-static EDGE_SMOOTH_DEGREES: std::sync::atomic::AtomicU32 =
-    std::sync::atomic::AtomicU32::new(0x3f80_0000);
-
-/// VSEDGESMOOTH: the crease angle in degrees (default 1). A mesh edge whose
-/// two faces meet flatter than this is not drawn in the shaded-with-edges
+/// VSEDGESMOOTH's default crease angle in degrees. A mesh edge whose two
+/// faces meet flatter than the angle is not drawn in the shaded-with-edges
 /// modes, so smooth curved meshes show their outline, not every facet.
-pub fn edge_smooth_degrees() -> f32 {
-    f32::from_bits(EDGE_SMOOTH_DEGREES.load(std::sync::atomic::Ordering::Relaxed))
-}
-
-pub fn set_edge_smooth_degrees(degrees: f32) {
-    EDGE_SMOOTH_DEGREES.store(
-        degrees.clamp(0.0, 180.0).to_bits(),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-}
+pub const DEFAULT_EDGE_SMOOTH: f32 = 1.0;
 
 /// The edges of `edges` worth drawing: boundary edges, edges shared by
-/// more than two faces, and those whose two faces meet at more than the
-/// VSEDGESMOOTH angle.
+/// more than two faces, and those whose two faces meet at more than
+/// `edge_smooth` degrees (VSEDGESMOOTH).
 pub fn crease_edges(
     vertices: &[[f64; 3]],
     faces: &[Vec<usize>],
     edges: std::collections::HashSet<(usize, usize)>,
+    edge_smooth: f32,
 ) -> std::collections::HashSet<(usize, usize)> {
-    let crease = f64::from(edge_smooth_degrees()).to_radians();
+    let crease = f64::from(edge_smooth.clamp(0.0, 180.0)).to_radians();
     if crease <= 0.0 {
         return edges;
     }
@@ -1539,7 +1528,7 @@ mod crease_edge_tests {
             [2.0, 1.0, 0.0],
         ];
         let faces = vec![vec![0, 1, 4, 3], vec![1, 2, 5, 4]];
-        let kept = crease_edges(&flat, &faces, edges_of(&faces));
+        let kept = crease_edges(&flat, &faces, edges_of(&faces), DEFAULT_EDGE_SMOOTH);
         assert!(!kept.contains(&edge_key(1, 4)));
         assert_eq!(kept.len(), 6, "the outline stays");
         // The second quad folded up by 90° keeps the shared edge.
@@ -1551,7 +1540,7 @@ mod crease_edge_tests {
             [1.0, 1.0, 0.0],
             [1.0, 1.0, 1.0],
         ];
-        let kept = crease_edges(&folded, &faces, edges_of(&faces));
+        let kept = crease_edges(&folded, &faces, edges_of(&faces), DEFAULT_EDGE_SMOOTH);
         assert!(kept.contains(&edge_key(1, 4)));
     }
 }

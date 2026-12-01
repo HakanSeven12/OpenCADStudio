@@ -1127,6 +1127,11 @@ fn tessellate_wires(
     force_text_strokes: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
+    if let EntityType::Ole2Frame(ole) = entity {
+        if crate::entities::ole2frame::hidden(ole, display_options.ole_hide) {
+            return Vec::new();
+        }
+    }
     let color = if selected {
         WireModel::SELECTED
     } else {

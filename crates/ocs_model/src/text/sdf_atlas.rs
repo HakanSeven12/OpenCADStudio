@@ -67,8 +67,10 @@ fn bump_generation() {
     ATLAS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// TEXTFILL system variable — `true` fills TrueType glyphs (default), `false`
-/// draws them hollow (outline only). Global, like the AutoCAD system variable.
+/// Whether the shared glyph atlas bakes TrueType glyphs filled (default) or
+/// hollow (outline only). The application keeps TEXTFILL in its settings and
+/// tells the atlas through [`set_textfill`]; the atlas, shared by every
+/// drawing, keeps its own copy for the glyphs it bakes.
 static TEXTFILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn textfill() -> bool {

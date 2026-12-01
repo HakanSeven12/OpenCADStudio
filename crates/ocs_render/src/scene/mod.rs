@@ -1792,6 +1792,9 @@ pub fn build_derived_caches_impl(
                 facet_res,
                 chordal_deflection,
                 isolines,
+                // The open builds at the default angle; the scene that takes
+                // these meshes rebuilds them at another (`Scene::set_edge_smooth`).
+                crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
             )
             .map(|mut mesh| {
                 material.apply_to_with_face_overrides(&mut mesh, doc, material_base_dir);
@@ -3118,6 +3121,9 @@ pub struct DisplaySettings {
     pub pick_locked: bool,
     /// The profile's fade ratios (`block_cache::Fades`).
     pub display_options: crate::scene::cache::block_cache::DisplayOptions,
+    /// VSEDGESMOOTH: the crease angle in degrees the meshes draw their
+    /// edges at (`entities::mesh::crease_edges`).
+    pub edge_smooth: f32,
 }
 
 impl DisplaySettings {
@@ -3137,6 +3143,7 @@ impl DisplaySettings {
             anno_monitor: -2,
             pick_locked: true,
             display_options: Default::default(),
+            edge_smooth: crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
         }
     }
 }
@@ -7034,6 +7041,12 @@ impl Scene {
         )
     }
 
+    /// Whether OLEHIDE leaves `entity` out of the views.
+    pub fn ole_hidden(&self, entity: &EntityType) -> bool {
+        matches!(entity, EntityType::Ole2Frame(ole)
+            if crate::entities::ole2frame::hidden(ole, self.display_settings.display_options.ole_hide))
+    }
+
     fn collect_images<T>(
         &self,
         target_block: Handle,
@@ -7131,6 +7144,9 @@ impl Scene {
                 let Some(model) = self.models.images.get(&handle) else {
                     return;
                 };
+                if self.ole_hidden(entity) {
+                    return;
+                }
                 // A plot draws a PDF underlay's page at print resolution, not
                 // at the resolution it is shown at (#2822).
                 let mut placed = plotting

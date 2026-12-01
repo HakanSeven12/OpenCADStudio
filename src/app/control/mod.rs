@@ -2054,6 +2054,7 @@ impl OpenCADStudio {
                         h.facet_resolution,
                         crate::entities::solid3d::display_deflection(h, h.facet_resolution),
                         crate::entities::solid3d::clamp_header_isolines(h.isolines),
+                        tab.scene.display_settings.edge_smooth,
                     )
                 });
             let valid_bounds = |(min, max): &([f64; 3], [f64; 3])| {

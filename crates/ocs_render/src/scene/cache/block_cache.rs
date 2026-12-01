@@ -2774,11 +2774,14 @@ pub struct DisplayOptions {
     pub xref: i32,
     pub refedit: i32,
     pub field_display: bool,
+    /// OLEHIDE: which OLE objects the views leave out (see
+    /// `ole2frame::hidden`).
+    pub ole_hide: i16,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true }
+        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true, ole_hide: 0 }
     }
 }
 

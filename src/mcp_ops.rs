@@ -1342,6 +1342,16 @@ pub static PAGE_SETUP_SET: OpDef = OpDef {
         req("layout", Ty::Str, "Target layout name."),
         opt("paper", Ty::Str, "Paper size name."),
         opt(
+            "roll_width",
+            Ty::Num,
+            "Fixed plotter roll width in mm (e.g. 900 for a 90 cm roll); auto-computes sheet length from layout content extents + roll_margin.",
+        ),
+        opt(
+            "roll_margin",
+            Ty::Num,
+            "Margin in mm added around content extents when roll_width is set (defaults to 20).",
+        ),
+        opt(
             "orientation",
             Ty::EnumCi(&["Portrait", "Landscape"]),
             "Paper orientation.",

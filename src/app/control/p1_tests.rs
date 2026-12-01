@@ -5564,3 +5564,28 @@ fn takeoff_and_check_clearances_return_grouped_metrics_and_overlaps() {
     assert_eq!(cc["overlap_count"], 1, "{cc}");
     assert_eq!(cc["overlaps"][0]["target"]["handle"], created["result"]["handles"][3]);
 }
+
+
+#[test]
+fn page_setup_set_roll_width_auto_computes_sheet_length() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+
+    let created = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"roll-e1","document_id":{doc},"layout":"Layout1","entities":[{"type":"Line","start":[0,0],"end":[1350,600]}]}"#,
+    );
+    assert_eq!(created["ok"], true, "{created}");
+
+    let ps = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"page_setup_set","request_id":"roll-ps1","document_id":{doc},"layout":"Layout1","roll_width":900,"roll_margin":25}"#,
+    );
+    assert_eq!(ps["ok"], true, "{ps}");
+    // 1350 + 2*25 = 1400 mm length on a 900 mm roll.
+    assert_eq!(
+        ps["result"]["paper"],
+        "UserDefinedMetric_(900.00_x_1400.00_MM)",
+        "{ps}"
+    );
+}

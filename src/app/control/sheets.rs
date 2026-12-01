@@ -471,6 +471,41 @@ impl OpenCADStudio {
             ps.paper_width = width;
             ps.paper_height = height;
         }
+        if let Some(roll_w) = req["roll_width"].as_f64() {
+            if !roll_w.is_finite() || roll_w <= 10.0 {
+                return Err(failure(
+                    "invalid_roll_width",
+                    "roll_width must be a finite width in mm greater than 10",
+                ));
+            }
+            let margin = req["roll_margin"]
+                .as_f64()
+                .filter(|m| m.is_finite() && *m >= 0.0)
+                .unwrap_or(20.0);
+            let block_handle = self.tabs[i].scene.layout_block_handle(&layout);
+            let content_len = self.tabs[i]
+                .scene
+                .visible_block_bounds(block_handle)
+                .map(|(min, max)| {
+                    let dx = (max.x - min.x).abs();
+                    let dy = (max.y - min.y).abs();
+                    // Choose the span along the roll length (longer axis when landscape).
+                    dx.max(dy)
+                })
+                .unwrap_or(roll_w);
+            let raw_len = (content_len + 2.0 * margin).max(roll_w.min(210.0));
+            let roll_len = (raw_len / 10.0).ceil() * 10.0;
+            let (short_mm, long_mm) = if roll_w <= roll_len {
+                (roll_w, roll_len)
+            } else {
+                (roll_len, roll_w)
+            };
+            ps.paper_width = short_mm;
+            ps.paper_height = long_mm;
+            ps.paper_size = format!("UserDefinedMetric_({short_mm:.2}_x_{long_mm:.2}_MM)");
+            ps.margins = document::objects::PaperMargin::new(margin, margin, margin, margin);
+            set_page_orientation(&mut ps, roll_len > roll_w);
+        }
         if let Some(orientation) = req["orientation"].as_str() {
             if orientation.eq_ignore_ascii_case("portrait") {
                 set_page_orientation(&mut ps, false);

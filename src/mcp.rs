@@ -83,8 +83,9 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `block_import` joined execute for importing block definitions from external DWG/DXF files.
 /// `takeoff` and `check_clearances` joined `ocs_read` for quantity takeoff and spatial overlap checks.
 /// `plugin_reload` joined execute for hot-reloading shadow-copied native plugins.
+/// `page_setup_set` gained `roll_width` and `roll_margin` for roll media auto-fit.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "17f6b4ad987a0f07b9fa28a2e893242fe0f17e2e758bd395b18889a80f298d70";
+const TOOL_SCHEMA_DIGEST: &str = "fda494b91f316201f1f24be5f8c755018a2e94b74e99a166f7ffc64053347bcc";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

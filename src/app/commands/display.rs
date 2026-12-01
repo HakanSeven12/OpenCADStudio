@@ -18,15 +18,6 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FILETAB", "L
 impl OpenCADStudio {
     pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            // Interactive pan: left-drag pans the view until Esc. The only pan
-            // path when there is no middle mouse button (trackpad / web).
-            "PAN" => {
-                self.tabs[i].pan_mode = true;
-                self.clear_navigation_hover(i);
-                self.command_line.push_output(
-                    crate::t!("PAN: drag with the left mouse button. Press Esc to exit.").as_ref(),
-                );
-            }
             // View menu steps: move the view a quarter of its height that way.
             "PANLEFT" | "PANRIGHT" | "PANUP" | "PANDOWN" => {
                 let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
@@ -474,11 +465,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── NAVVCUBE — toggle ViewCube visibility ────────────────────────────
-            "NAVVCUBE" => {
-                return Some(Task::done(Message::Panels(PanelsMsg::ToggleViewCube)));
-            }
-
             // ── LIMITS — drawing/grid boundary for the active space ─────────────
             "LIMITS" => {
                 use crate::modules::view::limits::LimitsCommand;
@@ -547,72 +533,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── PROPERTIES — toggle Properties panel visibility ──────────────────
-            "PROPERTIES" | "PROPS" => {
-                return Some(Task::done(Message::Panels(PanelsMsg::ToggleProperties)));
-            }
-
-            // ── GRAPHICATTRIBUTES — toggle Graphic Attributes palette ───────────
-            "GRAPHICATTRIBUTES" => {
-                return Some(Task::done(Message::Panels(PanelsMsg::ToggleGraphicAttributes)));
-            }
-
-            // ── FILETAB — toggle file/document tabs ──────────────────────────────
-            "FILETAB" => {
-                return Some(Task::done(Message::Panels(PanelsMsg::ToggleFileTabs)));
-            }
-
-            // ── LAYOUTTAB — toggle layout/paper-space tabs ───────────────────────
-            "LAYOUTTAB" => {
-                return Some(Task::done(Message::Panels(PanelsMsg::ToggleLayoutTabs)));
-            }
-
-            // ── REDRAW / REGEN ──────────────────────────────────────────────
-            // REDRAW — force a full re-rasterize of the current viewport next
-            // frame, WITHOUT touching the DB (never bumps geometry_epoch /
-            // block_epoch, never pushes undo). Scope: Active. This arm does not
-            // itself clear previews or cancel commands (the normal non-transparent
-            // dispatch teardown, commands/mod.rs:90-96, governs that separately);
-            // it only queues a per-viewport cache invalidation.
-            "REDRAW" => {
-                use crate::scene::ViewportRefreshScope;
-                self.tabs[i]
-                    .scene
-                    .request_refresh(ViewportRefreshScope::Active);
-                self.command_line
-                    .push_output(crate::t!("REDRAW: viewport refreshed.").as_ref());
-                return Some(Task::none());
-            }
-            // REDRAWALL — force re-rasterize of every generated viewport.
-            "REDRAWALL" => {
-                use crate::scene::ViewportRefreshScope;
-                self.tabs[i]
-                    .scene
-                    .request_refresh(ViewportRefreshScope::All);
-                self.command_line
-                    .push_output(crate::t!("REDRAWALL: viewports refreshed.").as_ref());
-                return Some(Task::none());
-            }
-            // Rebuild tessellation caches without modifying the document.
-            "REGEN" | "REGENALL" => {
-                // A regen is a field evaluation event (FIELDEVAL bit 16).
-                self.tabs[i].scene.update_fields(16, None);
-                self.tabs[i].scene.populate_meshes_from_document();
-                self.command_line
-                    .push_output(crate::t!("REGEN: regenerated model.").as_ref());
-                return Some(Task::none());
-            }
-
-            // ── Drafting aids — same toggles the status-bar pills drive, also
-            //    reachable by name from the command line. ─────────────────────────
-            // GRID — show / hide the reference grid.
-            "GRID" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGrid)));
-            }
-            // SNAP — toggle cursor snapping to the grid.
-            "SNAP" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGridSnap)));
-            }
             // ISOPLANE — cycle the isometric drafting axis pair (F5).
             "ISOPLANE" => {
                 return Some(Task::done(Message::StatusBar(StatusBarMsg::CycleIsoPlane)));
@@ -649,29 +569,6 @@ impl OpenCADStudio {
                         .command_line
                         .push_error(crate::t!("ISODRAFT: expected On or Off.").as_ref()),
                 }
-            }
-            // POLAR — toggle polar tracking.
-            "POLAR" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::TogglePolar)));
-            }
-            // DSETTINGS / OSNAP — open the drafting-settings popup, which is OCS's
-            // settings surface (the persisted DYN/ORTHO/POLAR/OSNAP prefs).
-            "DSETTINGS" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)));
-            }
-            // OSNAP opens it on the Object Snap tab.
-            "OSNAP" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)).chain(Task::done(
-                    Message::Drafting(DraftingMsg::SettingsTabChanged(
-                        crate::ui::window::drafting_settings::DraftingSettingsTab::ObjectSnap,
-                    )),
-                )));
-            }
-            // UNITS — length and angle formats, plus the insertion unit. The
-            // status-bar button covers the length format alone; everything else
-            // about how this drawing writes numbers is here.
-            "UNITS" | "DDUNITS" => {
-                return Some(Task::done(Message::DrawingUnits(DrawingUnitsMsg::OpenDrawingUnits)));
             }
 
             // ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
@@ -795,10 +692,6 @@ impl OpenCADStudio {
                 }
                 return Some(Task::none());
             }
-            // ── INTERFACESETTINGS — the Interface Settings popover ──────────────
-            "INTERFACESETTINGS" => {
-                return Some(self.on_interface(crate::ui::interface_settings::InterfaceMsg::Open));
-            }
             // ── RIBBON / RIBBONCLOSE — show or hide the ribbon ───────────────────
             "RIBBON" | "RIBBONCLOSE" => {
                 self.prefs.ribbon_closed = cmd == "RIBBONCLOSE";
@@ -815,28 +708,6 @@ impl OpenCADStudio {
                     _ => !self.prefs.command_line_hidden,
                 };
                 self.persist_settings_if_changed();
-            }
-            // ── QUICKPROPERTIES — toggle the floating quick-properties readout ───
-            "QUICKPROPERTIES" => {
-                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleQuickProperties)));
-            }
-
-            "BPARAMETERS" | "BPARAMETERSCLOSE" => {
-                let id = crate::ui::dock::PanelId::ParametersManager;
-                let open = cmd == "BPARAMETERS" && !self.dock_panel_visible(id);
-                return Some(self.dock_set_open(id, open));
-            }
-
-            "BAUTHORPALETTE" | "BAUTHORPALETTECLOSE" => {
-                let id = crate::ui::dock::PanelId::AuthoringPalettes;
-                let open = cmd == "BAUTHORPALETTE" && !self.dock_panel_visible(id);
-                return Some(self.dock_set_open(id, open));
-            }
-
-            // ── TOOLPALETTES / TOOLPALETTESCLOSE — dockable Tool Palettes panel ──
-            "TOOLPALETTES" | "TOOLPALETTESCLOSE" => {
-                let open = cmd == "TOOLPALETTES";
-                return Some(self.set_tool_palettes_open(open));
             }
 
             // ── XDATA — read/write extended entity data ──────────────────────────
@@ -986,198 +857,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── EXTRUDE ────────────────────────────────────────────────────
-            "EXTRUDE" => {
-                use crate::modules::insert::solid3d_cmds::ExtrudeCommand;
-                // A preselection becomes the complete source set; otherwise
-                // the interactive command gathers any number of profiles.
-                let selected: Vec<_> = self.tabs[i].scene.selected_entities().into_iter().collect();
-                let color = self.tabs[i].scene.layer_color(&self.tabs[i].active_layer);
-                let ucs = self.tabs[i].ucs_xform().working_plane();
-                if !selected.is_empty() {
-                    let mut cmd = ExtrudeCommand::new_named(cmd, color);
-                    cmd.set_working_plane(ucs);
-                    let anchor = selected
-                        .iter()
-                        .find_map(|(_, entity)| crate::entities::curve::entity_curve(entity))
-                        .map(|curve| glam::DVec3::from_array(curve.plane.origin))
-                        .unwrap_or(glam::DVec3::ZERO);
-                    let direction = selected
-                        .iter()
-                        .find_map(|(_, entity)| {
-                            crate::scene::model::sweep_model::extrusion_axis(
-                                entity,
-                                ucs.z.to_array(),
-                            )
-                        })
-                        .map(glam::DVec3::from_array);
-                    cmd.set_preselection(
-                        selected
-                            .iter()
-                            .map(|(handle, entity)| (*handle, (*entity).clone()))
-                            .collect(),
-                        anchor,
-                        direction,
-                    );
-                    self.command_line.push_info(&cmd.wire_density_line(
-                        crate::entities::solid3d::clamp_header_isolines(
-                            self.tabs[i].scene.session.document.header.isolines,
-                        ),
-                    ));
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let mut cmd = ExtrudeCommand::new_named(cmd, color);
-                    cmd.set_working_plane(ucs);
-                    self.command_line.push_info(&cmd.wire_density_line(
-                        crate::entities::solid3d::clamp_header_isolines(
-                            self.tabs[i].scene.session.document.header.isolines,
-                        ),
-                    ));
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                }
-            }
-
-            "THICKEN" => {
-                use crate::modules::insert::solid3d_cmds::ThickenCommand;
-                let selected = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(handle, entity)| (handle, entity.clone()))
-                    .collect();
-                let command = ThickenCommand::new(selected);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            "PRESSPULL" => {
-                use crate::modules::insert::solid3d_cmds::PresspullCommand;
-                let color = self.tabs[i].scene.layer_color(&self.tabs[i].active_layer);
-                let mut command = PresspullCommand::new(color);
-                command.set_isolines(crate::entities::solid3d::clamp_header_isolines(
-                    self.tabs[i].scene.session.document.header.isolines,
-                ));
-                command.set_preselection(self.presspull_preselection());
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-
-            // ── REVOLVE ────────────────────────────────────────────────────
-            "REVOLVE" => {
-                use crate::modules::insert::solid3d_cmds::RevolveCommand;
-                let selected: Vec<_> = self.tabs[i].scene.selected_entities().into_iter().collect();
-                let color = self.tabs[i].scene.layer_color(&self.tabs[i].active_layer);
-                let isolines = crate::entities::solid3d::clamp_header_isolines(
-                    self.tabs[i].scene.session.document.header.isolines,
-                );
-                let mut cmd = RevolveCommand::new(color, isolines);
-                if !selected.is_empty() {
-                    cmd.set_preselection(
-                        selected
-                            .iter()
-                            .map(|(handle, entity)| (*handle, (*entity).clone()))
-                            .collect(),
-                    );
-                }
-                self.command_line.push_info(&cmd.wire_density_line(
-                    crate::entities::solid3d::clamp_header_isolines(
-                        self.tabs[i].scene.session.document.header.isolines,
-                    ),
-                ));
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            // ── SWEEP ──────────────────────────────────────────────────────
-            "SWEEP" => {
-                use crate::modules::insert::solid3d_cmds::SweepCommand;
-                let color = self.tabs[i].scene.layer_color(&self.tabs[i].active_layer);
-                let isolines = crate::entities::solid3d::clamp_header_isolines(
-                    self.tabs[i].scene.session.document.header.isolines,
-                );
-                let mut cmd = SweepCommand::new(color, isolines);
-                cmd.set_parameters(self.tabs[i].scene.named_parameters().clone());
-                let selected = self.tabs[i]
-                    .scene
-                    .selected_handles_in_order()
-                    .into_iter()
-                    .filter_map(|handle| {
-                        self.tabs[i]
-                            .scene
-                            .session.document
-                            .get_entity(handle)
-                            .cloned()
-                            .map(|entity| (handle, entity))
-                    })
-                    .collect::<Vec<_>>();
-                if !selected.is_empty() {
-                    cmd.set_preselection(selected);
-                }
-                self.command_line.push_info(&cmd.wire_density_line(
-                    crate::entities::solid3d::clamp_header_isolines(
-                        self.tabs[i].scene.session.document.header.isolines,
-                    ),
-                ));
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            // ── LOFT ───────────────────────────────────────────────────────
-            "LOFT" => {
-                use crate::modules::insert::solid3d_cmds::LoftCommand;
-                let color = self.tabs[i].scene.layer_color(&self.tabs[i].active_layer);
-                let isolines = crate::entities::solid3d::clamp_header_isolines(
-                    self.tabs[i].scene.session.document.header.isolines,
-                );
-                let selected = self.tabs[i]
-                    .scene
-                    .selected_handles_in_order()
-                    .into_iter()
-                    .filter_map(|handle| {
-                        self.tabs[i]
-                            .scene
-                            .session.document
-                            .get_entity(handle)
-                            .cloned()
-                            .map(|entity| (handle, entity))
-                    })
-                    .collect();
-                let available = self.tabs[i]
-                    .scene
-                    .session.document
-                    .entities()
-                    .map(|entity| (entity.common().handle, entity.clone()))
-                    .collect();
-                let cmd = LoftCommand::new(
-                    color,
-                    isolines,
-                    crate::command::ExtrudeMode::Solid,
-                    selected,
-                    available,
-                );
-                self.command_line
-                    .push_info(&cmd.wire_density_line(isolines));
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            // ── OBJ import ───────────────────────────────────────────────
-            "IMPORTOBJ" | "OBJIMPORT" => {
-                return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::ObjImport)));
-            }
-
-            // ── STL export ────────────────────────────────────────────────
-            "STLOUT" | "EXPORTSTL" => {
-                return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StlExport)));
-            }
-
-            // FBXEXPORT — export 3D meshes to FBX for visualisation tools
-            "FBXEXPORT" | "EXPORTFBX" => {
-                return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExport)));
-            }
-
             // STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
             // to STEP, exact B-reps where they have one (AP214 by default).
             cmd if ["STEPOUT", "EXPORTSTEP", "STPOUT"]
@@ -1200,26 +879,6 @@ impl OpenCADStudio {
                 return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)));
             }
 
-            // ── Plot Style Editor GUI ─────────────────────────────────────
-            "PLOTSTYLEPANEL" | "PLOTSTYLEEDITOR" | "STYLESMANAGER" => {
-                return Some(Task::done(Message::Plot(PlotMsg::StylePanelOpen)));
-            }
-
-            // ── Plot / Page Setup ──────────────────────────────────────────
-            // PLOT / PRINT open the full plot dialog (printer, paper, scale,
-            // options); EXPORT / EXPORTPDF stay a direct PDF export.
-            "PLOT" | "PRINT" => {
-                // DXEVAL: the plot command compares extraction tables
-                // before its dialog opens; -PLOT does not.
-                if let Some(task) = self.evaluate_extraction_tables(
-                    i,
-                    super::extraction_eval::EVENT_PLOT,
-                    Some(Message::Command(cmd.to_string())),
-                ) {
-                    return Some(task);
-                }
-                return Some(Task::done(Message::Plot(PlotMsg::DialogOpen)));
-            }
             // PUBLISH: the layouts of the drawing, each with its own page
             // setup, into one multi-page PDF or to the printer.
             "PRINTALL" | "PUBLISH" => {
@@ -1253,24 +912,6 @@ impl OpenCADStudio {
                 // format: EXPORT offers PDF, SVG and DWF (#3901).
                 self.plot_ui.plot_dialog.file_image = false;
                 return Some(Task::done(Message::Plot(PlotMsg::Export)));
-            }
-            // PNGOUT / JPGOUT / BMPOUT / TIFOUT — the selected objects as an
-            // image file.
-            "PNGOUT" | "JPGOUT" | "BMPOUT" | "TIFOUT" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let select = SelectObjectsCommand::new(cmd);
-                    self.command_line.push_info(&select.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(select));
-                } else {
-                    return Some(self.raster_out(cmd, &handles));
-                }
             }
             // PREVIEW [path] — render the plot page to SVG through the plot
             // pipeline, including the plot style, and report its paper size and
@@ -1474,15 +1115,6 @@ impl OpenCADStudio {
             "EXPORTDWF" => {
                 self.plot_ui.plot_dialog.to_file = true;
                 return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
-            }
-            // EXPORTSVG — the same direct export, but the save dialog
-            // proposes the SVG device's defaults (`stem.svg`).
-            "EXPORTSVG" => {
-                self.plot_ui.plot_dialog.to_file = true;
-                self.plot_ui.plot_dialog.file_svg = true;
-                self.plot_ui.plot_dialog.file_dwf = false;
-                self.plot_ui.plot_dialog.file_image = false;
-                return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // PLOTSTYLE — load or clear CTB/STB plot style table
             cmd if cmd == "PLOTSTYLE" || cmd.starts_with("PLOTSTYLE ") => {
@@ -1858,9 +1490,6 @@ impl OpenCADStudio {
                 }
                 return Some(Task::none());
             }
-            "PAGESETUP" => {
-                return Some(Task::done(Message::Plot(PlotMsg::DialogOpen)));
-            }
 
             // Add or remove a scale on the selected annotative objects. With
             // no preselection, gather one through the regular selection engine
@@ -1995,40 +1624,6 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
 
-            // IMAGEADJUST: chosen images (pickfirst first), then the dialog.
-            "IMAGEADJUST" => {
-                let keep = crate::modules::insert::xadjust::keeps("I");
-                let chosen: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(_, e)| keep(e))
-                    .map(|(h, _)| h)
-                    .collect();
-                if chosen.is_empty() {
-                    self.tabs[i].scene.session.deselect_all();
-                    self.refresh_properties();
-                    let command = crate::modules::draw::select::SelectObjectsCommand::filtered(
-                        "IMAGEADJUST",
-                        "_IMAGEADJUSTSEL",
-                        crate::modules::insert::xadjust::select_prompt("I"),
-                        keep,
-                    );
-                    use crate::command::CadCommand;
-                    self.command_line.push_info(&command.prompt());
-                    self.command_line.set_step_options(command.options());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                } else {
-                    self.tabs[i]
-                        .scene
-                        .replace_selection(chosen.into_iter().collect());
-                    return Some(self.dispatch_command("_IMAGEADJUSTSEL"));
-                }
-            }
-            "_IMAGEADJUSTSEL" => {
-                self.open_image_adjust(i);
-                return Some(self.finish_dispatch("IMAGEADJUST"));
-            }
             // ADJUST / -IMAGEADJUST / PDFADJUST / DWFADJUST / DGNADJUST:
             // chosen images or underlays (pickfirst first), then the option
             // and the value.
@@ -3404,6 +2999,623 @@ inventory::submit!(crate::command::CommandStart {
             "ANNOSCALE  new annotation scale  (e.g. 1:50, 2:1, or a factor):",
         ))
     },
+});
+
+/// Interactive pan: left-drag pans the view until Esc. The only pan
+/// path when there is no middle mouse button (trackpad / web).
+fn start_pan(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].pan_mode = true;
+    app.clear_navigation_hover(i);
+    app.command_line.push_output(
+        crate::t!("PAN: drag with the left mouse button. Press Esc to exit.").as_ref(),
+    );
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PAN"],
+    start: start_pan,
+});
+
+/// ── NAVVCUBE — toggle ViewCube visibility ────────────────────────────
+fn start_navvcube(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Panels(PanelsMsg::ToggleViewCube)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["NAVVCUBE"],
+    start: start_navvcube,
+});
+
+/// ── PROPERTIES — toggle Properties panel visibility ──────────────────
+fn start_properties(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Panels(PanelsMsg::ToggleProperties)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PROPERTIES", "PROPS"],
+    start: start_properties,
+});
+
+/// ── GRAPHICATTRIBUTES — toggle Graphic Attributes palette ───────────
+fn start_graphicattributes(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Panels(PanelsMsg::ToggleGraphicAttributes)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["GRAPHICATTRIBUTES"],
+    start: start_graphicattributes,
+});
+
+/// ── FILETAB — toggle file/document tabs ──────────────────────────────
+fn start_filetab(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Panels(PanelsMsg::ToggleFileTabs)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FILETAB"],
+    start: start_filetab,
+});
+
+/// ── LAYOUTTAB — toggle layout/paper-space tabs ───────────────────────
+fn start_layouttab(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Panels(PanelsMsg::ToggleLayoutTabs)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYOUTTAB"],
+    start: start_layouttab,
+});
+
+/// ── REDRAW / REGEN ──────────────────────────────────────────────
+/// REDRAW — force a full re-rasterize of the current viewport next
+/// frame, WITHOUT touching the DB (never bumps geometry_epoch /
+/// block_epoch, never pushes undo). Scope: Active. This arm does not
+/// itself clear previews or cancel commands (the normal non-transparent
+/// dispatch teardown, commands/mod.rs:90-96, governs that separately);
+/// it only queues a per-viewport cache invalidation.
+fn start_redraw(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::scene::ViewportRefreshScope;
+    app.tabs[i]
+        .scene
+        .request_refresh(ViewportRefreshScope::Active);
+    app.command_line
+        .push_output(crate::t!("REDRAW: viewport refreshed.").as_ref());
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REDRAW"],
+    start: start_redraw,
+});
+
+/// REDRAWALL — force re-rasterize of every generated viewport.
+fn start_redrawall(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::scene::ViewportRefreshScope;
+    app.tabs[i]
+        .scene
+        .request_refresh(ViewportRefreshScope::All);
+    app.command_line
+        .push_output(crate::t!("REDRAWALL: viewports refreshed.").as_ref());
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REDRAWALL"],
+    start: start_redrawall,
+});
+
+/// Rebuild tessellation caches without modifying the document.
+fn start_regen(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    // A regen is a field evaluation event (FIELDEVAL bit 16).
+    app.tabs[i].scene.update_fields(16, None);
+    app.tabs[i].scene.populate_meshes_from_document();
+    app.command_line
+        .push_output(crate::t!("REGEN: regenerated model.").as_ref());
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REGEN", "REGENALL"],
+    start: start_regen,
+});
+
+/// ── Drafting aids — same toggles the status-bar pills drive, also
+/// reachable by name from the command line. ─────────────────────────
+/// GRID — show / hide the reference grid.
+fn start_grid(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGrid)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["GRID"],
+    start: start_grid,
+});
+
+/// SNAP — toggle cursor snapping to the grid.
+fn start_snap(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGridSnap)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SNAP"],
+    start: start_snap,
+});
+
+/// POLAR — toggle polar tracking.
+fn start_polar(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::TogglePolar)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["POLAR"],
+    start: start_polar,
+});
+
+/// DSETTINGS / OSNAP — open the drafting-settings popup, which is OCS's
+/// settings surface (the persisted DYN/ORTHO/POLAR/OSNAP prefs).
+fn start_dsettings(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DSETTINGS"],
+    start: start_dsettings,
+});
+
+/// OSNAP opens it on the Object Snap tab.
+fn start_osnap(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)).chain(Task::done(
+        Message::Drafting(DraftingMsg::SettingsTabChanged(
+            crate::ui::window::drafting_settings::DraftingSettingsTab::ObjectSnap,
+        )),
+    )));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["OSNAP"],
+    start: start_osnap,
+});
+
+/// UNITS — length and angle formats, plus the insertion unit. The
+/// status-bar button covers the length format alone; everything else
+/// about how this drawing writes numbers is here.
+fn start_units(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::DrawingUnits(DrawingUnitsMsg::OpenDrawingUnits)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UNITS", "DDUNITS"],
+    start: start_units,
+});
+
+/// ── INTERFACESETTINGS — the Interface Settings popover ──────────────
+fn start_interfacesettings(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.on_interface(crate::ui::interface_settings::InterfaceMsg::Open));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["INTERFACESETTINGS"],
+    start: start_interfacesettings,
+});
+
+/// ── QUICKPROPERTIES — toggle the floating quick-properties readout ───
+fn start_quickproperties(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleQuickProperties)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["QUICKPROPERTIES"],
+    start: start_quickproperties,
+});
+
+fn start_bparameters(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let id = crate::ui::dock::PanelId::ParametersManager;
+    let open = cmd == "BPARAMETERS" && !app.dock_panel_visible(id);
+    return Some(app.dock_set_open(id, open));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BPARAMETERS", "BPARAMETERSCLOSE"],
+    start: start_bparameters,
+});
+
+fn start_bauthorpalette(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let id = crate::ui::dock::PanelId::AuthoringPalettes;
+    let open = cmd == "BAUTHORPALETTE" && !app.dock_panel_visible(id);
+    return Some(app.dock_set_open(id, open));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BAUTHORPALETTE", "BAUTHORPALETTECLOSE"],
+    start: start_bauthorpalette,
+});
+
+/// ── TOOLPALETTES / TOOLPALETTESCLOSE — dockable Tool Palettes panel ──
+fn start_toolpalettes(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let open = cmd == "TOOLPALETTES";
+    return Some(app.set_tool_palettes_open(open));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["TOOLPALETTES", "TOOLPALETTESCLOSE"],
+    start: start_toolpalettes,
+});
+
+/// ── EXTRUDE ────────────────────────────────────────────────────
+fn start_extrude(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::insert::solid3d_cmds::ExtrudeCommand;
+    // A preselection becomes the complete source set; otherwise
+    // the interactive command gathers any number of profiles.
+    let selected: Vec<_> = app.tabs[i].scene.selected_entities().into_iter().collect();
+    let color = app.tabs[i].scene.layer_color(&app.tabs[i].active_layer);
+    let ucs = app.tabs[i].ucs_xform().working_plane();
+    if !selected.is_empty() {
+        let mut cmd = ExtrudeCommand::new_named(cmd, color);
+        cmd.set_working_plane(ucs);
+        let anchor = selected
+            .iter()
+            .find_map(|(_, entity)| crate::entities::curve::entity_curve(entity))
+            .map(|curve| glam::DVec3::from_array(curve.plane.origin))
+            .unwrap_or(glam::DVec3::ZERO);
+        let direction = selected
+            .iter()
+            .find_map(|(_, entity)| {
+                crate::scene::model::sweep_model::extrusion_axis(
+                    entity,
+                    ucs.z.to_array(),
+                )
+            })
+            .map(glam::DVec3::from_array);
+        cmd.set_preselection(
+            selected
+                .iter()
+                .map(|(handle, entity)| (*handle, (*entity).clone()))
+                .collect(),
+            anchor,
+            direction,
+        );
+        app.command_line.push_info(&cmd.wire_density_line(
+            crate::entities::solid3d::clamp_header_isolines(
+                app.tabs[i].scene.session.document.header.isolines,
+            ),
+        ));
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        let mut cmd = ExtrudeCommand::new_named(cmd, color);
+        cmd.set_working_plane(ucs);
+        app.command_line.push_info(&cmd.wire_density_line(
+            crate::entities::solid3d::clamp_header_isolines(
+                app.tabs[i].scene.session.document.header.isolines,
+            ),
+        ));
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXTRUDE"],
+    start: start_extrude,
+});
+
+fn start_thicken(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::insert::solid3d_cmds::ThickenCommand;
+    let selected = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(handle, entity)| (handle, entity.clone()))
+        .collect();
+    let command = ThickenCommand::new(selected);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["THICKEN"],
+    start: start_thicken,
+});
+
+fn start_presspull(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::insert::solid3d_cmds::PresspullCommand;
+    let color = app.tabs[i].scene.layer_color(&app.tabs[i].active_layer);
+    let mut command = PresspullCommand::new(color);
+    command.set_isolines(crate::entities::solid3d::clamp_header_isolines(
+        app.tabs[i].scene.session.document.header.isolines,
+    ));
+    command.set_preselection(app.presspull_preselection());
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PRESSPULL"],
+    start: start_presspull,
+});
+
+/// ── REVOLVE ────────────────────────────────────────────────────
+fn start_revolve(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::insert::solid3d_cmds::RevolveCommand;
+    let selected: Vec<_> = app.tabs[i].scene.selected_entities().into_iter().collect();
+    let color = app.tabs[i].scene.layer_color(&app.tabs[i].active_layer);
+    let isolines = crate::entities::solid3d::clamp_header_isolines(
+        app.tabs[i].scene.session.document.header.isolines,
+    );
+    let mut cmd = RevolveCommand::new(color, isolines);
+    if !selected.is_empty() {
+        cmd.set_preselection(
+            selected
+                .iter()
+                .map(|(handle, entity)| (*handle, (*entity).clone()))
+                .collect(),
+        );
+    }
+    app.command_line.push_info(&cmd.wire_density_line(
+        crate::entities::solid3d::clamp_header_isolines(
+            app.tabs[i].scene.session.document.header.isolines,
+        ),
+    ));
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["REVOLVE"],
+    start: start_revolve,
+});
+
+/// ── SWEEP ──────────────────────────────────────────────────────
+fn start_sweep(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::insert::solid3d_cmds::SweepCommand;
+    let color = app.tabs[i].scene.layer_color(&app.tabs[i].active_layer);
+    let isolines = crate::entities::solid3d::clamp_header_isolines(
+        app.tabs[i].scene.session.document.header.isolines,
+    );
+    let mut cmd = SweepCommand::new(color, isolines);
+    cmd.set_parameters(app.tabs[i].scene.named_parameters().clone());
+    let selected = app.tabs[i]
+        .scene
+        .selected_handles_in_order()
+        .into_iter()
+        .filter_map(|handle| {
+            app.tabs[i]
+                .scene
+                .session.document
+                .get_entity(handle)
+                .cloned()
+                .map(|entity| (handle, entity))
+        })
+        .collect::<Vec<_>>();
+    if !selected.is_empty() {
+        cmd.set_preselection(selected);
+    }
+    app.command_line.push_info(&cmd.wire_density_line(
+        crate::entities::solid3d::clamp_header_isolines(
+            app.tabs[i].scene.session.document.header.isolines,
+        ),
+    ));
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SWEEP"],
+    start: start_sweep,
+});
+
+/// ── LOFT ───────────────────────────────────────────────────────
+fn start_loft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::insert::solid3d_cmds::LoftCommand;
+    let color = app.tabs[i].scene.layer_color(&app.tabs[i].active_layer);
+    let isolines = crate::entities::solid3d::clamp_header_isolines(
+        app.tabs[i].scene.session.document.header.isolines,
+    );
+    let selected = app.tabs[i]
+        .scene
+        .selected_handles_in_order()
+        .into_iter()
+        .filter_map(|handle| {
+            app.tabs[i]
+                .scene
+                .session.document
+                .get_entity(handle)
+                .cloned()
+                .map(|entity| (handle, entity))
+        })
+        .collect();
+    let available = app.tabs[i]
+        .scene
+        .session.document
+        .entities()
+        .map(|entity| (entity.common().handle, entity.clone()))
+        .collect();
+    let cmd = LoftCommand::new(
+        color,
+        isolines,
+        crate::command::ExtrudeMode::Solid,
+        selected,
+        available,
+    );
+    app.command_line
+        .push_info(&cmd.wire_density_line(isolines));
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LOFT"],
+    start: start_loft,
+});
+
+/// ── OBJ import ───────────────────────────────────────────────
+fn start_importobj(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::ObjImport)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["IMPORTOBJ", "OBJIMPORT"],
+    start: start_importobj,
+});
+
+/// ── STL export ────────────────────────────────────────────────
+fn start_stlout(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StlExport)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["STLOUT", "EXPORTSTL"],
+    start: start_stlout,
+});
+
+/// FBXEXPORT — export 3D meshes to FBX for visualisation tools
+fn start_fbxexport(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExport)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FBXEXPORT", "EXPORTFBX"],
+    start: start_fbxexport,
+});
+
+/// ── Plot Style Editor GUI ─────────────────────────────────────
+fn start_plotstylepanel(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Plot(PlotMsg::StylePanelOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PLOTSTYLEPANEL", "PLOTSTYLEEDITOR", "STYLESMANAGER"],
+    start: start_plotstylepanel,
+});
+
+/// ── Plot / Page Setup ──────────────────────────────────────────
+/// PLOT / PRINT open the full plot dialog (printer, paper, scale,
+/// options); EXPORT / EXPORTPDF stay a direct PDF export.
+fn start_plot(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    // DXEVAL: the plot command compares extraction tables
+    // before its dialog opens; -PLOT does not.
+    if let Some(task) = app.evaluate_extraction_tables(
+        i,
+        super::extraction_eval::EVENT_PLOT,
+        Some(Message::Command(cmd.to_string())),
+    ) {
+        return Some(task);
+    }
+    return Some(Task::done(Message::Plot(PlotMsg::DialogOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PLOT", "PRINT"],
+    start: start_plot,
+});
+
+/// PNGOUT / JPGOUT / BMPOUT / TIFOUT — the selected objects as an
+/// image file.
+fn start_pngout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let select = SelectObjectsCommand::new(cmd);
+        app.command_line.push_info(&select.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(select));
+    } else {
+        return Some(app.raster_out(cmd, &handles));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PNGOUT", "JPGOUT", "BMPOUT", "TIFOUT"],
+    start: start_pngout,
+});
+
+/// EXPORTSVG — the same direct export, but the save dialog
+/// proposes the SVG device's defaults (`stem.svg`).
+fn start_exportsvg(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.plot_ui.plot_dialog.to_file = true;
+    app.plot_ui.plot_dialog.file_svg = true;
+    app.plot_ui.plot_dialog.file_dwf = false;
+    app.plot_ui.plot_dialog.file_image = false;
+    return Some(Task::done(Message::Plot(PlotMsg::Export)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXPORTSVG"],
+    start: start_exportsvg,
+});
+
+fn start_pagesetup(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::Plot(PlotMsg::DialogOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PAGESETUP"],
+    start: start_pagesetup,
+});
+
+/// IMAGEADJUST: chosen images (pickfirst first), then the dialog.
+fn start_imageadjust(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let keep = crate::modules::insert::xadjust::keeps("I");
+    let chosen: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter(|(_, e)| keep(e))
+        .map(|(h, _)| h)
+        .collect();
+    if chosen.is_empty() {
+        app.tabs[i].scene.session.deselect_all();
+        app.refresh_properties();
+        let command = crate::modules::draw::select::SelectObjectsCommand::filtered(
+            "IMAGEADJUST",
+            "_IMAGEADJUSTSEL",
+            crate::modules::insert::xadjust::select_prompt("I"),
+            keep,
+        );
+        use crate::command::CadCommand;
+        app.command_line.push_info(&command.prompt());
+        app.command_line.set_step_options(command.options());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    } else {
+        app.tabs[i]
+            .scene
+            .replace_selection(chosen.into_iter().collect());
+        return Some(app.dispatch_command("_IMAGEADJUSTSEL"));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["IMAGEADJUST"],
+    start: start_imageadjust,
+});
+
+fn start_imageadjustsel(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.open_image_adjust(i);
+    return Some(app.finish_dispatch("IMAGEADJUST"));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_IMAGEADJUSTSEL"],
+    start: start_imageadjustsel,
 });
 
 #[cfg(test)]

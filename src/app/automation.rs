@@ -6425,13 +6425,15 @@ DEAD
                  list, so it is refused on the welcome page"
             );
         }
-        // Every allowed command needs a dispatch arm.
+        // Every allowed command needs a dispatch arm or a registration.
         let view_src = include_str!("commands/view.rs");
         for cmd in standalone {
             assert!(
                 view_src.contains(&format!("\"{cmd}\" =>"))
-                    || view_src.contains(&format!("\"{cmd}\" |")),
-                "{cmd} has no dispatch arm"
+                    || view_src.contains(&format!("\"{cmd}\" |"))
+                    || view_src.contains(&format!("\"{cmd}\"]"))
+                    || view_src.contains(&format!("\"{cmd}\", ")),
+                "{cmd} has no dispatch arm or registration"
             );
         }
     }

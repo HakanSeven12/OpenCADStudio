@@ -742,26 +742,6 @@ impl OpenCADStudio {
                 }
                 self.open_sketch(i);
             }
-            // BROWSER — toggle the docked outline of planes, sketch and bodies.
-            "BROWSER" => {
-                self.panels_shown.show_browser ^= true;
-                if self.panels_shown.show_browser {
-                    // Dock it on first use rather than shipping it in the
-                    // default layout: an existing user's edges should not
-                    // rearrange themselves on upgrade for a panel they have
-                    // not asked for.
-                    let id = crate::ui::dock::PanelId::Browser;
-                    self.dock_open_at_default(id);
-                    self.command_line
-                        .push_output(crate::t!("Browser opened.").as_ref());
-                } else {
-                    self.command_line
-                        .push_output(crate::t!("Browser closed.").as_ref());
-                }
-            }
-            "FINISHSKETCH" => {
-                self.finish_sketch(i);
-            }
             "PLAN" => {
                 use crate::command::KeywordCommand;
                 let c = KeywordCommand::new(
@@ -826,17 +806,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // -VIEW: the command-line form of VIEW (modules/view/view_cmd.rs).
-            // The command gathers the input; `-VIEW >…` carries out what it
-            // gathered. A whole line (`-VIEW _O _FRONT`) feeds its words to
-            // the command one by one, as typed.
-            "-VIEW" => {
-                use crate::command::CadCommand;
-                let c =
-                    crate::modules::view::view_cmd::DashViewCommand::new(self.dash_view_names(i));
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("-VIEW >") => {
                 return Some(self.run_dash_view(&cmd["-VIEW >".len()..], i));
             }
@@ -1537,11 +1506,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── MLeader Style management ──────────────────────────────────
-            // The multi-line editor opened by the style window's Default text.
-            "_MLEADERSTYLE_TEXT" => {
-                return Some(self.mleader_style_text_back());
-            }
             cmd if cmd == "MLEADERSTYLE" || cmd.starts_with("MLEADERSTYLE ") => {
                 use document::objects::{MultiLeaderStyle, ObjectType};
                 let raw_rest = cmd.trim_start_matches("MLEADERSTYLE").trim();
@@ -2413,6 +2377,69 @@ fn object_ucs_axes(
     let y = z.cross(x).normalize_or_zero();
     (x.length_squared() > 0.5 && y.length_squared() > 0.5).then_some((origin, x, y))
 }
+
+/// BROWSER — toggle the docked outline of planes, sketch and bodies.
+fn start_browser(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.panels_shown.show_browser ^= true;
+    if app.panels_shown.show_browser {
+        // Dock it on first use rather than shipping it in the
+        // default layout: an existing user's edges should not
+        // rearrange themselves on upgrade for a panel they have
+        // not asked for.
+        let id = crate::ui::dock::PanelId::Browser;
+        app.dock_open_at_default(id);
+        app.command_line
+            .push_output(crate::t!("Browser opened.").as_ref());
+    } else {
+        app.command_line
+            .push_output(crate::t!("Browser closed.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BROWSER"],
+    start: start_browser,
+});
+
+fn start_finishsketch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.finish_sketch(i);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FINISHSKETCH"],
+    start: start_finishsketch,
+});
+
+/// -VIEW: the command-line form of VIEW (modules/view/view_cmd.rs).
+/// The command gathers the input; `-VIEW >…` carries out what it
+/// gathered. A whole line (`-VIEW _O _FRONT`) feeds its words to
+/// the command one by one, as typed.
+fn start_view(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let c =
+        crate::modules::view::view_cmd::DashViewCommand::new(app.dash_view_names(i));
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["-VIEW"],
+    start: start_view,
+});
+
+/// ── MLeader Style management ──────────────────────────────────
+/// The multi-line editor opened by the style window's Default text.
+fn start_mleaderstyle_text(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(app.mleader_style_text_back());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["_MLEADERSTYLE_TEXT"],
+    start: start_mleaderstyle_text,
+});
 
 #[cfg(test)]
 mod tests {

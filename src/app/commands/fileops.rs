@@ -181,35 +181,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
             "SAVEAS" => return Some(Task::done(Message::Save(SaveMsg::As))),
-            // DXFOUT: Save As with the DXF format already chosen.
-            "DXFOUT" => {
-                if self.read_only {
-                    self.command_line.push_error(
-                        crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                if self.file_prompts_on_command_line() {
-                    let path = self.tabs[i]
-                        .current_path
-                        .as_ref()
-                        .map(|path| path.with_extension("dxf").to_string_lossy().into_owned())
-                        .unwrap_or_else(|| format!("{}.dxf", self.tabs[i].tab_title));
-                    let c = crate::command::ScriptPromptCommand::new(
-                        "SAVEAS",
-                        saveas_flow("DXF".to_string(), path),
-                    );
-                    self.command_line.push_info(&c.prompt());
-                    self.command_line.set_step_options(c.options());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                    return Some(Task::none());
-                }
-                let format = crate::io::format_for_version(self.tabs[i].scene.session.document.version, true);
-                return Some(
-                    Task::done(Message::Save(SaveMsg::As))
-                        .chain(Task::done(Message::Save(SaveMsg::DialogFormatChanged(format)))),
-                );
-            }
             cmd if cmd.starts_with("SAVEAS ") => {
                 return Some(self.save_as_from_command_line(i, cmd["SAVEAS ".len()..].trim()));
             }
@@ -246,26 +217,6 @@ impl OpenCADStudio {
                 return Some(self.dispatch_command(&name));
             }
             "REDO" => return Some(Task::done(Message::History(HistoryMsg::Redo))),
-            // OOPS — restore the objects removed by the most recent ERASE,
-            // without undoing any work done since.
-            "OOPS" => {
-                if self.copied.oops_cache.is_empty() {
-                    self.command_line
-                        .push_info(crate::t!("OOPS: nothing to restore.").as_ref());
-                } else {
-                    let restored = std::mem::take(&mut self.copied.oops_cache);
-                    let pending = self.begin_undo(i, "OOPS", restored.len(), true);
-                    let restored = self.tabs[i].scene.restore_erased_entities(restored);
-                    let n = restored.len();
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                    if let Some(pending) = pending {
-                        self.commit_undo_delta(i, pending);
-                    }
-                    self.command_line
-                        .push_output(crate::tf!("OOPS: restored {n} object(s).").as_ref());
-                }
-            }
             "CLEAR" | "CLR" => return Some(Task::done(Message::ClearScene)),
             // Visual-style commands. OCS renders either a wireframe or a shaded
             // view; the named styles map onto the closest of the two and the
@@ -329,18 +280,6 @@ impl OpenCADStudio {
                 });
             }
 
-            // Native ARCHIVE retains its sibling folder. ETRANSMIT writes a
-            // ZIP on native and web; both use the same dependency inventory.
-            "ARCHIVE" | "ETRANSMIT" => {
-                #[cfg(not(target_arch = "wasm32"))]
-                self.archive_native(i, cmd);
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let task = self.archive_web(i, cmd);
-                    return Some(Task::batch([task, self.finish_dispatch(cmd)]));
-                }
-            }
-
             // With FILEDIA 0 or in a script, each unsaved drawing is asked
             // about on the command line, so a script can end the program.
             "EXIT" | "QUIT"
@@ -368,22 +307,6 @@ impl OpenCADStudio {
                     return Some(Task::done(Message::Window(WindowMsg::CloseRequested(id))));
                 }
                 return Some(self.exit_app());
-            }
-
-            // ── Frame-budget HUD (Phase 5.3) ───────────────────────────────
-            // Toggle the per-rebuild wire-tessellation readout overlay.
-            "PERF" => {
-                self.perf_hud = !self.perf_hud;
-                crate::perf::set_ui_enabled(self.perf_hud);
-                self.command_line.push_info(
-                    crate::t!(if self.perf_hud {
-                        "PERF panel on — tracing render and interaction costs"
-                    } else {
-                        "PERF panel off"
-                    })
-                    .as_ref(),
-                );
-                return Some(Task::none());
             }
 
             // ── Background color ───────────────────────────────────────────
@@ -1311,6 +1234,108 @@ inventory::submit!(crate::command::CommandStart {
         )
         .with_aliases(visual_style::SHORT_KEYS))
     },
+});
+
+/// DXFOUT: Save As with the DXF format already chosen.
+fn start_dxfout(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.read_only {
+        app.command_line.push_error(
+            crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    if app.file_prompts_on_command_line() {
+        let path = app.tabs[i]
+            .current_path
+            .as_ref()
+            .map(|path| path.with_extension("dxf").to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("{}.dxf", app.tabs[i].tab_title));
+        let c = crate::command::ScriptPromptCommand::new(
+            "SAVEAS",
+            saveas_flow("DXF".to_string(), path),
+        );
+        app.command_line.push_info(&c.prompt());
+        app.command_line.set_step_options(c.options());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+        return Some(Task::none());
+    }
+    let format = crate::io::format_for_version(app.tabs[i].scene.session.document.version, true);
+    return Some(
+        Task::done(Message::Save(SaveMsg::As))
+            .chain(Task::done(Message::Save(SaveMsg::DialogFormatChanged(format)))),
+    );
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DXFOUT"],
+    start: start_dxfout,
+});
+
+/// OOPS — restore the objects removed by the most recent ERASE,
+/// without undoing any work done since.
+fn start_oops(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.copied.oops_cache.is_empty() {
+        app.command_line
+            .push_info(crate::t!("OOPS: nothing to restore.").as_ref());
+    } else {
+        let restored = std::mem::take(&mut app.copied.oops_cache);
+        let pending = app.begin_undo(i, "OOPS", restored.len(), true);
+        let restored = app.tabs[i].scene.restore_erased_entities(restored);
+        let n = restored.len();
+        app.tabs[i].dirty = true;
+        app.refresh_properties();
+        if let Some(pending) = pending {
+            app.commit_undo_delta(i, pending);
+        }
+        app.command_line
+            .push_output(crate::tf!("OOPS: restored {n} object(s).").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["OOPS"],
+    start: start_oops,
+});
+
+/// Native ARCHIVE retains its sibling folder. ETRANSMIT writes a
+/// ZIP on native and web; both use the same dependency inventory.
+fn start_archive(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    #[cfg(not(target_arch = "wasm32"))]
+    app.archive_native(i, cmd);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let task = app.archive_web(i, cmd);
+        return Some(Task::batch([task, app.finish_dispatch(cmd)]));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ARCHIVE", "ETRANSMIT"],
+    start: start_archive,
+});
+
+/// ── Frame-budget HUD (Phase 5.3) ───────────────────────────────
+/// Toggle the per-rebuild wire-tessellation readout overlay.
+fn start_perf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.perf_hud = !app.perf_hud;
+    crate::perf::set_ui_enabled(app.perf_hud);
+    app.command_line.push_info(
+        crate::t!(if app.perf_hud {
+            "PERF panel on — tracing render and interaction costs"
+        } else {
+            "PERF panel off"
+        })
+        .as_ref(),
+    );
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PERF"],
+    start: start_perf,
 });
 
 #[cfg(test)]

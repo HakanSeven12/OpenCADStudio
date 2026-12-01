@@ -191,11 +191,6 @@ impl OpenCADStudio {
             // command: a second LAYWALK closes the one it just opened, the way
             // the ribbon button toggles it.
             "LAYWALK" => return Some(self.toggle_layer_walk()),
-            // The follow-up to the pallet's *Select Objects* button: the pick
-            // relaunches this name once the objects are in hand.
-            "LAYWALK_SELECT" => {
-                self.walk_picked_objects();
-            }
 
             // DWGUNITS — change what one drawing unit measures, and convert the
             // model to match. The units pill only relabels, which is all the
@@ -790,86 +785,6 @@ impl OpenCADStudio {
                 self.command_line
                     .push_info(crate::t!("LAYISO Settings: Lock and Fade.").as_ref());
                 self.start_layiso(i);
-            }
-
-            // ISOLATEOBJECTS — hide every object except the current selection
-            "ISOLATEOBJECTS" => {
-                if self.tabs[i].scene.session.selection_set.selected.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("ISOLATEOBJECTS: select the objects to isolate first.").as_ref(),
-                    );
-                } else {
-                    let n = self.tabs[i].scene.session.selection_set.selected.len();
-                    let before = self.tabs[i].scene.session.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-                    self.tabs[i].scene.isolate_selected();
-                    self.push_object_visibility_history(
-                        i,
-                        "ISOLATEOBJECTS",
-                        before,
-                        selected_before,
-                    );
-                    self.command_line.push_info(
-                        crate::tf!("Isolated {n} object(s). UNISOLATEOBJECTS to restore.").as_ref(),
-                    );
-                }
-            }
-
-            // HIDEOBJECTS — hide the current selection
-            "HIDEOBJECTS" => {
-                if self.tabs[i].scene.session.selection_set.selected.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("HIDEOBJECTS: select the objects to hide first.").as_ref(),
-                    );
-                } else {
-                    let n = self.tabs[i].scene.session.selection_set.selected.len();
-                    let before = self.tabs[i].scene.session.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-                    self.tabs[i].scene.hide_selected();
-                    self.push_object_visibility_history(i, "HIDEOBJECTS", before, selected_before);
-                    self.refresh_properties();
-                    self.command_line.push_info(
-                        crate::tf!("Hid {n} object(s). UNISOLATEOBJECTS to restore.").as_ref(),
-                    );
-                }
-            }
-
-            // UNISOLATEOBJECTS — bring back everything hidden by Isolate / Hide,
-            // including objects the drawing was saved with as invisible (e.g.
-            // hidden by another CAD program's HIDEOBJECTS).
-            "UNISOLATEOBJECTS" => {
-                let session = self.tabs[i].scene.session.is_isolation_active();
-                if session {
-                    let before = self.tabs[i].scene.session.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-                    self.tabs[i].scene.end_isolation();
-                    self.push_object_visibility_history(
-                        i,
-                        "UNISOLATEOBJECTS",
-                        before,
-                        selected_before,
-                    );
-                }
-                let dirty_before = self.tabs[i].dirty;
-                let originals = self.tabs[i].scene.show_persisted_hidden_objects();
-                let shown = !originals.is_empty();
-                if shown {
-                    self.push_entity_group_history(
-                        i,
-                        "UNISOLATEOBJECTS",
-                        originals,
-                        Vec::new(),
-                        dirty_before,
-                    );
-                    self.tabs[i].dirty = true;
-                }
-                if session || shown {
-                    self.command_line
-                        .push_info(crate::t!("Isolation ended — all objects shown.").as_ref());
-                } else {
-                    self.command_line
-                        .push_info(crate::t!("No hidden objects.").as_ref());
-                }
             }
 
             // LAYUNISO — restore the last LAYISO state for this drawing.
@@ -2802,4 +2717,114 @@ impl crate::command::CadCommand for DrawingUnitsScaleCommand {
 inventory::submit!(crate::command::CommandStart {
     names: &["LAYDEL"],
     start: || Box::new(crate::command::ValuePromptCommand::new("LAYDEL", "LAYDEL  layer to delete:")),
+});
+
+/// The follow-up to the pallet's *Select Objects* button: the pick
+/// relaunches this name once the objects are in hand.
+fn start_laywalk_select(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.walk_picked_objects();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LAYWALK_SELECT"],
+    start: start_laywalk_select,
+});
+
+/// ISOLATEOBJECTS — hide every object except the current selection
+fn start_isolateobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].scene.session.selection_set.selected.is_empty() {
+        app.command_line.push_error(
+            crate::t!("ISOLATEOBJECTS: select the objects to isolate first.").as_ref(),
+        );
+    } else {
+        let n = app.tabs[i].scene.session.selection_set.selected.len();
+        let before = app.tabs[i].scene.session.visibility.object_isolation.clone();
+        let selected_before = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        app.tabs[i].scene.isolate_selected();
+        app.push_object_visibility_history(
+            i,
+            "ISOLATEOBJECTS",
+            before,
+            selected_before,
+        );
+        app.command_line.push_info(
+            crate::tf!("Isolated {n} object(s). UNISOLATEOBJECTS to restore.").as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ISOLATEOBJECTS"],
+    start: start_isolateobjects,
+});
+
+/// HIDEOBJECTS — hide the current selection
+fn start_hideobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].scene.session.selection_set.selected.is_empty() {
+        app.command_line.push_error(
+            crate::t!("HIDEOBJECTS: select the objects to hide first.").as_ref(),
+        );
+    } else {
+        let n = app.tabs[i].scene.session.selection_set.selected.len();
+        let before = app.tabs[i].scene.session.visibility.object_isolation.clone();
+        let selected_before = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        app.tabs[i].scene.hide_selected();
+        app.push_object_visibility_history(i, "HIDEOBJECTS", before, selected_before);
+        app.refresh_properties();
+        app.command_line.push_info(
+            crate::tf!("Hid {n} object(s). UNISOLATEOBJECTS to restore.").as_ref(),
+        );
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["HIDEOBJECTS"],
+    start: start_hideobjects,
+});
+
+/// UNISOLATEOBJECTS — bring back everything hidden by Isolate / Hide,
+/// including objects the drawing was saved with as invisible (e.g.
+/// hidden by another CAD program's HIDEOBJECTS).
+fn start_unisolateobjects(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let session = app.tabs[i].scene.session.is_isolation_active();
+    if session {
+        let before = app.tabs[i].scene.session.visibility.object_isolation.clone();
+        let selected_before = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        app.tabs[i].scene.end_isolation();
+        app.push_object_visibility_history(
+            i,
+            "UNISOLATEOBJECTS",
+            before,
+            selected_before,
+        );
+    }
+    let dirty_before = app.tabs[i].dirty;
+    let originals = app.tabs[i].scene.show_persisted_hidden_objects();
+    let shown = !originals.is_empty();
+    if shown {
+        app.push_entity_group_history(
+            i,
+            "UNISOLATEOBJECTS",
+            originals,
+            Vec::new(),
+            dirty_before,
+        );
+        app.tabs[i].dirty = true;
+    }
+    if session || shown {
+        app.command_line
+            .push_info(crate::t!("Isolation ended — all objects shown.").as_ref());
+    } else {
+        app.command_line
+            .push_info(crate::t!("No hidden objects.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["UNISOLATEOBJECTS"],
+    start: start_unisolateobjects,
 });

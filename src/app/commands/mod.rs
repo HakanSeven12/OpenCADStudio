@@ -128,6 +128,19 @@ mod xref_attach;
 pub(crate) use view::DrawOrderCommand;
 use crate::ui::messages::FileOpenMsg;
 
+/// An application command started by its name whose start needs the
+/// application: its panels, dialogs, undo or the active drawing. Registered
+/// next to its handler (`inventory::submit!`); `dispatch_families` starts any
+/// registered one after the command modules' own `CommandStart`s. `start`
+/// gets the application, the command text and the active tab, and ends by
+/// recording the command (`finish_dispatch`) unless it returns early.
+pub(crate) struct AppCommandStart {
+    pub names: &'static [&'static str],
+    pub start: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+}
+
+inventory::collect!(AppCommandStart);
+
 /// A point modifier a toolbar button sends (`_ENDP`, `_FROM`, ...): only
 /// these macro words, so a button running INSERT or INTERSECT stays a command.
 pub(in crate::app) fn is_point_modifier_token(cmd: &str) -> bool {
@@ -860,6 +873,13 @@ impl OpenCADStudio {
             self.command_line.push_info(&command.prompt());
             self.tabs[i].active_cmd = Some(command);
             return Some(self.finish_dispatch(cmd));
+        }
+        // Application commands registered by name (`AppCommandStart`).
+        if let Some(start) = inventory::iter::<AppCommandStart>
+            .into_iter()
+            .find(|start| start.names.contains(&cmd))
+        {
+            return (start.start)(self, cmd, i);
         }
         if let Some(t) = self.dispatch_text_layer(cmd, i) {
             return Some(t);

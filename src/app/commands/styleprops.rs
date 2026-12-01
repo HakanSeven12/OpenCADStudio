@@ -659,11 +659,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
-            "-SETBYLAYER" => {
-                // Dash form: the current mask, the ByBlock and nested-block
-                // defaults the interactive path asks for, no prompts.
-                self.apply_bylayer(i, crate::modules::draw::modify::setbylayer::mode(), false, false);
-            }
             cmd if cmd.starts_with("-SETBYLAYER ") => {
                 // One-line script form: `-SETBYLAYER [COLOR] [LTYPE]`...
                 // `-SETBYLAYER BYBLOCK BLOCKS` sets every property with ByBlock
@@ -710,29 +705,6 @@ impl OpenCADStudio {
                 self.apply_bylayer(i, mask, flags[0] == "1", flags[1] == "1");
             }
 
-            // OVERKILL gathers objects, exposes cleanup settings (dialog, or the
-            // command line for -OVERKILL), then applies one undo group.
-            "OVERKILL" | "-OVERKILL" => {
-                use crate::modules::draw::modify::overkill;
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(h, _)| *h)
-                    .collect();
-                let dialog = cmd == "OVERKILL";
-                if dialog && !handles.is_empty() {
-                    let settings = *overkill::remembered()
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    self.overkill_dialog = Some(crate::ui::window::overkill::State::new(settings));
-                    self.active_modal = Some(crate::app::ModalKind::Overkill);
-                } else {
-                    let command = overkill::OverkillCommand::new(handles, dialog);
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                }
-            }
             value if value.starts_with("OVERKILL_APPLY ") => {
                 use document::objects::ObjectType;
                 let values: Vec<_> = value.split_whitespace().skip(1).collect();
@@ -808,15 +780,6 @@ impl OpenCADStudio {
                         .as_ref(),
                     );
                 }
-            }
-            // ── SNAPANG — bare form asks for a number or two points ─────
-            // The picked direction becomes the angle; `SNAPANG <value>` and
-            // SETVAR still set it through the variable arm below.
-            "SNAPANG" => {
-                use crate::modules::view::snapang_cmd::SnapAngCommand;
-                let c = SnapAngCommand::new(self.snap_ui.snap_angle_deg);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
             }
 
             // ── SETVAR — read / write system variables ───────────────────
@@ -2039,6 +2002,65 @@ inventory::submit!(crate::command::CommandStart {
             "LWEIGHT  default lineweight for new objects  [ByLayer / ByBlock / Default / 0.00-2.11 mm]:",
         ))
     },
+});
+
+fn start_setbylayer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Dash form: the current mask, the ByBlock and nested-block
+    // defaults the interactive path asks for, no prompts.
+    app.apply_bylayer(i, crate::modules::draw::modify::setbylayer::mode(), false, false);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["-SETBYLAYER"],
+    start: start_setbylayer,
+});
+
+/// OVERKILL gathers objects, exposes cleanup settings (dialog, or the
+/// command line for -OVERKILL), then applies one undo group.
+fn start_overkill(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::draw::modify::overkill;
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(h, _)| *h)
+        .collect();
+    let dialog = cmd == "OVERKILL";
+    if dialog && !handles.is_empty() {
+        let settings = *overkill::remembered()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        app.overkill_dialog = Some(crate::ui::window::overkill::State::new(settings));
+        app.active_modal = Some(crate::app::ModalKind::Overkill);
+    } else {
+        let command = overkill::OverkillCommand::new(handles, dialog);
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["OVERKILL", "-OVERKILL"],
+    start: start_overkill,
+});
+
+/// ── SNAPANG — bare form asks for a number or two points ─────
+/// The picked direction becomes the angle; `SNAPANG <value>` and
+/// SETVAR still set it through the variable arm below.
+fn start_snapang(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::view::snapang_cmd::SnapAngCommand;
+    let c = SnapAngCommand::new(app.snap_ui.snap_angle_deg);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SNAPANG"],
+    start: start_snapang,
 });
 
 #[cfg(test)]

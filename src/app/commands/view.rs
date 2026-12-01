@@ -254,106 +254,8 @@ fn ensure_draw_order_table(
 }
 
 impl OpenCADStudio {
-    pub(crate) fn dispatch_view(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(crate) fn dispatch_view(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-
-            // ── Color Scheme / Theme selector ─────────────────────────────
-            cmd if cmd.eq_ignore_ascii_case("COLORSCHEME") => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "COLORSCHEME",
-                    "COLORSCHEME  Enter theme name (or ? to list):",
-                );
-                self.command_line.push_output(&crate::tf!(
-                    "Available themes: {}",
-                    "DARK LIGHT DRACULA NORD SOLARIZED_LIGHT SOLARIZED_DARK \
-                     GRUVBOX_LIGHT GRUVBOX_DARK TOKYONIGHT TOKYONIGHTSTORM TOKYONIGHTLIGHT \
-                     KANAGAWAWAVE KANAGAWADRAGON KANAGAWALOTUS MOONFLY NIGHTFLY OXOCARBON FERRA \
-                     SYSTEM (follows the OS or browser color scheme)",
-                ));
-                self.command_line.push_info(&crate::tf!(
-                    "Current color scheme: <{}>",
-                    self.theme.ui_theme.name
-                ));
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-                return Some(Task::none());
-            }
-            cmd if cmd.to_ascii_uppercase().starts_with("COLORSCHEME ") => {
-                let sub = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-                let upper_sub = sub.to_ascii_uppercase();
-                if upper_sub.is_empty() {
-                    self.command_line.push_output(&crate::tf!(
-                        "Current color scheme: <{}>",
-                        self.theme.ui_theme.name
-                    ));
-                    return Some(Task::none());
-                }
-                if upper_sub == "LIST" || upper_sub == "?" {
-                    self.command_line.push_output(&crate::tf!("Available themes: {}",
-                        "DARK LIGHT DRACULA NORD SOLARIZED_LIGHT SOLARIZED_DARK \
-                         GRUVBOX_LIGHT GRUVBOX_DARK TOKYONIGHT TOKYONIGHTSTORM TOKYONIGHTLIGHT \
-                         KANAGAWAWAVE KANAGAWADRAGON KANAGAWALOTUS MOONFLY NIGHTFLY OXOCARBON FERRA \
-                         FUSION_BLACK FUSION_WHITE STUDIO_DARK \
-                         SYSTEM (follows the OS or browser color scheme)",
-                    ));
-                    return Some(Task::none());
-                }
-                if sub == "0" || sub == "1" {
-                    self.command_line.push_error(
-                        crate::t!("COLORSCHEME: 0 and 1 are COLORTHEME options. Enter a theme name (e.g. DARK, LIGHT, DRACULA) or use COLORTHEME.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                // SYSTEM keeps its own name in the saved config and resolves
-                // to a concrete Light/Dark theme at run time — the browser's
-                // prefers-color-scheme on the web, the Windows personalization
-                // setting natively. Re-running the command re-resolves; there
-                // is no live preference listener.
-                if upper_sub == "SYSTEM" {
-                    if self.theme.ui_theme.name == "Custom" {
-                        self.theme.saved_custom_palette = Some(self.theme.ui_theme.palette);
-                    }
-                    let resolved = crate::app::config::resolve_system_theme();
-                    let name = resolved.to_string();
-                    self.theme.ui_theme.name = "System".to_string();
-                    self.theme.ui_theme.palette =
-                        crate::app::config::UiThemePalette::from_iced(resolved.seed());
-                    self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
-                    self.theme.active_theme = resolved;
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                    self.command_line.push_output(
-                        crate::tf!("Color scheme set to 'System' (currently {name}).").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                let theme = crate::app::config::parse_theme_name(sub);
-                if let Some(t) = theme {
-                    if self.theme.ui_theme.name == "Custom" {
-                        self.theme.saved_custom_palette = Some(self.theme.ui_theme.palette);
-                    }
-                    let name = t.to_string();
-                    self.theme.ui_theme.name = t.to_string();
-                    self.theme.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(t.seed());
-                    self.theme.theme_color_inputs = self.theme.ui_theme.palette.hex_values();
-                    self.theme.active_theme = t.clone();
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                    self.command_line
-                        .push_output(crate::tf!("Color scheme set to '{name}'.").as_ref());
-                    return Some(Task::none());
-                } else {
-                    self.command_line.push_error(
-                        crate::tf!(
-                            "COLORSCHEME: unknown theme '{}'. Type COLORSCHEME LIST for options.",
-                            sub
-                        )
-                        .as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-            }
 
             _ => return None,
         }
@@ -2975,6 +2877,116 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "-VPORTS ",
     start: start_vports_args,
+});
+
+/// ── Color Scheme / Theme selector ─────────────────────────────
+fn start_colorscheme_prompt(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c = ValuePromptCommand::new(
+        "COLORSCHEME",
+        "COLORSCHEME  Enter theme name (or ? to list):",
+    );
+    app.command_line.push_output(&crate::tf!(
+        "Available themes: {}",
+        "DARK LIGHT DRACULA NORD SOLARIZED_LIGHT SOLARIZED_DARK \
+         GRUVBOX_LIGHT GRUVBOX_DARK TOKYONIGHT TOKYONIGHTSTORM TOKYONIGHTLIGHT \
+         KANAGAWAWAVE KANAGAWADRAGON KANAGAWALOTUS MOONFLY NIGHTFLY OXOCARBON FERRA \
+         SYSTEM (follows the OS or browser color scheme)",
+    ));
+    app.command_line.push_info(&crate::tf!(
+        "Current color scheme: <{}>",
+        app.theme.ui_theme.name
+    ));
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd.eq_ignore_ascii_case("COLORSCHEME"),
+    start: start_colorscheme_prompt,
+});
+
+fn start_colorscheme_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let sub = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+    let upper_sub = sub.to_ascii_uppercase();
+    if upper_sub.is_empty() {
+        app.command_line.push_output(&crate::tf!(
+            "Current color scheme: <{}>",
+            app.theme.ui_theme.name
+        ));
+        return Some(Task::none());
+    }
+    if upper_sub == "LIST" || upper_sub == "?" {
+        app.command_line.push_output(&crate::tf!("Available themes: {}",
+            "DARK LIGHT DRACULA NORD SOLARIZED_LIGHT SOLARIZED_DARK \
+             GRUVBOX_LIGHT GRUVBOX_DARK TOKYONIGHT TOKYONIGHTSTORM TOKYONIGHTLIGHT \
+             KANAGAWAWAVE KANAGAWADRAGON KANAGAWALOTUS MOONFLY NIGHTFLY OXOCARBON FERRA \
+             FUSION_BLACK FUSION_WHITE STUDIO_DARK \
+             SYSTEM (follows the OS or browser color scheme)",
+        ));
+        return Some(Task::none());
+    }
+    if sub == "0" || sub == "1" {
+        app.command_line.push_error(
+            crate::t!("COLORSCHEME: 0 and 1 are COLORTHEME options. Enter a theme name (e.g. DARK, LIGHT, DRACULA) or use COLORTHEME.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    // SYSTEM keeps its own name in the saved config and resolves
+    // to a concrete Light/Dark theme at run time — the browser's
+    // prefers-color-scheme on the web, the Windows personalization
+    // setting natively. Re-running the command re-resolves; there
+    // is no live preference listener.
+    if upper_sub == "SYSTEM" {
+        if app.theme.ui_theme.name == "Custom" {
+            app.theme.saved_custom_palette = Some(app.theme.ui_theme.palette);
+        }
+        let resolved = crate::app::config::resolve_system_theme();
+        let name = resolved.to_string();
+        app.theme.ui_theme.name = "System".to_string();
+        app.theme.ui_theme.palette =
+            crate::app::config::UiThemePalette::from_iced(resolved.seed());
+        app.theme.theme_color_inputs = app.theme.ui_theme.palette.hex_values();
+        app.theme.active_theme = resolved;
+        app.sync_model_space_theme(true);
+        app.persist_settings_if_changed();
+        app.command_line.push_output(
+            crate::tf!("Color scheme set to 'System' (currently {name}).").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    let theme = crate::app::config::parse_theme_name(sub);
+    if let Some(t) = theme {
+        if app.theme.ui_theme.name == "Custom" {
+            app.theme.saved_custom_palette = Some(app.theme.ui_theme.palette);
+        }
+        let name = t.to_string();
+        app.theme.ui_theme.name = t.to_string();
+        app.theme.ui_theme.palette = crate::app::config::UiThemePalette::from_iced(t.seed());
+        app.theme.theme_color_inputs = app.theme.ui_theme.palette.hex_values();
+        app.theme.active_theme = t.clone();
+        app.sync_model_space_theme(true);
+        app.persist_settings_if_changed();
+        app.command_line
+            .push_output(crate::tf!("Color scheme set to '{name}'.").as_ref());
+        return Some(Task::none());
+    } else {
+        app.command_line.push_error(
+            crate::tf!(
+                "COLORSCHEME: unknown theme '{}'. Type COLORSCHEME LIST for options.",
+                sub
+            )
+            .as_ref(),
+        );
+        return Some(Task::none());
+    }
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd.to_ascii_uppercase().starts_with("COLORSCHEME "),
+    start: start_colorscheme_args,
 });
 
 #[cfg(test)]

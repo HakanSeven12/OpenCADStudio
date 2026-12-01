@@ -16,56 +16,8 @@ use crate::ui::messages::FileImportMsg;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FILETAB", "LAYOUTTAB"]));
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(super) fn dispatch_display(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         match cmd {
-
-            // STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
-            // to STEP, exact B-reps where they have one (AP214 by default).
-            cmd if ["STEPOUT", "EXPORTSTEP", "STPOUT"]
-                .contains(&cmd.split_whitespace().next().unwrap_or("")) =>
-            {
-                let keyword = cmd.split_whitespace().nth(1);
-                match keyword.map(crate::io::step::parse_schema) {
-                    None => self.step_schema = crate::io::step::Schema::Ap214,
-                    Some(Some(schema)) => self.step_schema = schema,
-                    Some(None) => {
-                        let error = format!(
-                            "unknown schema {} (AP203, AP214 or AP242)",
-                            keyword.unwrap_or("")
-                        );
-                        self.command_line
-                            .push_error(crate::tf!("STEPOUT: {error}").as_ref());
-                        return Some(Task::none());
-                    }
-                }
-                return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)));
-            }
-
-            cmd if cmd.eq_ignore_ascii_case("ANNOUPDATE ALL")
-                || cmd.eq_ignore_ascii_case("ANNOUPDATE A") =>
-            {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .entities()
-                    .filter(|entity| {
-                        crate::scene::annotative::is_annotative(
-                            &self.tabs[i].scene.session.document,
-                            entity,
-                        )
-                    })
-                    .map(|entity| entity.common().handle)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line.push_output(
-                        crate::t!("ANNOUPDATE: no annotative objects in this drawing.").as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                self.apply_annoupdate(i, handles);
-                return Some(Task::none());
-            }
 
             _ => return None,
         }
@@ -4285,6 +4237,61 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "OBJECTSCALE DELETE ",
     start: start_objectscale_add_args,
+});
+
+/// STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
+/// to STEP, exact B-reps where they have one (AP214 by default).
+fn start_stepout_any_case(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let keyword = cmd.split_whitespace().nth(1);
+    match keyword.map(crate::io::step::parse_schema) {
+        None => app.step_schema = crate::io::step::Schema::Ap214,
+        Some(Some(schema)) => app.step_schema = schema,
+        Some(None) => {
+            let error = format!(
+                "unknown schema {} (AP203, AP214 or AP242)",
+                keyword.unwrap_or("")
+            );
+            app.command_line
+                .push_error(crate::tf!("STEPOUT: {error}").as_ref());
+            return Some(Task::none());
+        }
+    }
+    return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| ["STEPOUT", "EXPORTSTEP", "STPOUT"].contains(&cmd.split_whitespace().next().unwrap_or("")),
+    start: start_stepout_any_case,
+});
+
+fn start_annoupdate_any_case(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .session.document
+        .entities()
+        .filter(|entity| {
+            crate::scene::annotative::is_annotative(
+                &app.tabs[i].scene.session.document,
+                entity,
+            )
+        })
+        .map(|entity| entity.common().handle)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line.push_output(
+            crate::t!("ANNOUPDATE: no annotative objects in this drawing.").as_ref(),
+        );
+        return Some(Task::none());
+    }
+    app.apply_annoupdate(i, handles);
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd.eq_ignore_ascii_case("ANNOUPDATE ALL") || cmd.eq_ignore_ascii_case("ANNOUPDATE A"),
+    start: start_annoupdate_any_case,
 });
 
 #[cfg(test)]

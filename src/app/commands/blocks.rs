@@ -364,176 +364,6 @@ impl OpenCADStudio {
                 ));
             }
 
-            // XBIND / -XBIND — copy named symbols out of one reference and
-            // leave the reference attached. The bound copy uses the same
-            // `PLAN$0$WALLS` names a full BIND produces.
-            //   XBIND                         list the drawing references
-            //   XBIND <reference>             list its bindable symbols
-            //   XBIND <reference> <kind> <name> [<name>…] [<kind> <name>…]
-            cmd if cmd.eq_ignore_ascii_case("XBIND")
-                || cmd.to_ascii_uppercase().starts_with("XBIND ")
-                || cmd.eq_ignore_ascii_case("-XBIND")
-                || cmd.to_ascii_uppercase().starts_with("-XBIND ") =>
-            {
-                let rest = cmd
-                    .trim_start_matches('-')
-                    .split_once(char::is_whitespace)
-                    .map(|(_, rest)| rest.trim())
-                    .unwrap_or("");
-                let base_dir: std::path::PathBuf = self.tabs[i]
-                    .current_path
-                    .as_ref()
-                    .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-                    .unwrap_or_else(|| std::path::PathBuf::from("."));
-                let entries = crate::io::xref::collect_entries_with_prev(
-                    &self.tabs[i].scene.session.document,
-                    &base_dir,
-                    self.tabs[i].xref_unloaded.as_set(),
-                    &self.tabs[i].xref_stat_cache.0,
-                );
-                let direct: Vec<_> = entries
-                    .iter()
-                    .filter(|entry| entry.parent_key.is_none())
-                    .collect();
-                let mut words = rest.split_whitespace();
-                let Some(pattern) = words.next() else {
-                    if direct.is_empty() {
-                        self.command_line
-                            .push_info(crate::t!("No drawing references to bind from.").as_ref());
-                    } else {
-                        self.command_line
-                            .push_output(crate::t!("Bindable references:").as_ref());
-                        for entry in &direct {
-                            self.command_line
-                                .push_output(crate::tf!("  {}", entry.name).as_ref());
-                        }
-                        self.command_line.push_info(
-                            crate::t!(
-                                "Usage: XBIND <reference> <layer|block|ltype|style|dimstyle> <name> …"
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    return Some(self.finish_dispatch(cmd));
-                };
-                let matched: Vec<_> = direct
-                    .iter()
-                    .filter(|entry| crate::io::xref_model::wildcard_match(&entry.name, pattern))
-                    .collect();
-                if matched.is_empty() {
-                    self.command_line.push_error(
-                        crate::tf!("XBIND: no reference matches '{}'.", pattern).as_ref(),
-                    );
-                    return Some(self.finish_dispatch(cmd));
-                }
-                if matched.len() > 1 {
-                    let names: Vec<&str> =
-                        matched.iter().map(|entry| entry.name.as_str()).collect();
-                    self.command_line.push_error(
-                        crate::tf!(
-                            "XBIND: '{}' matches more than one reference ({}).",
-                            pattern,
-                            names.join(", ")
-                        )
-                        .as_ref(),
-                    );
-                    return Some(self.finish_dispatch(cmd));
-                }
-                let entry = matched[0];
-                let mut requests: Vec<(crate::io::xref::XbindKind, String)> = Vec::new();
-                let mut kind: Option<crate::io::xref::XbindKind> = None;
-                let mut parse_error = None;
-                for word in words {
-                    if let Some(found) = xbind_kind(word) {
-                        kind = Some(found);
-                        continue;
-                    }
-                    match kind {
-                        Some(kind) => requests.push((kind, word.trim_matches('"').to_string())),
-                        None => {
-                            parse_error = Some(word.to_string());
-                            break;
-                        }
-                    }
-                }
-                if let Some(word) = parse_error {
-                    self.command_line.push_error(
-                        crate::tf!(
-                            "XBIND: name a symbol type before '{}' (layer, block, ltype, style, dimstyle).",
-                            word
-                        )
-                        .as_ref(),
-                    );
-                    return Some(self.finish_dispatch(cmd));
-                }
-                if requests.is_empty() {
-                    match crate::io::xref::xbind_list(
-                        &self.tabs[i].scene.session.document,
-                        entry.key,
-                        &base_dir,
-                    ) {
-                        Ok(symbols) => {
-                            if symbols.is_empty() {
-                                self.command_line.push_info(
-                                    crate::tf!("No bindable symbols in \"{}\".", entry.name)
-                                        .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_output(
-                                    crate::tf!("Bindable symbols in \"{}\":", entry.name).as_ref(),
-                                );
-                                for (kind, name) in symbols {
-                                    self.command_line.push_output(
-                                        crate::tf!("  {} {}", kind.label(), name).as_ref(),
-                                    );
-                                }
-                            }
-                        }
-                        Err(error) => self.command_line.push_error(&error),
-                    }
-                    return Some(self.finish_dispatch(cmd));
-                }
-                self.push_undo_snapshot(i, "XBIND");
-                match crate::io::xref::xbind_symbols(
-                    &mut self.tabs[i].scene.session.document,
-                    entry.key,
-                    &base_dir,
-                    &requests,
-                ) {
-                    Ok(outcome) => {
-                        for (kind, source_name, host_name) in &outcome.imported {
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "XBIND: \"{}\" {} {} -> {}",
-                                    outcome.reference,
-                                    kind.label(),
-                                    source_name,
-                                    host_name
-                                )
-                                .as_ref(),
-                            );
-                        }
-                        for (kind, pattern) in &outcome.missing {
-                            self.command_line.push_error(
-                                crate::tf!(
-                                    "XBIND: no {} matching '{}' in \"{}\".",
-                                    kind.label(),
-                                    pattern,
-                                    outcome.reference
-                                )
-                                .as_ref(),
-                            );
-                        }
-                        if !outcome.imported.is_empty() {
-                            self.tabs[i].dirty = true;
-                            self.post_ref_op(i);
-                        }
-                    }
-                    Err(error) => self.command_line.push_error(&error),
-                }
-                return Some(self.finish_dispatch(cmd));
-            }
-
             cmd if cmd.eq_ignore_ascii_case("XREF")
                 || cmd.to_ascii_uppercase().starts_with("XREF ")
                 || cmd.eq_ignore_ascii_case("-XREF")
@@ -2574,6 +2404,178 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "WB ",
     start: start_wblock_args,
+});
+
+/// XBIND / -XBIND — copy named symbols out of one reference and
+/// leave the reference attached. The bound copy uses the same
+/// `PLAN$0$WALLS` names a full BIND produces.
+/// XBIND                         list the drawing references
+/// XBIND <reference>             list its bindable symbols
+/// XBIND <reference> <kind> <name> [<name>…] [<kind> <name>…]
+fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .trim_start_matches('-')
+        .split_once(char::is_whitespace)
+        .map(|(_, rest)| rest.trim())
+        .unwrap_or("");
+    let base_dir: std::path::PathBuf = app.tabs[i]
+        .current_path
+        .as_ref()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let entries = crate::io::xref::collect_entries_with_prev(
+        &app.tabs[i].scene.session.document,
+        &base_dir,
+        app.tabs[i].xref_unloaded.as_set(),
+        &app.tabs[i].xref_stat_cache.0,
+    );
+    let direct: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.parent_key.is_none())
+        .collect();
+    let mut words = rest.split_whitespace();
+    let Some(pattern) = words.next() else {
+        if direct.is_empty() {
+            app.command_line
+                .push_info(crate::t!("No drawing references to bind from.").as_ref());
+        } else {
+            app.command_line
+                .push_output(crate::t!("Bindable references:").as_ref());
+            for entry in &direct {
+                app.command_line
+                    .push_output(crate::tf!("  {}", entry.name).as_ref());
+            }
+            app.command_line.push_info(
+                crate::t!(
+                    "Usage: XBIND <reference> <layer|block|ltype|style|dimstyle> <name> …"
+                )
+                .as_ref(),
+            );
+        }
+        return Some(app.finish_dispatch(cmd));
+    };
+    let matched: Vec<_> = direct
+        .iter()
+        .filter(|entry| crate::io::xref_model::wildcard_match(&entry.name, pattern))
+        .collect();
+    if matched.is_empty() {
+        app.command_line.push_error(
+            crate::tf!("XBIND: no reference matches '{}'.", pattern).as_ref(),
+        );
+        return Some(app.finish_dispatch(cmd));
+    }
+    if matched.len() > 1 {
+        let names: Vec<&str> =
+            matched.iter().map(|entry| entry.name.as_str()).collect();
+        app.command_line.push_error(
+            crate::tf!(
+                "XBIND: '{}' matches more than one reference ({}).",
+                pattern,
+                names.join(", ")
+            )
+            .as_ref(),
+        );
+        return Some(app.finish_dispatch(cmd));
+    }
+    let entry = matched[0];
+    let mut requests: Vec<(crate::io::xref::XbindKind, String)> = Vec::new();
+    let mut kind: Option<crate::io::xref::XbindKind> = None;
+    let mut parse_error = None;
+    for word in words {
+        if let Some(found) = xbind_kind(word) {
+            kind = Some(found);
+            continue;
+        }
+        match kind {
+            Some(kind) => requests.push((kind, word.trim_matches('"').to_string())),
+            None => {
+                parse_error = Some(word.to_string());
+                break;
+            }
+        }
+    }
+    if let Some(word) = parse_error {
+        app.command_line.push_error(
+            crate::tf!(
+                "XBIND: name a symbol type before '{}' (layer, block, ltype, style, dimstyle).",
+                word
+            )
+            .as_ref(),
+        );
+        return Some(app.finish_dispatch(cmd));
+    }
+    if requests.is_empty() {
+        match crate::io::xref::xbind_list(
+            &app.tabs[i].scene.session.document,
+            entry.key,
+            &base_dir,
+        ) {
+            Ok(symbols) => {
+                if symbols.is_empty() {
+                    app.command_line.push_info(
+                        crate::tf!("No bindable symbols in \"{}\".", entry.name)
+                            .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_output(
+                        crate::tf!("Bindable symbols in \"{}\":", entry.name).as_ref(),
+                    );
+                    for (kind, name) in symbols {
+                        app.command_line.push_output(
+                            crate::tf!("  {} {}", kind.label(), name).as_ref(),
+                        );
+                    }
+                }
+            }
+            Err(error) => app.command_line.push_error(&error),
+        }
+        return Some(app.finish_dispatch(cmd));
+    }
+    app.push_undo_snapshot(i, "XBIND");
+    match crate::io::xref::xbind_symbols(
+        &mut app.tabs[i].scene.session.document,
+        entry.key,
+        &base_dir,
+        &requests,
+    ) {
+        Ok(outcome) => {
+            for (kind, source_name, host_name) in &outcome.imported {
+                app.command_line.push_output(
+                    crate::tf!(
+                        "XBIND: \"{}\" {} {} -> {}",
+                        outcome.reference,
+                        kind.label(),
+                        source_name,
+                        host_name
+                    )
+                    .as_ref(),
+                );
+            }
+            for (kind, pattern) in &outcome.missing {
+                app.command_line.push_error(
+                    crate::tf!(
+                        "XBIND: no {} matching '{}' in \"{}\".",
+                        kind.label(),
+                        pattern,
+                        outcome.reference
+                    )
+                    .as_ref(),
+                );
+            }
+            if !outcome.imported.is_empty() {
+                app.tabs[i].dirty = true;
+                app.post_ref_op(i);
+            }
+        }
+        Err(error) => app.command_line.push_error(&error),
+    }
+    return Some(app.finish_dispatch(cmd));
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd.eq_ignore_ascii_case("XBIND") || cmd.to_ascii_uppercase().starts_with("XBIND ") || cmd.eq_ignore_ascii_case("-XBIND") || cmd.to_ascii_uppercase().starts_with("-XBIND "),
+    start: start_xbind_any_case,
 });
 
 #[cfg(test)]

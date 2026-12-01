@@ -75,239 +75,8 @@ impl OpenCADStudio {
         }
         match cmd {
 
-            // -LAYTRANS — the scriptable translator. It never opens the
-            // dialog, so a script can map source layers onto a standards file
-            // (or a saved mapping list) and finish in one line.
-            //   -LAYTRANS <standards> [FROM=TO …]   translate (same names when no pairs)
-            //   -LAYTRANS SAVE <file> FROM=TO …     write a mapping list
-            //   -LAYTRANS LOAD <file> [<standards>] read a list and translate
-            //   -LAYTRANS LIST <standards>          show the target layers
-            cmd if cmd.eq_ignore_ascii_case("-LAYTRANS")
-                || cmd.to_ascii_uppercase().starts_with("-LAYTRANS ") =>
-            {
-                let rest = cmd
-                    .trim_start_matches('-')
-                    .split_once(char::is_whitespace)
-                    .map(|(_, tail)| tail.trim())
-                    .unwrap_or("");
-                return Some(self.layer_translate_scripted(rest));
-            }
-
-            cmd if cmd.eq_ignore_ascii_case("-LAYERSTATE")
-                || cmd.to_ascii_uppercase().starts_with("-LAYERSTATE ")
-                || cmd.starts_with("LAYERSTATE ")
-                || cmd.starts_with("LAS ")
-                || cmd.starts_with("LMAN ") =>
-            {
-                let line = cmd.trim_start_matches('-');
-                let rest = line
-                    .trim_start_matches("LAYERSTATE")
-                    .trim_start_matches("LMAN")
-                    .trim_start_matches("LAS")
-                    .trim();
-                let mut parts = rest.splitn(2, char::is_whitespace);
-                let sub = parts.next().unwrap_or("").to_uppercase();
-                let arg_text = parts.next().unwrap_or("").trim();
-                let (arg, tail) = match arg_text.split_once(char::is_whitespace) {
-                    Some((head, tail)) => (head, tail.trim()),
-                    None => (arg_text, ""),
-                };
-                match sub.as_str() {
-                    "" | "?" | "LIST" => {
-                        let states = self.tabs[i].scene.session.document.layer_states();
-                        if states.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!(
-                                    "LAYERSTATE: no saved states. Use LAYERSTATE SAVE <name>."
-                                )
-                                .as_ref(),
-                            );
-                        } else {
-                            let mut names: Vec<&str> =
-                                states.iter().map(|state| state.name.as_str()).collect();
-                            names.sort_unstable();
-                            self.command_line.push_output(
-                                crate::tf!("Saved layer states: {}", names.join(", ")).as_ref(),
-                            );
-                        }
-                    }
-                    "SAVE" | "S" => {
-                        if arg.is_empty() {
-                            self.command_line
-                                .push_info(crate::t!("Usage: LAYERSTATE SAVE <name>").as_ref());
-                        } else {
-                            let description = self.tabs[i]
-                                .scene
-                                .session.document
-                                .layer_state(arg)
-                                .map(|state| state.description)
-                                .unwrap_or_default();
-                            self.push_undo_snapshot(i, "LAYERSTATE SAVE");
-                            self.tabs[i]
-                                .scene
-                                .session.document
-                                .capture_layer_state(arg, description);
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::tf!("LAYERSTATE: saved \"{arg}\".").as_ref());
-                        }
-                    }
-                    "RESTORE" | "R" => {
-                        if arg.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!("Usage: LAYERSTATE RESTORE <name> [filter]").as_ref(),
-                            );
-                        } else if self.tabs[i].scene.session.document.layer_state(arg).is_none() {
-                            self.command_line.push_error(
-                                crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
-                            );
-                        } else {
-                            let mask = match parse_layer_state_filter(tail) {
-                                Ok(mask) => mask,
-                                Err(error) => {
-                                    self.command_line.push_error(&error);
-                                    return Some(self.finish_dispatch(cmd));
-                                }
-                            };
-                            let names: Vec<String> = self.tabs[i]
-                                .scene
-                                .session.document
-                                .layers
-                                .iter()
-                                .map(|layer| layer.name.clone())
-                                .collect();
-                            self.push_undo_snapshot(i, "LAYERSTATE RESTORE");
-                            let n = self.restore_layer_state_filtered(i, arg, mask);
-                            self.tabs[i].active_layer = self.tabs[i]
-                                .scene
-                                .session.document
-                                .header
-                                .current_layer_name
-                                .clone();
-                            self.tabs[i].scene.invalidate_layer_dependencies(&names);
-                            self.tabs[i].dirty = true;
-                            self.refresh_layer_panel();
-                            let filtered = if mask.is_some() { " [filtered]" } else { "" };
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "LAYERSTATE: restored \"{arg}\" ({n} layer(s)){filtered}."
-                                )
-                                .as_ref(),
-                            );
-                        }
-                    }
-                    "RENAME" | "REN" => {
-                        let new_name = tail.trim_matches('"');
-                        if arg.is_empty() || new_name.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!("Usage: LAYERSTATE RENAME <old> <new>").as_ref(),
-                            );
-                        } else if self.tabs[i].scene.session.document.layer_state(arg).is_none() {
-                            self.command_line.push_error(
-                                crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
-                            );
-                        } else if self.tabs[i].scene.session.document.layer_state(new_name).is_some() {
-                            self.command_line.push_error(
-                                crate::tf!(
-                                    "LAYERSTATE: a state named \"{new_name}\" already exists."
-                                )
-                                .as_ref(),
-                            );
-                        } else {
-                            self.push_undo_snapshot(i, "LAYERSTATE RENAME");
-                            if self.tabs[i]
-                                .scene
-                                .session.document
-                                .rename_layer_state(arg, new_name)
-                            {
-                                self.tabs[i].dirty = true;
-                                self.command_line.push_output(
-                                    crate::tf!("LAYERSTATE: renamed \"{arg}\" to \"{new_name}\".")
-                                        .as_ref(),
-                                );
-                            } else {
-                                self.command_line.push_error(
-                                    crate::tf!("LAYERSTATE: could not rename \"{arg}\".").as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    "DELETE" | "D" => {
-                        if arg.is_empty() {
-                            self.command_line
-                                .push_info(crate::t!("Usage: LAYERSTATE DELETE <name>").as_ref());
-                        } else if self.tabs[i].scene.session.document.layer_state(arg).is_none() {
-                            self.command_line.push_error(
-                                crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
-                            );
-                        } else {
-                            self.push_undo_snapshot(i, "LAYERSTATE DELETE");
-                            self.tabs[i].scene.session.document.delete_layer_state(arg);
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(crate::tf!("LAYERSTATE: deleted \"{arg}\".").as_ref());
-                        }
-                    }
-                    "EXPORT" | "E" => {
-                        let path_text = tail.trim().trim_matches('"');
-                        if arg.is_empty() || path_text.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!("Usage: LAYERSTATE EXPORT <name> <file.las>").as_ref(),
-                            );
-                        } else {
-                            match self.tabs[i].scene.session.document.layer_state(arg) {
-                                Some(state) => {
-                                    match std::fs::write(path_text, layer_state_to_las(&state)) {
-                                        Ok(()) => self.command_line.push_output(
-                                            crate::tf!(
-                                                "LAYERSTATE: exported \"{arg}\" to {path_text}."
-                                            )
-                                            .as_ref(),
-                                        ),
-                                        Err(error) => self
-                                            .command_line
-                                            .push_error(crate::tf!("LAYERSTATE: {error}").as_ref()),
-                                    }
-                                }
-                                None => self.command_line.push_error(
-                                    crate::tf!("LAYERSTATE: no saved state named \"{arg}\".")
-                                        .as_ref(),
-                                ),
-                            }
-                        }
-                    }
-                    "IMPORT" | "I" => {
-                        let path_text = arg_text.trim().trim_matches('"');
-                        if path_text.is_empty() {
-                            self.command_line.push_info(
-                                crate::t!("Usage: LAYERSTATE IMPORT <file.las>").as_ref(),
-                            );
-                        } else {
-                            use super::layer_file_reads::{LayerFileJob, LayerFiles};
-                            return Some(self.read_layer_files(
-                                i,
-                                LayerFileJob::LayerStateImport,
-                                LayerFiles {
-                                    layer_state: Some(path_text.into()),
-                                    ..LayerFiles::default()
-                                },
-                            ));
-                        }
-                    }
-                    _ => {
-                        self.command_line.push_info(
-                            crate::t!(
-                                "Usage: LAYERSTATE SAVE|RESTORE|RENAME|DELETE|EXPORT|IMPORT <name> | ? (list)"
-                            )
-                            .as_ref(),
-                        );
-                    }
-                }
-            }
-
             _ => return None,
         }
-        Some(self.finish_dispatch(cmd))
     }
 }
 
@@ -3045,4 +2814,240 @@ fn start_togglegroups(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["TOGGLEGROUPS"],
     start: start_togglegroups,
+});
+
+/// -LAYTRANS — the scriptable translator. It never opens the
+/// dialog, so a script can map source layers onto a standards file
+/// (or a saved mapping list) and finish in one line.
+/// -LAYTRANS <standards> [FROM=TO …]   translate (same names when no pairs)
+/// -LAYTRANS SAVE <file> FROM=TO …     write a mapping list
+/// -LAYTRANS LOAD <file> [<standards>] read a list and translate
+/// -LAYTRANS LIST <standards>          show the target layers
+fn start_laytrans_any_case(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let rest = cmd
+        .trim_start_matches('-')
+        .split_once(char::is_whitespace)
+        .map(|(_, tail)| tail.trim())
+        .unwrap_or("");
+    return Some(app.layer_translate_scripted(rest));
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd.eq_ignore_ascii_case("-LAYTRANS") || cmd.to_ascii_uppercase().starts_with("-LAYTRANS "),
+    start: start_laytrans_any_case,
+});
+
+fn start_layerstate_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let line = cmd.trim_start_matches('-');
+    let rest = line
+        .trim_start_matches("LAYERSTATE")
+        .trim_start_matches("LMAN")
+        .trim_start_matches("LAS")
+        .trim();
+    let mut parts = rest.splitn(2, char::is_whitespace);
+    let sub = parts.next().unwrap_or("").to_uppercase();
+    let arg_text = parts.next().unwrap_or("").trim();
+    let (arg, tail) = match arg_text.split_once(char::is_whitespace) {
+        Some((head, tail)) => (head, tail.trim()),
+        None => (arg_text, ""),
+    };
+    match sub.as_str() {
+        "" | "?" | "LIST" => {
+            let states = app.tabs[i].scene.session.document.layer_states();
+            if states.is_empty() {
+                app.command_line.push_info(
+                    crate::t!(
+                        "LAYERSTATE: no saved states. Use LAYERSTATE SAVE <name>."
+                    )
+                    .as_ref(),
+                );
+            } else {
+                let mut names: Vec<&str> =
+                    states.iter().map(|state| state.name.as_str()).collect();
+                names.sort_unstable();
+                app.command_line.push_output(
+                    crate::tf!("Saved layer states: {}", names.join(", ")).as_ref(),
+                );
+            }
+        }
+        "SAVE" | "S" => {
+            if arg.is_empty() {
+                app.command_line
+                    .push_info(crate::t!("Usage: LAYERSTATE SAVE <name>").as_ref());
+            } else {
+                let description = app.tabs[i]
+                    .scene
+                    .session.document
+                    .layer_state(arg)
+                    .map(|state| state.description)
+                    .unwrap_or_default();
+                app.push_undo_snapshot(i, "LAYERSTATE SAVE");
+                app.tabs[i]
+                    .scene
+                    .session.document
+                    .capture_layer_state(arg, description);
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::tf!("LAYERSTATE: saved \"{arg}\".").as_ref());
+            }
+        }
+        "RESTORE" | "R" => {
+            if arg.is_empty() {
+                app.command_line.push_info(
+                    crate::t!("Usage: LAYERSTATE RESTORE <name> [filter]").as_ref(),
+                );
+            } else if app.tabs[i].scene.session.document.layer_state(arg).is_none() {
+                app.command_line.push_error(
+                    crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
+                );
+            } else {
+                let mask = match parse_layer_state_filter(tail) {
+                    Ok(mask) => mask,
+                    Err(error) => {
+                        app.command_line.push_error(&error);
+                        return Some(app.finish_dispatch(cmd));
+                    }
+                };
+                let names: Vec<String> = app.tabs[i]
+                    .scene
+                    .session.document
+                    .layers
+                    .iter()
+                    .map(|layer| layer.name.clone())
+                    .collect();
+                app.push_undo_snapshot(i, "LAYERSTATE RESTORE");
+                let n = app.restore_layer_state_filtered(i, arg, mask);
+                app.tabs[i].active_layer = app.tabs[i]
+                    .scene
+                    .session.document
+                    .header
+                    .current_layer_name
+                    .clone();
+                app.tabs[i].scene.invalidate_layer_dependencies(&names);
+                app.tabs[i].dirty = true;
+                app.refresh_layer_panel();
+                let filtered = if mask.is_some() { " [filtered]" } else { "" };
+                app.command_line.push_output(
+                    crate::tf!(
+                        "LAYERSTATE: restored \"{arg}\" ({n} layer(s)){filtered}."
+                    )
+                    .as_ref(),
+                );
+            }
+        }
+        "RENAME" | "REN" => {
+            let new_name = tail.trim_matches('"');
+            if arg.is_empty() || new_name.is_empty() {
+                app.command_line.push_info(
+                    crate::t!("Usage: LAYERSTATE RENAME <old> <new>").as_ref(),
+                );
+            } else if app.tabs[i].scene.session.document.layer_state(arg).is_none() {
+                app.command_line.push_error(
+                    crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
+                );
+            } else if app.tabs[i].scene.session.document.layer_state(new_name).is_some() {
+                app.command_line.push_error(
+                    crate::tf!(
+                        "LAYERSTATE: a state named \"{new_name}\" already exists."
+                    )
+                    .as_ref(),
+                );
+            } else {
+                app.push_undo_snapshot(i, "LAYERSTATE RENAME");
+                if app.tabs[i]
+                    .scene
+                    .session.document
+                    .rename_layer_state(arg, new_name)
+                {
+                    app.tabs[i].dirty = true;
+                    app.command_line.push_output(
+                        crate::tf!("LAYERSTATE: renamed \"{arg}\" to \"{new_name}\".")
+                            .as_ref(),
+                    );
+                } else {
+                    app.command_line.push_error(
+                        crate::tf!("LAYERSTATE: could not rename \"{arg}\".").as_ref(),
+                    );
+                }
+            }
+        }
+        "DELETE" | "D" => {
+            if arg.is_empty() {
+                app.command_line
+                    .push_info(crate::t!("Usage: LAYERSTATE DELETE <name>").as_ref());
+            } else if app.tabs[i].scene.session.document.layer_state(arg).is_none() {
+                app.command_line.push_error(
+                    crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
+                );
+            } else {
+                app.push_undo_snapshot(i, "LAYERSTATE DELETE");
+                app.tabs[i].scene.session.document.delete_layer_state(arg);
+                app.tabs[i].dirty = true;
+                app.command_line
+                    .push_output(crate::tf!("LAYERSTATE: deleted \"{arg}\".").as_ref());
+            }
+        }
+        "EXPORT" | "E" => {
+            let path_text = tail.trim().trim_matches('"');
+            if arg.is_empty() || path_text.is_empty() {
+                app.command_line.push_info(
+                    crate::t!("Usage: LAYERSTATE EXPORT <name> <file.las>").as_ref(),
+                );
+            } else {
+                match app.tabs[i].scene.session.document.layer_state(arg) {
+                    Some(state) => {
+                        match std::fs::write(path_text, layer_state_to_las(&state)) {
+                            Ok(()) => app.command_line.push_output(
+                                crate::tf!(
+                                    "LAYERSTATE: exported \"{arg}\" to {path_text}."
+                                )
+                                .as_ref(),
+                            ),
+                            Err(error) => app
+                                .command_line
+                                .push_error(crate::tf!("LAYERSTATE: {error}").as_ref()),
+                        }
+                    }
+                    None => app.command_line.push_error(
+                        crate::tf!("LAYERSTATE: no saved state named \"{arg}\".")
+                            .as_ref(),
+                    ),
+                }
+            }
+        }
+        "IMPORT" | "I" => {
+            let path_text = arg_text.trim().trim_matches('"');
+            if path_text.is_empty() {
+                app.command_line.push_info(
+                    crate::t!("Usage: LAYERSTATE IMPORT <file.las>").as_ref(),
+                );
+            } else {
+                use super::layer_file_reads::{LayerFileJob, LayerFiles};
+                return Some(app.read_layer_files(
+                    i,
+                    LayerFileJob::LayerStateImport,
+                    LayerFiles {
+                        layer_state: Some(path_text.into()),
+                        ..LayerFiles::default()
+                    },
+                ));
+            }
+        }
+        _ => {
+            app.command_line.push_info(
+                crate::t!(
+                    "Usage: LAYERSTATE SAVE|RESTORE|RENAME|DELETE|EXPORT|IMPORT <name> | ? (list)"
+                )
+                .as_ref(),
+            );
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd.eq_ignore_ascii_case("-LAYERSTATE") || cmd.to_ascii_uppercase().starts_with("-LAYERSTATE ") || cmd.starts_with("LAYERSTATE ") || cmd.starts_with("LAS ") || cmd.starts_with("LMAN "),
+    start: start_layerstate_any_case,
 });

@@ -728,6 +728,7 @@ mod tests {
                     "intersections",
                     "offset",
                     "limit",
+                    "layout",
                 ],
             ),
             (
@@ -739,6 +740,7 @@ mod tests {
                     "whole_word",
                     "ignore_accents",
                     "scope",
+                    "layout",
                 ],
             ),
             (

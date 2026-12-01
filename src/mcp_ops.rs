@@ -1522,7 +1522,7 @@ pub static QUERY: OpDef = OpDef {
         opt("layer", Ty::Str, "Layer name filter for query."),
         opt(
             "layout",
-            Ty::Str,
+            Ty::Raw(r#"{"type":"string","minLength":1}"#),
             "Layout filter ('Model' or Paper Space layout name); returns only entities owned by that layout.",
         ),
         opt(
@@ -1608,7 +1608,7 @@ pub static TEXT_SEARCH: OpDef = OpDef {
         ),
         opt(
             "layout",
-            Ty::Str,
+            Ty::Raw(r#"{"type":"string","minLength":1}"#),
             "Layout filter ('Model' or Paper Space layout name); searches only entities owned by that layout.",
         ),
     ],

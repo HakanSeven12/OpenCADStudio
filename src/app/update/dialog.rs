@@ -2208,6 +2208,17 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for MockStartupCommand {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 if event.control_id == "file_input" && event.action == "pick" {
                     if let Some(DialogValue::FilePath(p)) = event.value {
@@ -2321,6 +2332,25 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
+                Some(self)
+            }
+
+            fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
+                Some(self)
+            }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for ChoiceRecorderCmd {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 self.events.lock().unwrap().push(event.clone());
                 if event.control_id == "mode" && event.action == "change" {
@@ -2336,14 +2366,6 @@ mod tests {
                         .push(("Choice Test".to_string(), updates));
                 }
                 DialogActionResponse::None
-            }
-
-            fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
-                Some(self)
-            }
-
-            fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
-                Some(self)
             }
         }
 
@@ -2553,6 +2575,17 @@ mod tests {
             fn on_enter(&mut self) -> crate::command::CmdResult {
                 crate::command::CmdResult::Done
             }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for MockLispCommand {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 self.received_events.push(event.clone());
                 let mut updates = std::collections::HashMap::new();
@@ -2790,6 +2823,17 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for DateCmd {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 self.events.lock().unwrap().push(event);
                 DialogActionResponse::None
@@ -2908,6 +2952,17 @@ mod tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Cancel
             }
+
+            fn dialog_command(&self) -> Option<&dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn crate::command::DialogCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::DialogCommand for FilterCmd {
             fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
                 self.events.lock().unwrap().push(event.clone());
                 match (

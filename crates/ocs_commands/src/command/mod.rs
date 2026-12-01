@@ -2203,10 +2203,11 @@ pub trait CadCommand: Send {
     fn table_cell(&self) -> Option<(Handle, usize, usize)> {
         None
     }
-    /// Preserve source appearance for commands that extract existing entities.
-    fn preserve_commit_style(&self) -> bool {
-        false
+    /// Whether what a command commits keeps its own style or layer instead of the current ones.
+    fn commit_preferences(&self) -> Option<&dyn CommitPreferences> {
+        None
     }
+
     /// NCOPY: the bind setting and the names of the symbol tables copied with nested objects.
     fn nested_copy(&self) -> Option<&dyn NestedCopy> {
         None
@@ -2221,11 +2222,6 @@ pub trait CadCommand: Send {
     /// window (its answer comes back as the typed name).
     fn surface_list(&self) -> Option<(Vec<String>, usize)> {
         None
-    }
-    /// Keep the layer already carried by entities committed by this command
-    /// instead of replacing it with the current drawing layer.
-    fn preserve_commit_layer(&self) -> bool {
-        false
     }
     /// Short name shown in the command line prompt, e.g. `"LINE"`.
     #[allow(dead_code)]
@@ -2407,8 +2403,13 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Return modal dialog definition if this command requires a GUI dialog.
-    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
+    /// A command that runs a dialog: the dialog it asks for and the answers and actions it gets back.
+    fn dialog_command(&self) -> Option<&dyn DialogCommand> {
+        None
+    }
+
+    /// [`Self::dialog_command`], for the steps that change the command.
+    fn dialog_command_mut(&mut self) -> Option<&mut dyn DialogCommand> {
         None
     }
 
@@ -2420,22 +2421,6 @@ pub trait CadCommand: Send {
     /// [`Self::import_read`], for the steps that change the command.
     fn import_read_mut(&mut self) -> Option<&mut dyn ImportRead> {
         None
-    }
-
-    /// Called when a modal dialog is submitted or cancelled.
-    fn on_dialog_response(
-        &mut self,
-        _response: ocs_plugin_api::dialog::DialogResponse,
-    ) -> CmdResult {
-        CmdResult::Cancel
-    }
-
-    /// Called when an interactive control event occurs inside an open modal dialog.
-    fn on_dialog_action(
-        &mut self,
-        _event: ocs_plugin_api::dialog::DialogEvent,
-    ) -> ocs_plugin_api::dialog::DialogActionResponse {
-        ocs_plugin_api::dialog::DialogActionResponse::None
     }
 
     /// Called when the user clicks and `needs_entity_pick()` is true.
@@ -2865,6 +2850,43 @@ pub trait CadCommand: Send {
         None
     }
 
+}
+
+/// Whether what a command commits keeps its own style or layer instead of the current ones.
+/// A command without it answers `None` from [`CadCommand::commit_preferences`].
+pub trait CommitPreferences {
+    /// Preserve source appearance for commands that extract existing entities.
+    fn preserve_commit_style(&self) -> bool {
+        false
+    }
+    /// Keep the layer already carried by entities committed by this command
+    /// instead of replacing it with the current drawing layer.
+    fn preserve_commit_layer(&self) -> bool {
+        false
+    }
+}
+
+/// A command that runs a dialog: the dialog it asks for and the answers and actions it gets back.
+/// A command without it answers `None` from [`CadCommand::dialog_command`].
+pub trait DialogCommand {
+    /// Return modal dialog definition if this command requires a GUI dialog.
+    fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
+        None
+    }
+    /// Called when a modal dialog is submitted or cancelled.
+    fn on_dialog_response(
+        &mut self,
+        _response: ocs_plugin_api::dialog::DialogResponse,
+    ) -> CmdResult {
+        CmdResult::Cancel
+    }
+    /// Called when an interactive control event occurs inside an open modal dialog.
+    fn on_dialog_action(
+        &mut self,
+        _event: ocs_plugin_api::dialog::DialogEvent,
+    ) -> ocs_plugin_api::dialog::DialogActionResponse {
+        ocs_plugin_api::dialog::DialogActionResponse::None
+    }
 }
 
 /// What a command does with the object under the cursor while it waits: previews from it and the hovered object handed in.

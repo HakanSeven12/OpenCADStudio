@@ -1222,10 +1222,6 @@ impl CadCommand for SectionCommand {
         }
     }
 
-    fn preserve_commit_style(&self) -> bool {
-        true
-    }
-
     fn input_kind(&self) -> InputKind {
         match self.step {
             SectionStep::Select => InputKind::Point,
@@ -1321,6 +1317,16 @@ impl CadCommand for SectionCommand {
 
     fn on_mouse_move(&mut self, _pt: DVec3) -> Option<WireModel> {
         None
+    }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommitPreferences for SectionCommand {
+    fn preserve_commit_style(&self) -> bool {
+        true
     }
 }
 

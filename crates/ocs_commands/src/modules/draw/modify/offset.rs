@@ -679,9 +679,6 @@ impl OffsetCommand {
 }
 
 impl CadCommand for OffsetCommand {
-    fn preserve_commit_layer(&self) -> bool {
-        !self.layer_current
-    }
     fn name(&self) -> &'static str {
         "OFFSET"
     }
@@ -1103,6 +1100,16 @@ impl CadCommand for OffsetCommand {
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
     }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommitPreferences for OffsetCommand {
+    fn preserve_commit_layer(&self) -> bool {
+        !self.layer_current
+    }
 }
 
 impl crate::command::HoverEntity for OffsetCommand {
@@ -1263,11 +1270,11 @@ mod option_tests {
     #[test]
     fn layer_current_drops_source_layer_preservation() {
         let mut cmd = OffsetCommand::new(vec![line(0.0, 0.0, 10.0, 0.0, 1)]);
-        assert!(cmd.preserve_commit_layer());
+        assert!(cmd.commit_preferences().is_some_and(|c| c.preserve_commit_layer()));
         cmd.on_text_input("L");
         assert_eq!(keywords(&cmd), ["C", "S"]);
         cmd.on_text_input("C");
-        assert!(!cmd.preserve_commit_layer());
+        assert!(!cmd.commit_preferences().is_some_and(|c| c.preserve_commit_layer()));
         assert!(matches!(cmd.step, Step::Distance));
         cmd.on_text_input("2");
         cmd.on_entity_pick(Handle::new(1), DVec3::new(5.0, 0.0, 0.0));

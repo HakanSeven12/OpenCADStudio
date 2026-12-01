@@ -3723,7 +3723,10 @@ impl OpenCADStudio {
                     .get_mut(tab_idx)
                     .and_then(|t| t.active_cmd.as_mut())
                 {
-                    let resp = cmd.on_dialog_action(event);
+                    let resp = cmd.dialog_command_mut().map_or(
+                        ocs_plugin_api::dialog::DialogActionResponse::None,
+                        |c| c.on_dialog_action(event),
+                    );
                     let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
                     (
                         Some(resp),
@@ -3813,7 +3816,7 @@ impl OpenCADStudio {
             .get_mut(tab_idx)
             .and_then(|t| t.active_cmd.as_mut())
         {
-            let res = cmd.on_dialog_response(response);
+            let res = cmd.dialog_command_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_dialog_response(response));
             let next = if matches!(
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
@@ -3822,7 +3825,7 @@ impl OpenCADStudio {
             ) {
                 None
             } else {
-                cmd.modal_dialog()
+                cmd.dialog_command().and_then(|c| c.modal_dialog())
             };
             let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             (Some(res), next, updates)
@@ -3856,7 +3859,7 @@ impl OpenCADStudio {
             .get_mut(tab_idx)
             .and_then(|t| t.active_cmd.as_mut())
         {
-            let res = cmd.on_dialog_response(ocs_plugin_api::dialog::DialogResponse::Cancelled);
+            let res = cmd.dialog_command_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_dialog_response(ocs_plugin_api::dialog::DialogResponse::Cancelled));
             let next = if matches!(
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
@@ -3865,7 +3868,7 @@ impl OpenCADStudio {
             ) {
                 None
             } else {
-                cmd.modal_dialog()
+                cmd.dialog_command().and_then(|c| c.modal_dialog())
             };
             let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             (Some(res), next, updates)
@@ -3893,7 +3896,7 @@ impl OpenCADStudio {
         tab: usize,
         cmd: Box<dyn crate::command::CadCommand>,
     ) {
-        let dialog = cmd.modal_dialog();
+        let dialog = cmd.dialog_command().and_then(|c| c.modal_dialog());
         let owner_pid = cmd.plugin_command().and_then(|c| c.owner_plugin_id()).map(str::to_string);
         let cmd_id = cmd.plugin_command().and_then(|c| c.plugin_command_id());
         let tab_id = self.tabs.get(tab).map(|t| t.id);

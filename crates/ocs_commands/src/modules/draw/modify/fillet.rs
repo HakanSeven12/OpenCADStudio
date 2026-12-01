@@ -2513,11 +2513,6 @@ impl CadCommand for FilletCommand {
             _ => CmdResult::NeedPoint,
         }
     }
-    fn preserve_commit_layer(&self) -> bool {
-        // Derived no-trim geometry stays on the picked line's layer rather
-        // than being moved to the current creation layer.
-        true
-    }
 
     fn on_entities_committed(&mut self, entities: &[EntityType]) {
         let mut handles = entities.iter().map(|entity| entity.common().handle);
@@ -2569,6 +2564,18 @@ impl CadCommand for FilletCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommitPreferences for FilletCommand {
+    fn preserve_commit_layer(&self) -> bool {
+        // Derived no-trim geometry stays on the picked line's layer rather
+        // than being moved to the current creation layer.
+        true
     }
 }
 
@@ -3145,12 +3152,6 @@ impl CadCommand for ChamferCommand {
         self.resume_pick = None;
     }
 
-    fn preserve_commit_layer(&self) -> bool {
-        // A no-trim chamfer is derived from the picked lines; keep it on their
-        // layer instead of moving it to the current creation layer.
-        true
-    }
-
     fn on_entity_replaced(&mut self, _old: Handle, new_handles: &[Handle]) {
         let mut handles = new_handles.iter().copied();
         for entity in self
@@ -3342,6 +3343,18 @@ impl CadCommand for ChamferCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommitPreferences for ChamferCommand {
+    fn preserve_commit_layer(&self) -> bool {
+        // A no-trim chamfer is derived from the picked lines; keep it on their
+        // layer instead of moving it to the current creation layer.
+        true
     }
 }
 

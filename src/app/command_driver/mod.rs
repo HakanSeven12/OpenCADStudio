@@ -658,11 +658,11 @@ impl OpenCADStudio {
         let preserve_commit_style = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.preserve_commit_style());
+            .is_some_and(|command| command.commit_preferences().is_some_and(|c| c.preserve_commit_style()));
         let preserve_commit_layer = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.preserve_commit_layer());
+            .is_some_and(|command| command.commit_preferences().is_some_and(|c| c.preserve_commit_layer()));
         // Task produced by a command the arm dispatches; it must reach the
         // runtime or messages such as a chosen render mode are dropped.
         let mut dispatched = Task::none();

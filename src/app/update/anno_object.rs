@@ -69,7 +69,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             AnnoObjectMsg::ListScrolled(view) => {
-                self.anno_object_scale.list_view = Some(view);
+                self.anno_scale.anno_object_scale.list_view = Some(view);
                 Task::none()
             }
             AnnoObjectMsg::ScaleAdd => {
@@ -183,10 +183,10 @@ impl OpenCADStudio {
         direction: crate::ui::messages::ArrowKey,
         shift: bool,
     ) -> Task<Message> {
-        let Some((row, count)) = self.anno_object_scale.arrow(direction, shift) else {
+        let Some((row, count)) = self.anno_scale.anno_object_scale.arrow(direction, shift) else {
             return Task::none();
         };
-        let Some(view) = self.anno_object_scale.list_view.as_mut() else {
+        let Some(view) = self.anno_scale.anno_object_scale.list_view.as_mut() else {
             return Task::none();
         };
         let Some(offset) = view.offset_for_row(row, count) else {

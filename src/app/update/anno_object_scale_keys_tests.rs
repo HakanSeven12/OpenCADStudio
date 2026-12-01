@@ -11,7 +11,7 @@ fn opened() -> OpenCADStudio {
     let names: Vec<String> = ["1:1", "1:2", "1:5", "1:10", "1:20"]
         .map(String::from)
         .to_vec();
-    app.anno_object_scale = State {
+    app.anno_scale.anno_object_scale = State {
         staged: vec![(Handle::new(0x100), names.clone())],
         order: names,
         ..State::default()
@@ -28,7 +28,7 @@ fn key(app: &mut OpenCADStudio, name: &str) {
 }
 
 fn selected(app: &OpenCADStudio) -> Vec<String> {
-    app.anno_object_scale.selected_listed()
+    app.anno_scale.anno_object_scale.selected_listed()
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn the_list_scrolls_only_when_the_scale_leaves_the_view() {
         height: 75.0,
         content: 5.0 * 23.0 - 1.0,
     })));
-    let offset = |app: &OpenCADStudio| app.anno_object_scale.list_view.unwrap().offset;
+    let offset = |app: &OpenCADStudio| app.anno_scale.anno_object_scale.list_view.unwrap().offset;
     key(&mut app, "ARROWDOWN");
     key(&mut app, "ARROWDOWN");
     assert_eq!(offset(&app), 0.0, "1:5 is in view");

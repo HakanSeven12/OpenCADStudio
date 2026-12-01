@@ -2173,12 +2173,7 @@ impl OpenCADStudio {
         // The command handing off is already in the Repeat menu and ↑/↓
         // recall; the internal line it hands to (`BLOCK_POINT_PICKED x y z`)
         // must not land there too (#2170).
-        let recent = self.command_line.recent_commands.clone();
-        let recall = self.command_line.cmd_recall.clone();
-        let task = self.dispatch_command(&cmd);
-        self.command_line.recent_commands = recent;
-        self.command_line.cmd_recall = recall;
-        task
+        self.dispatch_unrecorded(&cmd)
     }
 
     pub(in crate::app) fn is_valid_py_resume_script(script: &str) -> bool {

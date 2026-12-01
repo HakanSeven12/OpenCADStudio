@@ -52,6 +52,8 @@ mod named_selections_palette;
 mod named_selections_palette_tests;
 #[cfg(test)]
 mod named_selections_tests;
+#[cfg(test)]
+mod repeat_internal_tests;
 pub(in crate::app) use dgn_import::read_reference_drawings;
 pub(in crate::app) use geometry_cleanup::SCAN_TASK as GEOMETRY_CLEANUP_SCAN_TASK;
 pub(in crate::app) use named_selections::{
@@ -207,6 +209,20 @@ impl OpenCADStudio {
         self.dyn_coord_wcs = false;
         self.tabs[i].dyn_fields.clear();
         self.tabs[i].dyn_active = 0;
+    }
+
+    /// Run a line the application built for itself, as `dispatch_command`
+    /// does, but keep it out of the right-click Repeat menu and the up-arrow
+    /// recall: it is not a command the user ran (#2170). Only those two
+    /// lists are put back: the command Enter repeats is not, and a line a
+    /// plugin defers runs later and is recorded then.
+    pub(in crate::app) fn dispatch_unrecorded(&mut self, cmd: &str) -> Task<Message> {
+        let recent = self.command_line.recent_commands.clone();
+        let recall = self.command_line.cmd_recall.clone();
+        let task = self.dispatch_command(cmd);
+        self.command_line.recent_commands = recent;
+        self.command_line.cmd_recall = recall;
+        task
     }
 
     pub(super) fn dispatch_command(&mut self, cmd: &str) -> Task<Message> {

@@ -635,8 +635,8 @@ impl OpenCADStudio {
         }
         self.push_ucs_to_cmd(i);
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.keys.ctrl_down);
-            command.set_shift(self.keys.shift_down);
+            command.modifier_keys_mut().map(|c| c.set_ctrl(self.keys.ctrl_down));
+            command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
         }
         let deferred_command = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
             command.needs_entity_pick() && command.presspull().is_some_and(|c| c.entity_pick_deferred_hover())

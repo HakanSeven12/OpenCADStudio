@@ -228,10 +228,6 @@ impl CadCommand for ExtendCommand {
         }
     }
 
-    fn set_shift(&mut self, shift: bool) {
-        self.shift = shift;
-    }
-
     fn needs_entity_pick(&self) -> bool {
         matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
     }
@@ -409,6 +405,16 @@ impl CadCommand for ExtendCommand {
 
     fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ExtendCommand {
+    fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
     }
 }
 

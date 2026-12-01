@@ -352,17 +352,6 @@ impl CadCommand for CreatePointManualCommand {
         matches!(self.step, Step::Line)
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        matches!(self.step, Step::Line)
-    }
-
-    fn inject_picked_entity(&mut self, entity: document::EntityType) {
-        self.picked = match entity {
-            document::EntityType::Line(l) => Some((DVec3::new(l.start.x, l.start.y, 0.0), DVec3::new(l.end.x, l.end.y, 0.0))),
-            _ => None,
-        };
-    }
-
     fn on_entity_pick(&mut self, _handle: document::Handle, _pt: DVec3) -> CmdResult {
         match self.picked.take() {
             Some((start, end)) => {
@@ -565,6 +554,26 @@ impl CadCommand for CreatePointManualCommand {
                 CmdResult::ReportMessage(format!("{}\n{}", t("*Cancel*"), t(RESUMING)))
             }
         }
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for CreatePointManualCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        matches!(self.step, Step::Line)
+    }
+    fn inject_picked_entity(&mut self, entity: document::EntityType) {
+        self.picked = match entity {
+            document::EntityType::Line(l) => Some((DVec3::new(l.start.x, l.start.y, 0.0), DVec3::new(l.end.x, l.end.y, 0.0))),
+            _ => None,
+        };
     }
 }
 

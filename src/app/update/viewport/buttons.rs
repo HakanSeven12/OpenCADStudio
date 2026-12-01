@@ -13,8 +13,8 @@ impl OpenCADStudio {
         self.tabs[i].measurement.dismiss_result();
         self.block_dialogs.block_palette.pressed = None;
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.keys.ctrl_down);
-            command.set_shift(self.keys.shift_down);
+            command.modifier_keys_mut().map(|c| c.set_ctrl(self.keys.ctrl_down));
+            command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
         }
         // A left-click during a command resets the right-click cycle, so
         // the next right-click acts as Enter again rather than opening
@@ -866,8 +866,8 @@ impl OpenCADStudio {
             return Task::batch([placed, self.feed_command(crate::command::StepInput::Enter)]);
         }
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.keys.ctrl_down);
-            command.set_shift(self.keys.shift_down);
+            command.modifier_keys_mut().map(|c| c.set_ctrl(self.keys.ctrl_down));
+            command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
             if command.stretch_edit_mut().is_some_and(|c| c.consume_stretch_remove_release()) {
                 self.tabs[i]
                     .scene
@@ -1410,8 +1410,8 @@ impl OpenCADStudio {
             };
 
             if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-                command.set_ctrl(self.keys.ctrl_down);
-                command.set_shift(self.keys.shift_down);
+                command.modifier_keys_mut().map(|c| c.set_ctrl(self.keys.ctrl_down));
+                command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
             }
             let result = if self.tabs[i]
                 .active_cmd
@@ -1640,7 +1640,7 @@ impl OpenCADStudio {
                     let inject_first = self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .map(|c| c.inject_before_entity_pick())
+                        .map(|c| c.pick_injection().is_some_and(|c| c.inject_before_entity_pick()))
                         .unwrap_or(false);
                     if inject_first {
                         if let Some(entity) = nested
@@ -1649,8 +1649,8 @@ impl OpenCADStudio {
                         {
                             let tab = &mut self.tabs[i];
                             if let Some(cmd) = tab.active_cmd.as_mut() {
-                                cmd.inject_picked_entity(entity);
-                                cmd.inject_picked_from(&tab.scene.session.document);
+                                cmd.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+                                cmd.pick_injection_mut().map(|c| c.inject_picked_from(&tab.scene.session.document));
                             }
                         }
                     }
@@ -1662,7 +1662,7 @@ impl OpenCADStudio {
                     let shift = self.keys.shift_down;
                     let result = self.tabs[i].active_cmd.as_mut().map(|c| {
                         // Shift-swap state for TRIM/EXTEND (#336).
-                        c.set_shift(shift);
+                        c.modifier_keys_mut().map(|c| c.set_shift(shift));
                         c.entity_pick_options_mut().map(|c| c.set_entity_pick_direction(entity_pick_direction));
                         c.on_entity_pick(handle, entity_pick_point)
                     });
@@ -1727,7 +1727,7 @@ impl OpenCADStudio {
                                 self.tabs[i].scene.session.document.get_entity(handle).cloned()
                             {
                                 if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                                    cmd.inject_picked_entity(entity);
+                                    cmd.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
                                     let prompt = cmd.prompt();
                                     self.command_line.push_info(&prompt);
                                 }
@@ -2063,7 +2063,7 @@ impl OpenCADStudio {
                         });
                     }
                     let result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
-                        command.set_shift(self.keys.shift_down);
+                        command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
                         command.drag_selection_mut().and_then(|c| c.on_drag_selection(
                             &fence,
                             window,
@@ -2468,7 +2468,7 @@ was_selected={}",
                         },
                     );
                     let command_result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
-                        command.set_shift(self.keys.shift_down);
+                        command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
                         command.drag_selection_mut().and_then(|c| c.on_drag_selection(
                             &command_fence,
                             Some((command_min, command_max)),

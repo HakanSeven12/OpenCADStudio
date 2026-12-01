@@ -867,7 +867,7 @@ impl OpenCADStudio {
             return false;
         }
         let tab = &self.tabs[self.active_tab];
-        let Some(command) = tab.active_cmd.as_ref().filter(|c| c.can_defer_viewport_selection()) else {
+        let Some(command) = tab.active_cmd.as_ref().filter(|c| c.selection_entities().is_some_and(|c| c.can_defer_viewport_selection())) else {
             return false;
         };
         let key = &**command as *const dyn crate::command::CadCommand as *const () as usize;
@@ -1224,20 +1224,20 @@ impl OpenCADStudio {
             if self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.inject_before_entity_pick())
+                .is_some_and(|command| command.pick_injection().is_some_and(|c| c.inject_before_entity_pick()))
             {
                 if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() {
                     let tab = &mut self.tabs[i];
                     if let Some(command) = tab.active_cmd.as_mut() {
-                        command.inject_picked_entity(entity);
-                        command.inject_picked_from(&tab.scene.session.document);
+                        command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+                        command.pick_injection_mut().map(|c| c.inject_picked_from(&tab.scene.session.document));
                     }
                 }
             }
         }
         let selection_entities = match &input {
             StepInput::SelectionComplete(handles)
-                if self.tabs[i].active_cmd.as_ref().is_some_and(|command| command.needs_selection_entities()) => Some(handles),
+                if self.tabs[i].active_cmd.as_ref().is_some_and(|command| command.selection_entities().is_some_and(|c| c.needs_selection_entities())) => Some(handles),
             _ => None,
         };
         if let Some(handles) = selection_entities {
@@ -1267,7 +1267,7 @@ impl OpenCADStudio {
                     .collect()
             };
             if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-                command.inject_selection_entities(entities);
+                command.selection_entities_mut().map(|c| c.inject_selection_entities(entities));
             }
         }
         self.refresh_command_point_pick_context(i);
@@ -1286,8 +1286,8 @@ impl OpenCADStudio {
             let Some(cmd) = self.tabs[i].active_cmd.as_mut() else {
                 return (Task::none(), false);
             };
-            cmd.set_ctrl(ctrl);
-            cmd.set_shift(shift);
+            cmd.modifier_keys_mut().map(|c| c.set_ctrl(ctrl));
+            cmd.modifier_keys_mut().map(|c| c.set_shift(shift));
             let before = typed.then(|| crate::command::step_signature(cmd.as_ref()));
             let res = match input {
                 StepInput::Point(p) => Some(cmd.on_point(p)),

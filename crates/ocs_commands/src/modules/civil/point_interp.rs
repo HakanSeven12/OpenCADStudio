@@ -444,14 +444,6 @@ impl CadCommand for InterpolatePointCommand {
         matches!(self.step, Step::PickPoint { .. } | Step::Entity)
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pick: DVec3) -> CmdResult {
         self.picked = None;
         match self.step.clone() {
@@ -737,6 +729,23 @@ impl CadCommand for InterpolatePointCommand {
             return CmdResult::ReportMessage(t("*Cancel*"));
         }
         CmdResult::Cancel
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for InterpolatePointCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.needs_entity_pick()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 

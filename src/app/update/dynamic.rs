@@ -365,7 +365,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn push_ctrl_to_cmd(&mut self, i: usize) {
         let ctrl = self.keys.ctrl_down;
         if let Some(c) = self.tabs[i].active_cmd.as_mut() {
-            c.set_ctrl(ctrl);
+            c.modifier_keys_mut().map(|c| c.set_ctrl(ctrl));
         }
     }
 

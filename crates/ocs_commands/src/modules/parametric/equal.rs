@@ -165,14 +165,6 @@ impl CadCommand for EqualConstraintCommand {
         true
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked_entity = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() {
             return Self::report(Self::NO_OBJECT);
@@ -224,6 +216,23 @@ impl CadCommand for EqualConstraintCommand {
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
     }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for EqualConstraintCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked_entity = Some(entity);
+    }
 }
 
 impl crate::command::EntityPickOptions for EqualConstraintCommand {
@@ -258,12 +267,12 @@ mod tests {
     #[test]
     fn two_picks_make_the_second_follow_the_first() {
         let mut command = EqualConstraintCommand::new();
-        command.inject_picked_entity(line());
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
         assert!(matches!(
             command.on_entity_pick(Handle::new(7), DVec3::ZERO),
             CmdResult::NeedPoint
         ));
-        command.inject_picked_entity(line());
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
         let CmdResult::Edit(DocumentEdit::AddEqualConstraint {
             first,
             others,
@@ -285,9 +294,9 @@ mod tests {
             command.on_text_input("M"),
             Some(CmdResult::NeedPoint)
         ));
-        command.inject_picked_entity(line());
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
         command.on_entity_pick(Handle::new(7), DVec3::ZERO);
-        command.inject_picked_entity(line());
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
         let CmdResult::Edit(DocumentEdit::AddEqualConstraint {
             others, multiple, ..
         }) = command.on_entity_pick(Handle::new(8), DVec3::ZERO)

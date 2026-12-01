@@ -964,7 +964,7 @@ impl OpenCADStudio {
                             for old in consumed {
                                 command.document_feedback_mut().map(|c| c.on_entity_replaced(old, &[source]));
                             }
-                            command.inject_picked_entity(replacement);
+                            command.pick_injection_mut().map(|c| c.inject_picked_entity(replacement));
                         }
                     }
                     if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
@@ -1023,7 +1023,7 @@ impl OpenCADStudio {
                     if let (Some(command), Some(entity)) =
                         (self.tabs[tab].active_cmd.as_mut(), updated)
                     {
-                        command.inject_picked_entity(entity);
+                        command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
                     }
                 }
                 if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
@@ -1053,7 +1053,7 @@ impl OpenCADStudio {
                     let updated = self.tabs[tab].scene.session.document.get_entity(handle).cloned();
                     if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
                         if let Some(entity) = updated {
-                            command.inject_picked_entity(entity);
+                            command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
                         }
                         command.document_feedback_mut().map(|c| c.on_pedit_applied());
                     }
@@ -1091,7 +1091,7 @@ impl OpenCADStudio {
                     let updated = self.tabs[tab].scene.session.document.get_entity(handle).cloned();
                     if let Some(command) = self.tabs[tab].active_cmd.as_mut() {
                         if let Some(entity) = updated {
-                            command.inject_picked_entity(entity);
+                            command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
                         }
                         command.document_feedback_mut().map(|c| c.on_pedit_applied());
                     }

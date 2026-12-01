@@ -784,14 +784,6 @@ impl CadCommand for DimConstraintCommand {
         )
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked_entity = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         match self.step {
             // The host resolves the constraint point and hands it back
@@ -1138,6 +1130,23 @@ impl CadCommand for DimConstraintCommand {
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
     }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for DimConstraintCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked_entity = Some(entity);
+    }
 }
 
 impl crate::command::EntityPickOptions for DimConstraintCommand {
@@ -1481,10 +1490,10 @@ mod tests {
     fn object_pick_takes_the_line_ends_then_asks_for_the_location() {
         let mut command = DimConstraintCommand::new(DimConstraintAxis::Linear, "d1".into());
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
-        command.inject_picked_entity(EntityType::Line(Line::from_points(
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(100.0, 50.0, 0.0),
-        )));
+        ))));
         assert!(matches!(
             command.on_entity_pick(Handle::new(7), DVec3::new(50.0, 25.0, 0.0)),
             CmdResult::NeedPoint

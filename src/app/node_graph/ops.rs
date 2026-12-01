@@ -1085,7 +1085,7 @@ impl AppHost<'_> {
             let (Some(h), Some(entity)) = (handle(value), self.entity(value).cloned()) else {
                 return Value::Null;
             };
-            command.inject_picked_entity(entity);
+            command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
             let _ = command.on_entity_pick(h, at);
         }
         for &point in points {

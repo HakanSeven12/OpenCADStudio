@@ -173,14 +173,6 @@ impl CadCommand for DimReassociateCommand {
         self.picks_object()
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        self.picks_object()
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _point: DVec3) -> CmdResult {
         if handle.is_null() || self.picked.take().is_none() {
             return CmdResult::NeedPoint;
@@ -259,6 +251,23 @@ impl CadCommand for DimReassociateCommand {
 
     fn pointer_path_mut(&mut self) -> Option<&mut dyn crate::command::PointerPath> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for DimReassociateCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.picks_object()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 

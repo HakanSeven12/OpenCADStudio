@@ -1533,9 +1533,6 @@ impl CadCommand for ArcCSECommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
     }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
-    }
 
     fn name(&self) -> &'static str {
         "ARC_CSE"
@@ -1641,6 +1638,16 @@ impl CadCommand for ArcCSECommand {
             }
             _ => None,
         }
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcCSECommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.cw = ctrl;
     }
 }
 
@@ -1836,9 +1843,6 @@ impl ArcCommand {
 impl CadCommand for ArcCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
-    }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
     }
 
     fn name(&self) -> &'static str {
@@ -2057,6 +2061,16 @@ impl CadCommand for ArcCommand {
 
     fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
         Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcCommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.cw = ctrl;
     }
 }
 
@@ -2446,9 +2460,6 @@ impl CadCommand for ArcSCECommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
     }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
-    }
 
     fn name(&self) -> &'static str {
         "ARC_SCE"
@@ -2510,6 +2521,16 @@ impl CadCommand for ArcSCECommand {
             _ => None,
         }
     }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcSCECommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.cw = ctrl;
+    }
 }
 
 // ── Command 4: Start, Center, Angle  (ARC_SCA) ────────────────────────────
@@ -2548,9 +2569,6 @@ impl ArcSCACommand {
 impl CadCommand for ArcSCACommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
-    }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
     }
 
     fn name(&self) -> &'static str {
@@ -2636,6 +2654,16 @@ impl CadCommand for ArcSCACommand {
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcSCACommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.cw = ctrl;
+    }
 }
 
 impl crate::command::DynamicInput for ArcSCACommand {
@@ -2699,9 +2727,6 @@ impl ArcSCLCommand {
 impl CadCommand for ArcSCLCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
-    }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
     }
 
     fn name(&self) -> &'static str {
@@ -2790,6 +2815,16 @@ impl CadCommand for ArcSCLCommand {
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcSCLCommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.cw = ctrl;
+    }
 }
 
 impl crate::command::DynamicInput for ArcSCLCommand {
@@ -2843,9 +2878,6 @@ impl ArcSEACommand {
 impl CadCommand for ArcSEACommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
-    }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.ctrl = ctrl;
     }
 
     fn name(&self) -> &'static str {
@@ -2916,6 +2948,16 @@ impl CadCommand for ArcSEACommand {
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcSEACommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.ctrl = ctrl;
+    }
 }
 
 impl crate::command::DynamicInput for ArcSEACommand {
@@ -2965,9 +3007,6 @@ impl ArcSERCommand {
 impl CadCommand for ArcSERCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
-    }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.ctrl = ctrl;
     }
 
     fn name(&self) -> &'static str {
@@ -3035,6 +3074,16 @@ impl CadCommand for ArcSERCommand {
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcSERCommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.ctrl = ctrl;
+    }
 }
 
 impl crate::command::DynamicInput for ArcSERCommand {
@@ -3091,9 +3140,6 @@ impl ArcSEDCommand {
 impl CadCommand for ArcSEDCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
-    }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.ctrl = ctrl;
     }
 
     fn name(&self) -> &'static str {
@@ -3162,6 +3208,16 @@ impl CadCommand for ArcSEDCommand {
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcSEDCommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.ctrl = ctrl;
+    }
 }
 
 impl crate::command::DynamicInput for ArcSEDCommand {
@@ -3213,9 +3269,6 @@ impl ArcCSACommand {
 impl CadCommand for ArcCSACommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
-    }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
     }
 
     fn name(&self) -> &'static str {
@@ -3300,6 +3353,16 @@ impl CadCommand for ArcCSACommand {
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcCSACommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.cw = ctrl;
+    }
 }
 
 impl crate::command::DynamicInput for ArcCSACommand {
@@ -3360,9 +3423,6 @@ impl ArcCSLCommand {
 impl CadCommand for ArcCSLCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
-    }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
     }
 
     fn name(&self) -> &'static str {
@@ -3450,6 +3510,16 @@ impl CadCommand for ArcCSLCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcCSLCommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.cw = ctrl;
     }
 }
 
@@ -3723,9 +3793,6 @@ impl CadCommand for ArcContCommand {
     fn prompt(&self) -> String {
         t!("ARC Continue  Specify end point  [Ctrl = flip direction]:").into_owned()
     }
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.ctrl = ctrl;
-    }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         self.tangent_input_mut().and_then(|c| c.on_point_with_tangent(pt, None))
             .unwrap_or(CmdResult::NeedPoint)
@@ -3751,6 +3818,16 @@ impl CadCommand for ArcContCommand {
 
     fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
         Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArcContCommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.ctrl = ctrl;
     }
 }
 

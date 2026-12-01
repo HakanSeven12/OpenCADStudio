@@ -45,27 +45,6 @@ impl CadCommand for LayerOffCommand {
         true
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: document::EntityType) {
-        self.picked = Some(entity.common().layer.clone());
-        self.can_turn_off = true;
-    }
-
-    fn inject_picked_from(&mut self, doc: &document::Document) {
-        if let Some(name) = self.picked.as_mut() {
-            if let Some(layer) = doc.layers.get(name) {
-                *name = layer.name.clone();
-                self.can_turn_off = !layer.flags.off
-                    && !name.eq_ignore_ascii_case(&doc.header.current_layer_name);
-            } else {
-                self.can_turn_off = false;
-            }
-        }
-    }
-
     fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
         let Some(layer) = self.picked.take().filter(|_| !handle.is_null()) else {
             return CmdResult::NeedPoint;
@@ -104,6 +83,35 @@ impl CadCommand for LayerOffCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for LayerOffCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: document::EntityType) {
+        self.picked = Some(entity.common().layer.clone());
+        self.can_turn_off = true;
+    }
+    fn inject_picked_from(&mut self, doc: &document::Document) {
+        if let Some(name) = self.picked.as_mut() {
+            if let Some(layer) = doc.layers.get(name) {
+                *name = layer.name.clone();
+                self.can_turn_off = !layer.flags.off
+                    && !name.eq_ignore_ascii_case(&doc.header.current_layer_name);
+            } else {
+                self.can_turn_off = false;
+            }
+        }
     }
 }
 

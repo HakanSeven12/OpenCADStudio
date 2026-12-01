@@ -173,18 +173,6 @@ impl CadCommand for CenterLineCommand {
         true
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        if self.layer.active {
-            self.layer.inject(entity);
-        } else {
-            self.picked = Some(entity);
-        }
-    }
-
     fn drawing_variable_update(&self) -> Option<(&'static str, String)> {
         self.layer.update()
     }
@@ -277,6 +265,27 @@ impl CadCommand for CenterLineCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for CenterLineCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        if self.layer.active {
+            self.layer.inject(entity);
+        } else {
+            self.picked = Some(entity);
+        }
     }
 }
 

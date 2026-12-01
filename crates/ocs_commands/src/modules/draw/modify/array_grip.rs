@@ -49,10 +49,6 @@ impl CadCommand for ArrayGripCommand {
         self.kind.prompt()
     }
 
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.ctrl = ctrl;
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         self.commit(self.drag.changes(pt, self.ctrl))
     }
@@ -86,6 +82,16 @@ impl CadCommand for ArrayGripCommand {
 
     fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for ArrayGripCommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.ctrl = ctrl;
     }
 }
 

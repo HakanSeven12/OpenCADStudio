@@ -592,19 +592,6 @@ impl CadCommand for IntersectionPointCommand {
         matches!(self.step, Step::Object)
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-        self.site_line = None;
-    }
-
-    fn inject_picked_from(&mut self, document: &document::Document) {
-        self.site_line = self.picked.as_ref().and_then(|e| site_line_curve(document, e));
-    }
-
     fn on_entity_pick(&mut self, _handle: Handle, pick: DVec3) -> CmdResult {
         let alignment = self.current() == Leg::Alignment;
         let site_line = self.site_line.take().filter(|_| !alignment);
@@ -857,6 +844,27 @@ impl CadCommand for IntersectionPointCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for IntersectionPointCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.needs_entity_pick()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
+        self.site_line = None;
+    }
+    fn inject_picked_from(&mut self, document: &document::Document) {
+        self.site_line = self.picked.as_ref().and_then(|e| site_line_curve(document, e));
     }
 }
 

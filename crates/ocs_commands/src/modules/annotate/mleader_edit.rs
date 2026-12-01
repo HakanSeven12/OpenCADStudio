@@ -164,14 +164,6 @@ impl CadCommand for MLeaderEditCommand {
         self.target.is_none()
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         match self.picked.take() {
             Some(EntityType::MultiLeader(ml)) if !handle.is_null() => {
@@ -285,6 +277,23 @@ impl CadCommand for MLeaderEditCommand {
 
     fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for MLeaderEditCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 
@@ -489,14 +498,6 @@ impl CadCommand for MLeaderAlignCommand {
         self.step == AlignStep::AlignTo && self.mode != MLeaderAlignMode::Distribute
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         match self.picked.take() {
             Some(EntityType::MultiLeader(_)) if !handle.is_null() => {
@@ -626,6 +627,23 @@ impl CadCommand for MLeaderAlignCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for MLeaderAlignCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 

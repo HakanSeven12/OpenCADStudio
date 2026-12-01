@@ -1,3 +1,4 @@
+use crate::command::PickInjection;
 use super::*;
 use crate::scene::model::pdf_vector::{PdfImage, PdfText};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};

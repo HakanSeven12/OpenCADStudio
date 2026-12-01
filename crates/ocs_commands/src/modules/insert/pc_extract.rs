@@ -1251,17 +1251,6 @@ impl CadCommand for SectionCommand {
         self.step == SectionStep::Select
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = matches!(
-            &entity,
-            EntityType::Extended(e) if matches!(e.data, document::entities::ExtendedEntityData::PointCloudEx(_))
-        );
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if !std::mem::take(&mut self.picked) {
             return CmdResult::NeedPoint;
@@ -1339,6 +1328,26 @@ impl CadCommand for SectionCommand {
 
     fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for SectionCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = matches!(
+            &entity,
+            EntityType::Extended(e) if matches!(e.data, document::entities::ExtendedEntityData::PointCloudEx(_))
+        );
     }
 }
 

@@ -2,7 +2,6 @@
 // between the outermost two (Equal), or step them away from a base dimension
 // by an offset distance (Offset). The method chosen last is the next default.
 
-
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -121,14 +120,6 @@ impl CadCommand for DimDistributeCommand {
         matches!(self.step, Step::Base) && !self.offset_pending
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        matches!(self.step, Step::Base)
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if !matches!(self.step, Step::Base) {
             return CmdResult::NeedPoint;
@@ -145,18 +136,6 @@ impl CadCommand for DimDistributeCommand {
 
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Gather) && !self.offset_pending
-    }
-
-    fn needs_selection_entities(&self) -> bool {
-        true
-    }
-
-    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
-        self.dimensions = entities
-            .into_iter()
-            .filter(|selected| Some(selected.handle) != self.base && spaced(&selected.entity))
-            .map(|selected| selected.handle)
-            .collect();
     }
 
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
@@ -221,6 +200,44 @@ impl CadCommand for DimDistributeCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for DimDistributeCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        matches!(self.step, Step::Base)
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
+    }
+}
+
+impl crate::command::SelectionEntities for DimDistributeCommand {
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
+        self.dimensions = entities
+            .into_iter()
+            .filter(|selected| Some(selected.handle) != self.base && spaced(&selected.entity))
+            .map(|selected| selected.handle)
+            .collect();
     }
 }
 

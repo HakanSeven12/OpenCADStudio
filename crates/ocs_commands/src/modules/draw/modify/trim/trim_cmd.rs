@@ -433,10 +433,6 @@ impl CadCommand for TrimCommand {
         }
     }
 
-    fn set_shift(&mut self, shift: bool) {
-        self.shift = shift;
-    }
-
     fn needs_entity_pick(&self) -> bool {
         matches!(
             self.mode,
@@ -691,6 +687,16 @@ impl CadCommand for TrimCommand {
 
     fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for TrimCommand {
+    fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
     }
 }
 

@@ -166,14 +166,6 @@ impl CadCommand for PerpendicularConstraintCommand {
         true
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked_entity = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -219,6 +211,23 @@ impl CadCommand for PerpendicularConstraintCommand {
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
     }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for PerpendicularConstraintCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked_entity = Some(entity);
+    }
 }
 
 impl crate::command::EntityPickOptions for PerpendicularConstraintCommand {
@@ -238,18 +247,18 @@ mod tests {
         let first = Handle::new(7);
         let second = Handle::new(9);
         let mut command = PerpendicularConstraintCommand::new();
-        command.inject_picked_entity(EntityType::Line(Line::from_points(
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(4.0, 0.0, 0.0),
-        )));
+        ))));
         assert!(matches!(
             command.on_entity_pick(first, DVec3::ZERO),
             CmdResult::NeedPoint
         ));
-        command.inject_picked_entity(EntityType::Line(Line::from_points(
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(1.0, 2.0, 0.0),
-        )));
+        ))));
         let CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint {
             first: first_ref,
             second: second_ref,

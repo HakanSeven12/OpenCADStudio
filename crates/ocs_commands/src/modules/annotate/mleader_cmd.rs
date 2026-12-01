@@ -7,7 +7,6 @@ use document::types::Vector3;
 use document::EntityType;
 use glam::{DVec3, Mat4, Vec3};
 
-
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
@@ -1058,14 +1057,6 @@ impl CadCommand for MLeaderCommand {
         })
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked_entity = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, _handle: document::Handle, _point: DVec3) -> CmdResult {
         if self.step == Step::Layer {
             // A picked object lends its layer.
@@ -1098,6 +1089,23 @@ impl CadCommand for MLeaderCommand {
 
     fn attribute_request_mut(&mut self) -> Option<&mut dyn crate::command::AttributeRequest> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for MLeaderCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked_entity = Some(entity);
     }
 }
 

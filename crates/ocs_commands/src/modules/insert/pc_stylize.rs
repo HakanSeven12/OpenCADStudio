@@ -148,14 +148,6 @@ impl CadCommand for PointCloudColorMapCommand {
         true
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: document::EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: glam::DVec3) -> CmdResult {
         match self.picked.take() {
             Some(entity) if crate::scene::is_point_cloud(&entity) => {
@@ -181,6 +173,23 @@ impl CadCommand for PointCloudColorMapCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Dispatch("_PCCOLORMAP".to_string())
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for PointCloudColorMapCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: document::EntityType) {
+        self.picked = Some(entity);
     }
 }
 

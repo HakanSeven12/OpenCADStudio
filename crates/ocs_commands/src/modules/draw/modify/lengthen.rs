@@ -170,12 +170,6 @@ impl CadCommand for LengthenCommand {
             LenState::ChooseMode | LenState::Apply(_) | LenState::DynamicPick
         )
     }
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
 
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() {
@@ -383,6 +377,23 @@ impl CadCommand for LengthenCommand {
 
     fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for LengthenCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 
@@ -612,7 +623,7 @@ mod tests {
         ));
 
         for _ in 0..2 {
-            command.inject_picked_entity(spatial_line());
+            command.pick_injection_mut().map(|c| c.inject_picked_entity(spatial_line()));
             let CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) =
                 command.on_entity_pick(handle, DVec3::new(0.0, 0.0, 4.0))
             else {
@@ -647,7 +658,7 @@ mod tests {
             command.on_text_input("DY"),
             Some(CmdResult::NeedPoint)
         ));
-        command.inject_picked_entity(spatial_line());
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(spatial_line()));
         assert!(matches!(
             command.on_entity_pick(handle, DVec3::new(0.0, 0.0, 4.0)),
             CmdResult::NeedPoint

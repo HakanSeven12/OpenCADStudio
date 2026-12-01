@@ -401,8 +401,8 @@ impl OpenCADStudio {
     pub(in crate::app) fn set_cursor_for_press(&mut self, position: Point) {
         let i = self.active_tab;
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.keys.ctrl_down);
-            command.set_shift(self.keys.shift_down);
+            command.modifier_keys_mut().map(|c| c.set_ctrl(self.keys.ctrl_down));
+            command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
         }
         // This position supersedes anything the gate withheld; answering the
         // older one after the press would send the cursor backwards, the

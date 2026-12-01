@@ -564,14 +564,6 @@ impl CadCommand for PdfImportCommand {
         self.step == Step::Select
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         match self.picked.take() {
             Some(EntityType::Underlay(u)) if u.underlay_type == UnderlayType::Pdf => {
@@ -715,6 +707,23 @@ impl CadCommand for PdfImportCommand {
 
     fn import_read_mut(&mut self) -> Option<&mut dyn crate::command::ImportRead> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for PdfImportCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 

@@ -2247,15 +2247,10 @@ pub trait CadCommand: Send {
     /// for local deltas, angles and transformation axes.
     fn set_working_plane(&mut self, _plane: WorkingPlane) {}
 
-    /// Push the live Ctrl-key state into the command before each preview/commit
-    /// dispatch. Commands that offer a Ctrl toggle (e.g. arc-direction flip on
-    /// `ARC_CONT`) store it; most commands ignore it. Default no-op.
-    fn set_ctrl(&mut self, _ctrl: bool) {}
-
-    /// Push the live Shift-key state into the command before each dispatch.
-    /// TRIM/EXTEND use it for the shift-select swap (Shift+click extends
-    /// during TRIM and trims during EXTEND, #336). Default no-op.
-    fn set_shift(&mut self, _shift: bool) {}
+    /// A command that reads the held Ctrl and Shift keys: their state before each dispatch.
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn ModifierKeys> {
+        None
+    }
 
     /// STRETCH: points and objects taken out of the stretch, and the snap wires of the original geometry.
     fn stretch_edit(&self) -> Option<&dyn StretchEdit> {
@@ -2613,16 +2608,14 @@ pub trait CadCommand: Send {
         CmdResult::Cancel
     }
 
-    fn needs_selection_entities(&self) -> bool {
-        false
+    /// A command that takes the selected objects themselves once a selection completes, and whether repeated viewport picks may be gathered for it.
+    fn selection_entities(&self) -> Option<&dyn SelectionEntities> {
+        None
     }
-    fn inject_selection_entities(&mut self, _entities: Vec<SelectionEntity>) {}
 
-    /// The host can gather repeated viewport picks and deliver the ordered set
-    /// when the command needs it. Single-pick and custom stages still receive
-    /// each completed selection.
-    fn can_defer_viewport_selection(&self) -> bool {
-        false
+    /// [`Self::selection_entities`], for the steps that change the command.
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn SelectionEntities> {
+        None
     }
 
     /// The Hatch panel: the settings and previews a command shows in it while it runs (HATCH, HATCHEDIT).
@@ -2722,27 +2715,67 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// When true, `update.rs` injects the picked entity before calling
-    /// `on_entity_pick` (required when the pick handler reads injected state).
-    fn inject_before_entity_pick(&self) -> bool {
-        false
+    /// A command handed the picked object (and the drawing it was picked in) before or after its entity pick.
+    fn pick_injection(&self) -> Option<&dyn PickInjection> {
+        None
     }
 
-    /// Called by update.rs to inject the cloned entity into commands
-    /// that need to read/modify it (e.g. DIMTEDIT, MLEADEREDIT).
-    /// Default: no-op.
-    fn inject_picked_entity(&mut self, _entity: document::EntityType) {}
-
-    /// Called right after [`Self::inject_picked_entity`] with the drawing the
-    /// entity was picked in, for objects whose geometry lives elsewhere in
-    /// it (a lot line's in its site). Default: no-op.
-    fn inject_picked_from(&mut self, _document: &document::Document) {}
+    /// [`Self::pick_injection`], for the steps that change the command.
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn PickInjection> {
+        None
+    }
 
     /// Dynamic input: what the boxes beside the cursor ask for and show at this step.
     fn dynamic_input(&self) -> Option<&dyn DynamicInput> {
         None
     }
 
+}
+
+/// A command handed the picked object (and the drawing it was picked in) before or after its entity pick.
+/// A command without it answers `None` from [`CadCommand::pick_injection`].
+pub trait PickInjection {
+    /// When true, `update.rs` injects the picked entity before calling
+    /// `on_entity_pick` (required when the pick handler reads injected state).
+    fn inject_before_entity_pick(&self) -> bool {
+        false
+    }
+    /// Called by update.rs to inject the cloned entity into commands
+    /// that need to read/modify it (e.g. DIMTEDIT, MLEADEREDIT).
+    /// Default: no-op.
+    fn inject_picked_entity(&mut self, _entity: document::EntityType) {}
+    /// Called right after [`Self::inject_picked_entity`] with the drawing the
+    /// entity was picked in, for objects whose geometry lives elsewhere in
+    /// it (a lot line's in its site). Default: no-op.
+    fn inject_picked_from(&mut self, _document: &document::Document) {}
+}
+
+/// A command that takes the selected objects themselves once a selection completes, and whether repeated viewport picks may be gathered for it.
+/// A command without it answers `None` from [`CadCommand::selection_entities`].
+pub trait SelectionEntities {
+    fn needs_selection_entities(&self) -> bool {
+        false
+    }
+    fn inject_selection_entities(&mut self, _entities: Vec<SelectionEntity>) {}
+    /// The host can gather repeated viewport picks and deliver the ordered set
+    /// when the command needs it. Single-pick and custom stages still receive
+    /// each completed selection.
+    fn can_defer_viewport_selection(&self) -> bool {
+        false
+    }
+}
+
+/// A command that reads the held Ctrl and Shift keys: their state before each dispatch.
+/// A command without it answers `None` from [`CadCommand::modifier_keys`].
+pub trait ModifierKeys {
+    /// Push the live Ctrl-key state into the command before each preview/commit
+    /// dispatch. Commands that offer a Ctrl toggle (e.g. arc-direction flip on
+    /// `ARC_CONT`) store it; most commands ignore it. Default no-op.
+    fn set_ctrl(&mut self, _ctrl: bool) {}
+    /// Push the live Shift-key state into the command before each dispatch.
+    /// TRIM/EXTEND use it for the shift-select swap (Shift+click extends
+    /// during TRIM and trims during EXTEND, #336). Default no-op.
+    fn set_shift(&mut self, _shift: bool) {}
 }
 
 /// A command built from the pointer's path: every move it receives, and the view scale its fixed-size markers need.

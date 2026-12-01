@@ -56,8 +56,8 @@ impl OpenCADStudio {
         // Modifier-driven selection must be known before cursor_plane/axis and
         // drafting constraints are read, not merely before the final callback.
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_ctrl(self.keys.ctrl_down);
-            command.set_shift(self.keys.shift_down);
+            command.modifier_keys_mut().map(|c| c.set_ctrl(self.keys.ctrl_down));
+            command.modifier_keys_mut().map(|c| c.set_shift(self.keys.shift_down));
         }
         let pre_grip_ms = crate::perf::elapsed_ms(perf_move.then_some(move_started));
 
@@ -2511,7 +2511,7 @@ impl OpenCADStudio {
                     .map(|c| {
                         // Live shift state drives TRIM/EXTEND's
                         // shift-swap preview (#336).
-                        c.set_shift(shift);
+                        c.modifier_keys_mut().map(|c| c.set_shift(shift));
                         c.hover_entity_mut().map_or(vec![], |c| c.on_hover_entity(hover_handle, effective_wcs))
                     })
                     .unwrap_or_default();

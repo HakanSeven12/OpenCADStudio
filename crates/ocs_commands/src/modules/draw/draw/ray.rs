@@ -348,12 +348,6 @@ impl CadCommand for XLineCommand {
     fn needs_entity_pick(&self) -> bool {
         matches!(self.mode, XLineMode::AngleReference | XLineMode::OffsetPick)
     }
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
     fn on_entity_pick(&mut self, _handle: document::Handle, _pt: DVec3) -> CmdResult {
         let xyz = |v: Vector3| DVec3::new(v.x, v.y, v.z);
         let reference = match self.picked.take() {
@@ -484,6 +478,23 @@ impl CadCommand for XLineCommand {
 
     fn tangent_input_mut(&mut self) -> Option<&mut dyn crate::command::TangentInput> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for XLineCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 
@@ -681,7 +692,7 @@ mod tests {
             Vector3::new(0.0, 0.0, 0.0),
             Vector3::new(1.0, 0.0, 0.0),
         );
-        command.inject_picked_entity(EntityType::Line(line));
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(line)));
         assert!(matches!(
             command.on_entity_pick(document::Handle::new(1), DVec3::ZERO),
             CmdResult::NeedPoint

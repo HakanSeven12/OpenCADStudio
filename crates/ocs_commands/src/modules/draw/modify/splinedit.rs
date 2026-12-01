@@ -515,15 +515,7 @@ impl CadCommand for SplineditCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Join)
     }
-    fn needs_selection_entities(&self) -> bool {
-        true
-    }
 
-    fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
-        if matches!(self.step, Step::Join) {
-            self.join_candidates = entities;
-        }
-    }
     fn on_selection_complete(&mut self, handles: Vec<document::Handle>) -> CmdResult {
         self.join_candidates
             .retain(|item| handles.contains(&item.handle) && item.handle != self.handle);
@@ -531,15 +523,6 @@ impl CadCommand for SplineditCommand {
     }
     fn needs_entity_pick(&self) -> bool {
         matches!(self.step, Step::SelectSpline)
-    }
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.spline = match entity {
-            EntityType::Spline(spline) => Some(spline),
-            _ => None,
-        };
     }
     fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() || self.spline.is_none() {
@@ -1009,6 +992,45 @@ impl CadCommand for SplineditCommand {
     fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
         Some(self)
     }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for SplineditCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.spline = match entity {
+            EntityType::Spline(spline) => Some(spline),
+            _ => None,
+        };
+    }
+}
+
+impl crate::command::SelectionEntities for SplineditCommand {
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+    fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
+        if matches!(self.step, Step::Join) {
+            self.join_candidates = entities;
+        }
+    }
 }
 
 impl crate::command::ScenePlacement for SplineditCommand {
@@ -1192,7 +1214,7 @@ mod tests {
 
     fn selected_command(spline: Spline) -> SplineditCommand {
         let mut command = SplineditCommand::new();
-        command.inject_picked_entity(EntityType::Spline(spline));
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Spline(spline)));
         command.on_entity_pick(Handle::new(7), DVec3::ZERO);
         command
     }
@@ -1364,7 +1386,7 @@ mod tests {
         spline.common.handle = handle;
         spline.flags.planar = true;
         let mut command = SplineditCommand::new().with_delete_source(false);
-        command.inject_picked_entity(EntityType::Spline(spline));
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Spline(spline)));
         command.on_entity_pick(handle, DVec3::ZERO);
         let CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) = command.convert_polyline(10) else {
             panic!("expected a polyline conversion");

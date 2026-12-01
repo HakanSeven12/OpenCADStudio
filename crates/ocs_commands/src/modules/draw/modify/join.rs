@@ -116,12 +116,6 @@ impl CadCommand for JoinCommand {
         }
         None
     }
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
     fn on_entity_pick(&mut self, handle: Handle, _: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -138,13 +132,7 @@ impl CadCommand for JoinCommand {
     fn is_selection_gathering(&self) -> bool {
         true
     }
-    fn needs_selection_entities(&self) -> bool {
-        true
-    }
 
-    fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
-        self.entities = entities.into_iter().map(|e| (e.handle, e.entity)).collect();
-    }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if self.needs_supported {
             // The asked-for supported object becomes the source.
@@ -201,6 +189,40 @@ impl CadCommand for JoinCommand {
             source: *source,
             handles: self.handles.clone(),
         })
+    }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for JoinCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
+    }
+}
+
+impl crate::command::SelectionEntities for JoinCommand {
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+    fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
+        self.entities = entities.into_iter().map(|e| (e.handle, e.entity)).collect();
     }
 }
 

@@ -739,7 +739,7 @@ fn trim_cutting_edge_selection_drag_adds_and_shift_removes_edges() {
         Some(CmdResult::NeedPoint)
     ));
     assert_eq!(command.edge_set, vec![Handle::new(1), Handle::new(2)]);
-    command.set_shift(true);
+    command.modifier_keys_mut().map(|c| c.set_shift(true));
     command.on_drag_selection(&fence, window, false);
     assert!(command.edge_set.is_empty());
 }

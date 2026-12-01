@@ -273,14 +273,6 @@ impl CadCommand for HorizontalConstraintCommand {
         true
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked_entity = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() {
             return self.on_point(point);
@@ -351,6 +343,23 @@ impl CadCommand for HorizontalConstraintCommand {
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
     }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for HorizontalConstraintCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked_entity = Some(entity);
+    }
 }
 
 impl crate::command::EntityPickOptions for HorizontalConstraintCommand {
@@ -376,10 +385,10 @@ mod tests {
         let handle = Handle::new(7);
         let mut command = HorizontalConstraintCommand::new();
         command.set_working_plane(WorkingPlane::new(DVec3::ZERO, DVec3::Y, DVec3::NEG_X));
-        command.inject_picked_entity(EntityType::Line(Line::from_points(
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(2.0, 3.0, 0.0),
-        )));
+        ))));
 
         let CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
             selection: HorizontalConstraintSelection::Reference(reference),

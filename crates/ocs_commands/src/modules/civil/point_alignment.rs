@@ -741,38 +741,6 @@ impl CadCommand for AlignmentPointCommand {
         matches!(self.step, Step::Alignment | Step::Profile)
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
-    fn inject_picked_from(&mut self, document: &document::Document) {
-        if !matches!(self.step, Step::Alignment) {
-            return;
-        }
-        let Some(e) = self.picked.as_ref() else { return };
-        let Some(curve) = crate::modules::civil::point_intersect::alignment_curve(e) else { return };
-        let EntityType::Extended(x) = e else { return };
-        let ExtendedEntityData::Arch(data) = &x.data else { return };
-        let Curve::Polyline(pl) = &curve else { return };
-        let mut lw = LwPolyline::new();
-        lw.vertices = pl.vertices.iter().map(|v| LwVertex::with_bulge(Vector2::new(v.position[0], v.position[1]), v.bulge)).collect();
-        let Some(path) = entity_curve(&EntityType::LwPolyline(lw)) else { return };
-        let pieces = data
-            .alignment_pieces_with_curvature()
-            .into_iter()
-            .filter(|(_, _, p)| p.len() >= 2)
-            .map(|(k, c, p)| (k, c, p.iter().map(|v| DVec2::new(v.x, v.y)).collect()))
-            .collect();
-        self.metric = document.header.insertion_units == 6;
-        let (profiles, viewed) = profiles_of(document, x.common.handle.value());
-        let equations = data.alignment_station_equations().into_iter().map(|e| (e.raw, e.ahead, if e.increasing { 1.0 } else { -1.0 })).collect();
-        self.alignment = Some(Alignment { path, curve, start: data.alignment_start_station().unwrap_or(0.0), pieces, profiles, viewed, equations });
-    }
-
     fn on_entity_pick(&mut self, _handle: Handle, pick: DVec3) -> CmdResult {
         let picked = self.picked.take();
         match self.step {
@@ -1081,6 +1049,46 @@ impl CadCommand for AlignmentPointCommand {
 
     fn scene_placement_mut(&mut self) -> Option<&mut dyn crate::command::ScenePlacement> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for AlignmentPointCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.needs_entity_pick()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
+    }
+    fn inject_picked_from(&mut self, document: &document::Document) {
+        if !matches!(self.step, Step::Alignment) {
+            return;
+        }
+        let Some(e) = self.picked.as_ref() else { return };
+        let Some(curve) = crate::modules::civil::point_intersect::alignment_curve(e) else { return };
+        let EntityType::Extended(x) = e else { return };
+        let ExtendedEntityData::Arch(data) = &x.data else { return };
+        let Curve::Polyline(pl) = &curve else { return };
+        let mut lw = LwPolyline::new();
+        lw.vertices = pl.vertices.iter().map(|v| LwVertex::with_bulge(Vector2::new(v.position[0], v.position[1]), v.bulge)).collect();
+        let Some(path) = entity_curve(&EntityType::LwPolyline(lw)) else { return };
+        let pieces = data
+            .alignment_pieces_with_curvature()
+            .into_iter()
+            .filter(|(_, _, p)| p.len() >= 2)
+            .map(|(k, c, p)| (k, c, p.iter().map(|v| DVec2::new(v.x, v.y)).collect()))
+            .collect();
+        self.metric = document.header.insertion_units == 6;
+        let (profiles, viewed) = profiles_of(document, x.common.handle.value());
+        let equations = data.alignment_station_equations().into_iter().map(|e| (e.raw, e.ahead, if e.increasing { 1.0 } else { -1.0 })).collect();
+        self.alignment = Some(Alignment { path, curve, start: data.alignment_start_station().unwrap_or(0.0), pieces, profiles, viewed, equations });
     }
 }
 

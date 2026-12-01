@@ -115,14 +115,6 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
         self.step == Step::Pick
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.valid_pick = measurable(&entity).is_some();
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() || !self.valid_pick {
             return CmdResult::NeedPoint;
@@ -217,6 +209,23 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl<const MEASURE: bool> crate::command::PickInjection for CurveMarkerCommand<MEASURE> {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.valid_pick = measurable(&entity).is_some();
     }
 }
 

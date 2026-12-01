@@ -274,14 +274,6 @@ impl CadCommand for WipeoutCommand {
         }
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        self.mode == WipeoutMode::Polyline
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked_entity = Some(entity);
-    }
-
     fn wants_text_input(&self) -> bool {
         matches!(
             self.mode,
@@ -416,6 +408,23 @@ impl CadCommand for WipeoutCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for WipeoutCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.mode == WipeoutMode::Polyline
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked_entity = Some(entity);
     }
 }
 

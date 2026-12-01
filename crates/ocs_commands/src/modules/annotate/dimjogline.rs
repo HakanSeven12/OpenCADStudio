@@ -141,14 +141,6 @@ impl CadCommand for DimJogLineCommand {
         matches!(self.step, Step::PickDim)
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        matches!(self.step, Step::PickDim)
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked_entity = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _point: DVec3) -> CmdResult {
         let Some(EntityType::Dimension(dimension)) = self.picked_entity.take() else {
             return CmdResult::ReportError(
@@ -253,6 +245,23 @@ impl CadCommand for DimJogLineCommand {
         preview.color = WireModel::CYAN;
         preview.line_weight_px = 1.2;
         Some(preview)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for DimJogLineCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        matches!(self.step, Step::PickDim)
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked_entity = Some(entity);
     }
 }
 

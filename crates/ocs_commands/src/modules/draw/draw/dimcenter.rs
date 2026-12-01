@@ -103,14 +103,6 @@ impl CadCommand for DimCenterCommand {
         true
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -135,6 +127,23 @@ impl CadCommand for DimCenterCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for DimCenterCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 
@@ -215,17 +224,6 @@ impl CadCommand for CenterMarkCommand {
     fn needs_entity_pick(&self) -> bool {
         true
     }
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        if self.layer.active {
-            self.layer.inject(entity);
-        } else {
-            self.picked = Some(entity);
-        }
-    }
 
     fn drawing_variable_update(&self) -> Option<(&'static str, String)> {
         self.layer.update()
@@ -284,6 +282,27 @@ impl CadCommand for CenterMarkCommand {
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
     }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for CenterMarkCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        if self.layer.active {
+            self.layer.inject(entity);
+        } else {
+            self.picked = Some(entity);
+        }
+    }
 }
 
 impl crate::command::EntityPickOptions for CenterMarkCommand {
@@ -330,12 +349,6 @@ impl CadCommand for CenterReassociateCommand {
     }
     fn needs_entity_pick(&self) -> bool {
         true
-    }
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
     }
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         let picked = self.picked.take().filter(|_| !handle.is_null());
@@ -413,6 +426,23 @@ impl CadCommand for CenterReassociateCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for CenterReassociateCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 

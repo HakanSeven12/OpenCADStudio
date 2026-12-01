@@ -660,10 +660,6 @@ impl CadCommand for StretchCommand {
         CmdResult::Cancel
     }
 
-    fn set_shift(&mut self, shift: bool) {
-        self.shift_down = shift;
-    }
-
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
         match &self.step {
             // The crossing-window rectangle is drawn as a filled selection
@@ -722,6 +718,16 @@ impl CadCommand for StretchCommand {
 
     fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for StretchCommand {
+    fn set_shift(&mut self, shift: bool) {
+        self.shift_down = shift;
     }
 }
 
@@ -802,7 +808,6 @@ impl crate::command::StretchEdit for StretchCommand {
         self.window_source
     }
 
-
     fn remove_stretch_point(&mut self, handle: Handle, world: DVec3) -> bool {
         if !matches!(self.step, Step::WindowCorner1)
             || !self.handles.contains(&handle)
@@ -855,12 +860,12 @@ mod shift_stretch_tests {
             StretchCommand::with_windows(vec![Handle::NULL], vec![], original.clone(), vec![]);
         // The first corner latches subtraction: releasing Shift before the
         // second click must not turn it back into an additive selection.
-        cmd.set_shift(true);
+        cmd.modifier_keys_mut().map(|c| c.set_shift(true));
         assert!(matches!(
             cmd.on_point(DVec3::new(5.0, 7.0, 0.0)),
             CmdResult::NeedPoint
         ));
-        cmd.set_shift(false);
+        cmd.modifier_keys_mut().map(|c| c.set_shift(false));
         match cmd.on_point(DVec3::new(12.0, 15.0, 0.0)) {
             CmdResult::Request(HostRequest::StretchWindow {
                 windows,

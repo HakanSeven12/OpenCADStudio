@@ -97,10 +97,6 @@ impl CadCommand for CropAreaCommand {
         self.mode == Mode::Object && !self.in_point
     }
 
-    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
-        self.outlines = entities.iter().filter_map(|e| closed_outline(&e.entity)).collect();
-    }
-
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -158,5 +154,19 @@ impl CadCommand for CropAreaCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Dispatch(format!("{CROP_AREA_PICKED} cancel"))
+    }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionEntities for CropAreaCommand {
+    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
+        self.outlines = entities.iter().filter_map(|e| closed_outline(&e.entity)).collect();
     }
 }

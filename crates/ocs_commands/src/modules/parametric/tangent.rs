@@ -120,14 +120,6 @@ impl CadCommand for TangentConstraintCommand {
         true
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        true
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked_entity = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -171,6 +163,23 @@ impl CadCommand for TangentConstraintCommand {
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
     }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for TangentConstraintCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        true
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked_entity = Some(entity);
+    }
 }
 
 impl crate::command::EntityPickOptions for TangentConstraintCommand {
@@ -190,18 +199,18 @@ mod tests {
         let first = Handle::new(11);
         let second = Handle::new(13);
         let mut command = TangentConstraintCommand::new();
-        command.inject_picked_entity(EntityType::Line(Line::from_points(
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(4.0, 0.0, 0.0),
-        )));
+        ))));
         assert!(matches!(
             command.on_entity_pick(first, DVec3::ZERO),
             CmdResult::NeedPoint
         ));
-        command.inject_picked_entity(EntityType::Circle(Circle::from_center_radius(
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Circle(Circle::from_center_radius(
             Vector3::new(2.0, 3.0, 0.0),
             1.0,
-        )));
+        ))));
         let CmdResult::Edit(DocumentEdit::AddTangentConstraint {
             first: first_ref,
             second: second_ref,

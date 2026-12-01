@@ -690,14 +690,6 @@ impl CadCommand for RevCloudCommand {
         matches!(self.stage, Stage::Object | Stage::ModifySelect)
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         self.header = false;
         let Some(entity) = self
@@ -835,6 +827,23 @@ impl CadCommand for RevCloudCommand {
 
     fn pointer_path_mut(&mut self) -> Option<&mut dyn crate::command::PointerPath> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for RevCloudCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.needs_entity_pick()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }
 

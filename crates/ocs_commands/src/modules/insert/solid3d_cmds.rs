@@ -459,40 +459,9 @@ impl CadCommand for ExtrudeCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.ucs_z = plane.z;
     }
-    fn needs_selection_entities(&self) -> bool {
-        true
-    }
 
-    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
-        if self.step != ExtrudeStep::Pick {
-            return;
-        }
-        self.handles = entities.iter().map(|entry| entry.handle).collect();
-        self.preview_profiles = entities
-            .iter()
-            .map(|entry| (entry.handle, entry.entity.clone()))
-            .collect();
-        if let Some(curve) = entities
-            .iter()
-            .find_map(|entry| crate::entities::curve::entity_curve(&entry.entity))
-        {
-            self.anchor = DVec3::from_array(curve.plane.origin);
-        }
-        self.profile_direction = entities.iter().find_map(|entry| {
-            crate::scene::model::sweep_model::extrusion_axis(&entry.entity, self.ucs_z.to_array())
-                .map(DVec3::from_array)
-        });
-    }
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         CmdResult::NeedPoint
-    }
-    fn inject_before_entity_pick(&self) -> bool {
-        self.step == ExtrudeStep::Pick
-    }
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        if self.step == ExtrudeStep::Pick {
-            self.injected_profile = Some(entity);
-        }
     }
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         self.preview_wires(cursor)
@@ -520,6 +489,59 @@ impl CadCommand for ExtrudeCommand {
 
     fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
         Some(self)
+    }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for ExtrudeCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.step == ExtrudeStep::Pick
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        if self.step == ExtrudeStep::Pick {
+            self.injected_profile = Some(entity);
+        }
+    }
+}
+
+impl crate::command::SelectionEntities for ExtrudeCommand {
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
+        if self.step != ExtrudeStep::Pick {
+            return;
+        }
+        self.handles = entities.iter().map(|entry| entry.handle).collect();
+        self.preview_profiles = entities
+            .iter()
+            .map(|entry| (entry.handle, entry.entity.clone()))
+            .collect();
+        if let Some(curve) = entities
+            .iter()
+            .find_map(|entry| crate::entities::curve::entity_curve(&entry.entity))
+        {
+            self.anchor = DVec3::from_array(curve.plane.origin);
+        }
+        self.profile_direction = entities.iter().find_map(|entry| {
+            crate::scene::model::sweep_model::extrusion_axis(&entry.entity, self.ucs_z.to_array())
+                .map(DVec3::from_array)
+        });
     }
 }
 
@@ -698,22 +720,6 @@ impl CadCommand for ThickenCommand {
         self.step == ThickenStep::Pick
     }
 
-    fn needs_selection_entities(&self) -> bool {
-        true
-    }
-
-    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
-        if self.step != ThickenStep::Pick {
-            return;
-        }
-        self.handles = entities
-            .into_iter()
-            .filter_map(|entry| {
-                matches!(entry.entity, EntityType::Surface(_)).then_some(entry.handle)
-            })
-            .collect();
-    }
-
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -734,6 +740,31 @@ impl CadCommand for ThickenCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionEntities for ThickenCommand {
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
+        if self.step != ThickenStep::Pick {
+            return;
+        }
+        self.handles = entities
+            .into_iter()
+            .filter_map(|entry| {
+                matches!(entry.entity, EntityType::Surface(_)).then_some(entry.handle)
+            })
+            .collect();
     }
 }
 
@@ -965,10 +996,6 @@ impl CadCommand for PresspullCommand {
         self.step != PresspullStep::Height || self.shift
     }
 
-    fn set_ctrl(&mut self, ctrl: bool) {
-        self.ctrl = ctrl;
-    }
-
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         if self.working_plane.origin != plane.origin
             || self.working_plane.x != plane.x
@@ -978,10 +1005,6 @@ impl CadCommand for PresspullCommand {
             self.hover_cache.clear();
         }
         self.working_plane = plane;
-    }
-
-    fn set_shift(&mut self, shift: bool) {
-        self.shift = shift;
     }
 
     fn on_entity_pick(&mut self, handle: document::Handle, point: DVec3) -> CmdResult {
@@ -1102,6 +1125,19 @@ impl CadCommand for PresspullCommand {
 
     fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
         Some(self)
+    }
+
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+}
+
+impl crate::command::ModifierKeys for PresspullCommand {
+    fn set_ctrl(&mut self, ctrl: bool) {
+        self.ctrl = ctrl;
+    }
+    fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
     }
 }
 
@@ -1729,10 +1765,62 @@ impl CadCommand for RevolveCommand {
     fn is_selection_gathering(&self) -> bool {
         self.step == RevolveStep::Pick
     }
+
+    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+    fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
+        self.preview_wires(cursor)
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        Some(self)
+    }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for RevolveCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.step == RevolveStep::AxisObject
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        if self.step == RevolveStep::AxisObject {
+            self.injected_axis = Some(entity);
+        }
+    }
+}
+
+impl crate::command::SelectionEntities for RevolveCommand {
     fn needs_selection_entities(&self) -> bool {
         true
     }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if self.step != RevolveStep::Pick {
             return;
@@ -1753,36 +1841,6 @@ impl CadCommand for RevolveCommand {
         } else {
             selected_handles
         };
-    }
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-    fn inject_before_entity_pick(&self) -> bool {
-        self.step == RevolveStep::AxisObject
-    }
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        if self.step == RevolveStep::AxisObject {
-            self.injected_axis = Some(entity);
-        }
-    }
-    fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
-        self.preview_wires(cursor)
-    }
-
-    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
-        Some(self)
-    }
-
-    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
-        Some(self)
-    }
-
-    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
-        Some(self)
-    }
-
-    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
-        Some(self)
     }
 }
 
@@ -2311,33 +2369,8 @@ impl CadCommand for SweepCommand {
         self.step == SweepStep::PickProfiles
     }
 
-    fn needs_selection_entities(&self) -> bool {
-        true
-    }
-
-    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
-        if self.step == SweepStep::PickProfiles {
-            self.set_profiles(
-                entities
-                    .into_iter()
-                    .map(|entry| (entry.handle, entry.entity))
-                    .collect(),
-            );
-        }
-    }
-
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         CmdResult::NeedPoint
-    }
-
-    fn inject_before_entity_pick(&self) -> bool {
-        self.step == SweepStep::PickPath
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        if self.step == SweepStep::PickPath {
-            self.injected_path = Some(entity);
-        }
     }
 
     fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
@@ -2362,6 +2395,49 @@ impl CadCommand for SweepCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn selection_entities(&self) -> Option<&dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn selection_entities_mut(&mut self) -> Option<&mut dyn crate::command::SelectionEntities> {
+        Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for SweepCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.step == SweepStep::PickPath
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        if self.step == SweepStep::PickPath {
+            self.injected_path = Some(entity);
+        }
+    }
+}
+
+impl crate::command::SelectionEntities for SweepCommand {
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+    fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
+        if self.step == SweepStep::PickProfiles {
+            self.set_profiles(
+                entities
+                    .into_iter()
+                    .map(|entry| (entry.handle, entry.entity))
+                    .collect(),
+            );
+        }
     }
 }
 
@@ -2955,12 +3031,6 @@ impl CadCommand for LoftCommand {
             LoftStep::Sections | LoftStep::Join | LoftStep::Guides | LoftStep::Path
         )
     }
-    fn inject_before_entity_pick(&self) -> bool {
-        self.needs_entity_pick()
-    }
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.injected_entity = Some(entity);
-    }
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if !self.needs_entity_pick() || handle.is_null() {
             self.injected_entity = None;
@@ -3229,6 +3299,23 @@ impl CadCommand for LoftCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for LoftCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.needs_entity_pick()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.injected_entity = Some(entity);
     }
 }
 

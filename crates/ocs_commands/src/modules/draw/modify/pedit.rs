@@ -556,14 +556,6 @@ impl CadCommand for PeditCommand {
         }
     }
 
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.entities.insert(entity.common().handle.value(), entity);
-        let count = self.vertex_count();
-        if let Mode::PolyVertex(index) = &mut self.mode {
-            *index = (*index).min(count.saturating_sub(1));
-        }
-    }
-
     fn wants_text_input(&self) -> bool {
         !matches!(
             self.mode,
@@ -1107,6 +1099,24 @@ impl CadCommand for PeditCommand {
 
     fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for PeditCommand {
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.entities.insert(entity.common().handle.value(), entity);
+        let count = self.vertex_count();
+        if let Mode::PolyVertex(index) = &mut self.mode {
+            *index = (*index).min(count.saturating_sub(1));
+        }
     }
 }
 

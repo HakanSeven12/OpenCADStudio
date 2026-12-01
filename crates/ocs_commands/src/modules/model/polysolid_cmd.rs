@@ -622,14 +622,6 @@ impl CadCommand for PolysolidCommand {
         self.step == Step::Object
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        self.step == Step::Object
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(entity);
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _point: DVec3) -> CmdResult {
         let Some(entity) = self.picked.take() else {
             return CmdResult::NeedPoint;
@@ -647,5 +639,22 @@ impl CadCommand for PolysolidCommand {
     fn on_preview_wires(&mut self, point: DVec3) -> Vec<WireModel> {
         self.solid_preview(point)
             .unwrap_or_else(|| self.path_preview(point).into_iter().collect())
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for PolysolidCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.step == Step::Object
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(entity);
     }
 }

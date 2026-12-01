@@ -2307,7 +2307,7 @@ impl OpenCADStudio {
             let entities: Vec<_> = self.tabs[i].scene.session.document.entities().cloned().collect();
             if let Some(command) = self.tabs[i].active_cmd.as_mut() {
                 for entity in entities {
-                    command.inject_picked_entity(entity);
+                    command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
                 }
             }
         }

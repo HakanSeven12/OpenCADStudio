@@ -35,10 +35,6 @@ impl CadCommand for CorridorPickCommand {
         true
     }
 
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_CORRIDOR")));
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         match self.picked.take() {
             Some(true) => CmdResult::Dispatch(format!("{CORRIDOR_PICKED} {:X}", handle.value())),
@@ -52,6 +48,20 @@ impl CadCommand for CorridorPickCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for CorridorPickCommand {
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_CORRIDOR")));
     }
 }
 
@@ -167,10 +177,6 @@ impl CadCommand for CorridorRangePickCommand {
         self.station.is_none()
     }
 
-    fn inject_before_entity_pick(&self) -> bool {
-        self.station.is_none()
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
         // A typed coordinate is a pick, handled as a point.
@@ -185,10 +191,6 @@ impl CadCommand for CorridorRangePickCommand {
                 None => CmdResult::ReportError(crate::t!("Invalid input").into_owned()),
             },
         })
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_ALIGNMENT")));
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
@@ -216,5 +218,22 @@ impl CadCommand for CorridorRangePickCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Dispatch(format!("{CORRIDOR_RANGE_PICKED} cancel"))
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for CorridorRangePickCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.station.is_none()
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_ALIGNMENT")));
     }
 }

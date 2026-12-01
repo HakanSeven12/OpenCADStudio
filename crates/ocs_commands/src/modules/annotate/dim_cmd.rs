@@ -179,7 +179,7 @@ impl DimCommand {
             // DIMLINEAR / DIMALIGNED pick objects after an Enter.
             let _ = command.on_enter();
         }
-        command.inject_picked_entity(entity);
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
         let result = command.on_entity_pick(handle, point);
         self.wrap(result)
     }
@@ -378,19 +378,6 @@ impl CadCommand for DimCommand {
             // The main prompt picks objects and takes points; the Layer
             // prompt takes a picked object's layer.
             None => true,
-        }
-    }
-
-    fn inject_before_entity_pick(&self) -> bool {
-        self.inner()
-            .is_none_or(|command| command.inject_before_entity_pick())
-    }
-
-    fn inject_picked_entity(&mut self, entity: EntityType) {
-        match self.inner.as_mut() {
-            Some((_, command)) => command.inject_picked_entity(entity),
-            None if self.layer => self.layer_pick = Some(entity),
-            None => self.picked = Some(entity),
         }
     }
 
@@ -636,6 +623,28 @@ impl CadCommand for DimCommand {
 
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
+    }
+
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+}
+
+impl crate::command::PickInjection for DimCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        self.inner()
+            .is_none_or(|command| command.pick_injection().is_some_and(|c| c.inject_before_entity_pick()))
+    }
+    fn inject_picked_entity(&mut self, entity: EntityType) {
+        match self.inner.as_mut() {
+            Some((_, command)) => command.pick_injection_mut().map_or((), |c| c.inject_picked_entity(entity)),
+            None if self.layer => self.layer_pick = Some(entity),
+            None => self.picked = Some(entity),
+        }
     }
 }
 

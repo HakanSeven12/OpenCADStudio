@@ -1250,7 +1250,7 @@ fn start_splinedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
             if app.reject_locked_edit(i, *handle) {
                 return Some(Task::none());
             }
-            cmd_obj.inject_picked_entity(entity);
+            cmd_obj.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
             cmd_obj.on_entity_pick(*handle, glam::DVec3::ZERO);
         }
     }

@@ -54,29 +54,6 @@ impl OpenCADStudio {
             // QNEW starts from the default template (Options > Files); NEW
             // asks which template to start from (#1635).
             "QNEW" => return Some(Task::done(Message::Tab(TabMsg::New))),
-            "NEW" => {
-                self.start_page.start_templates = None;
-                let template_dir = self.template_dir();
-                return Some(Task::perform(
-                    async move {
-                        let dialog = crate::sys::file_dialog();
-                        let dialog = match template_dir {
-                            Some(dir) => dialog.set_directory(dir),
-                            None => dialog,
-                        };
-                        dialog
-                            .set_title(crate::t!("Select Template").as_ref())
-                            .add_filter(
-                                crate::t!("Drawing Template (*.dwt)").as_ref(),
-                                &["dwt", "DWT", "dwg", "DWG", "dxf", "DXF"],
-                            )
-                            .pick_file()
-                            .await
-                            .map(|handle| crate::sys::handle_path(&handle))
-                    },
-                    |v0| Message::DocumentFile(DocumentFileMsg::NewFromTemplate(v0)),
-                ));
-            }
             "SAVE" | "QSAVE" => return Some(Task::done(Message::Save(SaveMsg::File))),
             "UNDO" => return Some(Task::done(Message::History(HistoryMsg::Undo))),
             "REDO" => return Some(Task::done(Message::History(HistoryMsg::Redo))),
@@ -139,26 +116,6 @@ impl OpenCADStudio {
                 return Some(self.exit_app());
             }
 
-            // ── Background color ───────────────────────────────────────────
-            // Usage:  BACKGROUND <r> <g> <b>      (0–255 each)
-            //         BACKGROUND DEFAULT|BLACK|DARKGRAY|GRAY|LIGHTGRAY|WHITE  (preset)
-            //         BACKGROUND DEFAULT          (restore the app default, rgb 33,40,48)
-            // The chosen colour is also stored as the persisted default
-            // (`default_bg_color` / `default_paper_bg_color`) so it survives
-            // restarts and applies to new drawings (#188).
-            // Bare BACKGROUND enters an interactive prompt for the colour, so
-            // the command works both as a one-shot (`BACKGROUND BLACK`) and as a
-            // type-then-choose flow (`BACKGROUND` ⏎, then `BLACK`). The prompt
-            // delegates back to the inline handler below via `Dispatch`.
-            "BACKGROUND" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "BACKGROUND",
-                    "BACKGROUND  colour [Theme/Classic/Default/Black/DarkGray/Gray/LightGray/White] or R G B (0–255):",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             // ORTHO toggles the orthogonal cursor constraint — the standard
             // drafting aid, the same state the status-bar pill drives. Camera
             // projection is a separate concern: PARALLEL / PERSP, driven by the
@@ -1459,6 +1416,62 @@ fn start_script(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["SCRIPT", "SCR"],
     start: start_script,
+});
+
+fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.start_page.start_templates = None;
+    let template_dir = app.template_dir();
+    return Some(Task::perform(
+        async move {
+            let dialog = crate::sys::file_dialog();
+            let dialog = match template_dir {
+                Some(dir) => dialog.set_directory(dir),
+                None => dialog,
+            };
+            dialog
+                .set_title(crate::t!("Select Template").as_ref())
+                .add_filter(
+                    crate::t!("Drawing Template (*.dwt)").as_ref(),
+                    &["dwt", "DWT", "dwg", "DWG", "dxf", "DXF"],
+                )
+                .pick_file()
+                .await
+                .map(|handle| crate::sys::handle_path(&handle))
+        },
+        |v0| Message::DocumentFile(DocumentFileMsg::NewFromTemplate(v0)),
+    ));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["NEW"],
+    start: start_new,
+});
+
+/// ── Background color ───────────────────────────────────────────
+/// Usage:  BACKGROUND <r> <g> <b>      (0–255 each)
+/// BACKGROUND DEFAULT|BLACK|DARKGRAY|GRAY|LIGHTGRAY|WHITE  (preset)
+/// BACKGROUND DEFAULT          (restore the app default, rgb 33,40,48)
+/// The chosen colour is also stored as the persisted default
+/// (`default_bg_color` / `default_paper_bg_color`) so it survives
+/// restarts and applies to new drawings (#188).
+/// Bare BACKGROUND enters an interactive prompt for the colour, so
+/// the command works both as a one-shot (`BACKGROUND BLACK`) and as a
+/// type-then-choose flow (`BACKGROUND` ⏎, then `BLACK`). The prompt
+/// delegates back to the inline handler below via `Dispatch`.
+fn start_background(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::ValuePromptCommand;
+    let c = ValuePromptCommand::new(
+        "BACKGROUND",
+        "BACKGROUND  colour [Theme/Classic/Default/Black/DarkGray/Gray/LightGray/White] or R G B (0–255):",
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["BACKGROUND"],
+    start: start_background,
 });
 
 #[cfg(test)]

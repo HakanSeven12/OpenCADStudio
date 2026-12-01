@@ -8,22 +8,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_layerprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            "VIEW" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "VIEW",
-                    "VIEW  [List / Save / Restore / Delete]:",
-                    vec![
-                        ("List", "LIST", None),
-                        ("Save", "SAVE", Some("VIEW SAVE  new view name:")),
-                        ("Restore", "RESTORE", Some("VIEW RESTORE  view name:")),
-                        ("Delete", "DELETE", Some("VIEW DELETE  view name:")),
-                    ],
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
             cmd if cmd == "DIMSTYLE"
                 || cmd == "DDIM"
                 || cmd.starts_with("DIMSTYLE ")
@@ -2555,6 +2539,28 @@ fn start_view_args_2(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "-VIEW ",
     start: start_view_args_2,
+});
+
+fn start_view_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    let c = KeywordCommand::new(
+        "VIEW",
+        "VIEW  [List / Save / Restore / Delete]:",
+        vec![
+            ("List", "LIST", None),
+            ("Save", "SAVE", Some("VIEW SAVE  new view name:")),
+            ("Restore", "RESTORE", Some("VIEW RESTORE  view name:")),
+            ("Delete", "DELETE", Some("VIEW DELETE  view name:")),
+        ],
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["VIEW"],
+    start: start_view_2,
 });
 
 #[cfg(test)]

@@ -148,13 +148,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── LINETYPE management ───────────────────────────────────────
-            "LINETYPE" | "LT" => {
-                return Some(
-                    self.on_linetype_message(crate::ui::style::linetype::LinetypeMsg::Open),
-                );
-            }
-
             // ── PURGE unused definitions ──────────────────────────────────
             // Bare PURGE opens the Purge dialog (-PURGE asks on the command
             // line); PURGE <sub> (typed or scripted) runs directly.
@@ -2324,6 +2317,18 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "LT ",
     start: start_linetype_args,
+});
+
+/// ── LINETYPE management ───────────────────────────────────────
+fn start_linetype(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(
+        app.on_linetype_message(crate::ui::style::linetype::LinetypeMsg::Open),
+    );
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LINETYPE", "LT"],
+    start: start_linetype,
 });
 
 #[cfg(test)]

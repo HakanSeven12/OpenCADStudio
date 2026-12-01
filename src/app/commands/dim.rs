@@ -138,38 +138,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_dim(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            // The Dimensions panel's text buttons: pick, then the option.
-            "DIMTEDIT_ANGLE" | "DIMTEDIT_LEFT" | "DIMTEDIT_CENTER" | "DIMTEDIT_RIGHT" => {
-                use crate::modules::annotate::dimtedit::DimTeditCommand;
-                let option = match cmd {
-                    "DIMTEDIT_ANGLE" => "A",
-                    "DIMTEDIT_LEFT" => "L",
-                    "DIMTEDIT_CENTER" => "C",
-                    _ => "R",
-                };
-                let cmd = DimTeditCommand::with_option(option);
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "MLEADEREDIT" | "AIMLEADEREDITADD" | "AIMLEADEREDITREMOVE" => {
-                use crate::modules::annotate::mleader_edit::MLeaderEditCommand;
-                let name = match cmd {
-                    "AIMLEADEREDITADD" => "AIMLEADEREDITADD",
-                    "AIMLEADEREDITREMOVE" => "AIMLEADEREDITREMOVE",
-                    _ => "MLEADEREDIT",
-                };
-                let mut cmd = MLeaderEditCommand::new(name);
-                // A single preselected multileader is the one edited.
-                let selected = self.tabs[i].scene.selected_entities();
-                if let [(handle, document::EntityType::MultiLeader(ml))] = selected.as_slice() {
-                    cmd = cmd.with_target(*handle, (**ml).clone());
-                    self.tabs[i].scene.replace_selection(Default::default());
-                }
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
             // ZOOM SCALE — set zoom factor (e.g. "ZOOM SCALE 2" or "ZS 0.5")
             cmd if cmd.starts_with("ZOOM SCALE ")
                 || cmd.starts_with("ZOOM S ")
@@ -2950,4 +2918,50 @@ fn start_dimdisassociate(app: &mut OpenCADStudio, command_text: &str, i: usize) 
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["DIMDISASSOCIATE", "DIMREASSOCIATE"],
     start: start_dimdisassociate,
+});
+
+/// The Dimensions panel's text buttons: pick, then the option.
+fn start_dimtedit_angle(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::annotate::dimtedit::DimTeditCommand;
+    let option = match cmd {
+        "DIMTEDIT_ANGLE" => "A",
+        "DIMTEDIT_LEFT" => "L",
+        "DIMTEDIT_CENTER" => "C",
+        _ => "R",
+    };
+    let cmd = DimTeditCommand::with_option(option);
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DIMTEDIT_ANGLE", "DIMTEDIT_LEFT", "DIMTEDIT_CENTER", "DIMTEDIT_RIGHT"],
+    start: start_dimtedit_angle,
+});
+
+fn start_mleaderedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::annotate::mleader_edit::MLeaderEditCommand;
+    let name = match cmd {
+        "AIMLEADEREDITADD" => "AIMLEADEREDITADD",
+        "AIMLEADEREDITREMOVE" => "AIMLEADEREDITREMOVE",
+        _ => "MLEADEREDIT",
+    };
+    let mut cmd = MLeaderEditCommand::new(name);
+    // A single preselected multileader is the one edited.
+    let selected = app.tabs[i].scene.selected_entities();
+    if let [(handle, document::EntityType::MultiLeader(ml))] = selected.as_slice() {
+        cmd = cmd.with_target(*handle, (**ml).clone());
+        app.tabs[i].scene.replace_selection(Default::default());
+    }
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MLEADEREDIT", "AIMLEADEREDITADD", "AIMLEADEREDITREMOVE"],
+    start: start_mleaderedit,
 });

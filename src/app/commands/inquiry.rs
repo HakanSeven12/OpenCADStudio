@@ -88,17 +88,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_inquiry(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            // ── Selection utilities ───────────────────────────────────────
-            "SELECTALL" => {
-                let count = self.tabs[i].scene.select_all_visible();
-                self.command_line
-                    .push_output(crate::tf!("SELECTALL: {} object(s) selected.", count).as_ref());
-                self.refresh_properties();
-                // Same as SELECTSIMILAR: leave the command field so Ctrl+C
-                // reaches COPYCLIP.
-                return Some(self.unfocus_widgets());
-            }
-
             // CAL <expression> — evaluate an expression on the
             //   shared calculator engine (`calc`): arithmetic, points,
             //   functions, unit suffixes, variables and `ans`. Free text, so
@@ -141,104 +130,12 @@ impl OpenCADStudio {
                 }
             }
 
-            // ── SELECT — a selection set for the next command ─────────────
-            // Objects already selected are taken as they are; otherwise the
-            // prompt gathers them. PICKADD=2 also leaves them selected.
-            "SELECT" | "PSELECT" | "_SELECT_DONE" => {
-                if cmd != "_SELECT_DONE" {
-                    let found = self.tabs[i].scene.session.selection_set.selected.len();
-                    if found == 0 {
-                        use crate::modules::draw::select::SelectObjectsCommand;
-                        let cmd = SelectObjectsCommand::routed("SELECT", "_SELECT_DONE");
-                        self.command_line.push_info(&cmd.prompt());
-                        self.tabs[i].active_cmd = Some(Box::new(cmd));
-                        return Some(Task::none());
-                    }
-                    self.command_line
-                        .push_output(crate::tf!("{found} found").as_ref());
-                }
-                let tab = &mut self.tabs[i];
-                tab.scene.remember_selection_set();
-                tab.prev_selection = tab.scene.session.selection_set.selected.iter().copied().collect();
-                if !self.prefs.pick_add_retains {
-                    tab.scene.session.deselect_all();
-                    self.queue_properties_refresh(i);
-                }
-            }
             crate::modules::draw::select::IMPLIED_PATH_DONE => {
                 self.tabs[i].prev_selection = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
             }
 
-            // ── LIST — entity info ────────────────────────────────────────
-            "LIST" => {
-                let selected: Vec<_> = self.tabs[i].scene.selected_entities();
-                if selected.is_empty() {
-                    // Without a selection, ask for the objects first.
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("LIST");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                    return Some(Task::none());
-                } else {
-                    for (handle, _) in &selected {
-                        if let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle) {
-                            let type_name = crate::entities::names::dxf_name(entity);
-                            let common = entity.common();
-                            let color_str = common
-                                .color
-                                .index()
-                                .map(|c| c.to_string())
-                                .unwrap_or_else(|| "ByLayer".to_string());
-                            let linetype =
-                                if common.linetype.is_empty() || common.linetype == "ByLayer" {
-                                    "ByLayer".to_string()
-                                } else {
-                                    common.linetype.clone()
-                                };
-                            // Entity-specific details
-                            let details = entity_list_details(entity);
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "{type_name}  Handle:{:X}  Layer:{}  Color:{}  LT:{}{}",
-                                    handle.value(),
-                                    common.layer,
-                                    color_str,
-                                    linetype,
-                                    if details.is_empty() {
-                                        String::new()
-                                    } else {
-                                        format!("\n    {details}")
-                                    }
-                                )
-                                .as_ref(),
-                            );
-                        }
-                    }
-                }
-            }
-
             "BTESTBLOCK" => return Some(self.open_block_test(i)),
             "BCLOSETESTBLOCK" => return Some(self.close_block_test(i)),
-
-            "ALIGN" => {
-                use crate::modules::draw::modify::align::AlignCommand;
-
-                let selected: Vec<document::Handle> =
-                    self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
-
-                let cmd = AlignCommand::with_selection(selected);
-
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            // ── Find / Replace ────────────────────────────────────────────────
-            // FIND <search>              — list all Text/MText/Dimension containing <search>
-            // FIND <search> REPLACE <rep> — replace first occurrence (case-insensitive)
-            // FINDALL <search> REPLACE <rep> — replace all occurrences
-            "FIND" => {
-                return Some(Task::done(Message::FindReplaceOpen));
-            }
 
             _ => return None,
         }
@@ -2202,4 +2099,137 @@ fn start_qselect_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "QSELECT ",
     start: start_qselect_args,
+});
+
+/// ── Selection utilities ───────────────────────────────────────
+fn start_selectall(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    let count = app.tabs[i].scene.select_all_visible();
+    app.command_line
+        .push_output(crate::tf!("SELECTALL: {} object(s) selected.", count).as_ref());
+    app.refresh_properties();
+    // Same as SELECTSIMILAR: leave the command field so Ctrl+C
+    // reaches COPYCLIP.
+    return Some(app.unfocus_widgets());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SELECTALL"],
+    start: start_selectall,
+});
+
+/// ── SELECT — a selection set for the next command ─────────────
+/// Objects already selected are taken as they are; otherwise the
+/// prompt gathers them. PICKADD=2 also leaves them selected.
+fn start_select(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if cmd != "_SELECT_DONE" {
+        let found = app.tabs[i].scene.session.selection_set.selected.len();
+        if found == 0 {
+            use crate::modules::draw::select::SelectObjectsCommand;
+            let cmd = SelectObjectsCommand::routed("SELECT", "_SELECT_DONE");
+            app.command_line.push_info(&cmd.prompt());
+            app.tabs[i].active_cmd = Some(Box::new(cmd));
+            return Some(Task::none());
+        }
+        app.command_line
+            .push_output(crate::tf!("{found} found").as_ref());
+    }
+    let tab = &mut app.tabs[i];
+    tab.scene.remember_selection_set();
+    tab.prev_selection = tab.scene.session.selection_set.selected.iter().copied().collect();
+    if !app.prefs.pick_add_retains {
+        tab.scene.session.deselect_all();
+        app.queue_properties_refresh(i);
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SELECT", "PSELECT", "_SELECT_DONE"],
+    start: start_select,
+});
+
+/// ── LIST — entity info ────────────────────────────────────────
+fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let selected: Vec<_> = app.tabs[i].scene.selected_entities();
+    if selected.is_empty() {
+        // Without a selection, ask for the objects first.
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("LIST");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+        return Some(Task::none());
+    } else {
+        for (handle, _) in &selected {
+            if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*handle) {
+                let type_name = crate::entities::names::dxf_name(entity);
+                let common = entity.common();
+                let color_str = common
+                    .color
+                    .index()
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "ByLayer".to_string());
+                let linetype =
+                    if common.linetype.is_empty() || common.linetype == "ByLayer" {
+                        "ByLayer".to_string()
+                    } else {
+                        common.linetype.clone()
+                    };
+                // Entity-specific details
+                let details = entity_list_details(entity);
+                app.command_line.push_output(
+                    crate::tf!(
+                        "{type_name}  Handle:{:X}  Layer:{}  Color:{}  LT:{}{}",
+                        handle.value(),
+                        common.layer,
+                        color_str,
+                        linetype,
+                        if details.is_empty() {
+                            String::new()
+                        } else {
+                            format!("\n    {details}")
+                        }
+                    )
+                    .as_ref(),
+                );
+            }
+        }
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["LIST"],
+    start: start_list,
+});
+
+fn start_align(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::modify::align::AlignCommand;
+
+    let selected: Vec<document::Handle> =
+        app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+
+    let cmd = AlignCommand::with_selection(selected);
+
+    app.command_line.push_info(&cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ALIGN"],
+    start: start_align,
+});
+
+/// ── Find / Replace ────────────────────────────────────────────────
+/// FIND <search>              — list all Text/MText/Dimension containing <search>
+/// FIND <search> REPLACE <rep> — replace first occurrence (case-insensitive)
+/// FINDALL <search> REPLACE <rep> — replace all occurrences
+fn start_find(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::FindReplaceOpen));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FIND"],
+    start: start_find,
 });

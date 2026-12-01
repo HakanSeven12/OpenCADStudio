@@ -546,41 +546,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "MEASUREGEOM" | "MEASURERADIUS" | "MEASUREANGLE" => {
-                use crate::modules::draw::inquiry::measuregeom::MeasureGeomCommand;
-                let new_cmd = match cmd {
-                    "MEASURERADIUS" => MeasureGeomCommand::radius(),
-                    "MEASUREANGLE" => MeasureGeomCommand::angle(),
-                    // A first arc or length segment leaves where the
-                    // drawing's last line or arc ended.
-                    _ => MeasureGeomCommand::new()
-                        .with_last_direction(self.point_input.cont_anchor.map(|(_, direction)| direction)),
-                };
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "COPY" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("COPY");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    use crate::modules::draw::modify::copy::CopyCommand;
-                    let wires = self.tabs[i].scene.wire_models_for(&handles);
-                    let new_cmd = CopyCommand::new(handles, wires);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
             "SCALE" => {
                 let handles: Vec<_> = self.tabs[i]
                     .scene
@@ -641,68 +606,6 @@ impl OpenCADStudio {
                         label,
                     })));
                 }
-            }
-
-            "CPCONSTRAINT" | "MPCONSTRAINT" | "OCCONSTRAINT" => {
-                let handles = self.tabs[i].scene.selected_handles_in_order();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let sel = SelectObjectsCommand::new(cmd);
-                    self.command_line.push_info(&sel.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(sel));
-                } else if handles.len() != 1 {
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_error(
-                        "Select exactly one entity (the circle or line the point should attach to), then run this constraint again.",
-                    );
-                } else {
-                    use crate::modules::parametric::PointOnEntityConstraintCommand;
-                    use crate::scene::parametric_constraints::ConstraintKind;
-                    let (name, kind, label) = match cmd {
-                        "CPCONSTRAINT" => (
-                            "CPCONSTRAINT",
-                            ConstraintKind::CenterPoint,
-                            "Center point constraint",
-                        ),
-                        "MPCONSTRAINT" => (
-                            "MPCONSTRAINT",
-                            ConstraintKind::Midpoint,
-                            "Midpoint constraint",
-                        ),
-                        _ => (
-                            "OCCONSTRAINT",
-                            ConstraintKind::PointOnCurve,
-                            "Point on curve constraint",
-                        ),
-                    };
-                    let new_cmd =
-                        PointOnEntityConstraintCommand::new(name, kind, handles[0], label);
-                    self.command_line.push_info(&new_cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-                }
-            }
-
-            "DCLINEAR" | "DCHORIZONTAL" | "DCVERTICAL" | "DCALIGNED" => {
-                use crate::modules::parametric::{DimConstraintAxis, DimConstraintCommand};
-                use crate::scene::parametric_constraints::next_dimensional_parameter_name;
-                let axis = match cmd {
-                    "DCHORIZONTAL" => DimConstraintAxis::Horizontal,
-                    "DCVERTICAL" => DimConstraintAxis::Vertical,
-                    "DCALIGNED" => DimConstraintAxis::Aligned,
-                    _ => DimConstraintAxis::Linear,
-                };
-                self.constraint_ui.dim_constraint_last = match cmd {
-                    "DCHORIZONTAL" => "Horizontal",
-                    "DCVERTICAL" => "Vertical",
-                    "DCALIGNED" => "Aligned",
-                    _ => "Linear",
-                };
-                let name = next_dimensional_parameter_name(self.tabs[i].scene.named_parameters());
-                // Both constraint points are picked inside the command.
-                self.tabs[i].scene.session.deselect_all();
-                let command = DimConstraintCommand::new(axis, name);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
             }
 
             // 3DALIGN <18 numbers> — align the selected solid by 3 source→3 dest points.
@@ -4507,4 +4410,128 @@ fn start_texteditmode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["TEXTEDITMODE"],
     start: start_texteditmode,
+});
+
+fn start_measuregeom(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::draw::inquiry::measuregeom::MeasureGeomCommand;
+    let new_cmd = match cmd {
+        "MEASURERADIUS" => MeasureGeomCommand::radius(),
+        "MEASUREANGLE" => MeasureGeomCommand::angle(),
+        // A first arc or length segment leaves where the
+        // drawing's last line or arc ended.
+        _ => MeasureGeomCommand::new()
+            .with_last_direction(app.point_input.cont_anchor.map(|(_, direction)| direction)),
+    };
+    app.command_line.push_info(&new_cmd.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["MEASUREGEOM", "MEASURERADIUS", "MEASUREANGLE"],
+    start: start_measuregeom,
+});
+
+fn start_copy(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("COPY");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::copy::CopyCommand;
+        let wires = app.tabs[i].scene.wire_models_for(&handles);
+        let new_cmd = CopyCommand::new(handles, wires);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["COPY"],
+    start: start_copy,
+});
+
+fn start_cpconstraint(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let handles = app.tabs[i].scene.selected_handles_in_order();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let sel = SelectObjectsCommand::new(cmd);
+        app.command_line.push_info(&sel.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(sel));
+    } else if handles.len() != 1 {
+        app.tabs[i].scene.session.deselect_all();
+        app.command_line.push_error(
+            "Select exactly one entity (the circle or line the point should attach to), then run this constraint again.",
+        );
+    } else {
+        use crate::modules::parametric::PointOnEntityConstraintCommand;
+        use crate::scene::parametric_constraints::ConstraintKind;
+        let (name, kind, label) = match cmd {
+            "CPCONSTRAINT" => (
+                "CPCONSTRAINT",
+                ConstraintKind::CenterPoint,
+                "Center point constraint",
+            ),
+            "MPCONSTRAINT" => (
+                "MPCONSTRAINT",
+                ConstraintKind::Midpoint,
+                "Midpoint constraint",
+            ),
+            _ => (
+                "OCCONSTRAINT",
+                ConstraintKind::PointOnCurve,
+                "Point on curve constraint",
+            ),
+        };
+        let new_cmd =
+            PointOnEntityConstraintCommand::new(name, kind, handles[0], label);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CPCONSTRAINT", "MPCONSTRAINT", "OCCONSTRAINT"],
+    start: start_cpconstraint,
+});
+
+fn start_dclinear(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::parametric::{DimConstraintAxis, DimConstraintCommand};
+    use crate::scene::parametric_constraints::next_dimensional_parameter_name;
+    let axis = match cmd {
+        "DCHORIZONTAL" => DimConstraintAxis::Horizontal,
+        "DCVERTICAL" => DimConstraintAxis::Vertical,
+        "DCALIGNED" => DimConstraintAxis::Aligned,
+        _ => DimConstraintAxis::Linear,
+    };
+    app.constraint_ui.dim_constraint_last = match cmd {
+        "DCHORIZONTAL" => "Horizontal",
+        "DCVERTICAL" => "Vertical",
+        "DCALIGNED" => "Aligned",
+        _ => "Linear",
+    };
+    let name = next_dimensional_parameter_name(app.tabs[i].scene.named_parameters());
+    // Both constraint points are picked inside the command.
+    app.tabs[i].scene.session.deselect_all();
+    let command = DimConstraintCommand::new(axis, name);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["DCLINEAR", "DCHORIZONTAL", "DCVERTICAL", "DCALIGNED"],
+    start: start_dclinear,
 });

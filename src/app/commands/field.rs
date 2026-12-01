@@ -19,10 +19,6 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FIELDEVAL"])
 impl OpenCADStudio {
     pub(super) fn dispatch_field(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            "FIELD" => {
-                self.open_field_dialog(FieldTarget::NewText);
-                Some(Task::none())
-            }
             // FIELDEVAL — the events that update fields, kept in the drawing.
             cmd if cmd == "FIELDEVAL"
                 || cmd.starts_with("FIELDEVAL ")
@@ -1000,6 +996,16 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_FIELD_CELL ",
     start: start_field_cell_args,
+});
+
+fn start_field(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.open_field_dialog(FieldTarget::NewText);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["FIELD"],
+    start: start_field,
 });
 
 #[cfg(test)]

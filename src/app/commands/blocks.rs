@@ -316,21 +316,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_blocks(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
 
-            "PASTE" | "PASTECLIP" => {
-                if self.copied.clipboard.is_empty() {
-                    return Some(self.read_system_clipboard_for_paste());
-                } else {
-                    let wires = self.tabs[i].scene.wires_for_entities(&self.copied.clipboard);
-                    let base = self.copied.clipboard_base;
-                    use crate::modules::draw::clipboard::paste::PasteCommand;
-                    // The ghost anchor is a display-only offset; the precise
-                    // paste delta is computed in f64 at commit time.
-                    let cmd = PasteCommand::new(wires, base.as_vec3());
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                }
-            }
-
             // ADCENTER / CONTENTBROWSER — browse another drawing's named
             // content and add it to this one.
             "ADCENTER" | "CONTENTBROWSER" => self.open_design_center(),
@@ -342,17 +327,6 @@ impl OpenCADStudio {
             cmd if self.dispatch_pdf_shx_text(cmd, i) => {}
             #[cfg(not(target_arch = "wasm32"))]
             "DOCXIMPORT" => return Some(self.pick_docx_import()),
-            "PDFCLIP" | "DWFCLIP" | "DGNCLIP" => {
-                use crate::command::CadCommand;
-                let kind = match cmd {
-                    "DWFCLIP" => document::entities::UnderlayType::Dwf,
-                    "DGNCLIP" => document::entities::UnderlayType::Dgn,
-                    _ => document::entities::UnderlayType::Pdf,
-                };
-                let command = crate::modules::insert::pdf_clip::PdfClipCommand::for_kind(kind);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
             // PDFATTACH picks the file; -PDFATTACH asks for it on the command
             // line. A path after either names the file at once.
             cmd if matches!(
@@ -2509,6 +2483,46 @@ fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["XRELOAD"],
     start: start_xreload,
+});
+
+fn start_paste(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.copied.clipboard.is_empty() {
+        return Some(app.read_system_clipboard_for_paste());
+    } else {
+        let wires = app.tabs[i].scene.wires_for_entities(&app.copied.clipboard);
+        let base = app.copied.clipboard_base;
+        use crate::modules::draw::clipboard::paste::PasteCommand;
+        // The ghost anchor is a display-only offset; the precise
+        // paste delta is computed in f64 at commit time.
+        let cmd = PasteCommand::new(wires, base.as_vec3());
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PASTE", "PASTECLIP"],
+    start: start_paste,
+});
+
+fn start_pdfclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::command::CadCommand;
+    let kind = match cmd {
+        "DWFCLIP" => document::entities::UnderlayType::Dwf,
+        "DGNCLIP" => document::entities::UnderlayType::Dgn,
+        _ => document::entities::UnderlayType::Pdf,
+    };
+    let command = crate::modules::insert::pdf_clip::PdfClipCommand::for_kind(kind);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PDFCLIP", "DWFCLIP", "DGNCLIP"],
+    start: start_pdfclip,
 });
 
 #[cfg(test)]

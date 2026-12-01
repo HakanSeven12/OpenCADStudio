@@ -18,32 +18,7 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FILETAB", "L
 impl OpenCADStudio {
     pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            // View menu steps: move the view a quarter of its height that way.
-            "PANLEFT" | "PANRIGHT" | "PANUP" | "PANDOWN" => {
-                let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
-                let step = self.tabs[i].scene.active_model_tile_bounds(vw, vh).height * 0.25;
-                let (dx, dy) = match cmd {
-                    "PANLEFT" => (step, 0.0),
-                    "PANRIGHT" => (-step, 0.0),
-                    "PANUP" => (0.0, step),
-                    _ => (0.0, -step),
-                };
-                self.tabs[i].scene.remember_current_view();
-                self.pan_active_view(i, dx, dy, iced::time::Instant::now());
-            }
 
-            // ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
-            "CLEANSCREEN" | "CLEANSCREENON" | "CLEANSCREENOFF" => {
-                let want = match cmd {
-                    "CLEANSCREENON" => true,
-                    "CLEANSCREENOFF" => false,
-                    _ => !self.clean_screen,
-                };
-                if self.clean_screen != want {
-                    return Some(Task::done(Message::Panels(PanelsMsg::ToggleCleanScreen)));
-                }
-                return Some(Task::none());
-            }
             // ── TOOLBAR — the ribbon's panels as floating toolbars ──────────────
             // TOOLBAR lists them; TOOLBAR / -TOOLBAR <tab/panel | panel>
             // [Show|Hide|Left|Right|Float] shows one over the drawing, docks
@@ -126,18 +101,6 @@ impl OpenCADStudio {
                 }
                 return Some(Task::none());
             }
-            // ── COMMANDLINE / COMMANDLINEHIDE — show or hide the command line ──
-            // Hidden, it still takes the typing; Dynamic Input shows the
-            // prompt and what is typed at the cursor.
-            "COMMANDLINE" | "COMMANDLINEHIDE" | "COMMANDLINETOGGLE" => {
-                self.prefs.command_line_hidden = match cmd {
-                    "COMMANDLINE" => false,
-                    "COMMANDLINEHIDE" => true,
-                    // Ctrl+9: one way or the other, as the command line stands.
-                    _ => !self.prefs.command_line_hidden,
-                };
-                self.persist_settings_if_changed();
-            }
 
             // STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
             // to STEP, exact B-reps where they have one (AP214 by default).
@@ -165,12 +128,6 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::sheet_publish::NEXT_STEP => {
                 return Some(self.sheet_publish_step());
-            }
-            "EXPORT" => {
-                // An image device left in the Plot dialog is not an export
-                // format: EXPORT offers PDF, SVG and DWF (#3901).
-                self.plot_ui.plot_dialog.file_image = false;
-                return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // PREVIEW [path] — render the plot page to SVG through the plot
             // pipeline, including the plot style, and report its paper size and
@@ -338,34 +295,6 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
 
-            // ADJUST / -IMAGEADJUST / PDFADJUST / DWFADJUST / DGNADJUST:
-            // chosen images or underlays (pickfirst first), then the option
-            // and the value.
-            "ADJUST" | "-IMAGEADJUST" | "PDFADJUST" | "DWFADJUST" | "DGNADJUST" => {
-                let mode = match cmd {
-                    "-IMAGEADJUST" => "I",
-                    "PDFADJUST" => "P",
-                    "DWFADJUST" => "W",
-                    "DGNADJUST" => "G",
-                    _ => "A",
-                };
-                let keep = crate::modules::insert::xadjust::keeps(mode);
-                let chosen: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(_, e)| keep(e))
-                    .map(|(h, _)| h)
-                    .collect();
-                if !chosen.is_empty() {
-                    self.tabs[i]
-                        .scene
-                        .replace_selection(chosen.into_iter().collect());
-                    return Some(self.dispatch_command(&format!("_ADJUSTSEL {mode}")));
-                }
-                self.start_adjust_selection(i, cmd, mode);
-            }
-
             "ANNOUPDATE" => {
                 let handles: Vec<_> = self.tabs[i]
                     .scene
@@ -418,115 +347,6 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
 
-            // SCALELISTEDIT — list / add / delete the drawing's annotation scales.
-            //   SCALELISTEDIT              prompt (Add / Delete)
-            //   SCALELISTEDIT LIST         every scale with ratio and in-use count
-            //   SCALELISTEDIT ADD 1:50     add (name is a paper:drawing ratio)
-            //   SCALELISTEDIT ADD Site 1:50  add under a name of its own
-            //   SCALELISTEDIT DELETE 1:50  remove (not current and not in use)
-            //   SCALELISTEDIT DELETE FORCE 1:50  remove and drop its contexts
-            "SCALELISTEDIT" | "-SCALELISTEDIT" => {
-                use crate::command::KeywordCommand;
-                let c = KeywordCommand::new(
-                    "SCALELISTEDIT",
-                    "SCALELISTEDIT  [Add / Delete / List]:",
-                    vec![
-                        (
-                            "Add",
-                            "ADD",
-                            Some("SCALELISTEDIT ADD  new scale ratio (e.g. 1:50):"),
-                        ),
-                        (
-                            "Delete",
-                            "DELETE",
-                            Some("SCALELISTEDIT DELETE  scale ratio to remove:"),
-                        ),
-                        ("List", "LIST", None),
-                    ],
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
-            // OBJECTSCALE — open the Annotation Object Scale dialog for the
-            // selected object (add / remove its per-object scale representations).
-            // Reachable now that the immediate "add current scale" quick action
-            // moved to the explicit `OBJECTSCALE ADD` keyword above.
-            "OBJECTSCALE" => {
-                return Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen)));
-            }
-
-            // Reset every alternate scale representation to the position of
-            // the representation visible at the current annotation scale.
-            "ANNORESET" => {
-                let handles: Vec<document::Handle> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .iter()
-                    .map(|(handle, _)| *handle)
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
-                    let command = crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
-                        "ANNORESET",
-                        "ANNORESET",
-                    );
-                    self.command_line
-                        .push_info(&crate::command::CadCommand::prompt(&command));
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return Some(Task::none());
-                }
-                let scale = self.tabs[i].scene.creation_annotation_scale_handle();
-                let candidates: Vec<_> = handles
-                    .into_iter()
-                    .filter(|handle| {
-                        crate::scene::annotative::object_scale_memberships(
-                            &self.tabs[i].scene.session.document,
-                            *handle,
-                        )
-                        .len()
-                            > 1
-                    })
-                    .collect();
-                if candidates.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!(
-                            "ANNORESET: no selected object has alternate scale representations."
-                        )
-                        .as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                self.push_undo_snapshot(i, "ANNORESET");
-                let mut changed = Vec::new();
-                for handle in candidates {
-                    if crate::scene::annotative::reset_annotation_context_positions(
-                        &mut self.tabs[i].scene.session.document,
-                        handle,
-                        scale,
-                    ) {
-                        changed.push(handle);
-                    }
-                }
-                if !changed.is_empty() {
-                    let changes: Vec<_> = changed
-                        .iter()
-                        .copied()
-                        .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                        .collect();
-                    self.tabs[i].scene.bump_entities(&changes);
-                    self.tabs[i].dirty = true;
-                }
-                self.command_line.push_output(
-                    crate::tf!(
-                        "ANNORESET: synchronized {} object(s) from the current scale.",
-                        changed.len()
-                    )
-                    .as_ref(),
-                );
-                return Some(Task::none());
-            }
-
             "ULAYERS" => self.open_underlay_layers_dialog(i),
             crate::ui::points_menu::OPEN_COMMAND => self.palettes.points_menu.open = !self.palettes.points_menu.open,
             "CREATEPOINTGROUP" => self.open_point_group_window(),
@@ -574,20 +394,6 @@ impl OpenCADStudio {
             }
             super::point_tools::PICK_INCLUDE => self.point_group_picked(false),
             super::point_tools::PICK_EXCLUDE => self.point_group_picked(true),
-            "CREATEPOINTMANUAL" | "CREATEPOINTNORTHINGEASTING" | "CREATEPOINTBEARING" | "CREATEPOINTAZIMUTH" | "CREATEPOINTANGLE" | "CREATEPOINTDEFLECTION" => {
-                use crate::modules::civil::point_manual::{CreatePointManualCommand, Mode};
-                let mode = match cmd {
-                    "CREATEPOINTNORTHINGEASTING" => Mode::NorthingEasting,
-                    "CREATEPOINTBEARING" => Mode::Bearing,
-                    "CREATEPOINTAZIMUTH" => Mode::Azimuth,
-                    "CREATEPOINTANGLE" => Mode::Angle,
-                    "CREATEPOINTDEFLECTION" => Mode::Deflection,
-                    _ => Mode::Manual,
-                };
-                let c = CreatePointManualCommand::with_mode(mode);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             // Needs the drawing's coordinate system (refused without one).
             "CREATEPTGEODETICDIR" => match crate::io::crs::document_crs(&self.tabs[i].scene.session.document) {
                 Ok(Some(crs)) if !crs.is_geographic() => {
@@ -3941,6 +3747,260 @@ fn start_createpointimportfromfile(_app: &mut OpenCADStudio, _command_text: &str
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["CREATEPOINTIMPORTFROMFILE"],
     start: start_createpointimportfromfile,
+});
+
+/// View menu steps: move the view a quarter of its height that way.
+fn start_panleft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let (vw, vh) = app.tabs[i].scene.selection.borrow().view.vp_size;
+    let step = app.tabs[i].scene.active_model_tile_bounds(vw, vh).height * 0.25;
+    let (dx, dy) = match cmd {
+        "PANLEFT" => (step, 0.0),
+        "PANRIGHT" => (-step, 0.0),
+        "PANUP" => (0.0, step),
+        _ => (0.0, -step),
+    };
+    app.tabs[i].scene.remember_current_view();
+    app.pan_active_view(i, dx, dy, iced::time::Instant::now());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["PANLEFT", "PANRIGHT", "PANUP", "PANDOWN"],
+    start: start_panleft,
+});
+
+/// ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
+fn start_cleanscreen(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let want = match cmd {
+        "CLEANSCREENON" => true,
+        "CLEANSCREENOFF" => false,
+        _ => !app.clean_screen,
+    };
+    if app.clean_screen != want {
+        return Some(Task::done(Message::Panels(PanelsMsg::ToggleCleanScreen)));
+    }
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CLEANSCREEN", "CLEANSCREENON", "CLEANSCREENOFF"],
+    start: start_cleanscreen,
+});
+
+/// ── COMMANDLINE / COMMANDLINEHIDE — show or hide the command line ──
+/// Hidden, it still takes the typing; Dynamic Input shows the
+/// prompt and what is typed at the cursor.
+fn start_commandline(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.prefs.command_line_hidden = match cmd {
+        "COMMANDLINE" => false,
+        "COMMANDLINEHIDE" => true,
+        // Ctrl+9: one way or the other, as the command line stands.
+        _ => !app.prefs.command_line_hidden,
+    };
+    app.persist_settings_if_changed();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["COMMANDLINE", "COMMANDLINEHIDE", "COMMANDLINETOGGLE"],
+    start: start_commandline,
+});
+
+fn start_export(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    // An image device left in the Plot dialog is not an export
+    // format: EXPORT offers PDF, SVG and DWF (#3901).
+    app.plot_ui.plot_dialog.file_image = false;
+    return Some(Task::done(Message::Plot(PlotMsg::Export)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["EXPORT"],
+    start: start_export,
+});
+
+/// ADJUST / -IMAGEADJUST / PDFADJUST / DWFADJUST / DGNADJUST:
+/// chosen images or underlays (pickfirst first), then the option
+/// and the value.
+fn start_adjust(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let mode = match cmd {
+        "-IMAGEADJUST" => "I",
+        "PDFADJUST" => "P",
+        "DWFADJUST" => "W",
+        "DGNADJUST" => "G",
+        _ => "A",
+    };
+    let keep = crate::modules::insert::xadjust::keeps(mode);
+    let chosen: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter(|(_, e)| keep(e))
+        .map(|(h, _)| h)
+        .collect();
+    if !chosen.is_empty() {
+        app.tabs[i]
+            .scene
+            .replace_selection(chosen.into_iter().collect());
+        return Some(app.dispatch_command(&format!("_ADJUSTSEL {mode}")));
+    }
+    app.start_adjust_selection(i, cmd, mode);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ADJUST", "-IMAGEADJUST", "PDFADJUST", "DWFADJUST", "DGNADJUST"],
+    start: start_adjust,
+});
+
+/// SCALELISTEDIT — list / add / delete the drawing's annotation scales.
+/// SCALELISTEDIT              prompt (Add / Delete)
+/// SCALELISTEDIT LIST         every scale with ratio and in-use count
+/// SCALELISTEDIT ADD 1:50     add (name is a paper:drawing ratio)
+/// SCALELISTEDIT ADD Site 1:50  add under a name of its own
+/// SCALELISTEDIT DELETE 1:50  remove (not current and not in use)
+/// SCALELISTEDIT DELETE FORCE 1:50  remove and drop its contexts
+fn start_scalelistedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::KeywordCommand;
+    let c = KeywordCommand::new(
+        "SCALELISTEDIT",
+        "SCALELISTEDIT  [Add / Delete / List]:",
+        vec![
+            (
+                "Add",
+                "ADD",
+                Some("SCALELISTEDIT ADD  new scale ratio (e.g. 1:50):"),
+            ),
+            (
+                "Delete",
+                "DELETE",
+                Some("SCALELISTEDIT DELETE  scale ratio to remove:"),
+            ),
+            ("List", "LIST", None),
+        ],
+    );
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["SCALELISTEDIT", "-SCALELISTEDIT"],
+    start: start_scalelistedit,
+});
+
+/// OBJECTSCALE — open the Annotation Object Scale dialog for the
+/// selected object (add / remove its per-object scale representations).
+/// Reachable now that the immediate "add current scale" quick action
+/// moved to the explicit `OBJECTSCALE ADD` keyword above.
+fn start_objectscale(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    return Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen)));
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["OBJECTSCALE"],
+    start: start_objectscale,
+});
+
+/// Reset every alternate scale representation to the position of
+/// the representation visible at the current annotation scale.
+fn start_annoreset(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<document::Handle> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .iter()
+        .map(|(handle, _)| *handle)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        let command = crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
+            "ANNORESET",
+            "ANNORESET",
+        );
+        app.command_line
+            .push_info(&crate::command::CadCommand::prompt(&command));
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    let scale = app.tabs[i].scene.creation_annotation_scale_handle();
+    let candidates: Vec<_> = handles
+        .into_iter()
+        .filter(|handle| {
+            crate::scene::annotative::object_scale_memberships(
+                &app.tabs[i].scene.session.document,
+                *handle,
+            )
+            .len()
+                > 1
+        })
+        .collect();
+    if candidates.is_empty() {
+        app.command_line.push_info(
+            crate::t!(
+                "ANNORESET: no selected object has alternate scale representations."
+            )
+            .as_ref(),
+        );
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "ANNORESET");
+    let mut changed = Vec::new();
+    for handle in candidates {
+        if crate::scene::annotative::reset_annotation_context_positions(
+            &mut app.tabs[i].scene.session.document,
+            handle,
+            scale,
+        ) {
+            changed.push(handle);
+        }
+    }
+    if !changed.is_empty() {
+        let changes: Vec<_> = changed
+            .iter()
+            .copied()
+            .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+            .collect();
+        app.tabs[i].scene.bump_entities(&changes);
+        app.tabs[i].dirty = true;
+    }
+    app.command_line.push_output(
+        crate::tf!(
+            "ANNORESET: synchronized {} object(s) from the current scale.",
+            changed.len()
+        )
+        .as_ref(),
+    );
+    return Some(Task::none());
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["ANNORESET"],
+    start: start_annoreset,
+});
+
+fn start_createpointmanual(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    use crate::modules::civil::point_manual::{CreatePointManualCommand, Mode};
+    let mode = match cmd {
+        "CREATEPOINTNORTHINGEASTING" => Mode::NorthingEasting,
+        "CREATEPOINTBEARING" => Mode::Bearing,
+        "CREATEPOINTAZIMUTH" => Mode::Azimuth,
+        "CREATEPOINTANGLE" => Mode::Angle,
+        "CREATEPOINTDEFLECTION" => Mode::Deflection,
+        _ => Mode::Manual,
+    };
+    let c = CreatePointManualCommand::with_mode(mode);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["CREATEPOINTMANUAL", "CREATEPOINTNORTHINGEASTING", "CREATEPOINTBEARING", "CREATEPOINTAZIMUTH", "CREATEPOINTANGLE", "CREATEPOINTDEFLECTION"],
+    start: start_createpointmanual,
 });
 
 #[cfg(test)]

@@ -333,28 +333,6 @@ impl OpenCADStudio {
             // The Groups panel's Group Selection button.
             "TOGGLEGROUPS" => return Some(self.run_action("TOGGLEGROUPS")),
 
-            "GROUP" => {
-                let handles: Vec<_> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .map(|(h, _)| h)
-                    .collect();
-                if handles.is_empty() {
-                    use crate::modules::draw::select::SelectObjectsCommand;
-                    let cmd = SelectObjectsCommand::new("GROUP");
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                } else {
-                    let auto_name =
-                        super::super::helpers::next_group_auto_name(&self.tabs[i].scene);
-                    use crate::modules::draw::groups::group::GroupCommand;
-                    let cmd = GroupCommand::new(handles, auto_name);
-                    self.command_line.push_info(&cmd.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(cmd));
-                }
-            }
-
             _ => return None,
         }
         Some(self.finish_dispatch(cmd))
@@ -3043,4 +3021,32 @@ fn start_ungroup(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["UNGROUP"],
     start: start_ungroup,
+});
+
+fn start_group(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("GROUP");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        let auto_name =
+            super::super::helpers::next_group_auto_name(&app.tabs[i].scene);
+        use crate::modules::draw::groups::group::GroupCommand;
+        let cmd = GroupCommand::new(handles, auto_name);
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["GROUP"],
+    start: start_group,
 });

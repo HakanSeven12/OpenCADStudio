@@ -31,36 +31,35 @@ impl OpenCADStudio {
         let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
         let rest = rest.trim();
         match verb.trim_start_matches('.').to_ascii_uppercase().as_str() {
-            "HYPERLINK" if rest.is_empty() => {
-                let preselected = self.tabs[i].scene.selected_handles_in_order();
-                if !preselected.is_empty() {
-                    self.open_hyperlink_dialog(i, preselected);
-                    return Some(Task::none());
-                }
-                Some(self.start_hyperlink_command(i, Box::new(HyperlinkSelectCommand)))
-            }
-            // HYPERLINK <url>: the address of the selected objects' links;
-            // their text and named location stay.
             "HYPERLINK" => {
-                let handles: Vec<Handle> = self.tabs[i]
-                    .scene
-                    .selected_handles_in_order()
-                    .into_iter()
-                    .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                    .collect();
-                if handles.is_empty() {
+                if rest.is_empty() {
+                    let preselected = self.tabs[i].scene.selected_handles_in_order();
+                    if !preselected.is_empty() {
+                        self.open_hyperlink_dialog(i, preselected);
+                        return Some(Task::none());
+                    }
+                    Some(self.start_hyperlink_command(i, Box::new(HyperlinkSelectCommand)))
+                } else {
+                    let handles: Vec<Handle> = self.tabs[i]
+                        .scene
+                        .selected_handles_in_order()
+                        .into_iter()
+                        .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
+                        .collect();
+                    if handles.is_empty() {
+                        self.command_line
+                            .push_error(crate::t!("HYPERLINK: select objects first.").as_ref());
+                        return Some(Task::none());
+                    }
+                    let url = rest.to_string();
+                    self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
+                        hyperlink::set_url(&mut app.tabs[i].scene.session.document, handle, &url);
+                    });
+                    let n = handles.len();
                     self.command_line
-                        .push_error(crate::t!("HYPERLINK: select objects first.").as_ref());
-                    return Some(Task::none());
+                        .push_output(crate::tf!("HYPERLINK: attached to {n} object(s).").as_ref());
+                    Some(Task::none())
                 }
-                let url = rest.to_string();
-                self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
-                    hyperlink::set_url(&mut app.tabs[i].scene.session.document, handle, &url);
-                });
-                let n = handles.len();
-                self.command_line
-                    .push_output(crate::tf!("HYPERLINK: attached to {n} object(s).").as_ref());
-                Some(Task::none())
             }
             // PASTEASHYPERLINK: the system clipboard's text becomes the
             // hyperlink of the selected objects, once it has been read

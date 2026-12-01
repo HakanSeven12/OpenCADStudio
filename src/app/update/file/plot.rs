@@ -3954,7 +3954,7 @@ impl OpenCADStudio {
             .ifccad_session
             .as_ref()
             .and_then(|session| session.plot_style_source(doc, &tab.scene.session.current_layout, name));
-        let hash = source.and_then(|source| source.sha256.as_deref());
+        let hash = source.and_then(|source| source.source.sha256());
         #[cfg(target_arch = "wasm32")]
         if let Some(hash) = hash {
             use crate::io::plot_style::{parse_external_table, session_table};
@@ -3975,8 +3975,14 @@ impl OpenCADStudio {
         {
             use crate::io::plot_style;
 
-            let picked = hash
-                .and_then(|hash| plot_style::picked_table_path(name, hash).ok())
+            let picked = source
+                .and_then(|source| {
+                    // Qualify the authoritative locator before deriving a cache
+                    // filename; the cache API itself accepts only safe basenames.
+                    let reference = document::external_source_cad_path(source).ok()?;
+                    let file_name = reference.rsplit(['/', '\\']).next()?;
+                    plot_style::picked_table_path(file_name, hash?).ok()
+                })
                 .filter(|path| path.is_file());
             let local = plot_style::drawing_table_path(name, base);
             if source.is_some() || local.is_some() {
@@ -4016,7 +4022,7 @@ impl OpenCADStudio {
         if picked.table.is_stb == doc.header.plotstyle_mode {
             return Err(format!(
                 "Plot style table {:?} is incompatible with the drawing mode.",
-                picked.source.file_name
+                picked.source.name
             ));
         }
         let (handle, layout) = doc
@@ -4030,7 +4036,8 @@ impl OpenCADStudio {
             })
             .ok_or_else(|| format!("Layout {name:?} no longer exists."))?;
         picked.remember()?;
-        layout.plot_style_sheet.clone_from(&picked.source.file_name);
+        layout.plot_style_sheet =
+            document::external_source_cad_path(&picked.source).map_err(|e| e.to_string())?;
         layout.plot_flags.plot_plot_styles = true;
         tab.ifccad_session
             .get_or_insert_with(Default::default)

@@ -1088,7 +1088,7 @@ impl OpenCADStudio {
                             .and_then(|session| {
                                 session.plot_style_source(document, name, &page_dialog.style_name)
                             })
-                            .and_then(|source| source.sha256.as_deref());
+                            .and_then(|source| source.source.sha256());
                         let table = crate::io::plot_style::resolve_external_table(
                             &page_dialog.style_name,
                             named,

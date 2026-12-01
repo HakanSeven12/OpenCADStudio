@@ -11,7 +11,7 @@ use serde_json::Value;
 #[derive(Clone, Debug, Default)]
 pub struct IfccadSession(
     Option<Arc<Mutex<document::IfccadRoundtripContext>>>,
-    Arc<BTreeMap<document::Handle, document::ifccad::IfccadPlotStyleSource>>,
+    Arc<BTreeMap<document::Handle, document::ifccad::IfccadExternalSource>>,
     pub(crate) Arc<Mutex<super::xref_sources::XrefSourceRegistry>>,
     pub(crate) Arc<Mutex<BTreeMap<document::ifccad::IfccadExternalSourceId, String>>>,
 );
@@ -180,7 +180,10 @@ impl IfccadSession {
                     source.name
                 ));
             }
-            let base_point = source.source.base_point();
+            let base_point = source
+                .source
+                .base_point()
+                .ok_or("XREF source lacks a drawing base point")?;
             let fingerprint_guid = source.source.fingerprint_guid();
             let base = document::Vector3::new(base_point[0], base_point[1], base_point[2]);
             if let Some(record) = doc.block_records.iter_mut().find(|r| r.handle == handle) {
@@ -219,7 +222,7 @@ impl IfccadSession {
     pub fn bind_plot_style(
         &mut self,
         layout: document::Handle,
-        source: document::ifccad::IfccadPlotStyleSource,
+        source: document::ifccad::IfccadExternalSource,
     ) {
         Arc::make_mut(&mut self.1).insert(layout, source);
     }
@@ -231,10 +234,10 @@ impl IfccadSession {
                     return None;
                 };
                 let source = self.1.get(handle)?;
-                source
-                    .file_name
-                    .eq_ignore_ascii_case(&layout.plot_style_sheet)
-                    .then_some((layout.name.as_str(), source))
+                document::external_source_cad_path(source)
+                    .ok()
+                    .filter(|path| path.eq_ignore_ascii_case(&layout.plot_style_sheet))
+                    .map(|_| (layout.name.as_str(), source))
             }))
             .map_err(|error| error.to_string())
     }
@@ -245,11 +248,12 @@ impl IfccadSession {
         doc: &Document,
         layout_name: &str,
         file_name: &str,
-    ) -> Option<&document::ifccad::IfccadPlotStyleSource> {
+    ) -> Option<&document::ifccad::IfccadExternalSource> {
         let layout = ifccad_plot_layout(doc, layout_name)?;
-        self.1
-            .get(&layout)
-            .filter(|source| source.file_name.eq_ignore_ascii_case(file_name))
+        self.1.get(&layout).filter(|source| {
+            document::external_source_cad_path(source)
+                .is_ok_and(|path| path.eq_ignore_ascii_case(file_name))
+        })
     }
 
     /// Human-readable notices for preserved content that has no CAD geometry.
@@ -308,61 +312,83 @@ impl IfccadSession {
         doc: &Document,
         preview: bool,
     ) -> Result<document::IfccadExportOutcome, String> {
-        let result = if let Some(context) = &self.0 {
+        if let Some(context) = &self.0 {
             let mut context = context
                 .lock()
                 .map_err(|_| "IFCCAD save state is unavailable")?;
-            if preview {
-                document::Ifcx.export_ifccad_preserving(doc, &mut context.clone())
-            } else {
-                document::Ifcx.export_ifccad_preserving(doc, &mut context)
+            let mut candidate = context.clone();
+            for (handle, source) in self.1.iter() {
+                let Some(document::objects::ObjectType::Layout(layout)) = doc.objects.get(handle)
+                else {
+                    continue;
+                };
+                if source.source.sha256().is_some()
+                    && document::external_source_cad_path(source)
+                        .is_ok_and(|path| path.eq_ignore_ascii_case(&layout.plot_style_sheet))
+                {
+                    candidate
+                        .bind_plot_style_source(*handle, source)
+                        .map_err(|e| e.to_string())?;
+                }
             }
-        } else {
-            document::Ifcx.export_ifccad(doc)
-        };
-        let mut result = result.map_err(|error| error.to_string())?;
-        let drawing = &mut result.drawing;
-        let layouts = std::iter::once((drawing.model.id, "Model")).chain(
-            drawing
-                .paper_layouts
-                .iter()
-                .map(|layout| (layout.id, layout.name.as_str())),
-        );
-        let styles = &mut drawing.plot_styles;
-        for (id, name) in layouts {
-            let Some(file_name) = styles
-                .layout_sources
-                .get(&id)
-                .and_then(|source| styles.sources.get(source))
-                .map(|source| source.file_name.as_str())
-            else {
-                continue;
-            };
-            let Some(source) = self
-                .plot_style_source(doc, name, file_name)
-                .filter(|source| source.sha256.is_some())
-            else {
-                continue;
-            };
-            // Different layouts may declare different bytes under the same file name.
-            let source_id = styles
-                .sources
-                .iter()
-                .find_map(|(&id, candidate)| (candidate == source).then_some(id));
-            let source_id = source_id.unwrap_or_else(|| {
-                let id = styles.next_source_id;
-                styles.next_source_id += 1;
-                styles.sources.insert(id, source.clone());
-                id
-            });
-            styles.layout_sources.insert(id, source_id);
+            let result = document::Ifcx
+                .export_ifccad_preserving(doc, &mut candidate)
+                .map_err(|e| e.to_string())?;
+            if !preview {
+                *context = candidate;
+            }
+            return Ok(result);
         }
-        let used_sources = styles
-            .layout_sources
-            .values()
-            .copied()
-            .collect::<std::collections::BTreeSet<_>>();
-        styles.sources.retain(|id, _| used_sources.contains(id));
+        let mut result = document::Ifcx
+            .export_ifccad(doc)
+            .map_err(|e| e.to_string())?;
+        let drawing = &mut result.drawing;
+        let layouts = std::iter::once((drawing.model.id, "Model".to_owned()))
+            .chain(
+                drawing
+                    .paper_layouts
+                    .iter()
+                    .map(|layout| (layout.id, layout.name.clone())),
+            )
+            .collect::<Vec<_>>();
+        for (layout, name) in layouts {
+            let Some(id) = drawing.plot_styles.layout_sources.get(&layout).copied() else {
+                continue;
+            };
+            let Some(index) = drawing.external_sources.iter().position(|s| s.id == id) else {
+                continue;
+            };
+            let path = document::external_source_cad_path(&drawing.external_sources[index])
+                .map_err(|e| e.to_string())?;
+            let Some(selected) = self
+                .plot_style_source(doc, &name, &path)
+                .filter(|s| s.source.sha256().is_some())
+            else {
+                continue;
+            };
+            // This first save has no native context. Bind only the existing CAD
+            // consumer; never identify an unrelated source by name or hash.
+            if drawing
+                .plot_styles
+                .layout_sources
+                .values()
+                .filter(|candidate| **candidate == id)
+                .count()
+                == 1
+            {
+                drawing.external_sources[index].source = selected.source.clone();
+            } else {
+                let mut source = drawing.external_sources[index].clone();
+                source.id = drawing
+                    .id_counters
+                    .allocate_external_source_id()
+                    .map_err(|e| e.to_string())?;
+                source.source = selected.source.clone();
+                drawing.plot_styles.layout_sources.insert(layout, source.id);
+                drawing.external_sources.push(source);
+            }
+        }
+
         Ok(result)
     }
 }
@@ -428,7 +454,11 @@ pub fn read_ifccad_for_edit(
                 let source = drawing.plot_styles.layout_sources.get(&id)?;
                 Some((
                     ifccad_plot_layout(&outcome.document, name)?,
-                    drawing.plot_styles.sources.get(source)?.clone(),
+                    drawing
+                        .external_sources
+                        .iter()
+                        .find(|s| s.id == *source)?
+                        .clone(),
                 ))
             })
             .collect();

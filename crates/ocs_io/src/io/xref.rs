@@ -1349,6 +1349,7 @@ fn read_xref_file_for_format(
             Some(IfccadExternalSourceFormat::Dwg) => matches!(ext.as_str(), "dwg" | "dwt" | "dws"),
             Some(IfccadExternalSourceFormat::Dxf) => ext == "dxf",
             Some(IfccadExternalSourceFormat::Ifccad) => false,
+            Some(_) => false,
             None => matches!(ext.as_str(), "dwg" | "dwt" | "dws" | "dxf"),
         };
         if ordinary_cad_path {

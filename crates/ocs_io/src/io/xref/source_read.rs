@@ -41,6 +41,13 @@ pub(super) fn read(
             context = Some(source.context);
             source.outcome
         }),
+        IfccadExternalSourceFormat::Shx
+        | IfccadExternalSourceFormat::Font
+        | IfccadExternalSourceFormat::Ctb
+        | IfccadExternalSourceFormat::Stb
+        | IfccadExternalSourceFormat::DataFile => {
+            Err("External file resources cannot be loaded as XREF drawings".into())
+        }
     }
     .and_then(|outcome| {
         if !outcome.stats.has_usable_drawing_data() {
@@ -59,5 +66,28 @@ pub(super) fn read(
         graph_diagnostics: Vec::new(),
         guard: None,
         circular_root: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_resources_are_not_parsed_as_xref_drawings() {
+        for format in [
+            IfccadExternalSourceFormat::Shx,
+            IfccadExternalSourceFormat::Font,
+            IfccadExternalSourceFormat::Ctb,
+            IfccadExternalSourceFormat::Stb,
+            IfccadExternalSourceFormat::DataFile,
+        ] {
+            let result = read("file.dwg", b"AC1032", format, None);
+            assert!(result
+                .outcome
+                .unwrap()
+                .unwrap_err()
+                .contains("cannot be loaded as XREF"));
+        }
     }
 }

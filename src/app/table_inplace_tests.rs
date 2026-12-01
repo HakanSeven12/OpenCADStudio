@@ -1823,3 +1823,105 @@ fn a_cell_text_color_from_properties_colours_only_that_cell() {
         );
     }
 }
+
+#[test]
+fn the_first_colour_edit_of_a_table_opened_from_a_file_redraws_its_picture() {
+    first_colour_edit_redraws(true);
+}
+
+#[test]
+fn the_first_colour_edit_of_a_table_made_in_the_session_redraws_its_picture() {
+    first_colour_edit_redraws(false);
+}
+
+#[test]
+fn the_first_colour_edit_of_a_table_without_a_block_name_redraws_its_picture() {
+    first_colour_edit_redraws_named(true, true);
+}
+
+fn first_colour_edit_redraws(reload: bool) {
+    first_colour_edit_redraws_named(reload, false);
+}
+
+fn first_colour_edit_redraws_named(reload: bool, nameless: bool) {
+    use document::types::Color;
+    let (app, handle) = fixture("x");
+    let path = std::env::temp_dir().join(format!("ocs_tblcol_{}.dxf", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    crate::io::save(&app.tabs[app.active_tab].scene.session.document, &path).unwrap();
+    let mut app = if reload { OpenCADStudio::new_for_test() } else { app };
+    let p = path.to_string_lossy().replace('\\', "\\\\");
+    if reload {
+        let opened = app.automation_op(&format!(r#"{{"op":"open","path":"{p}"}}"#));
+        assert_eq!(opened["ok"], true, "{}", opened["error"]);
+    }
+    let i = app.active_tab;
+    let handle = {
+        let doc = &app.tabs[i].scene.session.document;
+        doc.entities()
+            .find_map(|e| match e {
+                EntityType::Table(t) => Some(t.common.handle),
+                _ => None,
+            })
+            .unwrap_or(handle)
+    };
+    if nameless {
+        if let Some(EntityType::Table(t)) =
+            app.tabs[i].scene.session.document.get_entity_mut(handle)
+        {
+            t.block_name.clear();
+        }
+    }
+    app.tabs[i]
+        .scene
+        .select_table_cells(crate::scene::TableCellSelection {
+            table: handle,
+            anchor: (0, 0),
+            end: (0, 0),
+        });
+    app.refresh_properties();
+    let row = app.tabs[i]
+        .properties
+        .sections
+        .iter()
+        .flat_map(|section| &section.props)
+        .find(|property| property.field == "tbl_cell_content_color")
+        .cloned()
+        .expect("Text color row");
+    let before: Vec<[f32; 4]> = app.tabs[i]
+        .scene
+        .entity_wires()
+        .iter()
+        .filter(|wire| wire.name == handle.value().to_string())
+        .flat_map(|wire| table_wire_colors(wire))
+        .collect();
+    let _ = app.set_property_value(row, &serde_json::json!(3)).unwrap();
+    app.finish_pending_history(i);
+    let _ = std::fs::remove_file(&path);
+    let green = crate::display::tess_util::aci_to_rgba(&Color::Index(3));
+    let drawn = |app: &OpenCADStudio| -> Vec<[f32; 4]> {
+        let name = handle.value().to_string();
+        app.tabs[app.active_tab]
+            .scene
+            .entity_wires()
+            .iter()
+            .filter(|wire| wire.name.starts_with(&name))
+            .flat_map(|wire| table_wire_colors(wire))
+            .collect()
+    };
+    let after = drawn(&app);
+    assert!(
+        after.iter().any(|c| (c[0] - green[0]).abs() < 1e-3
+            && (c[1] - green[1]).abs() < 1e-3
+            && (c[2] - green[2]).abs() < 1e-3),
+        "no wire of the table is drawn in the new colour; before {before:?}, after {after:?}"
+    );
+}
+
+/// Every colour a table wire is drawn with: the stroke colour, the raw colour
+/// and the colour of each glyph vertex.
+fn table_wire_colors(wire: &crate::display::wire_model::WireModel) -> Vec<[f32; 4]> {
+    let mut colors = vec![wire.color];
+    colors.extend(wire.text_verts.iter().map(|v| v.color));
+    colors
+}

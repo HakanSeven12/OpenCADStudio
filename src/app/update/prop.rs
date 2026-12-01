@@ -893,6 +893,16 @@ impl OpenCADStudio {
                                     style.property_flags.insert(
                                         document::entities::table::CellStylePropertyFlags::CONTENT_COLOR,
                                     );
+                                    // The picture of a table that has no block name
+                                    // is redrawn from the cell's content, which
+                                    // takes its text colour from there, not from
+                                    // the cell style.
+                                    let flag = document::entities::table::CellStylePropertyFlags::CONTENT_COLOR
+                                        .bits() as i32;
+                                    for content in &mut cell.contents {
+                                        content.color = color;
+                                        content.format_override_flags |= flag;
+                                    }
                                 } else {
                                     style.background_color = color;
                                     style.fill_enabled = true;

@@ -3681,10 +3681,14 @@ impl OpenCADStudio {
             // "orientation=", "base=<surface>", "comparison=<surface>",
             // "cut=", "fill=", "ok". Select Grading Group: "site=<name>",
             // "group=<name>", "description=", "ok". Create Corridor
-            // Surfaces: "pick=<k>:0|1", "ok". Create Cropped Surface:
+            // Surfaces: "pick=<k>:0|1", "all=on|off", "select=<k>",
+            // "style=<k>:<style>", "material=<k>:<material>", "ok". Create
+            // Cropped Surface:
             // "source=<surface>", "area" (the pick), "target=new|open|existing",
             // "template=", "existing_path=", "open=<drawing>",
-            // "new_name=", "new_description=", "style=", "layer=", "ok".
+            // "new_name=", "new_description=", "style=", "layer=",
+            // "layer_open", "layer_source=source|target", "layer_pick=",
+            // "layer_new=", "layer_list_ok", "layer_list_cancel", "ok".
             // "cancel" closes any of them.
             "surface_dialog" => {
                 use crate::app::ModalKind as K;
@@ -3761,6 +3765,16 @@ impl OpenCADStudio {
                             let (k, on) = value.split_once(':').ok_or_else(bad)?;
                             D::CorridorPick(k.parse().map_err(|_| bad())?, on == "1" || on == "on")
                         }
+                        (K::CorridorSurfaces, "all") => D::CorridorAll(value != "off"),
+                        (K::CorridorSurfaces, "select") => D::CorridorSelect(value.parse().map_err(|_| bad())?),
+                        (K::CorridorSurfaces, "style") | (K::CorridorSurfaces, "material") => {
+                            let (k, v) = value.split_once(':').ok_or_else(bad)?;
+                            let k = k.parse().map_err(|_| bad())?;
+                            match key {
+                                "style" => D::CorridorStyle(k, v.into()),
+                                _ => D::CorridorMaterial(k, v.into()),
+                            }
+                        }
                         (K::CorridorSurfaces, "ok") => D::CorridorOk,
                         (K::CropSurface, "source") => D::CropSource(value.into()),
                         (K::CropSurface, "area") => D::CropArea,
@@ -3777,6 +3791,23 @@ impl OpenCADStudio {
                         (K::CropSurface, "new_description") => D::CropDescription(value.into()),
                         (K::CropSurface, "style") => D::CropStyle(value.into()),
                         (K::CropSurface, "layer") => D::CropLayer(value.into()),
+                        (K::CropSurface, "layer_open") => D::CropLayerOpen,
+                        (K::CropSurface, "layer_source") => D::CropLayerSource(value == "source"),
+                        (K::CropSurface, "layer_pick") => {
+                            let k = self
+                                .dialogs.surface_dialogs
+                                .crop
+                                .as_ref()
+                                .and_then(|c| c.layer_list.as_ref())
+                                .and_then(|l| l.layers.iter().position(|x| x.0.eq_ignore_ascii_case(value)));
+                            D::LayerPick(k.ok_or_else(bad)?)
+                        }
+                        (K::CropSurface, "layer_new") => {
+                            let _ = self.on_surface_dialog(D::LayerNewName(value.into()));
+                            D::LayerNew
+                        }
+                        (K::CropSurface, "layer_list_ok") => D::LayerListOk,
+                        (K::CropSurface, "layer_list_cancel") => D::LayerListCancel,
                         (K::CropSurface, "ok") => D::CropOk,
                         _ => return Err(bad()),
                     })

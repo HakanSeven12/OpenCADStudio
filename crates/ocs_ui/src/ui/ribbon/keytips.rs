@@ -287,6 +287,9 @@ fn tab_code(module: &str) -> Option<&'static str> {
         "manage" => "MA",
         "block_editor" => "BE",
         "text_editor" => "TE",
+        // The reference keeps these panels on its Home tab; here they have
+        // a tab of their own, reached with C.
+        "civil" => "C",
         _ => return None,
     })
 }

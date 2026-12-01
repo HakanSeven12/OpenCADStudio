@@ -86,7 +86,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `plugin_reload` joined execute for hot-reloading shadow-copied native plugins.
 /// `page_setup_set` gained `roll_width` and `roll_margin` for roll media auto-fit.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "a3c5d4d9c6fe3af545c0e4c1c3e9dfc6a1c354d106adaffa9b3da1f47f9faa3a";
+const TOOL_SCHEMA_DIGEST: &str = "8b39f8edc6b7ed09e668d5890ec5af27452f645cccd3fb4a546db1b019e99c63";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;

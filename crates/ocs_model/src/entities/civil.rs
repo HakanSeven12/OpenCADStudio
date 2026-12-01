@@ -162,7 +162,7 @@ fn is_major_contour(z: f64, major: f64) -> bool {
 pub fn surface_contours(data: &ArchEntityData, document: &document::Document) -> Vec<Vec<[f64; 3]>> {
     let handles = data.decode().handles;
     let Some((minor, major)) = contour_intervals(document, &handles) else { return Vec::new() };
-    let Some(surface) = data.tin_surface() else { return Vec::new() };
+    let Some(surface) = surface_tin(data) else { return Vec::new() };
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let shown = |index| component(document, components.as_deref(), index).is_some();
     let (major_shown, minor_shown) = (shown(SURFACE_MAJOR_CONTOUR), shown(SURFACE_MINOR_CONTOUR));
@@ -174,13 +174,18 @@ pub fn surface_contours(data: &ArchEntityData, document: &document::Document) ->
         .collect()
 }
 
+/// A TIN surface's triangulation, or a grid surface's grid as triangles.
+pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
+    data.tin_surface().or_else(|| data.grid_surface().map(|g| g.to_tin()))
+}
+
 fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) {
     let handles = data.decode().handles;
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let components = components.as_deref();
     let draw = |out: &mut Decoded, index: usize, tag: u64, build: &dyn Fn(&TinSurface) -> Vec<[f64; 3]>| {
         if let Some(style) = component(document, components, index) {
-            styled(out, Some(style), cached(data, tag, |d| Some(build(&d.tin_surface()?))));
+            styled(out, Some(style), cached(data, tag, |d| Some(build(&surface_tin(d)?))));
         }
     };
     draw(out, SURFACE_TRIANGLES, 1, &tin_edges);
@@ -596,7 +601,7 @@ const DEFAULT_PLOTTED_HEIGHT: f64 = 0.0025;
 pub fn decoded(data: &ArchEntityData, handle: u64, document: &document::Document) -> Option<Decoded> {
     let mut out = Decoded::default();
     match data.civil_kind()? {
-        CivilKind::TinSurface => tin_surface(data, document, &mut out),
+        CivilKind::TinSurface | CivilKind::GridSurface => tin_surface(data, document, &mut out),
         CivilKind::Alignment => alignment(data, document, &mut out),
         CivilKind::ProfileView => {
             profile_view(data, document, &mut out);
@@ -846,6 +851,31 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
             Some(f) => vec![row("Name", "ext_civil_name", f.name), row("Site", "ext_civil_site", f.site)],
             None => Vec::new(),
         },
+        // A surface's name and description; a grid's spacing, orientation
+        // and size; a volume surface's base and comparison.
+        "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE" => {
+            let strings = data.decode().strings;
+            let name = data.surface_name().unwrap_or_default();
+            let description = strings.iter().position(|s| *s == name).and_then(|k| strings.get(k + 1)).cloned().unwrap_or_default();
+            let mut rows = vec![row("Name", "ext_civil_name", name), row("Description", "ext_civil_description", description)];
+            if let Some(g) = data.grid_surface() {
+                rows.push(row("Grid X-spacing", "ext_civil_grid_x", format!("{:.3}", g.spacing.x)));
+                rows.push(row("Grid Y-spacing", "ext_civil_grid_y", format!("{:.3}", g.spacing.y)));
+                rows.push(row("Orientation", "ext_civil_grid_orientation", format!("{:.4}", g.orientation.to_degrees())));
+                rows.push(row("Columns", "ext_civil_grid_columns", g.columns.len().to_string()));
+                rows.push(row("Rows", "ext_civil_grid_rows", g.rows.to_string()));
+                if let Some((lo, hi)) = g.elevation_range() {
+                    rows.push(row("Minimum elevation", "ext_civil_min_elevation", format!("{lo:.3}")));
+                    rows.push(row("Maximum elevation", "ext_civil_max_elevation", format!("{hi:.3}")));
+                }
+            }
+            let volume = data.tin_definitions().and_then(|(d, _)| d.into_iter().find(|d| matches!(d.operation, document::classes::civil::TinOperation::TinVolume { .. } | document::classes::civil::TinOperation::GridVolume { .. })));
+            if let Some(d) = volume {
+                rows.push(row("Base Surface", "ext_civil_base_surface", d.sources.get(1).map(|h| surface_name_of(document, *h)).unwrap_or_default()));
+                rows.push(row("Comparison Surface", "ext_civil_comparison_surface", d.sources.first().map(|h| surface_name_of(document, *h)).unwrap_or_default()));
+            }
+            rows
+        }
         "AECC_SVNETWORK" => data.survey_network_name().map(|n| vec![row("Name", "ext_civil_name", n)]).unwrap_or_default(),
         "AECC_SUPERELEVATION_DIAGRAM_VIEW" => match data.superelevation_view() {
             Some(v) => vec![row("Name", "ext_civil_name", v.name), row("Alignment", "ext_civil_alignment", name_of(v.alignment))],
@@ -857,6 +887,16 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
         return Vec::new();
     }
     vec![crate::entities::object::PropSection { title: crate::t!("Class").into_owned(), props: rows }]
+}
+
+fn surface_name_of(document: &document::Document, h: u64) -> String {
+    match document.get_entity(Handle::new(h)) {
+        Some(EntityType::Extended(x)) => match &x.data {
+            ExtendedEntityData::Arch(a) => a.surface_name().unwrap_or_default(),
+            _ => String::new(),
+        },
+        _ => String::new(),
+    }
 }
 
 fn shown_stations(alignment: Option<&ArchEntityData>) -> impl Fn(f64) -> f64 {

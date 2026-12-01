@@ -3731,10 +3731,15 @@ impl OpenCADStudio {
             // "new_name=", "new_description=", "style=", "layer=",
             // "layer_open", "layer_source=source|target", "layer_pick=",
             // "layer_new=", "layer_list_ok", "layer_list_cancel", "ok".
-            // "cancel" closes any of them.
+            // "cancel" closes any of them. "dem=<path>" runs Create Surface
+            // from DEM on the file (no window).
             "surface_dialog" => {
                 use crate::app::ModalKind as K;
                 use crate::ui::window::surface_dialogs::{Modifier, SurfaceDialogMsg as D, SurfaceKind};
+                // Create Surface from DEM with the file given (no window).
+                if let Some(path) = string(req, "value")?.strip_prefix("dem=") {
+                    return Ok(self.on_surface_dialog(D::DemFile(path.into())));
+                }
                 let kind = [K::CreateSurface, K::GradingGroupSelect, K::CorridorSurfaces, K::CropSurface]
                     .into_iter()
                     .find(|k| self.active_modal == Some(*k) || self.focus_dialog(*k))

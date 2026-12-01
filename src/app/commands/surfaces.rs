@@ -650,6 +650,7 @@ impl OpenCADStudio {
                 );
             }
             M::CropOk => return self.crop_surface_ok(),
+            M::DemFile(path) => self.dem_surface(&path),
             M::CropIntoNew => self.crop_into_new(),
             M::DismissError => {}
             M::Help(topic) => self.command_line.push_info(
@@ -710,9 +711,18 @@ impl OpenCADStudio {
                 return fail(self, crate::t!("Error creating surface").into_owned());
             }
         }
-        if w.kind != SurfaceKind::Tin {
-            return fail(self, crate::tf!("{} cannot be written yet.", crate::t!(w.kind.label())).into_owned());
-        }
+        // The grid's spacing, orientation (degrees in the window) and the
+        // volume factors.
+        let number = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+        let spacing = match (number(&w.grid_x), number(&w.grid_y)) {
+            (Some(x), Some(y)) if x > 0.0 && y > 0.0 => document::types::Vector2::new(x, y),
+            _ if w.kind.is_grid() => return fail(self, crate::t!("Error creating surface").into_owned()),
+            _ => document::types::Vector2::new(1.0, 1.0),
+        };
+        let orientation = number(&w.orientation).unwrap_or(0.0).to_radians();
+        let factors = (number(&w.cut).unwrap_or(1.0), number(&w.fill).unwrap_or(1.0));
+        let volume = |k: Option<usize>| k.and_then(|k| w.surfaces.get(k)).map(|s| Handle::new(s.1));
+        let (base, comparison) = (volume(w.base), volume(w.comparison));
         let name = self.next_surface_name(&w);
         let layer = object_layer(&w.layer, w.modifier, &w.modifier_value).replace('*', &name);
         let props = c3d::SurfaceProperties {
@@ -755,9 +765,12 @@ impl OpenCADStudio {
             return fail(self, crate::t!("The layer cannot be made.").into_owned());
         }
         let doc = &mut self.tabs[i].scene.session.document;
-        let made = match &source {
-            Some(s) => c3d::add_tin_surface_copy(doc, &props, s),
-            None => c3d::add_tin_surface_with_properties(doc, &props, &[], false),
+        let made = match (w.kind, &source, base.zip(comparison)) {
+            (SurfaceKind::Grid, ..) => c3d::add_empty_grid_surface(doc, &props, spacing, orientation),
+            (SurfaceKind::GridVolume, _, Some((b, c))) => c3d::add_grid_volume_surface(doc, &props, b, c, spacing, orientation, factors),
+            (SurfaceKind::TinVolume, _, Some((b, c))) => c3d::add_tin_volume_surface(doc, &props, b, c, factors),
+            (_, Some(s), _) => c3d::add_tin_surface_copy(doc, &props, s),
+            _ => c3d::add_tin_surface_with_properties(doc, &props, &[], false),
         };
         match made {
             Ok(h) => {
@@ -779,6 +792,61 @@ impl OpenCADStudio {
                 self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
             }
             Err(e) => fail(self, e.to_string()),
+        }
+    }
+
+    /// CREATESURFACEGRIDFROMDEM: a DEM file (ESRI ASCII grid) picked, then
+    /// read into a grid surface.
+    pub(in crate::app) fn start_dem_surface(&mut self) -> Task<Message> {
+        Task::perform(
+            async move {
+                // Measured: the window's title and its ESRI ASCII types.
+                let dialog = crate::sys::file_dialog()
+                    .set_title(crate::t!("Grid Surface from DEM").as_ref())
+                    .add_filter(crate::t!("ESRI ASCII Grid (*.asc)").as_ref(), &["asc"])
+                    .add_filter(crate::t!("ESRI ASCII Grid (*.txt)").as_ref(), &["txt"]);
+                let handle = dialog.pick_file().await?;
+                Some(crate::sys::handle_path(&handle).to_string_lossy().into_owned())
+            },
+            |path| match path {
+                Some(p) => Message::SurfaceDialog(M::DemFile(p)),
+                None => Message::SurfaceDialog(M::DismissError),
+            },
+        )
+    }
+
+    /// The grid of the DEM file `path` as a new grid surface named after the
+    /// file, with the Create Surface style, on the grid surface layer.
+    fn dem_surface(&mut self, path: &str) {
+        let i = self.active_tab;
+        let grid = match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| read_esri_ascii_grid(&t)) {
+            Ok(g) => g,
+            Err(e) => {
+                self.command_line.push_error(&crate::tf!("Unable to read the DEM file: {}", e));
+                return;
+            }
+        };
+        // The file's date as a FILETIME.
+        let file_time = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| (d.as_nanos() / 100) as u64 + 116_444_736_000_000_000);
+        let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let doc = &self.tabs[i].scene.session.document;
+        let props = c3d::SurfaceProperties {
+            name: format!("Grid from DEM file {stem}"),
+            description: format!("Full file path: {path}"),
+            style: c3d::command_surface_style(doc, "AeccCreateSurface").or_else(|| c3d::default_surface_style(doc)),
+            layer: Some(SurfaceKind::Grid.layer().into()),
+        };
+        self.push_undo_snapshot(i, "CREATESURFACEGRIDFROMDEM");
+        if !self.ensure_layer(i, SurfaceKind::Grid.layer()) {
+            return;
+        }
+        let doc = &mut self.tabs[i].scene.session.document;
+        match c3d::add_dem_grid_surface(doc, &props, path, file_time, &grid) {
+            Ok(h) => {
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
+            }
+            Err(e) => self.command_line.push_error(&e.to_string()),
         }
     }
 
@@ -1154,4 +1222,55 @@ mod tests {
         assert_eq!(numbered("S1", &[]), "S1 (1)");
         assert_eq!(numbered("S1", &["S1 (1)".into()]), "S1 (2)");
     }
+}
+
+/// An ESRI ASCII grid (`ncols`, `nrows`, `xllcorner`/`xllcenter`,
+/// `yllcorner`/`yllcenter`, `cellsize`, optional `nodata_value`, then the
+/// rows from the top) as a grid: origin the lower left cell's centre,
+/// columns from the left, each upward; no-data cells are holes.
+fn read_esri_ascii_grid(text: &str) -> Result<c3d::GridSurface, String> {
+    let mut words = text.split_whitespace().peekable();
+    let mut head = std::collections::HashMap::new();
+    while let Some(w) = words.peek() {
+        if w.parse::<f64>().is_ok() {
+            break;
+        }
+        let key = words.next().unwrap_or_default().to_ascii_lowercase();
+        let value = words.next().and_then(|v| v.parse::<f64>().ok()).ok_or_else(|| format!("bad header value for {key}"))?;
+        head.insert(key, value);
+    }
+    let get = |k: &str| head.get(k).copied();
+    let (Some(cols), Some(rows), Some(size)) = (get("ncols"), get("nrows"), get("cellsize")) else { return Err("missing ncols, nrows or cellsize".into()) };
+    let (cols, rows) = (cols as usize, rows as usize);
+    if cols == 0 || rows == 0 || !(size > 0.0) {
+        return Err("empty grid".into());
+    }
+    let centre = |center: Option<f64>, corner: Option<f64>| center.or(corner.map(|c| c + size / 2.0));
+    let (Some(x), Some(y)) = (centre(get("xllcenter"), get("xllcorner")), centre(get("yllcenter"), get("yllcorner"))) else { return Err("missing the lower left corner".into()) };
+    let nodata = get("nodata_value");
+    let values: Vec<f64> = words.map(|v| v.parse::<f64>().map_err(|_| format!("bad value {v}"))).collect::<Result<_, _>>()?;
+    if values.len() < cols * rows {
+        return Err(format!("{} values for {cols} x {rows} cells", values.len()));
+    }
+    let columns = (0..cols)
+        .map(|c| {
+            let nodes: Vec<Option<f64>> = (0..rows).map(|r| Some(values[(rows - 1 - r) * cols + c]).filter(|v| Some(*v) != nodata)).collect();
+            // A column runs from its first to its last value, holes between.
+            match (nodes.iter().position(Option::is_some), nodes.iter().rposition(Option::is_some)) {
+                (Some(a), Some(b)) => c3d::GridColumn { first_row: a as i32, nodes: nodes[a..=b].to_vec() },
+                _ => c3d::GridColumn { first_row: 0, nodes: Vec::new() },
+            }
+        })
+        .collect();
+    Ok(c3d::GridSurface {
+        origin: document::types::Vector2::new(x, y),
+        spacing: document::types::Vector2::new(size, size),
+        orientation: 0.0,
+        first_column: 0,
+        first_row: 0,
+        rows: rows as u32,
+        columns,
+        stored: [0.0; 3],
+        stored_options: (0, 0.0, 0.0),
+    })
 }

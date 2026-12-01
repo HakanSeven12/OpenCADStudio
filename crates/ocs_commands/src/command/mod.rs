@@ -3509,6 +3509,18 @@ pub trait PluginCommand {
 /// The Hatch panel: the settings and previews a command shows in it while it runs (HATCH, HATCHEDIT).
 /// A command without it answers `None` from [`CadCommand::hatch_panel`].
 pub trait HatchPanel {
+    fn hatch_boundary_plane(&self, _input: &StepInput) -> Option<WorkingPlane> {
+        None
+    }
+    fn hatch_boundary_source_missing(&self, _handle: Handle) -> bool {
+        false
+    }
+    fn add_hatch_boundary_sources(
+        &mut self,
+        _sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        _screen: bool,
+    ) {}
+
     fn hatch_preview_models(&self) -> Option<Vec<crate::scene::model::hatch_model::HatchModel>> {
         None
     }

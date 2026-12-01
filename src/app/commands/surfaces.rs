@@ -309,7 +309,11 @@ impl OpenCADStudio {
             return;
         }
         let corridor = corridors[0].value();
-        let corridor_name = doc.get_entity(corridors[0]).and_then(arch_entity).and_then(|a| a.corridor_definition()).map(|d| d.name).unwrap_or_default();
+        let corridor_name = doc
+            .get_entity(corridors[0])
+            .and_then(arch_entity)
+            .and_then(|a| a.corridor_definition().map(|d| d.name).filter(|n| !n.is_empty()).or_else(|| a.decode().strings.into_iter().find(|t| !t.is_empty() && !t.starts_with("AeccImp"))))
+            .unwrap_or_default();
         // The names the surfaces get, each the lowest free "<name> (n)".
         let mut taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
         let new_names = rows

@@ -776,7 +776,7 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
             .on_select(move |s| msg(SurfaceDialogMsg::CorridorStyle(k, s)))
             .text_size(11)
             .padding([3, 10])
-            .width(Length::Fixed(190.0))
+            .width(Length::Fixed(165.0))
             .style(chip_list_style);
         // ponytail: one swatch colour; the styles' display colours are not
         // read yet.
@@ -797,11 +797,12 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
                 .on_select(move |s| msg(SurfaceDialogMsg::CorridorMaterial(k, s)))
                 .text_size(11)
                 .padding([3, 10])
-                .width(Length::Fixed(170.0))
+                .width(Length::Fixed(165.0))
                 .style(chip_list_style),
             container(small(t!(material.as_str()).into_owned())).padding([4, 8]).style(crate::ui::window::pdf_dialogs::well_style),
             iced::widget::tooltip::Position::Bottom,
         );
+        let material_chip = container(material_chip).width(Length::Fixed(165.0));
         let side: Element<'a, Message> = match on {
             true => small(crate::tf!("New name: {}", state.new_names.get(k).cloned().unwrap_or_default()).into_owned()).style(muted_style).into(),
             false => small(t!("skipped").into_owned()).style(muted_style).into(),

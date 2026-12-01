@@ -3684,8 +3684,8 @@ impl OpenCADStudio {
             // Surfaces: "pick=<k>:0|1", "ok". Create Cropped Surface:
             // "source=<surface>", "area" (the pick), "target=new|open|existing",
             // "template=", "existing_path=", "open=<drawing>",
-            // "new_name=", "new_description=", "ok". "cancel" closes any of
-            // them.
+            // "new_name=", "new_description=", "style=", "layer=", "ok".
+            // "cancel" closes any of them.
             "surface_dialog" => {
                 use crate::app::ModalKind as K;
                 use crate::ui::window::surface_dialogs::{Modifier, SurfaceDialogMsg as D, SurfaceKind};
@@ -3775,6 +3775,8 @@ impl OpenCADStudio {
                         (K::CropSurface, "open") => D::CropOpen(value.into()),
                         (K::CropSurface, "new_name") => D::CropName(value.into()),
                         (K::CropSurface, "new_description") => D::CropDescription(value.into()),
+                        (K::CropSurface, "style") => D::CropStyle(value.into()),
+                        (K::CropSurface, "layer") => D::CropLayer(value.into()),
                         (K::CropSurface, "ok") => D::CropOk,
                         _ => return Err(bad()),
                     })

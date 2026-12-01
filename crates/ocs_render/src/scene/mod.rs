@@ -9243,11 +9243,18 @@ impl Scene {
     ///   only — paper-space entities are NOT interactive.
     pub fn hit_test_wires(&self) -> Arc<Vec<WireModel>> {
         if self.session.current_layout == "Model" {
-            let (width, height) = self.selection.borrow().view.vp_size;
-            let camera = self.view_state.camera.borrow().clone();
-            return self
-                .bounded_model_wires(&camera, width / height)
-                .unwrap_or_else(|| self.entity_wires_arc());
+            // Callers can hold the selection borrow (a click inside a
+            // gesture); the whole model then answers the hit test.
+            let size = Self::low_memory_viewing()
+                .then(|| self.selection.try_borrow().ok().map(|s| s.view.vp_size))
+                .flatten();
+            if let Some((width, height)) = size {
+                let camera = self.view_state.camera.borrow().clone();
+                if let Some(wires) = self.bounded_model_wires(&camera, width / height) {
+                    return wires;
+                }
+            }
+            return self.entity_wires_arc();
         }
         self.whole_hit_test_wires()
     }

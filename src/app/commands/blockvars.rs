@@ -156,3 +156,8 @@ impl OpenCADStudio {
         Some(Task::none())
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 410,
+    dispatch: |app, cmd, i| app.dispatch_blockvars(cmd, i),
+});

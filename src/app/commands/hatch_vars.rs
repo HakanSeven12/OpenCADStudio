@@ -43,3 +43,8 @@ impl OpenCADStudio {
         Some(Task::none())
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 50,
+    dispatch: |app, cmd, _i| app.dispatch_hatch_var(cmd),
+});

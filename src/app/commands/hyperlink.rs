@@ -658,3 +658,8 @@ mod paste_as_hyperlink_tests {
         assert_eq!(url_of(&app, line), None);
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 320,
+    dispatch: |app, cmd, i| app.dispatch_hyperlink(cmd, i),
+});

@@ -2510,6 +2510,11 @@ impl OpenCADStudio {
     }
 }
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 110,
+    dispatch: |app, cmd, i| app.dispatch_dash(cmd, i),
+});
+
 #[cfg(test)]
 mod tests {
     use crate::app::{Message, OpenCADStudio};

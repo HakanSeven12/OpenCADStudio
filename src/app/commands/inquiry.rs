@@ -2289,3 +2289,8 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "QC ",
     start: start_cal_args,
 });
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 390,
+    dispatch: |app, cmd, i| app.dispatch_inquiry(cmd, i),
+});

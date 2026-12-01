@@ -2262,3 +2262,8 @@ mod dgn_prompt_read_tests {
         }
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 170,
+    dispatch: |app, cmd, i| app.dispatch_import(cmd, i),
+});

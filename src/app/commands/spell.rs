@@ -626,3 +626,8 @@ impl OpenCADStudio {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["SPELL"] });
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 340,
+    dispatch: |app, cmd, i| app.dispatch_spell(cmd, i),
+});

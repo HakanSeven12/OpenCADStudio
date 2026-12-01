@@ -1199,3 +1199,8 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "BPROPERTIESTABLE ",
     start: start_bpropertiestable_args,
 });
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 200,
+    dispatch: |app, cmd, i| app.dispatch_bvisibility(cmd, i),
+});

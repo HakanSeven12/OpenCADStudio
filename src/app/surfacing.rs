@@ -2,7 +2,6 @@
 //! Solidcore through [`ocs_solid::surfacing`], its results added to the drawing or put in place
 //! of the objects they change, as one undo step.
 
-
 use document::entities::{Surface, SurfaceKind};
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -643,3 +642,8 @@ impl OpenCADStudio {
         Some(Task::none())
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 280,
+    dispatch: |app, cmd, i| app.dispatch_surface(cmd, i),
+});

@@ -69,3 +69,8 @@ impl OpenCADStudio {
         }
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 40,
+    dispatch: |app, cmd, i| app.dispatch_table_style_var(cmd, i),
+});

@@ -2031,6 +2031,11 @@ mod table_cell_ribbon_tests {
     }
 }
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 220,
+    dispatch: |app, cmd, i| app.dispatch_table_cells(cmd, i),
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

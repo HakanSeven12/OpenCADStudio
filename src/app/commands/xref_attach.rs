@@ -1574,3 +1574,8 @@ mod xref_attach_read_tests {
         assert_eq!(ghost(&mut app, i), 0, "the second file is empty");
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 160,
+    dispatch: |app, cmd, i| app.dispatch_xref_attach(cmd, i),
+});

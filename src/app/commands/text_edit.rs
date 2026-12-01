@@ -253,3 +253,8 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.deselect_all();
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 330,
+    dispatch: |app, cmd, i| app.dispatch_text_edit(cmd, i),
+});

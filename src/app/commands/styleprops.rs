@@ -2439,6 +2439,11 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_ddptype_args,
 });
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 420,
+    dispatch: |app, cmd, i| app.dispatch_system_variable(cmd, i),
+});
+
 #[cfg(test)]
 mod tests {
     use crate::ui::messages::StatusBarMsg;

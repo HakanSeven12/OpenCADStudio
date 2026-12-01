@@ -373,3 +373,8 @@ impl OpenCADStudio {
         self.dispatch_unrecorded(&text)
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 140,
+    dispatch: |app, cmd, _i| app.dispatch_named_selections_palette(cmd),
+});

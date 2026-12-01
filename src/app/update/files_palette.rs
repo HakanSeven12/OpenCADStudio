@@ -162,6 +162,11 @@ impl OpenCADStudio {
     }
 }
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 190,
+    dispatch: |app, cmd, _i| app.dispatch_files_palette(cmd),
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

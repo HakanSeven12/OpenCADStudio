@@ -4593,3 +4593,8 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["IMAGEEMBED"],
     start: start_imageembed_args,
 });
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 380,
+    dispatch: |app, cmd, i| app.dispatch_draw(cmd, i),
+});

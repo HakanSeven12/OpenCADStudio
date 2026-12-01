@@ -3051,3 +3051,8 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     matches: |cmd| cmd.eq_ignore_ascii_case("-LAYERSTATE") || cmd.to_ascii_uppercase().starts_with("-LAYERSTATE ") || cmd.starts_with("LAYERSTATE ") || cmd.starts_with("LAS ") || cmd.starts_with("LMAN "),
     start: start_layerstate_any_case,
 });
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 150,
+    dispatch: |app, cmd, i| app.dispatch_layers(cmd, i),
+});

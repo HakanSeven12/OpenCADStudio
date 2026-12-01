@@ -235,3 +235,8 @@ impl OpenCADStudio {
         Task::none()
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 240,
+    dispatch: |app, cmd, i| app.dispatch_pc_extract(cmd, i),
+});

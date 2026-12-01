@@ -417,3 +417,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "MSOLESCALE"
     ]
 });
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 260,
+    dispatch: |app, cmd, i| app.dispatch_ole(cmd, i),
+});

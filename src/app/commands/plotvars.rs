@@ -182,6 +182,11 @@ impl OpenCADStudio {
     }
 }
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 400,
+    dispatch: |app, cmd, i| app.dispatch_plotvars(cmd, i),
+});
+
 #[cfg(test)]
 mod tests {
     use crate::app::OpenCADStudio;

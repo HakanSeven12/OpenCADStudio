@@ -70,3 +70,8 @@ impl OpenCADStudio {
         Some(Task::none())
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 100,
+    dispatch: |app, cmd, i| app.dispatch_mleader_layer(cmd, i),
+});

@@ -255,3 +255,8 @@ impl OpenCADStudio {
             .push_output(crate::tf!("ATTIN: {count} block(s) updated.").as_ref());
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 370,
+    dispatch: |app, cmd, i| app.dispatch_attout(cmd, i),
+});

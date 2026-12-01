@@ -1171,3 +1171,8 @@ mod count_table_tests {
         assert!(table.columns[1].width >= 6.0 * 2.5 - 1e-9, "{}", table.columns[1].width);
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 350,
+    dispatch: |app, cmd, i| app.dispatch_count(cmd, i),
+});

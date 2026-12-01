@@ -1305,3 +1305,8 @@ pub(super) fn scan_of(input: &ScanInput, stop: &AtomicBool) -> Option<ScanOutput
         found,
     })
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 360,
+    dispatch: |app, cmd, i| app.dispatch_geometry_cleanup(cmd, i),
+});

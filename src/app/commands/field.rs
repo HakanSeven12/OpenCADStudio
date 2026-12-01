@@ -1008,6 +1008,11 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_field,
 });
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 310,
+    dispatch: |app, cmd, i| app.dispatch_field(cmd, i),
+});
+
 #[cfg(test)]
 mod tests {
     use crate::app::OpenCADStudio;

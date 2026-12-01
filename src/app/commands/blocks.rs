@@ -2576,6 +2576,11 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_xbind_any_case,
 });
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 210,
+    dispatch: |app, cmd, i| app.dispatch_blocks(cmd, i),
+});
+
 #[cfg(test)]
 mod tests {
     use crate::ui::messages::PanelsMsg;

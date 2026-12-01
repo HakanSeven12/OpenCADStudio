@@ -449,3 +449,8 @@ impl OpenCADStudio {
         Some(Task::none())
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 130,
+    dispatch: |app, cmd, i| app.dispatch_named_selections(cmd, i),
+});

@@ -216,3 +216,8 @@ impl OpenCADStudio {
         Some(Task::none())
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 20,
+    dispatch: |app, cmd, i| app.dispatch_dxeval(cmd, i),
+});

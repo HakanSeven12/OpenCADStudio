@@ -91,3 +91,8 @@ impl OpenCADStudio {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["MTEXTTOOLBAR", "MTEXTFIXED", "MTEXTAUTOSTACK"]
 });
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 290,
+    dispatch: |app, cmd, _i| app.dispatch_mtext_toolbar(cmd),
+});

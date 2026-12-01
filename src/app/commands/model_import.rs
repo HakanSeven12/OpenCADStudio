@@ -2418,3 +2418,8 @@ mod svg_paste_tests {
         );
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 180,
+    dispatch: |app, cmd, i| app.dispatch_model_import(cmd, i),
+});

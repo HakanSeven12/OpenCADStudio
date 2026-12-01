@@ -90,3 +90,8 @@ impl OpenCADStudio {
         }
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 10,
+    dispatch: |app, cmd, i| app.dispatch_text_layer(cmd, i),
+});

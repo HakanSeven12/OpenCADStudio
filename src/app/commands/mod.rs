@@ -161,6 +161,27 @@ pub(crate) struct AppCommandMatch {
 
 inventory::collect!(AppCommandMatch);
 
+/// A dispatch family: a handler that reads the command text itself and
+/// answers `None` for a line that is not its own. The families are tried
+/// after the registered names, prefixes and matchers, lowest `order` first;
+/// the order is what decides between two families that would both answer.
+pub(crate) struct AppCommandFamily {
+    pub order: u16,
+    pub dispatch: fn(&mut OpenCADStudio, &str, usize) -> Option<Task<Message>>,
+}
+
+inventory::collect!(AppCommandFamily);
+
+/// The registered families in their order.
+fn families() -> &'static [&'static AppCommandFamily] {
+    static SORTED: std::sync::OnceLock<Vec<&'static AppCommandFamily>> = std::sync::OnceLock::new();
+    SORTED.get_or_init(|| {
+        let mut all: Vec<_> = inventory::iter::<AppCommandFamily>.into_iter().collect();
+        all.sort_by_key(|family| family.order);
+        all
+    })
+}
+
 /// A point modifier a toolbar button sends (`_ENDP`, `_FROM`, ...): only
 /// these macro words, so a button running INSERT or INTERSECT stays a command.
 pub(in crate::app) fn is_point_modifier_token(cmd: &str) -> bool {
@@ -923,131 +944,13 @@ impl OpenCADStudio {
                 }
             }
         }
-        if let Some(t) = self.dispatch_text_layer(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_dxeval(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_dim_layer(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_table_style_var(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_hatch_var(cmd) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_modemacro_var(cmd) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_layer_variable(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_dim_cmd(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_dim_inspect(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_mleader_layer(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_dash(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_ucsfollow(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_named_selections(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_named_selections_palette(cmd) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_layers(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_xref_attach(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_import(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_model_import(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_files_palette(cmd) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_bvisibility(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_blocks(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_table_cells(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_pc_colormap(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_pc_extract(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_aflags(cmd) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_ole(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_mesh(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_surface(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_mtext_toolbar(cmd) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_sheet_set(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_field(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_hyperlink(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_text_edit(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_spell(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_count(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_geometry_cleanup(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_attout(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_draw(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_inquiry(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_plotvars(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_blockvars(cmd, i) {
-            return Some(t);
-        }
-        if let Some(t) = self.dispatch_system_variable(cmd, i) {
-            return Some(t);
+        // The families, in their registered order: handlers that read the
+        // command text themselves (a verb and its words, a variable of their
+        // own), the system variables last.
+        for family in families() {
+            if let Some(task) = (family.dispatch)(self, cmd, i) {
+                return Some(task);
+            }
         }
         None
     }

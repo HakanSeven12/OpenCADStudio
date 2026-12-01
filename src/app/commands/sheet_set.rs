@@ -3878,3 +3878,8 @@ mod place_view_read_tests {
         assert!(app.sheet_sets.sheet_set.placing.is_some(), "the point prompt at once");
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 300,
+    dispatch: |app, cmd, i| app.dispatch_sheet_set(cmd, i),
+});

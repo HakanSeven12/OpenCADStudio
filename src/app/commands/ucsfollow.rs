@@ -69,6 +69,11 @@ impl OpenCADStudio {
     }
 }
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 120,
+    dispatch: |app, cmd, i| app.dispatch_ucsfollow(cmd, i),
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

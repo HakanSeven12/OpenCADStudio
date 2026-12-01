@@ -278,3 +278,8 @@ impl OpenCADStudio {
         self.persist_settings_if_changed();
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 90,
+    dispatch: |app, cmd, i| app.dispatch_dim_inspect(cmd, i),
+});

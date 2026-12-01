@@ -659,3 +659,8 @@ impl OpenCADStudio {
         mesh.ok_or_else(|| crate::t!("The mesh would be too large.").into_owned())
     }
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 270,
+    dispatch: |app, cmd, i| app.dispatch_mesh(cmd, i),
+});

@@ -461,6 +461,11 @@ inventory::submit!(crate::app::commands::AppCommandStart {
     start: start_attmode2,
 });
 
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 250,
+    dispatch: |app, cmd, _i| app.dispatch_aflags(cmd),
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

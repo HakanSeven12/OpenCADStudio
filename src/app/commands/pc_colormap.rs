@@ -489,3 +489,8 @@ fn refresh_interval(state: &mut PointCloudColorMapState) {
         _ => String::new(),
     };
 }
+
+inventory::submit!(crate::app::commands::AppCommandFamily {
+    order: 230,
+    dispatch: |app, cmd, i| app.dispatch_pc_colormap(cmd, i),
+});

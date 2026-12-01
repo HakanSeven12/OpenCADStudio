@@ -12,4 +12,5 @@ web: Sheet set files cannot be opened or saved in the web app.
 
 ## Notes
 - Use [`SHEETSETHIDE`](SHEETSETHIDE-Command) to close the palette. The ribbon button turns the palette on and off.
+- In the sheet set's **Properties**, the **...** buttons set the **Label block for views** (a drawing, or one block in it), the **Callout blocks** (the List of Blocks the view categories choose from) and the **Page setup overrides file** (a drawing template).
 - Use [`NEWSHEETSET`](NEWSHEETSET-Command) to start the new sheet set wizard and [`OPENSHEETSET`](OPENSHEETSET-Command) to open an existing sheet set file.

@@ -1049,7 +1049,7 @@ impl OpenCADStudio {
             SheetSetMsg::AddBlocks => {
                 if let Some(SsDialog::Category(c)) = self.sheet_set.dialog.take() {
                     let blocks = c.blocks.iter().map(|(id, label, _)| (id.clone(), label.clone())).collect();
-                    self.sheet_set.dialog = Some(SsDialog::BlockList(BlockList { category: Box::new(c), blocks, selected: None, preview: None }));
+                    self.sheet_set.dialog = Some(SsDialog::BlockList(BlockList { category: Box::new(c), blocks, selected: None, preview: None, properties: None }));
                 }
             }
             SheetSetMsg::BlocksPicked(_) | SheetSetMsg::LocationPicked(None) => {}
@@ -1089,9 +1089,12 @@ impl OpenCADStudio {
                         names: Vec::new(),
                         preview: None,
                         error: None,
+                        label: false,
                     }));
                 }
             }
+            SheetSetMsg::EditCallouts => self.edit_set_blocks(false),
+            SheetSetMsg::EditLabelBlock => self.edit_set_blocks(true),
             SheetSetMsg::SelectBlockBrowse => {
                 return Task::perform(
                     async {
@@ -1204,6 +1207,26 @@ impl OpenCADStudio {
             SheetSetMsg::FolderPicked(field, Some(path)) => return self.dialog_folder(field, path),
             SheetSetMsg::FolderPicked(_, None) => {}
             SheetSetMsg::TemplatePicked(Some(path)) => return self.properties_template(path),
+            // Page setup overrides file: a drawing template, not a folder.
+            #[cfg(not(target_arch = "wasm32"))]
+            SheetSetMsg::Browse(FieldId::Row(i))
+                if matches!(
+                    self.sheet_set.dialog.as_ref(),
+                    Some(SsDialog::Properties(p)) if p.rows.get(i).is_some_and(|r| matches!(r.key, RowKey::File(_)))
+                ) =>
+            {
+                return Task::perform(
+                    async {
+                        crate::sys::file_dialog()
+                            .set_title(crate::t!("Select Template").as_ref())
+                            .add_filter(crate::t!("Drawing Template (*.dwt)").as_ref(), &["dwt", "DWT"])
+                            .pick_file()
+                            .await
+                            .map(|h| crate::sys::handle_path(&h))
+                    },
+                    move |p| Message::SheetSet(SheetSetMsg::FolderPicked(FieldId::Row(i), p)),
+                )
+            }
             #[cfg(not(target_arch = "wasm32"))]
             SheetSetMsg::Browse(field) => {
                 return Task::perform(
@@ -1362,10 +1385,16 @@ impl OpenCADStudio {
     pub(in crate::app) fn close_sheet_set_dialog(&mut self) {
         match self.sheet_set.dialog.take() {
             Some(SsDialog::BlockList(b)) => {
-                self.sheet_set.dialog = Some(SsDialog::Category(*b.category))
+                self.sheet_set.dialog = Some(match b.properties {
+                    Some(p) => SsDialog::Properties(*p),
+                    None => SsDialog::Category(*b.category),
+                })
             }
             Some(SsDialog::SelectBlock(b)) => {
-                self.sheet_set.dialog = Some(SsDialog::BlockList(*b.list))
+                self.sheet_set.dialog = Some(match (b.label, b.list.properties) {
+                    (true, Some(p)) => SsDialog::Properties(*p),
+                    (_, properties) => SsDialog::BlockList(BlockList { properties, ..*b.list }),
+                })
             }
             Some(SsDialog::Properties(p)) if p.wizard.is_some() => {
                 self.sheet_set.dialog = p.wizard.map(|w| SsDialog::Wizard(*w));
@@ -2011,9 +2040,61 @@ impl OpenCADStudio {
 
     /// The View Category dialog for a new (`None`) or existing category.
     fn open_category(&mut self, id: Option<String>) {
-        let (Some(set), Some(db)) = (self.sheet_set.current, self.sheet_set.db()) else {
+        let Some(c) = self.sheet_set.current.and_then(|set| self.category_for(set, id)) else {
             return;
         };
+        self.sheet_set.dialog = Some(SsDialog::Category(c));
+        self.active_modal = Some(crate::app::ModalKind::SheetSet);
+    }
+
+    /// Sheet Set Properties' Callout blocks (List of Blocks) or Label block
+    /// for views (Select Block); both go back to the Properties dialog.
+    fn edit_set_blocks(&mut self, label: bool) {
+        let Some(SsDialog::Properties(p)) = self.sheet_set.dialog.take() else {
+            return;
+        };
+        // The wizard's draft set has no index to read blocks through.
+        let c = p.set.and_then(|set| {
+            p.callouts
+                .as_deref()
+                .cloned()
+                .or_else(|| self.category_for(set, None))
+        });
+        let Some(c) = c else {
+            self.sheet_set.dialog = Some(SsDialog::Properties(p));
+            return;
+        };
+        let blocks = if label {
+            Vec::new()
+        } else {
+            c.blocks.iter().map(|(id, l, _)| (id.clone(), l.clone())).collect()
+        };
+        let list = BlockList {
+            category: Box::new(c),
+            blocks,
+            selected: None,
+            preview: None,
+            properties: Some(Box::new(p)),
+        };
+        self.sheet_set.dialog = Some(if label {
+            SsDialog::SelectBlock(SelectBlock {
+                list: Box::new(list),
+                file: String::new(),
+                whole: true,
+                names: Vec::new(),
+                preview: None,
+                error: None,
+                label: true,
+            })
+        } else {
+            SsDialog::BlockList(list)
+        });
+    }
+
+    /// A View Category dialog's content for category `id` of set `set`
+    /// (`None`: a new one, every callout block checked).
+    fn category_for(&self, set: usize, id: Option<String>) -> Option<Category> {
+        let db = self.sheet_set.sets.get(set)?;
         let used = id.as_deref().map(|i| db.category_blocks(i));
         let blocks = db
             .callout_blocks()
@@ -2030,15 +2111,14 @@ impl OpenCADStudio {
             .and_then(|c| c.prop("Name"))
             .unwrap_or("")
             .to_string();
-        self.sheet_set.dialog = Some(SsDialog::Category(Category {
+        Some(Category {
             set,
             id,
             name,
             blocks,
             removed: Vec::new(),
             error: None,
-        }));
-        self.active_modal = Some(crate::app::ModalKind::SheetSet);
+        })
     }
 
     fn category_ok(&mut self, mut c: Category) {
@@ -2052,51 +2132,7 @@ impl OpenCADStudio {
         let Some(db) = self.sheet_set.sets.get_mut(c.set) else {
             return;
         };
-        // Blocks deleted in List of Blocks leave the set and every category.
-        if !c.removed.is_empty() {
-            let cats: Vec<(String, String, Vec<String>)> = db
-                .view_categories()
-                .iter()
-                .map(|k| {
-                    (
-                        k.id().to_string(),
-                        k.prop("Name").unwrap_or("").to_string(),
-                        db.category_blocks(k.id()),
-                    )
-                })
-                .collect();
-            for (id, name, blocks) in cats {
-                let kept: Vec<String> = blocks
-                    .into_iter()
-                    .filter(|b| !c.removed.contains(b))
-                    .collect();
-                db.set_view_category(Some(&id), &name, &kept);
-            }
-            for id in &c.removed {
-                db.remove(id);
-            }
-        }
-        let mut used = Vec::new();
-        for (id, _, on) in &c.blocks {
-            let id = match id.strip_prefix("new:") {
-                Some(spec) => {
-                    let mut p = spec.splitn(3, '|');
-                    let (file, block, handle) = (
-                        p.next().unwrap_or(""),
-                        p.next().unwrap_or(""),
-                        p.next().unwrap_or(""),
-                    );
-                    match db.add_callout_block(file, block, handle) {
-                        Some(id) => id,
-                        None => continue,
-                    }
-                }
-                None => id.clone(),
-            };
-            if *on {
-                used.push(id);
-            }
-        }
+        let used = apply_block_list(db, &c);
         db.set_view_category(c.id.as_deref(), &name, &used);
         self.sheet_set.current = Some(c.set);
         self.save_current_sheet_set();
@@ -2824,8 +2860,10 @@ impl OpenCADStudio {
                 self.category_ok(c);
                 Task::none()
             }
-            // List of Blocks: the list goes back to the View Category dialog.
+            // List of Blocks: the list goes back to the View Category or
+            // Sheet Set Properties dialog.
             Some(SsDialog::BlockList(b)) => {
+                let properties = b.properties;
                 let mut c = *b.category;
                 for (id, _, _) in &c.blocks {
                     if !id.starts_with("new:") && !b.blocks.iter().any(|(k, _)| k == id) {
@@ -2844,7 +2882,18 @@ impl OpenCADStudio {
                         (id, label, on)
                     })
                     .collect();
-                self.sheet_set.dialog = Some(SsDialog::Category(c));
+                self.sheet_set.dialog = Some(match properties {
+                    Some(mut p) => {
+                        let names = c.blocks.iter().map(|(_, label, _)| label.as_str());
+                        let value = names.collect::<Vec<_>>().join("; ");
+                        if let Some(r) = p.rows.iter_mut().find(|r| r.key == RowKey::Callouts) {
+                            r.value = value;
+                        }
+                        p.callouts = Some(Box::new(c));
+                        SsDialog::Properties(*p)
+                    }
+                    None => SsDialog::Category(c),
+                });
                 Task::none()
             }
             // Select Block: the whole drawing or its checked blocks join the list.
@@ -2855,6 +2904,28 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 let file = ss::native_path(&b.file);
+                if b.label {
+                    let picked = if b.whole {
+                        let stem = Path::new(&file)
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        Some((stem, String::new()))
+                    } else {
+                        b.names.iter().find(|n| n.2).map(|n| (n.0.clone(), n.1.clone()))
+                    };
+                    let (Some((name, handle)), Some(mut p)) = (picked, b.list.properties.clone()) else {
+                        b.error = Some(crate::t!("Select block").into_owned());
+                        self.sheet_set.dialog = Some(SsDialog::SelectBlock(b));
+                        return Task::none();
+                    };
+                    if let Some(r) = p.rows.iter_mut().find(|r| r.key == RowKey::LabelBlock) {
+                        r.value = format!("{name} ({file})");
+                    }
+                    p.label_block = Some((file, name, handle));
+                    self.sheet_set.dialog = Some(SsDialog::Properties(*p));
+                    return Task::none();
+                }
                 let mut list = *b.list;
                 if b.whole {
                     let stem = Path::new(&file)
@@ -3277,10 +3348,12 @@ pub(in crate::app) fn build_properties(
                 .named("DefLabelBlk")
                 .map(|r| format!("{} ({})", r.prop("Name").unwrap_or(""), db.resolve_file(r)))
                 .unwrap_or_default();
+            // The wizard's draft set has no index to read blocks through.
+            let blocks_key = |key| if set.is_some() { key } else { RowKey::ReadOnly };
             rows.push(row(
                 "Sheet Set",
                 "Label block for views",
-                RowKey::ReadOnly,
+                blocks_key(RowKey::LabelBlock),
                 label_block,
             ));
             let callouts = el
@@ -3296,13 +3369,13 @@ pub(in crate::app) fn build_properties(
             rows.push(row(
                 "Sheet Set",
                 "Callout blocks",
-                RowKey::ReadOnly,
+                blocks_key(RowKey::Callouts),
                 callouts,
             ));
             rows.push(row(
                 "Sheet Set",
                 "Page setup overrides file",
-                RowKey::ReadOnly,
+                RowKey::File("AltPageSetups"),
                 named_file("AltPageSetups"),
             ));
             for (label, name) in [
@@ -3434,9 +3507,80 @@ pub(in crate::app) fn build_properties(
         custom,
         adding: None,
         template: None,
+        callouts: None,
+        label_block: None,
         wizard: None,
         error: None,
     }
+}
+
+/// A List of Blocks edit: deleted blocks leave the set and every category,
+/// new ones join the set. Returns the ids of the checked blocks.
+fn apply_block_list(db: &mut SheetSetDatabase, c: &Category) -> Vec<String> {
+    if !c.removed.is_empty() {
+        let cats: Vec<(String, String, Vec<String>)> = db
+            .view_categories()
+            .iter()
+            .map(|k| {
+                (
+                    k.id().to_string(),
+                    k.prop("Name").unwrap_or("").to_string(),
+                    db.category_blocks(k.id()),
+                )
+            })
+            .collect();
+        for (id, name, blocks) in cats {
+            let kept: Vec<String> = blocks
+                .into_iter()
+                .filter(|b| !c.removed.contains(b))
+                .collect();
+            db.set_view_category(Some(&id), &name, &kept);
+        }
+        for id in &c.removed {
+            db.remove(id);
+        }
+    }
+    let mut used = Vec::new();
+    for (id, _, on) in &c.blocks {
+        let id = match id.strip_prefix("new:") {
+            Some(spec) => {
+                let mut p = spec.splitn(3, '|');
+                let (file, block, handle) = (
+                    p.next().unwrap_or(""),
+                    p.next().unwrap_or(""),
+                    p.next().unwrap_or(""),
+                );
+                match db.add_callout_block(file, block, handle) {
+                    Some(id) => id,
+                    None => continue,
+                }
+            }
+            None => id.clone(),
+        };
+        if *on {
+            used.push(id);
+        }
+    }
+    used
+}
+
+/// The label block for views (`DefLabelBlk`): a block record reference,
+/// stored like a callout block.
+fn set_label_block(db: &mut SheetSetDatabase, component: &str, file: &str, name: &str, handle: &str) {
+    if !db.set_file_reference(component, "DefLabelBlk", file) {
+        return;
+    }
+    let Some(r) = db.find_mut(component).and_then(|el| el.named_mut("DefLabelBlk")) else {
+        return;
+    };
+    r.name = "AcSmAcDbBlockRecordReference".into();
+    for (key, value) in r.attrs.iter_mut() {
+        if key == "clsid" {
+            *value = ss::CLSID_BLOCK_RECORD_REFERENCE.into();
+        }
+    }
+    r.set_prop("AcDbHandle", handle);
+    r.set_prop("Name", name);
 }
 
 /// Write a Properties dialog back into its component.
@@ -3448,7 +3592,7 @@ fn write_properties(db: &mut SheetSetDatabase, p: &Properties) {
                     el.set_prop(name, &r.value);
                 }
             }
-            RowKey::Folder(name) => {
+            RowKey::Folder(name) | RowKey::File(name) => {
                 db.set_file_reference(&p.component, name, r.value.trim());
             }
             RowKey::PromptTemplate => {
@@ -3471,8 +3615,14 @@ fn write_properties(db: &mut SheetSetDatabase, p: &Properties) {
                     }
                 }
             }
-            RowKey::Template | RowKey::ReadOnly => {}
+            RowKey::Template | RowKey::Callouts | RowKey::LabelBlock | RowKey::ReadOnly => {}
         }
+    }
+    if let Some(c) = &p.callouts {
+        apply_block_list(db, c);
+    }
+    if let Some((file, name, handle)) = &p.label_block {
+        set_label_block(db, &p.component, file, name, handle);
     }
     if let Some((file, name)) = &p.template {
         db.set_layout_reference(

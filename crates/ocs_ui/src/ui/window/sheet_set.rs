@@ -319,6 +319,9 @@ pub enum SheetSetMsg {
     Submenu(Option<String>),
     BlockListAdd,
     BlockListDelete,
+    /// Sheet Set Properties: Callout blocks / Label block for views.
+    EditCallouts,
+    EditLabelBlock,
     SelectBlockBrowse,
     SelectBlockPicked(Option<std::path::PathBuf>),
     SelectBlockWhole(bool),
@@ -406,6 +409,13 @@ pub enum RowKey {
     PromptTemplate,
     /// Publish Sheets in Subset (`OverrideSheetPublish`).
     Publish,
+    /// A file reference property picked as a drawing template
+    /// (`AltPageSetups`).
+    File(&'static str),
+    /// The set's callout blocks, edited in List of Blocks.
+    Callouts,
+    /// The label block for views (`DefLabelBlk`), picked in Select Block.
+    LabelBlock,
     /// Shown only.
     ReadOnly,
 }
@@ -433,6 +443,10 @@ pub struct Properties {
     pub adding: Option<(String, String, bool)>,
     /// The template picked in this dialog: drawing and layout.
     pub template: Option<(String, String)>,
+    /// The callout blocks edited in List of Blocks from this dialog.
+    pub callouts: Option<Box<Category>>,
+    /// The label block picked in this dialog: drawing, block name, handle.
+    pub label_block: Option<(String, String, String)>,
     /// Back to the wizard on OK / Cancel.
     pub wizard: Option<Box<Wizard>>,
     pub error: Option<String>,
@@ -564,6 +578,8 @@ pub struct BlockList {
     pub selected: Option<usize>,
     /// Preview of the selected block (`file|name`).
     pub preview: Option<String>,
+    /// Opened from Sheet Set Properties: OK and Cancel go back to it.
+    pub properties: Option<Box<Properties>>,
 }
 
 /// Select Block: a drawing, taken whole or by its named blocks.
@@ -577,6 +593,8 @@ pub struct SelectBlock {
     /// Preview shown (`file|name`).
     pub preview: Option<String>,
     pub error: Option<String>,
+    /// Picks the label block for views of `list.properties`.
+    pub label: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1501,17 +1519,21 @@ fn properties_view<'a>(p: &'a Properties) -> Element<'a, Message> {
             .padding([5, 8])
             .width(Fill)
             .into(),
-            RowKey::Folder(_) => row![
+            RowKey::Folder(_) | RowKey::File(_) => row![
                 input(&r.value, FieldId::Row(i)),
                 browse(SheetSetMsg::Browse(FieldId::Row(i)))
             ]
             .spacing(6)
             .into(),
-            RowKey::Template => row![
+            RowKey::Template | RowKey::Callouts | RowKey::LabelBlock => row![
                 container(text(r.value.clone()).size(crate::ui::style::text::UI_LARGE))
                     .padding([5, 8])
                     .width(Fill),
-                browse(SheetSetMsg::BrowseTemplate)
+                browse(match r.key {
+                    RowKey::Callouts => SheetSetMsg::EditCallouts,
+                    RowKey::LabelBlock => SheetSetMsg::EditLabelBlock,
+                    _ => SheetSetMsg::BrowseTemplate,
+                })
             ]
             .spacing(6)
             .align_y(iced::Center)

@@ -214,9 +214,6 @@ impl CadCommand for LengthenCommand {
         }
     }
 
-    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {
-        self.edits += 1;
-    }
     fn wants_text_input(&self) -> bool {
         true
     }
@@ -382,6 +379,16 @@ impl CadCommand for LengthenCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for LengthenCommand {
+    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {
+        self.edits += 1;
     }
 }
 
@@ -615,7 +622,7 @@ mod tests {
                 panic!("replacement must stay a line");
             };
             assert_eq!(line.end, Vector3::new(0.0, 0.0, 6.0));
-            command.on_entity_replaced(handle, &[]);
+            command.document_feedback_mut().map(|c| c.on_entity_replaced(handle, &[]));
         }
 
         assert!(matches!(

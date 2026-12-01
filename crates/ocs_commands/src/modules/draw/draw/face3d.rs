@@ -442,20 +442,6 @@ impl CadCommand for FaceEdgeCommand {
         }
     }
 
-    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[Handle]) {
-        if let Some(new_handle) = new_handles.first().copied() {
-            if let Some((handle, face)) = self.faces.iter_mut().find(|(handle, _)| *handle == old) {
-                if let Some(updated) = self.pending_replacements.remove(&old) {
-                    *face = updated;
-                }
-                *handle = new_handle;
-            }
-            if self.displayed_faces.remove(&old) {
-                self.displayed_faces.insert(new_handle);
-            }
-        }
-    }
-
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
         Some(self)
     }
@@ -470,6 +456,26 @@ impl CadCommand for FaceEdgeCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for FaceEdgeCommand {
+    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[Handle]) {
+        if let Some(new_handle) = new_handles.first().copied() {
+            if let Some((handle, face)) = self.faces.iter_mut().find(|(handle, _)| *handle == old) {
+                if let Some(updated) = self.pending_replacements.remove(&old) {
+                    *face = updated;
+                }
+                *handle = new_handle;
+            }
+            if self.displayed_faces.remove(&old) {
+                self.displayed_faces.insert(new_handle);
+            }
+        }
     }
 }
 

@@ -269,10 +269,6 @@ impl CadCommand for AddVertexCommand {
         CmdResult::NeedPoint
     }
 
-    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {
-        self.edits += 1;
-    }
-
     fn wants_text_input(&self) -> bool {
         self.placing.is_none()
     }
@@ -307,6 +303,16 @@ impl CadCommand for AddVertexCommand {
         } else {
             CmdResult::Cancel
         }
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for AddVertexCommand {
+    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {
+        self.edits += 1;
     }
 }
 
@@ -381,10 +387,6 @@ impl CadCommand for DelVertexCommand {
         }
     }
 
-    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {
-        self.edits += 1;
-    }
-
     fn wants_text_input(&self) -> bool {
         true
     }
@@ -410,6 +412,16 @@ impl CadCommand for DelVertexCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for DelVertexCommand {
+    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {
+        self.edits += 1;
     }
 }
 

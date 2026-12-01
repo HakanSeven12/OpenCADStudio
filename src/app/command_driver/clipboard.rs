@@ -187,7 +187,9 @@ impl OpenCADStudio {
             replaced_handles.push((handle, new_handles));
         }
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.on_entities_replaced(&replaced_handles);
+            if let Some(feedback) = command.document_feedback_mut() {
+                feedback.on_entities_replaced(&replaced_handles);
+            }
         }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
@@ -264,7 +266,7 @@ impl OpenCADStudio {
             Vec::new()
         };
         if let Some(cmd) = &mut self.tabs[i].active_cmd {
-            cmd.on_entity_replaced(handle, &new_handles);
+            cmd.document_feedback_mut().map(|c| c.on_entity_replaced(handle, &new_handles));
             for entity in pedit_entities {
                 cmd.inject_picked_entity(entity);
             }

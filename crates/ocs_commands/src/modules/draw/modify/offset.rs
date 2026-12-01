@@ -979,11 +979,6 @@ impl CadCommand for OffsetCommand {
         }
     }
 
-    fn on_entities_committed(&mut self, entities: &[EntityType]) {
-        self.all_entities.extend(entities.iter().cloned());
-        self.entity_index = ModifyEntityIndex::build(&self.all_entities);
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match &self.step {
             Step::Distance => {
@@ -1103,6 +1098,17 @@ impl CadCommand for OffsetCommand {
 
     fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
         Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for OffsetCommand {
+    fn on_entities_committed(&mut self, entities: &[EntityType]) {
+        self.all_entities.extend(entities.iter().cloned());
+        self.entity_index = ModifyEntityIndex::build(&self.all_entities);
     }
 }
 

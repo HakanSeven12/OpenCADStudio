@@ -545,16 +545,6 @@ impl CadCommand for SplineditCommand {
         self.step = Step::Options;
         CmdResult::NeedPoint
     }
-    fn on_entity_replaced(&mut self, old: document::Handle, new: &[document::Handle]) {
-        if old == self.handle {
-            if let (Some(&handle), Some(replacement)) = (new.first(), self.pending.take()) {
-                if let Some(previous) = self.spline.replace(replacement) {
-                    self.history.push((old, previous));
-                }
-                self.handle = handle;
-            }
-        }
-    }
     fn wants_text_input(&self) -> bool {
         !matches!(
             self.step,
@@ -1015,6 +1005,23 @@ impl CadCommand for SplineditCommand {
 
     fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
         Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for SplineditCommand {
+    fn on_entity_replaced(&mut self, old: document::Handle, new: &[document::Handle]) {
+        if old == self.handle {
+            if let (Some(&handle), Some(replacement)) = (new.first(), self.pending.take()) {
+                if let Some(previous) = self.spline.replace(replacement) {
+                    self.history.push((old, previous));
+                }
+                self.handle = handle;
+            }
+        }
     }
 }
 

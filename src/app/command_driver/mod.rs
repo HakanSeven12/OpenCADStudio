@@ -2307,7 +2307,7 @@ impl OpenCADStudio {
         {
             let tab = &mut self.tabs[i];
             if let Some(command) = tab.active_cmd.as_mut() {
-                command.on_document_undone(&tab.scene.session.document);
+                command.document_feedback_mut().map(|c| c.on_document_undone(&tab.scene.session.document));
             }
         }
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());

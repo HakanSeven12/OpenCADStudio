@@ -547,35 +547,6 @@ impl CadCommand for TrimCommand {
         }
     }
 
-    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[document::Handle]) {
-        self.on_entities_replaced(&[(old, new_handles.to_vec())]);
-    }
-
-    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<document::Handle>)]) {
-        if !replacements.is_empty() {
-            self.hover_cut_cache.clear();
-            self.hover_cut_order.clear();
-        }
-        let mut rebuild = false;
-        for (old, new_handles) in replacements {
-            let snapshot = Snapshot {
-                all: &mut self.all_entities,
-                index: &mut self.entity_index,
-                geos: &mut self.geos,
-                edge_set: &mut self.edge_set,
-                implied_edges: self.implied_edges,
-            };
-            rebuild |= apply_pending_replacement(snapshot, &mut self.pending, *old, new_handles);
-        }
-        if rebuild {
-            self.rebuild_geos();
-        } else if !replacements.is_empty() {
-            // Non-rebuilding replacement still mutates self.geos in place.
-            // The cached spatial indices must never point at old positions.
-            self.geo_spatial.get_mut().take();
-        }
-    }
-
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
         if !matches!(self.mode, TrimMode::SelectEdges) {
             return Vec::new();
@@ -719,6 +690,40 @@ impl CadCommand for TrimCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for TrimCommand {
+    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[document::Handle]) {
+        self.on_entities_replaced(&[(old, new_handles.to_vec())]);
+    }
+    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<document::Handle>)]) {
+        if !replacements.is_empty() {
+            self.hover_cut_cache.clear();
+            self.hover_cut_order.clear();
+        }
+        let mut rebuild = false;
+        for (old, new_handles) in replacements {
+            let snapshot = Snapshot {
+                all: &mut self.all_entities,
+                index: &mut self.entity_index,
+                geos: &mut self.geos,
+                edge_set: &mut self.edge_set,
+                implied_edges: self.implied_edges,
+            };
+            rebuild |= apply_pending_replacement(snapshot, &mut self.pending, *old, new_handles);
+        }
+        if rebuild {
+            self.rebuild_geos();
+        } else if !replacements.is_empty() {
+            // Non-rebuilding replacement still mutates self.geos in place.
+            // The cached spatial indices must never point at old positions.
+            self.geo_spatial.get_mut().take();
+        }
     }
 }
 

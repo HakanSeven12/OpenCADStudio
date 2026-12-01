@@ -2429,10 +2429,10 @@ pub trait CadCommand: Send {
         CmdResult::Cancel
     }
 
-    /// Host callback after `|v0| CmdResult::Edit(DocumentEdit::CommitLiveEntity(v0))`: records the handle the
-    /// new live entity was assigned so later `UpdateLiveEntity` results can
-    /// target it.
-    fn set_live_handle(&mut self, _handle: Handle) {}
+    /// What the host tells a running command about its results once they are in the drawing: replaced and committed handles, a PEDIT applied, an undone step, a live entity's handle.
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn DocumentFeedback> {
+        None
+    }
 
     /// Picking a domain object by a point near it rather than by its wires (MEASUREGEOM's object mode).
     fn object_point_pick(&self) -> Option<&dyn ObjectPointPick> {
@@ -2443,29 +2443,6 @@ pub trait CadCommand: Send {
     fn object_point_pick_mut(&mut self) -> Option<&mut dyn ObjectPointPick> {
         None
     }
-
-    /// Called after `|v0, v1| CmdResult::Edit(DocumentEdit::ReplaceEntity(v0, v1))` is applied to the document.
-    /// `old` is the erased handle; `new_handles` are the handles assigned to the replacement entities.
-    /// Commands that stay active across replaces should update their internal snapshots here.
-    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {}
-
-    /// Called after `|v0| CmdResult::Edit(DocumentEdit::CommitEntity(v0))` / `CommitEntities` added
-    /// entities while the command stays active, with the entities as stored
-    /// (fresh handles). Commands that pick from a snapshot add them here so
-    /// their own results can be hovered and picked next. (#673)
-    fn on_entities_committed(&mut self, _entities: &[document::EntityType]) {}
-
-    /// Batch counterpart of `on_entity_replaced` for `ReplaceManyContinue`.
-    /// The default forwards each pair; commands with derived caches override
-    /// it to rebuild once per batch.
-    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<Handle>)]) {
-        for (old, new_handles) in replacements {
-            self.on_entity_replaced(*old, new_handles);
-        }
-    }
-
-    /// Called after a PEDIT operation changed its target.
-    fn on_pedit_applied(&mut self) {}
 
     /// Selection boxes and windows a command draws itself: drag boxes, empty clicks and point-picked windows (TRIM, EXTEND, STRETCH).
     fn drag_selection(&self) -> Option<&dyn DragSelection> {
@@ -2807,17 +2784,44 @@ pub trait CadCommand: Send {
     /// it (a lot line's in its site). Default: no-op.
     fn inject_picked_from(&mut self, _document: &document::Document) {}
 
-    /// The host undid one document step on the command's behalf
-    /// (`CmdResult::UndoDocument`) and the command stays active. Commands
-    /// that cache document entities (FILLET, CHAMFER) refresh them here so
-    /// the next pick sees the restored geometry. Default: no-op.
-    fn on_document_undone(&mut self, _document: &document::Document) {}
-
     /// Dynamic input: what the boxes beside the cursor ask for and show at this step.
     fn dynamic_input(&self) -> Option<&dyn DynamicInput> {
         None
     }
 
+}
+
+/// What the host tells a running command about its results once they are in the drawing: replaced and committed handles, a PEDIT applied, an undone step, a live entity's handle.
+/// A command without it answers `None` from [`CadCommand::document_feedback`].
+pub trait DocumentFeedback {
+    /// Host callback after `|v0| CmdResult::Edit(DocumentEdit::CommitLiveEntity(v0))`: records the handle the
+    /// new live entity was assigned so later `UpdateLiveEntity` results can
+    /// target it.
+    fn set_live_handle(&mut self, _handle: Handle) {}
+    /// Called after `|v0, v1| CmdResult::Edit(DocumentEdit::ReplaceEntity(v0, v1))` is applied to the document.
+    /// `old` is the erased handle; `new_handles` are the handles assigned to the replacement entities.
+    /// Commands that stay active across replaces should update their internal snapshots here.
+    fn on_entity_replaced(&mut self, _old: Handle, _new_handles: &[Handle]) {}
+    /// Called after `|v0| CmdResult::Edit(DocumentEdit::CommitEntity(v0))` / `CommitEntities` added
+    /// entities while the command stays active, with the entities as stored
+    /// (fresh handles). Commands that pick from a snapshot add them here so
+    /// their own results can be hovered and picked next. (#673)
+    fn on_entities_committed(&mut self, _entities: &[document::EntityType]) {}
+    /// Batch counterpart of `on_entity_replaced` for `ReplaceManyContinue`.
+    /// The default forwards each pair; commands with derived caches override
+    /// it to rebuild once per batch.
+    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<Handle>)]) {
+        for (old, new_handles) in replacements {
+            self.on_entity_replaced(*old, new_handles);
+        }
+    }
+    /// Called after a PEDIT operation changed its target.
+    fn on_pedit_applied(&mut self) {}
+    /// The host undid one document step on the command's behalf
+    /// (`CmdResult::UndoDocument`) and the command stays active. Commands
+    /// that cache document entities (FILLET, CHAMFER) refresh them here so
+    /// the next pick sees the restored geometry. Default: no-op.
+    fn on_document_undone(&mut self, _document: &document::Document) {}
 }
 
 /// Tangent and deferred-tangent input: a pick on a curve the point is tangent to, and the previews it drives.

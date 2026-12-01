@@ -145,7 +145,7 @@ impl OpenCADStudio {
             .filter_map(|handle| self.tabs[i].scene.session.document.get_entity(*handle).cloned())
             .collect();
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.on_entities_committed(&entities);
+            command.document_feedback_mut().map(|c| c.on_entities_committed(&entities));
         }
     }
 
@@ -1471,7 +1471,7 @@ impl OpenCADStudio {
             // by UpdateLiveEntity when the command completes.
             self.defer_live_entity_history_after(i, h);
             if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                cmd.set_live_handle(h);
+                cmd.document_feedback_mut().map(|c| c.set_live_handle(h));
             }
         }
         let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());

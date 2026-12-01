@@ -276,27 +276,6 @@ impl CadCommand for ExtendCommand {
         }
     }
 
-    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[document::Handle]) {
-        self.on_entities_replaced(&[(old, new_handles.to_vec())]);
-    }
-
-    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<document::Handle>)]) {
-        let mut rebuild = false;
-        for (old, new_handles) in replacements {
-            let snapshot = Snapshot {
-                all: &mut self.all_entities,
-                index: &mut self.entity_index,
-                geos: &mut self.geos,
-                edge_set: &mut self.edge_set,
-                implied_edges: self.implied_edges,
-            };
-            rebuild |= apply_pending_replacement(snapshot, &mut self.pending, *old, new_handles);
-        }
-        if rebuild {
-            self.rebuild_geos();
-        }
-    }
-
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
         if !matches!(self.mode, TrimMode::SelectEdges) {
             return Vec::new();
@@ -429,6 +408,32 @@ impl CadCommand for ExtendCommand {
 
     fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
         Some(self)
+    }
+
+    fn document_feedback_mut(&mut self) -> Option<&mut dyn crate::command::DocumentFeedback> {
+        Some(self)
+    }
+}
+
+impl crate::command::DocumentFeedback for ExtendCommand {
+    fn on_entity_replaced(&mut self, old: Handle, new_handles: &[document::Handle]) {
+        self.on_entities_replaced(&[(old, new_handles.to_vec())]);
+    }
+    fn on_entities_replaced(&mut self, replacements: &[(Handle, Vec<document::Handle>)]) {
+        let mut rebuild = false;
+        for (old, new_handles) in replacements {
+            let snapshot = Snapshot {
+                all: &mut self.all_entities,
+                index: &mut self.entity_index,
+                geos: &mut self.geos,
+                edge_set: &mut self.edge_set,
+                implied_edges: self.implied_edges,
+            };
+            rebuild |= apply_pending_replacement(snapshot, &mut self.pending, *old, new_handles);
+        }
+        if rebuild {
+            self.rebuild_geos();
+        }
     }
 }
 

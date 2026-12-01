@@ -1689,3 +1689,45 @@ mod wrapping_tests {
         assert!(matches!(row.value, PropValue::EditText(_)));
     }
 }
+
+#[cfg(test)]
+mod inline_bylayer_tests {
+    use super::*;
+    use crate::entities::text_support::{resolve_inline_color, InlineColor};
+
+    #[test]
+    fn inline_bylayer_run_of_a_multiline_attribute_takes_the_layer_colour() {
+        // A cyan multi-line attribute on a red layer whose value is `\C256;`
+        // (ByLayer): that run is drawn in the layer's red.
+        let mut document = document::Document::new();
+        let mut layer = document::tables::Layer::new("ROJO");
+        layer.color = document::types::Color::Index(1);
+        document.layers.add(layer).unwrap();
+        let mut attribute = AttributeEntity::new("NOTA".into(), r"{\C256;BYLAYER} TEXT".into());
+        attribute.height = 2.5;
+        attribute.mtext_flag = MTextFlag::MultiLine;
+        attribute.is_multiline = true;
+        attribute.common.layer = "ROJO".to_string();
+        attribute.common.color = document::types::Color::Index(4);
+
+        let RenderObject::Text(strokes) = attribute.to_render(&document).expect("text").object
+        else {
+            panic!("an attribute renders as text")
+        };
+        let red = resolve_inline_color(&InlineColor::Aci(1), None);
+        let runs: Vec<_> = strokes
+            .iter()
+            .filter_map(|s| s.run.as_ref().map(|r| (r.text.clone(), s.color)))
+            .collect();
+        assert!(
+            runs.iter()
+                .any(|(text, c)| text.contains("BYLAYER") && *c == red),
+            "the `\\C256;` run is not in the layer's red: {runs:?}"
+        );
+        assert!(
+            runs.iter()
+                .any(|(text, c)| text.contains("TEXT") && c.is_none()),
+            "the rest keeps the attribute's colour: {runs:?}"
+        );
+    }
+}

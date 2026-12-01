@@ -75,7 +75,9 @@ impl TableDefaults {
     }
 }
 
-static SESSION: Mutex<TableDefaults> = Mutex::new(TableDefaults {
+ocs_base::per_thread! {
+
+    static SESSION: Mutex<TableDefaults> = Mutex::new(TableDefaults {
     columns: 5,
     data_rows: 1,
     column_width: 0.0,
@@ -85,8 +87,10 @@ static SESSION: Mutex<TableDefaults> = Mutex::new(TableDefaults {
     rows_fixed: true,
 });
 
+}
+
 pub fn session() -> std::sync::MutexGuard<'static, TableDefaults> {
-    SESSION.lock().unwrap_or_else(|e| e.into_inner())
+    SESSION.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Row heights of a table: a row is `lines` lines of its text — four thirds
@@ -219,7 +223,9 @@ impl Default for TemplateOptions {
     }
 }
 
-static TEMPLATE_OPTIONS: Mutex<TemplateOptions> = Mutex::new(TemplateOptions {
+ocs_base::per_thread! {
+
+    static TEMPLATE_OPTIONS: Mutex<TemplateOptions> = Mutex::new(TemplateOptions {
     label_text: true,
     data_text: false,
     formulas: false,
@@ -229,8 +235,10 @@ static TEMPLATE_OPTIONS: Mutex<TemplateOptions> = Mutex::new(TemplateOptions {
     cell_style_overrides: true,
 });
 
+}
+
 pub fn template_options() -> std::sync::MutexGuard<'static, TemplateOptions> {
-    TEMPLATE_OPTIONS.lock().unwrap_or_else(|e| e.into_inner())
+    TEMPLATE_OPTIONS.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The insert options in prompt order: keyword, option word, question

@@ -76,18 +76,21 @@ pub struct DimCommand {
     overlap: Option<(Handle, Vec<Handle>, bool)>,
 }
 
-/// The next default at DIM's own overlap question ('M', 'R' or 'N'; Break
-/// up is not kept, Move away comes back after it). Kept for the session.
-static OVERLAP_DEFAULT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(b'M');
-/// The continued series' answer chosen last ('B' or 'N').
-static CONTINUE_OVERLAP_DEFAULT: std::sync::atomic::AtomicU8 =
-    std::sync::atomic::AtomicU8::new(b'B');
+thread_local! {
+    /// The next default at DIM's own overlap question ('M', 'R' or 'N'; Break
+    /// up is not kept, Move away comes back after it). Kept for the session.
+    static OVERLAP_DEFAULT: std::cell::Cell<u8> = const { std::cell::Cell::new(b'M') };
+}
+thread_local! {
+    /// The continued series' answer chosen last ('B' or 'N').
+    static CONTINUE_OVERLAP_DEFAULT: std::cell::Cell<u8> = const { std::cell::Cell::new(b'B') };
+}
 
 fn overlap_default(continued: bool) -> u8 {
     if continued {
-        CONTINUE_OVERLAP_DEFAULT.load(std::sync::atomic::Ordering::Relaxed)
+        CONTINUE_OVERLAP_DEFAULT.get()
     } else {
-        OVERLAP_DEFAULT.load(std::sync::atomic::Ordering::Relaxed)
+        OVERLAP_DEFAULT.get()
     }
 }
 
@@ -111,10 +114,10 @@ impl DimCommand {
             return CmdResult::NeedPoint;
         };
         if continued {
-            CONTINUE_OVERLAP_DEFAULT.store(choice, std::sync::atomic::Ordering::Relaxed);
+            CONTINUE_OVERLAP_DEFAULT.set(choice);
         } else {
             let next = if choice == b'B' { b'M' } else { choice };
-            OVERLAP_DEFAULT.store(next, std::sync::atomic::Ordering::Relaxed);
+            OVERLAP_DEFAULT.set(next);
         }
         CmdResult::Dispatch(format!(
             "_DIM_OVERLAP {} {} {}",

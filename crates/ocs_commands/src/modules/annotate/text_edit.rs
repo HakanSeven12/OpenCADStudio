@@ -505,7 +505,9 @@ struct Settings {
     set_spacing: f64,
 }
 
-static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
+ocs_base::per_thread! {
+
+    static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
     last_option: None,
     scale_height: None,
     scale_factor: 2.0,
@@ -514,8 +516,10 @@ static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
     set_spacing: 0.0,
 });
 
+}
+
 fn settings() -> std::sync::MutexGuard<'static, Settings> {
-    SETTINGS.lock().unwrap_or_else(|e| e.into_inner())
+    SETTINGS.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// TEXTALIGN's alignment option.

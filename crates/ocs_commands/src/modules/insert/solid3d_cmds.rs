@@ -1797,9 +1797,11 @@ impl crate::command::DynamicInput for RevolveCommand {
 
 // ── SWEEP command ──────────────────────────────────────────────────────────
 
-/// Banking stays on for later sweeps until a twist angle is entered, as in
-/// the reference.
-static SWEEP_BANK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Banking stays on for later sweeps until a twist angle is entered, as in
+    /// the reference.
+    static SWEEP_BANK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 pub struct SweepCommand {
     step: SweepStep,
@@ -1855,7 +1857,7 @@ impl SweepCommand {
             preview_cache: Vec::new(),
             mode: ExtrudeMode::Solid,
             options: SweepOptions {
-                bank: SWEEP_BANK.load(std::sync::atomic::Ordering::Relaxed),
+                bank: SWEEP_BANK.get(),
                 ..SweepOptions::default()
             },
             reference_start: None,
@@ -2214,7 +2216,7 @@ impl CadCommand for SweepCommand {
                 } else {
                     self.options.twist_angle = value.to_radians();
                     self.options.bank = false;
-                    SWEEP_BANK.store(false, std::sync::atomic::Ordering::Relaxed);
+                    SWEEP_BANK.set(false);
                 }
                 self.step = SweepStep::PickPath;
             }
@@ -2223,14 +2225,14 @@ impl CadCommand for SweepCommand {
                     self.step = SweepStep::TwistExpression;
                 } else if "BANK".starts_with(&keyword) {
                     self.options.bank = true;
-                    SWEEP_BANK.store(true, std::sync::atomic::Ordering::Relaxed);
+                    SWEEP_BANK.set(true);
                     self.step = SweepStep::PickPath;
                 } else if let Some(angle) = crate::entities::common::parse_angle(value) {
                     if angle.is_finite() {
                         self.options.twist_angle = angle;
                         self.expressions[1] = None;
                         self.options.bank = false;
-                        SWEEP_BANK.store(false, std::sync::atomic::Ordering::Relaxed);
+                        SWEEP_BANK.set(false);
                         self.step = SweepStep::PickPath;
                     }
                 }

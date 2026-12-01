@@ -6,7 +6,6 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use document::{EntityType, Handle};
 use glam::{DVec2, DVec3};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
 use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -50,10 +49,12 @@ impl Kind {
     }
 }
 
-/// The computed slope is echoed grade first once a grade was answered, slope
-/// first once a slope was (measured: the order carries over between
-/// commands).
-static GRADE_FIRST: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// The computed slope is echoed grade first once a grade was answered, slope
+    /// first once a slope was (measured: the order carries over between
+    /// commands).
+    static GRADE_FIRST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 fn t(s: &'static str) -> String {
     crate::t!(s).into_owned()
@@ -70,7 +71,7 @@ fn slope_text(grade: f64) -> String {
 fn grade_lines(grade: f64) -> [String; 2] {
     let slope = crate::tf!("Slope: (run:rise): {}", slope_text(grade)).into_owned();
     let percent = crate::tf!("Grade: (percent): {:.2}", grade).into_owned();
-    if GRADE_FIRST.load(Ordering::Relaxed) { [percent, slope] } else { [slope, percent] }
+    if GRADE_FIRST.get() { [percent, slope] } else { [slope, percent] }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -609,7 +610,7 @@ impl CadCommand for InterpolatePointCommand {
                     return Some(CmdResult::ReportError(format!("{first}\n{retry}")));
                 };
                 let grade = if self.as_grade { v } else if v == 0.0 { 0.0 } else { 100.0 / v };
-                GRADE_FIRST.store(self.as_grade, Ordering::Relaxed);
+                GRADE_FIRST.set(self.as_grade);
                 self.b.z = self.a.z + grade / 100.0 * self.horizontal();
                 self.by_grade = true;
                 self.control_given()

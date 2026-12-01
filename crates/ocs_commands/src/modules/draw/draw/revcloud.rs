@@ -34,8 +34,10 @@ pub fn tool() -> ToolDef {
     }
 }
 
-/// The calligraphy style of the clouds REVCLOUD draws, kept for the session.
-static CALLIGRAPHY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// The calligraphy style of the clouds REVCLOUD draws, kept for the session.
+    static CALLIGRAPHY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CreationMode {
@@ -126,7 +128,7 @@ impl RevCloudCommand {
             arc_length,
             arc_stored: stored,
             creation: CreationMode::current(),
-            calligraphy: CALLIGRAPHY.load(std::sync::atomic::Ordering::Relaxed),
+            calligraphy: CALLIGRAPHY.get(),
             stage: Stage::Create,
             tracing: false,
             plane: WorkingPlane::default(),
@@ -623,7 +625,7 @@ impl CadCommand for RevCloudCommand {
                     }
                 };
                 self.calligraphy = calligraphy;
-                CALLIGRAPHY.store(calligraphy, std::sync::atomic::Ordering::Relaxed);
+                CALLIGRAPHY.set(calligraphy);
                 self.stage = Stage::Create;
                 let name = if calligraphy {
                     crate::tr!("revcloud-cmd", "style-calligraphy")

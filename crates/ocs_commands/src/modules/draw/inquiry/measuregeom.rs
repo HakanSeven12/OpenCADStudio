@@ -27,7 +27,6 @@ use document::entities::{LwPolyline, LwVertex};
 use document::types::Vector2;
 use document::{EntityType, Handle};
 use glam::{DVec2, DVec3, Vec2};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
 use crate::modules::draw::draw::polyline::{arc_for, compute_bulge, seg_exit_tangent, Sub};
@@ -49,16 +48,20 @@ pub fn tool() -> ToolDef {
 
 // ── Mode option (profile) ──────────────────────────────────────────────────
 
-static QUICK_DEFAULT: AtomicBool = AtomicBool::new(false);
+thread_local! {
+
+    static QUICK_DEFAULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+}
 
 /// MEASUREMODE, a profile value: "Always default to quick measure
 /// behavior?" — MEASUREGEOM's Mode answer. Off for a new profile.
 pub fn quick_default() -> bool {
-    QUICK_DEFAULT.load(Ordering::Relaxed)
+    QUICK_DEFAULT.get()
 }
 
 pub fn set_quick_default(quick: bool) {
-    QUICK_DEFAULT.store(quick, Ordering::Relaxed);
+    QUICK_DEFAULT.set(quick);
 }
 
 // ── Mode ───────────────────────────────────────────────────────────────────

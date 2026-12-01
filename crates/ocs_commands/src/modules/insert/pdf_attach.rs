@@ -44,15 +44,19 @@ const UNITS: [(&str, &str); 9] = [
     ("Unitless", "Unitless"),
 ];
 
-/// The unit last chosen with the Unit option; it stays the default.
-static LAST_UNIT: Mutex<Option<usize>> = Mutex::new(None);
+ocs_base::per_thread! {
+    /// The unit last chosen with the Unit option; it stays the default.
+    static LAST_UNIT: Mutex<Option<usize>> = Mutex::new(None);
+}
 
-/// The rotation (degrees) of the last underlay attached; the next attach
-/// offers it.
-static LAST_ROTATION: Mutex<f64> = Mutex::new(0.0);
+ocs_base::per_thread! {
+    /// The rotation (degrees) of the last underlay attached; the next attach
+    /// offers it.
+    static LAST_ROTATION: Mutex<f64> = Mutex::new(0.0);
+}
 
 fn last_rotation() -> f64 {
-    LAST_ROTATION.lock().map(|r| *r).unwrap_or(0.0)
+    LAST_ROTATION.with(|value| *value).lock().map(|r| *r).unwrap_or(0.0)
 }
 
 /// The Unit option's index for the drawing's INSUNITS.
@@ -142,7 +146,7 @@ impl PdfAttachCommand {
 
     /// `-DWFATTACH` / `-DGNATTACH` (or `-PDFATTACH`): asks for the file.
     pub fn for_kind(kind: UnderlayType, insunits: i16) -> Self {
-        let unit = LAST_UNIT
+        let unit = LAST_UNIT.with(|value| *value)
             .lock()
             .ok()
             .and_then(|last| *last)
@@ -415,7 +419,7 @@ impl PdfAttachCommand {
             return CmdResult::ReportError("Invalid option keyword.".to_string());
         };
         self.unit = unit;
-        if let Ok(mut last) = LAST_UNIT.lock() {
+        if let Ok(mut last) = LAST_UNIT.with(|value| *value).lock() {
             *last = Some(unit);
         }
         self.step = Step::Scale;
@@ -436,7 +440,7 @@ impl PdfAttachCommand {
                 }
             }
         };
-        if let Ok(mut last) = LAST_ROTATION.lock() {
+        if let Ok(mut last) = LAST_ROTATION.with(|value| *value).lock() {
             *last = degrees;
         }
         self.commit(degrees.to_radians())

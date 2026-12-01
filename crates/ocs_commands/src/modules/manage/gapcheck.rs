@@ -12,14 +12,15 @@ use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::scene::WireModel;
 use document::{EntityType, Handle};
 use glam::DVec3;
-use std::sync::atomic::{AtomicU64, Ordering};
 use crate::command::result::HostRequest;
 
 /// Ends closer than this meet; they are not a gap.
 const COINCIDENT: f64 = 1e-6;
 
-/// The distance asked last, offered as the default next time.
-static LAST_DISTANCE: AtomicU64 = AtomicU64::new(0x3FF0_0000_0000_0000); // 1.0
+thread_local! {
+    /// The distance asked last, offered as the default next time.
+    static LAST_DISTANCE: std::cell::Cell<u64> = const { std::cell::Cell::new(0x3FF0_0000_0000_0000) };
+} // 1.0
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gap {
@@ -99,7 +100,7 @@ impl GapCheckCommand {
     pub fn new(ends: Vec<(Handle, DVec3)>) -> Self {
         Self {
             ends,
-            max: f64::from_bits(LAST_DISTANCE.load(Ordering::Relaxed)),
+            max: f64::from_bits(LAST_DISTANCE.get()),
             gaps: Vec::new(),
             current: None,
             asking_distance: true,
@@ -110,7 +111,7 @@ impl GapCheckCommand {
         if !(max.is_finite() && max > 0.0) {
             return CmdResult::ReportError("Requires a positive distance.".into());
         }
-        LAST_DISTANCE.store(max.to_bits(), Ordering::Relaxed);
+        LAST_DISTANCE.set(max.to_bits());
         self.max = max;
         self.gaps = find_gaps(&self.ends, max);
         self.current = None;

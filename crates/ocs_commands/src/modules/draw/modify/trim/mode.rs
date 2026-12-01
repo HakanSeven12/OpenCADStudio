@@ -53,17 +53,19 @@ pub fn quick_fence_start(mode: &mut TrimMode, quick: bool, pt: DVec3) -> Option<
     Some(CmdResult::NeedPoint)
 }
 
-/// TRIMEXTENDMODE: 1 (Quick) starts TRIM and EXTEND ready to pick, every
-/// object a cutting or boundary edge; 0 (Standard) starts them selecting
-/// those edges first.
-static QUICK_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+thread_local! {
+    /// TRIMEXTENDMODE: 1 (Quick) starts TRIM and EXTEND ready to pick, every
+    /// object a cutting or boundary edge; 0 (Standard) starts them selecting
+    /// those edges first.
+    static QUICK_MODE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
 
 pub fn quick_mode() -> bool {
-    QUICK_MODE.load(std::sync::atomic::Ordering::Relaxed)
+    QUICK_MODE.get()
 }
 
 pub fn set_quick_mode(quick: bool) {
-    QUICK_MODE.store(quick, std::sync::atomic::Ordering::Relaxed);
+    QUICK_MODE.set(quick);
 }
 
 /// The mOde prompt, offering the current mode as the default.

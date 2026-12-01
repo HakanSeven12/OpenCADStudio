@@ -43,7 +43,9 @@ pub struct AttdefSession {
     pub editor_value: Option<String>,
 }
 
-pub static SESSION: Mutex<AttdefSession> = Mutex::new(AttdefSession {
+ocs_base::per_thread! {
+
+    pub static SESSION: Mutex<AttdefSession> = Mutex::new(AttdefSession {
     aflags: AFLAG_LOCK,
     annotative: false,
     last: Vec::new(),
@@ -51,8 +53,10 @@ pub static SESSION: Mutex<AttdefSession> = Mutex::new(AttdefSession {
     editor_value: None,
 });
 
+}
+
 pub fn session() -> std::sync::MutexGuard<'static, AttdefSession> {
-    SESSION.lock().unwrap_or_else(|e| e.into_inner())
+    SESSION.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl AttdefSession {

@@ -17,8 +17,12 @@ pub use ocs_geom::space::endpoint_join::JoinType;
 pub use crate::entities::polyline::{defining_vertices, fit_entity};
 pub use crate::command::requests::PeditOp;
 use crate::command::result::DocumentEdit;
-static JOIN_TYPE: std::sync::Mutex<JoinType> = std::sync::Mutex::new(JoinType::Extend);
-static JOIN_FUZZ: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
+ocs_base::per_thread! {
+    static JOIN_TYPE: std::sync::Mutex<JoinType> = std::sync::Mutex::new(JoinType::Extend);
+}
+ocs_base::per_thread! {
+    static JOIN_FUZZ: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
+}
 
 /// What PEDIT knows about a pickable entity, captured at dispatch.
 #[derive(Clone, Copy)]
@@ -105,8 +109,8 @@ impl PeditCommand {
             multiple: Vec::new(),
             multiple_history: Vec::new(),
             pending_multiple: None,
-            join_fuzz: *JOIN_FUZZ.lock().unwrap_or_else(|error| error.into_inner()),
-            join_type: *JOIN_TYPE.lock().unwrap_or_else(|error| error.into_inner()),
+            join_fuzz: *JOIN_FUZZ.with(|value| *value).lock().unwrap_or_else(|error| error.into_inner()),
+            join_type: *JOIN_TYPE.with(|value| *value).lock().unwrap_or_else(|error| error.into_inner()),
             info,
             mode: Mode::PickTarget,
             undo_count: 0,
@@ -643,7 +647,7 @@ impl CadCommand for PeditCommand {
                     "B" | "BOTH" => JoinType::Both,
                     _ => return None,
                 };
-                *JOIN_TYPE.lock().unwrap_or_else(|error| error.into_inner()) = self.join_type;
+                *JOIN_TYPE.with(|value| *value).lock().unwrap_or_else(|error| error.into_inner()) = self.join_type;
                 self.mode = Mode::MultipleJoin;
                 Some(CmdResult::NeedPoint)
             }
@@ -659,7 +663,7 @@ impl CadCommand for PeditCommand {
                     ));
                 }
                 self.join_fuzz = fuzz;
-                *JOIN_FUZZ.lock().unwrap_or_else(|error| error.into_inner()) = fuzz;
+                *JOIN_FUZZ.with(|value| *value).lock().unwrap_or_else(|error| error.into_inner()) = fuzz;
                 self.pending_multiple = Some(self.multiple.clone());
                 self.mode = Mode::Options;
                 return Some(CmdResult::Edit(DocumentEdit::PeditOp {
@@ -1871,7 +1875,7 @@ mod editing_tests {
 
     #[test]
     fn multiple_decline_and_fuzz_join_keep_the_command_active() {
-        *JOIN_TYPE.lock().unwrap_or_else(|error| error.into_inner()) = JoinType::Extend;
+        *JOIN_TYPE.with(|value| *value).lock().unwrap_or_else(|error| error.into_inner()) = JoinType::Extend;
         let mut line = document::entities::Line::new();
         line.common.handle = Handle::new(11);
         let mut arc = document::entities::Arc::new();
@@ -1921,7 +1925,7 @@ mod editing_tests {
             Some(CmdResult::NeedPoint)
         ));
         assert!(remembered.prompt().contains("<0.25>"));
-        *JOIN_FUZZ.lock().unwrap_or_else(|error| error.into_inner()) = 0.0;
+        *JOIN_FUZZ.with(|value| *value).lock().unwrap_or_else(|error| error.into_inner()) = 0.0;
     }
 
     #[test]

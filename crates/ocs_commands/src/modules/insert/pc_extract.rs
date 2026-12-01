@@ -640,14 +640,18 @@ const DEFAULTS: Settings = Settings {
     preview: true,
 };
 
-static SETTINGS: Mutex<Settings> = Mutex::new(DEFAULTS);
+ocs_base::per_thread! {
+
+    static SETTINGS: Mutex<Settings> = Mutex::new(DEFAULTS);
+
+}
 
 pub fn settings() -> Settings {
-    SETTINGS.lock().map(|s| s.clone()).unwrap_or(DEFAULTS)
+    SETTINGS.with(|value| *value).lock().map(|s| s.clone()).unwrap_or(DEFAULTS)
 }
 
 pub fn set_settings(settings: Settings) {
-    if let Ok(mut stored) = SETTINGS.lock() {
+    if let Ok(mut stored) = SETTINGS.with(|value| *value).lock() {
         *stored = settings;
     }
 }

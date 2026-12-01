@@ -2,7 +2,6 @@
 // between the outermost two (Equal), or step them away from a base dimension
 // by an offset distance (Offset). The method chosen last is the next default.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -10,9 +9,11 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, SelectionEntity};
 use crate::command::result::DocumentEdit;
 
-/// Offset was the method chosen last (session-wide, like the other DIM
-/// defaults).
-static OFFSET_METHOD: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Offset was the method chosen last (session-wide, like the other DIM
+    /// defaults).
+    static OFFSET_METHOD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 enum Step {
     Method,
@@ -42,7 +43,7 @@ impl DimDistributeCommand {
     pub fn new(offset: f64) -> Self {
         Self {
             step: Step::Method,
-            offset_method: OFFSET_METHOD.load(Ordering::Relaxed),
+            offset_method: OFFSET_METHOD.get(),
             offset_pending: false,
             offset,
             base: None,
@@ -53,7 +54,7 @@ impl DimDistributeCommand {
 
     fn choose(&mut self, offset: bool) {
         self.offset_method = offset;
-        OFFSET_METHOD.store(offset, Ordering::Relaxed);
+        OFFSET_METHOD.set(offset);
         self.step = if offset { Step::Base } else { Step::Gather };
     }
 

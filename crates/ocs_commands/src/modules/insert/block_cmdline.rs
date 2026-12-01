@@ -25,7 +25,9 @@ pub struct BlockDefaults {
     pub wblock_mode: BlockObjectMode,
 }
 
-static DEFAULTS: std::sync::Mutex<BlockDefaults> = std::sync::Mutex::new(BlockDefaults {
+ocs_base::per_thread! {
+
+    static DEFAULTS: std::sync::Mutex<BlockDefaults> = std::sync::Mutex::new(BlockDefaults {
     base_on_screen: false,
     objects_on_screen: false,
     mode: BlockObjectMode::Convert,
@@ -34,8 +36,10 @@ static DEFAULTS: std::sync::Mutex<BlockDefaults> = std::sync::Mutex::new(BlockDe
     wblock_mode: BlockObjectMode::Retain,
 });
 
+}
+
 pub fn defaults() -> std::sync::MutexGuard<'static, BlockDefaults> {
-    DEFAULTS.lock().unwrap_or_else(|e| e.into_inner())
+    DEFAULTS.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The settings code of a conversion (0 Retain, 1 Convert, 2 Delete).

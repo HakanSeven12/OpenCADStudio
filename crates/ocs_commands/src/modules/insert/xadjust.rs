@@ -114,11 +114,13 @@ impl Prop {
 const IMAGE_OPTIONS: [Prop; 3] = [Prop::Contrast, Prop::Fade, Prop::Brightness];
 const UNDERLAY_OPTIONS: [Prop; 3] = [Prop::Fade, Prop::Contrast, Prop::Monochrome];
 
-/// The underlay option, fade and contrast last used in the session.
-static LAST_UNDERLAY: Mutex<(usize, u8, u8)> = Mutex::new((0, 25, 75));
+ocs_base::per_thread! {
+    /// The underlay option, fade and contrast last used in the session.
+    static LAST_UNDERLAY: Mutex<(usize, u8, u8)> = Mutex::new((0, 25, 75));
+}
 
 fn last_underlay() -> (usize, u8, u8) {
-    LAST_UNDERLAY.lock().map(|v| *v).unwrap_or((0, 25, 75))
+    LAST_UNDERLAY.with(|value| *value).lock().map(|v| *v).unwrap_or((0, 25, 75))
 }
 
 enum Subject {
@@ -205,7 +207,7 @@ impl AdjustCommand {
 
     fn apply(&self, prop: Prop, value: u8) -> CmdResult {
         if let Subject::Underlay { .. } = self.subject {
-            if let Ok(mut last) = LAST_UNDERLAY.lock() {
+            if let Ok(mut last) = LAST_UNDERLAY.with(|value| *value).lock() {
                 last.0 = UNDERLAY_OPTIONS
                     .iter()
                     .position(|p| *p == prop)

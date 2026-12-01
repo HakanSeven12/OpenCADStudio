@@ -25,6 +25,7 @@ pub mod icon_assets;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;
 pub mod par;
+pub mod per_thread;
 pub mod paths;
 pub mod perf;
 pub mod schema_validation;

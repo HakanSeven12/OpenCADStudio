@@ -313,12 +313,16 @@ pub fn tool_align() -> ToolDef {
     }
 }
 
-/// The align mode and spacing carry over to the next MLEADERALIGN.
-static ALIGN_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-static ALIGN_SPACING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+thread_local! {
+    /// The align mode and spacing carry over to the next MLEADERALIGN.
+    static ALIGN_MODE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+thread_local! {
+    static ALIGN_SPACING: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 fn align_mode() -> MLeaderAlignMode {
-    match ALIGN_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+    match ALIGN_MODE.get() {
         1 => MLeaderAlignMode::Distribute,
         2 => MLeaderAlignMode::Parallel,
         3 => MLeaderAlignMode::Spacing,
@@ -327,7 +331,7 @@ fn align_mode() -> MLeaderAlignMode {
 }
 
 fn align_spacing() -> f64 {
-    f64::from_bits(ALIGN_SPACING.load(std::sync::atomic::Ordering::Relaxed))
+    f64::from_bits(ALIGN_SPACING.get())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -392,7 +396,7 @@ impl MLeaderAlignCommand {
 
     fn set_mode(&mut self, mode: MLeaderAlignMode) {
         self.mode = mode;
-        ALIGN_MODE.store(mode as u8, std::sync::atomic::Ordering::Relaxed);
+        ALIGN_MODE.set(mode as u8);
     }
 
     fn result(&self, from: DVec3, to: DVec3) -> CmdResult {
@@ -537,7 +541,7 @@ impl CadCommand for MLeaderAlignCommand {
                 let value = crate::entities::common::parse_typed_length(text.trim())
                     .filter(|v| *v >= 0.0)?;
                 self.spacing = value;
-                ALIGN_SPACING.store(value.to_bits(), std::sync::atomic::Ordering::Relaxed);
+                ALIGN_SPACING.set(value.to_bits());
                 self.set_mode(MLeaderAlignMode::Spacing);
                 self.step = self.mode_step();
                 Some(CmdResult::NeedPoint)
@@ -624,39 +628,45 @@ pub fn tool_collect() -> ToolDef {
     }
 }
 
-/// The layout carries over to the next MLEADERCOLLECT.
-static COLLECT_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-static COLLECT_WRAP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static COLLECT_NUMBER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+thread_local! {
+    /// The layout carries over to the next MLEADERCOLLECT.
+    static COLLECT_MODE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+thread_local! {
+    static COLLECT_WRAP: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+thread_local! {
+    static COLLECT_NUMBER: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+}
 
 fn collect_layout() -> MLeaderCollectLayout {
-    match COLLECT_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+    match COLLECT_MODE.get() {
         1 => MLeaderCollectLayout::Vertical,
         2 => MLeaderCollectLayout::Wrap(f64::from_bits(
-            COLLECT_WRAP.load(std::sync::atomic::Ordering::Relaxed),
+            COLLECT_WRAP.get(),
         )),
         3 => MLeaderCollectLayout::WrapNumber(
-            COLLECT_NUMBER.load(std::sync::atomic::Ordering::Relaxed),
+            COLLECT_NUMBER.get(),
         ),
         _ => MLeaderCollectLayout::Horizontal,
     }
 }
 
 fn store_collect_layout(layout: MLeaderCollectLayout) {
-    use std::sync::atomic::Ordering;
+    
     let mode = match layout {
         MLeaderCollectLayout::Horizontal => 0,
         MLeaderCollectLayout::Vertical => 1,
         MLeaderCollectLayout::Wrap(width) => {
-            COLLECT_WRAP.store(width.to_bits(), Ordering::Relaxed);
+            COLLECT_WRAP.set(width.to_bits());
             2
         }
         MLeaderCollectLayout::WrapNumber(count) => {
-            COLLECT_NUMBER.store(count, Ordering::Relaxed);
+            COLLECT_NUMBER.set(count);
             3
         }
     };
-    COLLECT_MODE.store(mode, Ordering::Relaxed);
+    COLLECT_MODE.set(mode);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -715,7 +725,7 @@ impl CadCommand for MLeaderCollectCommand {
                     MLeaderCollectLayout::Wrap(width) => format!("{width:.6}"),
                     _ => format!(
                         "{:.6}",
-                        f64::from_bits(COLLECT_WRAP.load(std::sync::atomic::Ordering::Relaxed))
+                        f64::from_bits(COLLECT_WRAP.get())
                     ),
                 };
                 crate::tr!("mleader-collect", "wrap-width", value = current)
@@ -723,8 +733,7 @@ impl CadCommand for MLeaderCollectCommand {
             CollectStep::WrapNumber => crate::tr!(
                 "mleader-collect",
                 "number-per-row",
-                value = COLLECT_NUMBER
-                    .load(std::sync::atomic::Ordering::Relaxed)
+                value = COLLECT_NUMBER.get()
                     .to_string()
             ),
         }
@@ -831,7 +840,7 @@ impl CadCommand for MLeaderCollectCommand {
                     MLeaderCollectLayout::Wrap(_) | MLeaderCollectLayout::WrapNumber(_)
                 ) {
                     self.layout = MLeaderCollectLayout::Wrap(f64::from_bits(
-                        COLLECT_WRAP.load(std::sync::atomic::Ordering::Relaxed),
+                        COLLECT_WRAP.get(),
                     ));
                 }
                 store_collect_layout(self.layout);
@@ -840,7 +849,7 @@ impl CadCommand for MLeaderCollectCommand {
             }
             CollectStep::WrapNumber => {
                 self.layout = MLeaderCollectLayout::WrapNumber(
-                    COLLECT_NUMBER.load(std::sync::atomic::Ordering::Relaxed),
+                    COLLECT_NUMBER.get(),
                 );
                 store_collect_layout(self.layout);
                 self.step = CollectStep::Location;

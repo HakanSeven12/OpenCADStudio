@@ -46,11 +46,13 @@ enum Shape {
     Circle = 3,
 }
 
-/// Inside or outside, as last chosen: the next crop offers it.
-static LAST_INSIDE: Mutex<bool> = Mutex::new(true);
+ocs_base::per_thread! {
+    /// Inside or outside, as last chosen: the next crop offers it.
+    static LAST_INSIDE: Mutex<bool> = Mutex::new(true);
+}
 
 fn last_inside() -> bool {
-    LAST_INSIDE.lock().map(|v| *v).unwrap_or(true)
+    LAST_INSIDE.with(|value| *value).lock().map(|v| *v).unwrap_or(true)
 }
 
 const REQUIRED: &str = "Point or option keyword required.";
@@ -185,7 +187,7 @@ impl PointCloudCropCommand {
             "O" | "OUTSIDE" => false,
             _ => return CmdResult::ReportError("Invalid option keyword.".to_string()),
         };
-        if let Ok(mut last) = LAST_INSIDE.lock() {
+        if let Ok(mut last) = LAST_INSIDE.with(|value| *value).lock() {
             *last = inside;
         }
         let Some(data) = self.data() else {

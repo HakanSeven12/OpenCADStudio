@@ -32,13 +32,17 @@ pub struct Session {
     last: Vec<(u64, Text)>,
 }
 
-static SESSION: std::sync::Mutex<Session> = std::sync::Mutex::new(Session {
+ocs_base::per_thread! {
+
+    static SESSION: std::sync::Mutex<Session> = std::sync::Mutex::new(Session {
     rotation: 0.0,
     last: Vec::new(),
 });
 
+}
+
 pub fn session() -> std::sync::MutexGuard<'static, Session> {
-    SESSION.lock().unwrap_or_else(|e| e.into_inner())
+    SESSION.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Session {

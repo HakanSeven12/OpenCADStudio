@@ -9,27 +9,32 @@
 
 use crate::command::{CadCommand, CmdResult};
 use glam::DVec3;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-static UCS_ORTHO: AtomicBool = AtomicBool::new(true);
-static UCS_VIEW: AtomicBool = AtomicBool::new(true);
+thread_local! {
+
+    static UCS_ORTHO: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+
+}
+thread_local! {
+    static UCS_VIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
 
 /// UCSORTHO: an orthographic view preset also sets the matching orthographic UCS.
 pub fn ucs_ortho() -> bool {
-    UCS_ORTHO.load(Ordering::Relaxed)
+    UCS_ORTHO.get()
 }
 
 pub fn set_ucs_ortho(on: bool) {
-    UCS_ORTHO.store(on, Ordering::Relaxed);
+    UCS_ORTHO.set(on);
 }
 
 /// UCSVIEW: a saved named view keeps the current UCS.
 pub fn ucs_view() -> bool {
-    UCS_VIEW.load(Ordering::Relaxed)
+    UCS_VIEW.get()
 }
 
 pub fn set_ucs_view(on: bool) {
-    UCS_VIEW.store(on, Ordering::Relaxed);
+    UCS_VIEW.set(on);
 }
 
 /// The standard orthographic and isometric view presets.

@@ -7,7 +7,6 @@ use glam::DVec3;
 use ocs_geom::geom2d::{
     fillets_between, Circle as KernelCircle, Curve as KernelCurve, Line as KernelLine, Tolerance,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, TangentObject, WorkingPlane};
@@ -16,7 +15,11 @@ use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use crate::command::result::DocumentEdit;
 
-static LAST_WEDGE_HEIGHT: AtomicU64 = AtomicU64::new(0);
+thread_local! {
+
+    static LAST_WEDGE_HEIGHT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+
+}
 
 /// Which primitive a `PrimitiveCommand` builds.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1781,7 +1784,7 @@ impl PrimitiveCommand {
     /// A reasonable default height when the user just presses Enter.
     fn default_height(&self) -> f64 {
         if self.shape == Shape::Wedge {
-            let bits = LAST_WEDGE_HEIGHT.load(Ordering::Relaxed);
+            let bits = LAST_WEDGE_HEIGHT.get();
             if bits != 0 {
                 let height = f64::from_bits(bits);
                 if height.is_finite() && height >= 1e-6 {
@@ -2108,7 +2111,7 @@ impl PrimitiveCommand {
         match self.build(height) {
             Some((solid, history)) => {
                 if self.shape == Shape::Wedge {
-                    LAST_WEDGE_HEIGHT.store(height.abs().to_bits(), Ordering::Relaxed);
+                    LAST_WEDGE_HEIGHT.set(height.abs().to_bits());
                 }
                 // Place the local body on the working plane.
                 let placed = solid_model::placed(

@@ -2,12 +2,16 @@ use crate::command::{CadCommand, CmdOption, CmdResult};
 use document::Handle;
 use glam::DVec3;
 
-static MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
+thread_local! {
+
+    static MODE: std::cell::Cell<u8> = const { std::cell::Cell::new(255) };
+
+}
 pub fn mode() -> u8 {
-    MODE.load(std::sync::atomic::Ordering::Relaxed)
+    MODE.get()
 }
 pub fn set_mode(value: u8) {
-    MODE.store(value, std::sync::atomic::Ordering::Relaxed);
+    MODE.set(value);
 }
 
 pub fn apply_mask(

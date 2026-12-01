@@ -124,27 +124,35 @@ impl PdfImportSettings {
     }
 }
 
-static SETTINGS: std::sync::Mutex<Option<PdfImportSettings>> = std::sync::Mutex::new(None);
+ocs_base::per_thread! {
+
+    static SETTINGS: std::sync::Mutex<Option<PdfImportSettings>> = std::sync::Mutex::new(None);
+
+}
 
 pub fn import_settings() -> PdfImportSettings {
-    SETTINGS
+    SETTINGS.with(|value| *value)
         .lock()
         .map(|s| s.unwrap_or_default())
         .unwrap_or_default()
 }
 
 pub fn set_import_settings(settings: PdfImportSettings) {
-    if let Ok(mut s) = SETTINGS.lock() {
+    if let Ok(mut s) = SETTINGS.with(|value| *value).lock() {
         *s = Some(settings);
     }
 }
 
-static IMAGE_PATH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+ocs_base::per_thread! {
+
+    static IMAGE_PATH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+}
 
 /// PDFIMPORTIMAGEPATH: the folder raster images are extracted to — relative
 /// to the folder of the PDF, absolute as given, empty for that folder itself.
 pub fn image_path() -> String {
-    IMAGE_PATH
+    IMAGE_PATH.with(|value| *value)
         .lock()
         .ok()
         .and_then(|p| p.clone())
@@ -152,7 +160,7 @@ pub fn image_path() -> String {
 }
 
 pub fn set_image_path(path: String) {
-    if let Ok(mut p) = IMAGE_PATH.lock() {
+    if let Ok(mut p) = IMAGE_PATH.with(|value| *value).lock() {
         *p = Some(path);
     }
 }

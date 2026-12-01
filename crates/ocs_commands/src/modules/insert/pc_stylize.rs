@@ -23,8 +23,10 @@ pub const OPTIONS: [(&str, &str, i16); 6] = [
     ("Classification", "C", 6),
 ];
 
-/// The option last chosen (RGB to begin with).
-static LAST: Mutex<usize> = Mutex::new(0);
+ocs_base::per_thread! {
+    /// The option last chosen (RGB to begin with).
+    static LAST: Mutex<usize> = Mutex::new(0);
+}
 
 pub struct PointCloudStylizeCommand {
     handles: Vec<Handle>,
@@ -42,7 +44,7 @@ impl CadCommand for PointCloudStylizeCommand {
     }
 
     fn prompt(&self) -> String {
-        let last = LAST.lock().map(|v| *v).unwrap_or(0);
+        let last = LAST.with(|value| *value).lock().map(|v| *v).unwrap_or(0);
         format!(
             "Enter a stylization option [RGB/Object color/Intensity/Elevation/Normal/Classification] <{}>:",
             OPTIONS[last].0
@@ -63,7 +65,7 @@ impl CadCommand for PointCloudStylizeCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let text = text.trim().to_ascii_uppercase();
         let chosen = if text.is_empty() {
-            LAST.lock().map(|v| *v).unwrap_or(0)
+            LAST.with(|value| *value).lock().map(|v| *v).unwrap_or(0)
         } else {
             match OPTIONS.iter().position(|(name, key, _)| {
                 text == *key
@@ -77,7 +79,7 @@ impl CadCommand for PointCloudStylizeCommand {
                 }
             }
         };
-        if let Ok(mut last) = LAST.lock() {
+        if let Ok(mut last) = LAST.with(|value| *value).lock() {
             *last = chosen;
         }
         let handles: Vec<String> = self

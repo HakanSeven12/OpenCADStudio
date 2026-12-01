@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use document::Handle;
 use glam::DVec3;
@@ -10,14 +9,18 @@ use crate::command::{
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
 
-static FILLET_RADIUS_BITS: AtomicU64 = AtomicU64::new(1.0f64.to_bits());
+thread_local! {
+
+    static FILLET_RADIUS_BITS: std::cell::Cell<u64> = const { std::cell::Cell::new(1.0f64.to_bits()) };
+
+}
 
 fn fillet_radius() -> f64 {
-    f64::from_bits(FILLET_RADIUS_BITS.load(Ordering::Relaxed))
+    f64::from_bits(FILLET_RADIUS_BITS.get())
 }
 
 fn set_fillet_radius(value: f64) {
-    FILLET_RADIUS_BITS.store(value.to_bits(), Ordering::Relaxed);
+    FILLET_RADIUS_BITS.set(value.to_bits());
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

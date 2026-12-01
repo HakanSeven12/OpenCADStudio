@@ -138,15 +138,17 @@ pub fn divisions() -> crate::entities::mesh_edit::Divisions {
     }
 }
 
-/// The smoothness level new mesh primitives get (MESH's Settings).
-static PRIMITIVE_LEVEL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+thread_local! {
+    /// The smoothness level new mesh primitives get (MESH's Settings).
+    static PRIMITIVE_LEVEL: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+}
 
 pub fn primitive_level() -> i32 {
-    PRIMITIVE_LEVEL.load(std::sync::atomic::Ordering::Relaxed)
+    PRIMITIVE_LEVEL.get()
 }
 
 pub fn set_primitive_level(level: i32) {
-    PRIMITIVE_LEVEL.store(level.clamp(0, 4), std::sync::atomic::Ordering::Relaxed);
+    PRIMITIVE_LEVEL.set(level.clamp(0, 4));
 }
 
 /// The mesh primitives MESH makes, by keyword, and the solid command that takes their size.
@@ -345,15 +347,19 @@ impl ChooseCommand {
     }
 }
 
-static LAST_PRIMITIVE: Mutex<&'static str> = Mutex::new("BOX");
+ocs_base::per_thread! {
+
+    static LAST_PRIMITIVE: Mutex<&'static str> = Mutex::new("BOX");
+
+}
 
 fn last_primitive() -> &'static str {
-    *LAST_PRIMITIVE.lock().unwrap_or_else(|e| e.into_inner())
+    *LAST_PRIMITIVE.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn remember_primitive(keyword: &str) {
     if let Some(k) = PRIMITIVES.iter().map(|p| p.1).find(|k| *k == keyword) {
-        *LAST_PRIMITIVE.lock().unwrap_or_else(|e| e.into_inner()) = k;
+        *LAST_PRIMITIVE.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner()) = k;
     }
 }
 

@@ -44,8 +44,8 @@ struct LengthenDefaults {
     delta_angle: f64,
     total_angle: f64,
 }
-static LENGTHEN_DEFAULTS: std::sync::Mutex<LengthenDefaults> =
-    std::sync::Mutex::new(LengthenDefaults {
+ocs_base::per_thread! {
+    static LENGTHEN_DEFAULTS: std::sync::Mutex<LengthenDefaults> = std::sync::Mutex::new(LengthenDefaults {
         mode: ValueMode::Total,
         delta: 0.0,
         total: 1.0,
@@ -53,6 +53,7 @@ static LENGTHEN_DEFAULTS: std::sync::Mutex<LengthenDefaults> =
         delta_angle: 0.0,
         total_angle: 180.0,
     });
+}
 
 enum LenState {
     ChooseMode,
@@ -100,21 +101,21 @@ impl CadCommand for LengthenCommand {
             }
             LenState::Value(ValueMode::Delta) => format!(
                 "LENGTHEN  Enter delta length <{}>:",
-                LENGTHEN_DEFAULTS
+                LENGTHEN_DEFAULTS.with(|value| *value)
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .delta
             ),
             LenState::Value(ValueMode::Total) => format!(
                 "LENGTHEN  Enter total length <{}>:",
-                LENGTHEN_DEFAULTS
+                LENGTHEN_DEFAULTS.with(|value| *value)
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .total
             ),
             LenState::Value(ValueMode::Percent) => format!(
                 "LENGTHEN  Enter percentage length <{}>:",
-                LENGTHEN_DEFAULTS
+                LENGTHEN_DEFAULTS.with(|value| *value)
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .percent
@@ -122,7 +123,7 @@ impl CadCommand for LengthenCommand {
             LenState::Value(ValueMode::DeltaAngle) => format!(
                 "LENGTHEN  Enter delta angle <{}>:",
                 crate::entities::common::format_angle(
-                    LENGTHEN_DEFAULTS
+                    LENGTHEN_DEFAULTS.with(|value| *value)
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .delta_angle
@@ -132,7 +133,7 @@ impl CadCommand for LengthenCommand {
             LenState::Value(ValueMode::TotalAngle) => format!(
                 "LENGTHEN  Enter total angle <{}>:",
                 crate::entities::common::format_angle(
-                    LENGTHEN_DEFAULTS
+                    LENGTHEN_DEFAULTS.with(|value| *value)
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .total_angle
@@ -247,7 +248,7 @@ impl CadCommand for LengthenCommand {
                 "DY" | "DYNAMIC" => ValueMode::Dynamic,
                 _ => return Some(CmdResult::NeedPoint),
             };
-            LENGTHEN_DEFAULTS
+            LENGTHEN_DEFAULTS.with(|value| *value)
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .mode = mode;
@@ -288,7 +289,7 @@ impl CadCommand for LengthenCommand {
             return Some(CmdResult::NeedPoint);
         }
         {
-            let mut defaults = LENGTHEN_DEFAULTS.lock().unwrap_or_else(|e| e.into_inner());
+            let mut defaults = LENGTHEN_DEFAULTS.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner());
             match mode {
                 ValueMode::Delta => defaults.delta = value,
                 ValueMode::Total => defaults.total = value,
@@ -345,7 +346,7 @@ impl CadCommand for LengthenCommand {
     fn on_enter(&mut self) -> CmdResult {
         match self.state {
             LenState::ChooseMode => {
-                let mode = LENGTHEN_DEFAULTS
+                let mode = LENGTHEN_DEFAULTS.with(|value| *value)
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .mode;
@@ -358,7 +359,7 @@ impl CadCommand for LengthenCommand {
             }
             LenState::Value(mode) => {
                 let value = {
-                    let defaults = LENGTHEN_DEFAULTS.lock().unwrap_or_else(|e| e.into_inner());
+                    let defaults = LENGTHEN_DEFAULTS.with(|value| *value).lock().unwrap_or_else(|e| e.into_inner());
                     match mode {
                         ValueMode::Delta => defaults.delta,
                         ValueMode::Total => defaults.total,
@@ -679,12 +680,14 @@ mod tests {
 
     #[test]
     fn lengthen_continues_when_the_lock_of_its_defaults_is_poisoned() {
-        let _ = std::thread::spawn(|| {
-            let _guard = LENGTHEN_DEFAULTS.lock();
+        // The defaults are this thread's; another thread poisons this copy.
+        let defaults = LENGTHEN_DEFAULTS.with(|value| *value);
+        let _ = std::thread::spawn(move || {
+            let _guard = defaults.lock();
             panic!("poison the LENGTHEN defaults");
         })
         .join();
-        assert!(LENGTHEN_DEFAULTS.is_poisoned());
+        assert!(LENGTHEN_DEFAULTS.with(|value| *value).is_poisoned());
 
         // Each step below takes the lock; none depends on the mode that
         // other tests leave in the shared defaults.
@@ -708,13 +711,13 @@ mod tests {
         command.on_enter();
         assert!(matches!(command.state, LenState::Apply(_)));
 
-        LENGTHEN_DEFAULTS.clear_poison();
+        LENGTHEN_DEFAULTS.with(|value| *value).clear_poison();
     }
 
     #[test]
     fn default_total_angle_is_a_half_turn_in_degrees() {
         assert_eq!(
-            LENGTHEN_DEFAULTS
+            LENGTHEN_DEFAULTS.with(|value| *value)
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .total_angle,

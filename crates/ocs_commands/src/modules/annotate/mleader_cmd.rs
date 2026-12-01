@@ -7,7 +7,6 @@ use document::types::Vector3;
 use document::EntityType;
 use glam::{DVec3, Mat4, Vec3};
 
-use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
@@ -27,10 +26,14 @@ pub fn tool() -> ToolDef {
     }
 }
 
-/// The creation order and the last Options choice carry over to the next
-/// MLEADER of the session.
-static LAST_ORDER: AtomicU8 = AtomicU8::new(CreationOrder::ArrowFirst as u8);
-static LAST_OPTION: AtomicU8 = AtomicU8::new(MlOption::Exit as u8);
+thread_local! {
+    /// The creation order and the last Options choice carry over to the next
+    /// MLEADER of the session.
+    static LAST_ORDER: std::cell::Cell<u8> = const { std::cell::Cell::new(CreationOrder::ArrowFirst as u8) };
+}
+thread_local! {
+    static LAST_OPTION: std::cell::Cell<u8> = const { std::cell::Cell::new(MlOption::Exit as u8) };
+}
 
 pub struct MLeaderCommand {
     verts: Vec<DVec3>,
@@ -83,7 +86,7 @@ enum CreationOrder {
 
 impl CreationOrder {
     fn last() -> Self {
-        match LAST_ORDER.load(Ordering::Relaxed) {
+        match LAST_ORDER.get() {
             1 => Self::LandingFirst,
             2 => Self::ContentFirst,
             _ => Self::ArrowFirst,
@@ -106,7 +109,7 @@ enum MlOption {
 
 impl MlOption {
     fn last() -> Self {
-        match LAST_OPTION.load(Ordering::Relaxed) {
+        match LAST_OPTION.get() {
             0 => Self::LeaderType,
             1 => Self::Landing,
             2 => Self::ContentType,
@@ -265,7 +268,7 @@ impl MLeaderCommand {
     /// Run an Options choice; it becomes the prompt's default.
     fn choose_option(&mut self, option: MlOption) {
         self.last_option = option;
-        LAST_OPTION.store(option as u8, Ordering::Relaxed);
+        LAST_OPTION.set(option as u8);
         self.step = match option {
             MlOption::LeaderType => Step::LeaderType,
             MlOption::Landing => Step::Landing,
@@ -913,7 +916,7 @@ impl CadCommand for MLeaderCommand {
                     _ => return None,
                 };
                 self.order = order;
-                LAST_ORDER.store(order as u8, Ordering::Relaxed);
+                LAST_ORDER.set(order as u8);
             }
             Step::Options => {
                 let option = match upper {

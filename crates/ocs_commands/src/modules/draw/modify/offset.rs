@@ -455,7 +455,6 @@ enum Step {
     },
 }
 
-use std::sync::atomic::{AtomicU8, Ordering};
 use crate::command::result::DocumentEdit;
 
 thread_local! {
@@ -465,16 +464,18 @@ thread_local! {
     static LAYER_CURRENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static THROUGH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
-/// OFFSETGAPTYPE: how a polyline offset outward closes its corner gaps
-/// (0 extend, 1 fillet, 2 chamfer); a profile setting.
-static GAP_TYPE: AtomicU8 = AtomicU8::new(0);
+thread_local! {
+    /// OFFSETGAPTYPE: how a polyline offset outward closes its corner gaps
+    /// (0 extend, 1 fillet, 2 chamfer); a profile setting.
+    static GAP_TYPE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
 
 pub fn gap_type() -> u8 {
-    GAP_TYPE.load(Ordering::Relaxed)
+    GAP_TYPE.get()
 }
 
 pub fn set_gap_type(value: u8) {
-    GAP_TYPE.store(value.min(2), Ordering::Relaxed);
+    GAP_TYPE.set(value.min(2));
 }
 
 /// `Current settings: Erase source=No  Layer=Source  OFFSETGAPTYPE=0`, the

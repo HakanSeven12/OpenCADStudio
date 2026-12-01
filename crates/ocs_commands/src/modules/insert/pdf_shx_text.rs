@@ -101,10 +101,14 @@ impl ShxTextSettings {
     }
 }
 
-static SETTINGS: std::sync::Mutex<Option<ShxTextSettings>> = std::sync::Mutex::new(None);
+ocs_base::per_thread! {
+
+    static SETTINGS: std::sync::Mutex<Option<ShxTextSettings>> = std::sync::Mutex::new(None);
+
+}
 
 pub fn settings() -> ShxTextSettings {
-    SETTINGS
+    SETTINGS.with(|value| *value)
         .lock()
         .ok()
         .and_then(|s| s.clone())
@@ -113,7 +117,7 @@ pub fn settings() -> ShxTextSettings {
 
 pub fn set_settings(mut settings: ShxTextSettings) {
     settings.sanitize();
-    if let Ok(mut s) = SETTINGS.lock() {
+    if let Ok(mut s) = SETTINGS.with(|value| *value).lock() {
         *s = Some(settings);
     }
 }

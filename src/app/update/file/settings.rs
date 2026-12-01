@@ -105,7 +105,6 @@ impl OpenCADStudio {
         crate::app::settings::UserSettings {
             spacemouse: self.space_mouse.spacemouse_preferences,
             dyn_input: self.dyn_input,
-            keypad_decimal_point: crate::app::view::keypad_decimal_point(),
             aperture: self.snapper.osnap_radius_px,
             hatch_start_method: self.hatch_ui.hatch_prefs.method,
             hatch_draw_path: self.hatch_ui.hatch_prefs.path,
@@ -134,30 +133,11 @@ impl OpenCADStudio {
             field_display: self.display_options.field_display,
             xref_fade: self.display_options.xref,
             layer_lock_fade: self.display_options.layer_lock,
-            file_dia: crate::sys::file_dia(),
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
-            log_file_mode: crate::app::commands::log_file_mode(),
-            log_file_path: crate::app::commands::log_file_folder_setting(),
-            offset_gap_type: crate::modules::draw::modify::offset::gap_type(),
             trim_extend_quick: crate::modules::draw::modify::trim::quick_mode(),
-            match_mode: crate::entities::match_props::match_mode(),
             measuregeom_quick: crate::modules::draw::inquiry::measuregeom::quick_default(),
             revcloud_create_mode: crate::entities::revcloud::create_mode(),
-            revcloud_arc_variance: crate::entities::revcloud::arc_variance(),
-            revcloud_grips: crate::entities::revcloud::grips_on(),
-            #[cfg(not(target_arch = "wasm32"))]
-            fonts_folder: crate::io::font_repo::fonts_folder().map(|p| p.display().to_string()),
-            #[cfg(not(target_arch = "wasm32"))]
-            plot_styles_folder: crate::io::plot_style::plot_styles_folder()
-                .map(|p| p.display().to_string()),
-            support_folder: crate::io::font_repo::support_folder().map(|p| p.display().to_string()),
-            #[cfg(target_arch = "wasm32")]
-            fonts_folder: None,
-            #[cfg(target_arch = "wasm32")]
-            plot_styles_folder: None,
             attach_filter: crate::sys::attach_filter(),
-            ucs_ortho: crate::modules::view::view_cmd::ucs_ortho(),
-            ucs_view: crate::modules::view::view_cmd::ucs_view(),
             pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
             dgn_import: crate::modules::insert::dgn_import::settings(),
             otrack: self.snapper.otrack_enabled,
@@ -173,7 +153,6 @@ impl OpenCADStudio {
             ),
             pick_drag_rect: self.pick_drag_mode != 0 && self.prefs.pick_auto & 4 == 0,
             pick_drag_mode: Some(self.pick_drag_mode),
-            scale_pick_mode: crate::modules::draw::defaults::get_scale_pick_mode(),
             quick_properties_pos: [self.quick_properties_pos.x, self.quick_properties_pos.y],
             language: self.language,
             command_line_opacity: self.command_line.opacity_percent(),
@@ -303,6 +282,7 @@ impl OpenCADStudio {
             crate::app::commands::set_log_file_folder(&s.log_file_path);
             crate::app::commands::set_log_file_mode(s.log_file_mode);
         }
+        self.prefs.offset_gap_type = s.offset_gap_type.min(2);
         crate::modules::draw::modify::offset::set_gap_type(s.offset_gap_type);
         crate::modules::draw::modify::trim::set_quick_mode(s.trim_extend_quick);
         crate::entities::match_props::set_match_mode(s.match_mode);
@@ -320,7 +300,6 @@ impl OpenCADStudio {
         }
         crate::sys::set_attach_filter(s.attach_filter);
         self.set_surface_associativity(s.surface_associativity);
-        crate::modules::view::view_cmd::set_ucs_ortho(s.ucs_ortho);
         crate::modules::view::view_cmd::set_ucs_view(s.ucs_view);
         self.set_layout_create_viewport(s.layout_create_viewport);
         self.set_pick_locked(s.pick_locked);
@@ -386,6 +365,7 @@ impl OpenCADStudio {
         } else {
             s.pick_auto & 7
         };
+        self.prefs.scale_pick_mode = s.scale_pick_mode.min(1);
         crate::modules::draw::defaults::set_scale_pick_mode(s.scale_pick_mode);
         self.quick_properties_pos = iced::Point::new(
             s.quick_properties_pos[0].max(0.0),

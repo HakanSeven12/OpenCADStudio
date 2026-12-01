@@ -147,6 +147,10 @@ impl CadCommand for DimDistributeCommand {
         matches!(self.step, Step::Gather) && !self.offset_pending
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.dimensions = entities
             .into_iter()

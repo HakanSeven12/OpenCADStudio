@@ -10905,6 +10905,7 @@ civil-cmd =
     .surf-corridor-found = __ocs_fmt_0__ · __ocs_fmt_1__ surfaces found
     .surf-corridor-new-name = New name: __ocs_fmt_0__
     .surf-corridor-skipped = skipped
+    .surf-corridor-select-none = Select None
     .surf-corridor-count = __ocs_fmt_0__ surfaces will be created · not linked to the corridor
     .surf-drawing-closed = 圖面已不再處於開啟狀態。
     .surf-target-new = 建立新圖面

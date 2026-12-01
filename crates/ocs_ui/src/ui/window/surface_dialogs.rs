@@ -763,7 +763,7 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
     let top = row![
         container(heading(t!("Create Corridor Surfaces").into_owned(), line)).width(Fill),
         chip(t!("All").into_owned(), all, msg(SurfaceDialogMsg::CorridorAll(true))),
-        chip(t!("None").into_owned(), picked == 0, msg(SurfaceDialogMsg::CorridorAll(false))),
+        chip(t!("Select None").into_owned(), picked == 0, msg(SurfaceDialogMsg::CorridorAll(false))),
     ]
     .spacing(6)
     .align_y(iced::Center);
@@ -776,6 +776,7 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
             .on_select(move |s| msg(SurfaceDialogMsg::CorridorStyle(k, s)))
             .text_size(11)
             .padding([3, 10])
+            .width(Length::Fixed(165.0))
             .style(chip_list_style);
         // ponytail: one swatch colour; the styles' display colours are not
         // read yet.
@@ -796,10 +797,12 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
                 .on_select(move |s| msg(SurfaceDialogMsg::CorridorMaterial(k, s)))
                 .text_size(11)
                 .padding([3, 10])
+                .width(Length::Fixed(165.0))
                 .style(chip_list_style),
             container(small(t!(material.as_str()).into_owned())).padding([4, 8]).style(crate::ui::window::pdf_dialogs::well_style),
             iced::widget::tooltip::Position::Bottom,
         );
+        let material_chip = container(material_chip).width(Length::Fixed(165.0));
         let side: Element<'a, Message> = match on {
             true => small(crate::tf!("New name: {}", state.new_names.get(k).cloned().unwrap_or_default()).into_owned()).style(muted_style).into(),
             false => small(t!("skipped").into_owned()).style(muted_style).into(),

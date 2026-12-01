@@ -1734,12 +1734,27 @@ impl OpenCADStudio {
                         "entity is selectable custom geometry; use its plugin write path",
                     ));
                 }
+                let target_layout = crate::app::control::sheets::optional_layout_target(
+                    &self.tabs[i].scene,
+                    request,
+                )?;
                 let source = self.tabs[i]
                     .scene
                     .session.document
                     .get_entity(handle)
                     .cloned()
                     .ok_or_else(|| failure("record_absent", "entity does not exist"))?;
+                if let Some((ref layout_name, block_handle)) = target_layout {
+                    if source.common().owner_handle != block_handle {
+                        return Err(failure(
+                            "wrong_layout",
+                            format!(
+                                "Entity {:X} does not belong to layout '{layout_name}'",
+                                handle.value()
+                            ),
+                        ));
+                    }
+                }
                 let (kind, mut properties) =
                     enum_parts(&source).map_err(|error| failure("serialization_failed", error))?;
                 paths = apply_updates(&mut properties, request, collection, Some(&kind))

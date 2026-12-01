@@ -2632,7 +2632,17 @@ pub trait CadCommand: Send {
         CmdResult::Cancel
     }
 
+    fn needs_selection_entities(&self) -> bool {
+        false
+    }
     fn inject_selection_entities(&mut self, _entities: Vec<SelectionEntity>) {}
+
+    /// The host can gather repeated viewport picks and deliver the ordered set
+    /// when the command needs it. Single-pick and custom stages still receive
+    /// each completed selection.
+    fn can_defer_viewport_selection(&self) -> bool {
+        false
+    }
 
     fn area_preview_regions(&self) -> Option<Vec<AreaPreviewRegion>> {
         None
@@ -3425,6 +3435,11 @@ pub trait Presspull {
 /// STRETCH: points and objects taken out of the stretch, and the snap wires of the original geometry.
 /// A command without it answers `None` from [`CadCommand::stretch_edit`].
 pub trait StretchEdit {
+    /// Geometry epoch and edited space for the accumulated crossing windows.
+    fn stretch_window_source(&self) -> Option<(u64, u64)> {
+        None
+    }
+
     /// Remove one selected vertex in STRETCH's crossing-window collection stage.
     /// Other commands keep the normal Shift+grip behavior.
     fn remove_stretch_point(&mut self, _handle: Handle, _world: DVec3) -> bool {

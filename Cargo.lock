@@ -134,7 +134,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/ramox81/cadcodec.git?rev=fa14d45e9b22fe5ad2ed2e54e1f0e7e8a62cd4de#fa14d45e9b22fe5ad2ed2e54e1f0e7e8a62cd4de"
+source = "git+https://github.com/ramox81/cadcodec.git?rev=72e83e538c2c43e451ff9932d8a41b0572218889#72e83e538c2c43e451ff9932d8a41b0572218889"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -5201,7 +5201,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=ea605412a71e3692a6d341fef045afeda56d0251#ea605412a71e3692a6d341fef045afeda56d0251"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=f1a3b680237697bb71ef0873b8ec2f147f5971a5#f1a3b680237697bb71ef0873b8ec2f147f5971a5"
 dependencies = [
  "acadrust",
  "ifccad",

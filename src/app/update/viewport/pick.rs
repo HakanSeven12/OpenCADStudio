@@ -814,26 +814,31 @@ impl OpenCADStudio {
                                 cache.handles.retain(|handle| !affected.contains(handle));
                                 cache.handles.extend(hits);
                             }
-                            cached_hits = Some((cache.handles, timing));
+                            let ordered = if bands.is_empty() { cache.ordered_hits } else { None };
+                            cached_hits = Some((cache.handles, timing, ordered));
                             incremental = true;
                         }
                     }
                 }
             }
         }
-        let (mut raw_hits, timing) = cached_hits.unwrap_or_else(|| {
-            let (hits, timing) = self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
-            (hits.into_iter().collect(), timing)
-        });
+        let (mut raw_hits, timing, mut ordered_hits) = match cached_hits {
+            Some(cached) => cached,
+            None => {
+                let (hits, timing) = self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
+                (hits.iter().copied().collect(), timing, Some(hits))
+            }
+        };
         // An opt-in diagnostic checks the optimization against the original
         // full pick on real drawings. The reference result wins on mismatch.
         #[cfg(not(target_arch = "wasm32"))]
         if incremental && std::env::var_os("OCS_VERIFY_BOX_PREVIEW").is_some() {
             let (reference, _) = self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
-            let reference: rustc_hash::FxHashSet<_> = reference.into_iter().collect();
-            if reference != raw_hits {
+            let reference_set: rustc_hash::FxHashSet<_> = reference.iter().copied().collect();
+            if reference_set != raw_hits {
                 eprintln!("[perf] box-preview incremental mismatch; used full result");
-                raw_hits = reference;
+                raw_hits = reference_set;
+                ordered_hits = Some(reference);
             } else {
                 crate::perf_record!("[perf] box-preview incremental verified");
             }
@@ -853,6 +858,7 @@ impl OpenCADStudio {
                 wires,
                 index,
                 handles: raw_hits,
+                ordered_hits,
                 #[cfg(test)]
                 incremental,
             });
@@ -941,6 +947,47 @@ impl OpenCADStudio {
     ) -> (Vec<Handle>, BoxSelectTiming) {
         self.box_selection_handles_filtered(i, edit_cam, bounds, a, p, crossing, None)
             .expect("an unrestricted box pick always returns a result")
+    }
+
+    pub(super) fn box_selection_handles_for_commit(
+        &self,
+        i: usize,
+        edit_cam: &Option<crate::scene::view::camera::Camera>,
+        bounds: iced::Rectangle,
+        anchor: iced::Point,
+        cursor: iced::Point,
+        crossing: bool,
+        preview: Option<&crate::app::BoxPreviewCache>,
+    ) -> (Vec<Handle>, BoxSelectTiming) {
+        let tab = &self.tabs[i];
+        if let Some(cache) = preview.filter(|cache| {
+            edit_cam.is_none()
+                && tab.scene.session.current_layout == "Model"
+                && tab.active_ucs.is_none()
+                && tab.active_cmd.as_ref()
+                    .is_none_or(|c| c.cursor_constraint().and_then(|c| c.cursor_plane()).is_none())
+                && cache.ordered_hits.is_some()
+                && cache.tab_id == tab.id
+                && cache.geometry_epoch == tab.scene.epochs.geometry_epoch
+                && cache.camera_generation == tab.scene.epochs.camera_generation
+                && cache.anchor == anchor
+                && cache.cursor == cursor
+                && cache.bounds == bounds
+                && cache.crossing == crossing
+        }) {
+            let (view, eye, wires) = self.pick_view(i, edit_cam, bounds);
+            if view == cache.view
+                && eye == cache.eye
+                && Arc::ptr_eq(&wires, &cache.wires)
+                && tab.scene.box_preview_interaction_index(&wires, bounds.height)
+                    .is_some_and(|index| Arc::ptr_eq(&index, &cache.index))
+            {
+                if let Some(handles) = &cache.ordered_hits {
+                    return (handles.clone(), BoxSelectTiming::default());
+                }
+            }
+        }
+        self.box_selection_handles(i, edit_cam, bounds, anchor, cursor, crossing)
     }
 
     /// When `only` is supplied, do the existing exact whole-box tests only

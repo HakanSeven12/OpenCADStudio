@@ -357,7 +357,7 @@ impl OpenCADStudio {
                             zoom_wheel_reversed: self.prefs.zoom_wheel_reversed,
                             navigation_style: self.prefs.navigation_style,
                             touchpad_pan: self.prefs.touchpad_pan,
-                            keypad_decimal_point: crate::app::view::keypad_decimal_point(),
+                            keypad_decimal_point: self.prefs.keypad_decimal_point,
                             ui_scale_percent: self.prefs.ui_scale_percent,
                             zoom_factor: self.prefs.zoom_factor,
                             texteditmode: self.prefs.texteditmode,

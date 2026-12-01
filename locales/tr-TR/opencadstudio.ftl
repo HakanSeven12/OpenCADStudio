@@ -10839,6 +10839,7 @@ civil-cmd =
     .surf-corridor-found = __ocs_fmt_0__ · __ocs_fmt_1__ yüzey bulundu
     .surf-corridor-new-name = Yeni ad: __ocs_fmt_0__
     .surf-corridor-skipped = atlanacak
+    .surf-corridor-select-none = Hiçbiri
     .surf-corridor-count = __ocs_fmt_0__ yüzey oluşturulacak · koridora bağlı olmayacak
     .surf-drawing-closed = Çizim artık açık değil.
     .surf-target-new = Yeni bir çizim oluştur

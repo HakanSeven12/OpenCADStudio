@@ -15,5 +15,6 @@ You can also manage shortcuts without the dialog:
 - `SHORTCUTS CLEAR <key>` removes a binding (`DELETE` and `REMOVE` work too).
 
 ## Notes
+- A right-click with a modifier is a key too: `SHIFT+RIGHTCLICK`, `CTRL+RIGHTCLICK` and `CTRL+SHIFT+RIGHTCLICK`. By default Shift+right-click (and Ctrl+right-click outside macOS) opens the object snap menu (`SNAPMENU`); bind them to any command, for example `SHORTCUTS SET CTRL+RIGHTCLICK LINE`.
 - Changes are saved with your settings.
 - The dialog is also reachable from the Options dialog.

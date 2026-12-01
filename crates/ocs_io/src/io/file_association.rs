@@ -93,6 +93,7 @@ pub fn install_thumbnailer() {
     {
         let _ = linux_impl::install_thumbnailer();
         let _ = linux_impl::install_mime_icons();
+        linux_impl::refresh_handler();
     }
     #[cfg(target_os = "windows")]
     {
@@ -657,7 +658,13 @@ mod linux_impl {
         let apps = data_home()?.join("applications");
         let desktop_path = apps.join(format!("{APP_ID}.desktop"));
 
-        let contents = desktop_entry(&exec);
+        let mut contents = desktop_entry(&exec);
+        // An AppImage manager (Gear Lever, AppImageLauncher) already installed
+        // a launcher for this binary: ours stays for "Open with" and the
+        // window's app_id only, or the app grid lists the app twice (#3956).
+        if other_launcher_for(&apps, &desktop_path, &exec) {
+            contents.push_str("NoDisplay=true\n");
+        }
 
         // The icon is checked first and on its own. It and the .desktop entry
         // change for different reasons — the entry only when this text does,
@@ -681,6 +688,28 @@ mod linux_impl {
             .arg(&apps)
             .status();
         Ok(())
+    }
+
+    /// Whether a user .desktop entry other than `ours` launches `exec`.
+    fn other_launcher_for(apps: &Path, ours: &Path, exec: &str) -> bool {
+        let Ok(entries) = std::fs::read_dir(apps) else { return false };
+        entries.flatten().map(|e| e.path()).any(|path| {
+            path != ours
+                && path.extension().is_some_and(|x| x == "desktop")
+                && std::fs::read_to_string(&path).is_ok_and(|body| {
+                    body.lines().any(|l| l.starts_with("Exec=") && l.contains(exec))
+                })
+        })
+    }
+
+    /// Rewrite our .desktop entry at launch when the user registered it
+    /// earlier, so it follows the packaged entry and a launcher installed
+    /// since. Never creates it: registering stays the user's choice.
+    pub(super) fn refresh_handler() {
+        let Ok(home) = data_home() else { return };
+        if home.join("applications").join(format!("{APP_ID}.desktop")).exists() {
+            let _ = register_handler();
+        }
     }
 
     /// Remove the .desktop entry and the CAD mime package, then refresh the

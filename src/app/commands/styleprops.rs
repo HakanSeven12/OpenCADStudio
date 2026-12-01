@@ -2209,6 +2209,8 @@ fn start_pdmode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         "PDMODE",
         "PDMODE  new value [0=dot 1=none 2=+ 3=x 4=tick; +32 circle +64 square]:",
     );
+    let v = app.tabs[i].scene.session.document.header.point_display_mode;
+    app.command_line.push_output(crate::tf!("PDMODE = {v}").as_ref());
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -3028,9 +3030,21 @@ inventory::submit!(crate::command::CommandStart {
     start: || Box::new(crate::command::ValuePromptCommand::new("SAVETIME", "SAVETIME  autosave interval in minutes (0 = off):")),
 });
 
-inventory::submit!(crate::command::CommandStart {
+fn start_pdsize(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let c = crate::command::ValuePromptCommand::new(
+        "PDSIZE",
+        "PDSIZE  new point size (0 = 5% of viewport, >0 = absolute, <0 = viewport percentage):",
+    );
+    let v = app.tabs[i].scene.session.document.header.point_display_size;
+    app.command_line.push_output(crate::tf!("PDSIZE = {v:.4}").as_ref());
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["PDSIZE"],
-    start: || Box::new(crate::command::ValuePromptCommand::new("PDSIZE", "PDSIZE  new point size (0 = 5% of viewport, >0 = absolute, <0 = viewport percentage):")),
+    start: start_pdsize,
 });
 
 inventory::submit!(crate::command::CommandStart {

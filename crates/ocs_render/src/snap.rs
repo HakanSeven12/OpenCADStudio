@@ -4338,7 +4338,8 @@ fn indexed_segments<W: WireSource + ?Sized>(wires: &W) -> Option<Vec<IndexedSegm
             .filter_map(|seg| {
                 let wire = wires.source_wire(seg.wire)?;
                 let start = seg.start as usize;
-                if start + 1 >= wire.points.len() {
+                // A POINT's glyph is picked, never snapped: it offers a Node only.
+                if start + 1 >= wire.points.len() || wire.is_node_marker() {
                     return None;
                 }
                 let a = wp_f64(wire, start);

@@ -70,7 +70,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "ea605412a71e3692a6d341fef045afeda56d0251", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "f1a3b680237697bb71ef0873b8ec2f147f5971a5", features = ["serde", "mline-pilot"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -208,7 +208,7 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b630
 # Drop the upstream picks when iced is bumped past them.
 # Point groups taken in by point groups, point creation settings (acadrust PR 836).
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "fa14d45e9b22fe5ad2ed2e54e1f0e7e8a62cd4de" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "72e83e538c2c43e451ff9932d8a41b0572218889" }
 
 [patch."https://github.com/iced-rs/iced.git"]
 iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }

@@ -73,8 +73,10 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// script: `points_pallet`.
 /// The Create Points pallet's Point Creation Settings window: `points_settings`.
 /// `wblock` refuses an existing target unless it is given `overwrite`.
+/// `query`, `text_search`, `entities_create`, `entities_set`, `entities_transform`,
+/// `set_properties`, and `embed_image` gained optional `layout` targeting.
 #[cfg(test)]
-const TOOL_SCHEMA_DIGEST: &str = "7151ef297debf7ef74642dc2b6d16b81acb089f647d79666929fe4cca1f0882a";
+const TOOL_SCHEMA_DIGEST: &str = "c0f029e4a0ef29c66147bc82390f7fa9057134699613b471bcd3f1b2cbd5ceac";
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
@@ -1496,7 +1498,6 @@ impl GuiClient {
             "request_id": random_id().unwrap_or_else(|_| format!("cancel-{}", iso8601_now())),
             "client_id": self.client_id.clone(),
             "document_id": self.state["document_id"].clone(),
-            "revision": self.state["revision"].clone(),
         });
         let _ = exchange(&self.descriptor, cancel, Duration::from_secs(5));
         if !self.dismissed.iter().any(|id| id == gui_id) {
@@ -1552,7 +1553,9 @@ impl GuiClient {
                     self.state["document_id"].clone(),
                 );
             }
-            insert_default(&mut object, "revision", self.state["revision"].clone());
+            // Leave `revision` absent unless the caller explicitly supplies it:
+            // the GUI only enforces optimistic locking when `revision` is present,
+            // so auto-injecting a cached revision would reject callers that omitted it.
             if [
                 "input",
                 "property",

@@ -93,30 +93,38 @@ impl OpenCADStudio {
         }
     }
 
-    /// An on/off toggle keeps the table, counts, and per-viewport overrides
-    /// intact. Synchronize the flags in the two UI mirrors directly.
-    pub(super) fn refresh_layer_on_flags(&mut self, names: &[String]) {
+    /// Visibility and lock edits keep counts and viewport overrides intact.
+    /// Synchronize the flags in the UI mirrors without rebuilding their rows.
+    pub(super) fn refresh_layer_flags(&mut self, names: &[String]) {
+        if names.is_empty() {
+            return;
+        }
         let i = self.active_tab;
         if self.tabs[i].layer_walk.is_some()
             || self.prefs.ribbon_layers_follow_filter
-            || matches!(self.tabs[i].layers.sort_col, Some(ui::window::layers::LayerSortCol::On))
+            || matches!(
+                self.tabs[i].layers.sort_col,
+                Some(ui::window::layers::LayerSortCol::On
+                    | ui::window::layers::LayerSortCol::Freeze
+                    | ui::window::layers::LayerSortCol::Lock)
+            )
         {
             self.refresh_layer_panel();
             return;
         }
         let tab = &mut self.tabs[i];
-        let flags: rustc_hash::FxHashMap<&str, bool> = names.iter()
+        let flags: rustc_hash::FxHashMap<_, _> = names.iter()
             .filter_map(|name| tab.scene.session.document.layers.get(name))
-            .map(|layer| (layer.name.as_str(), !layer.flags.off))
+            .map(|layer| (layer.name.as_str(), (!layer.flags.off, layer.flags.frozen, layer.flags.locked)))
             .collect();
         for row in &mut tab.layers.layers {
-            if let Some(&visible) = flags.get(row.name.as_str()) {
-                row.visible = visible;
+            if let Some(&(visible, frozen, locked)) = flags.get(row.name.as_str()) {
+                (row.visible, row.frozen, row.locked) = (visible, frozen, locked);
             }
         }
         for layer in &mut self.ribbon.layer_infos {
-            if let Some(&visible) = flags.get(layer.name.as_str()) {
-                layer.visible = visible;
+            if let Some(&(visible, frozen, locked)) = flags.get(layer.name.as_str()) {
+                (layer.visible, layer.frozen, layer.locked) = (visible, frozen, locked);
             }
         }
     }

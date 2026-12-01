@@ -377,6 +377,7 @@ fn read_run(
             geom,
             filled: fill_index(e).is_some(),
             construction: uint16(e, 32).unwrap_or(0) & 0xf == 2,
+            invisible: false,
         };
         // One pixel wide, as V8 models draw: the element weight is a
         // lineweight, not shown while lineweights are off.

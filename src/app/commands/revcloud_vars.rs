@@ -59,11 +59,13 @@ impl OpenCADStudio {
             "REVCLOUDARCVARIANCE" | "REVCLOUDGRIPS" => match flag(value) {
                 Some(on) => {
                     if name == "REVCLOUDGRIPS" {
+                        self.prefs.revcloud_grips = on;
                         revcloud::set_grips_on(on);
                         // The grips of selected clouds follow at once.
                         self.tabs[i].scene.session.bump_selection();
                         self.refresh_selected_grips();
                     } else {
+                        self.prefs.revcloud_arc_variance = on;
                         revcloud::set_arc_variance(on);
                     }
                     None

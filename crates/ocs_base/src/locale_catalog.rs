@@ -758,6 +758,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{} · {} surfaces found" => Some(("civil-cmd", "surf-corridor-found")),
         "New name: {}" => Some(("civil-cmd", "surf-corridor-new-name")),
         "skipped" => Some(("civil-cmd", "surf-corridor-skipped")),
+        "Select None" => Some(("civil-cmd", "surf-corridor-select-none")),
         "{} surfaces will be created · not linked to the corridor" => Some(("civil-cmd", "surf-corridor-count")),
         "The drawing is no longer open." => Some(("civil-cmd", "surf-drawing-closed")),
         "Create a new drawing" => Some(("civil-cmd", "surf-target-new")),

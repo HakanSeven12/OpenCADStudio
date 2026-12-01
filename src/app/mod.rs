@@ -291,6 +291,7 @@ struct BoxPreviewCache {
     wires: Arc<Vec<crate::scene::WireModel>>,
     index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     handles: rustc_hash::FxHashSet<document::Handle>,
+    ordered_hits: Option<Vec<document::Handle>>,
     #[cfg(test)]
     incremental: bool,
 }
@@ -2012,6 +2013,14 @@ pub(crate) struct PlotUi {
     plot_setup_template: Option<document::objects::PlotSettings>,
 }
 
+pub(crate) struct SelectionReport {
+    command: usize,
+    generation: u64,
+    handles: rustc_hash::FxHashSet<document::Handle>,
+    deferred: bool,
+}
+
+
 
 /// Selection state around the pick: filter popup, cycling, reprompts, the selection undo and named sets.
 pub(crate) struct SelectionUi {
@@ -2023,7 +2032,7 @@ pub(crate) struct SelectionUi {
     selection_reprompt: bool,
     /// The selection the gathering command had after the last pick (keyed by
     /// the command), for the `N found, M total` line.
-    pub(crate) selection_report: Option<(usize, Vec<document::Handle>)>,
+    pub(crate) selection_report: Option<SelectionReport>,
     /// The selection steps of the current Select objects: prompt (keyed by
     /// the gathering command), newest last: the objects each added, or with
     /// `true` the ones it removed. Undo takes them back one by one.

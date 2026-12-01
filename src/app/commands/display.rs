@@ -124,11 +124,6 @@ impl OpenCADStudio {
                 return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)));
             }
 
-            // A sheet list PUBLISH's step between two drawings.
-            #[cfg(not(target_arch = "wasm32"))]
-            crate::app::sheet_publish::NEXT_STEP => {
-                return Some(self.sheet_publish_step());
-            }
             // PREVIEW [path] — render the plot page to SVG through the plot
             // pipeline, including the plot style, and report its paper size and
             // scale before committing to paper.
@@ -348,52 +343,14 @@ impl OpenCADStudio {
             }
 
             "ULAYERS" => self.open_underlay_layers_dialog(i),
-            crate::ui::points_menu::OPEN_COMMAND => return Some(self.toggle_points_pallet()),
             "CREATEPOINTGROUP" => self.open_point_group_window(None),
             "CREATEPOINTSFROMCORRIDOR" => self.start_corridor_points(),
             "CREATESURFACE" => self.open_create_surface(crate::ui::window::surface_dialogs::Purpose::Create),
             "CREATEDETACHEDGRADINGSURF" => self.start_detached_grading_surface(),
             "CORRIDOREXTRACTSURFACES" => self.start_corridor_extract(),
             "CREATECROPSURFACE" => self.start_crop_surface(),
-            cmd if cmd.starts_with(crate::modules::civil::surface_pick::CROP_AREA_PICKED) => {
-                self.crop_area_picked(&cmd[crate::modules::civil::surface_pick::CROP_AREA_PICKED.len()..]);
-            }
-            cmd if cmd.starts_with(crate::modules::civil::point_pick::CORRIDOR_PICKED) => {
-                if let Ok(h) = u64::from_str_radix(cmd[crate::modules::civil::point_pick::CORRIDOR_PICKED.len()..].trim(), 16) {
-                    self.open_corridor_points(document::Handle::new(h));
-                }
-            }
-            cmd if cmd.starts_with(crate::modules::civil::point_pick::CORRIDOR_RANGE_PICKED) => {
-                self.corridor_range_picked(&cmd[crate::modules::civil::point_pick::CORRIDOR_RANGE_PICKED.len()..]);
-            }
             "CREATEBLOCKSFROMPOINTS" => self.open_point_blocks(),
-            cmd if cmd.starts_with(crate::modules::civil::point_pick::WINDOW_PICKED) => {
-                self.point_blocks_window(&cmd[crate::modules::civil::point_pick::WINDOW_PICKED.len()..]);
-            }
             "REPLACELEGACYPOINTBLOCKS" => self.start_legacy_points(),
-            super::point_tools::LEGACY_GATHERED => self.legacy_points_gathered(),
-            crate::modules::civil::point_convert::GATHERED => {
-                let points: Vec<(document::Handle, glam::DVec3)> = self.tabs[i]
-                    .scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter_map(|(h, e)| match e {
-                        document::EntityType::Point(p) => Some((h, glam::DVec3::new(p.location.x, p.location.y, p.location.z))),
-                        _ => None,
-                    })
-                    .collect();
-                self.tabs[i].scene.session.deselect_all();
-                self.refresh_properties();
-                self.refresh_selected_grips();
-                // Enter on nothing ends the command.
-                if !points.is_empty() {
-                    let c = crate::modules::civil::point_convert::DescribePointsCommand::new(points);
-                    self.command_line.push_info(&c.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(c));
-                }
-            }
-            super::point_tools::PICK_INCLUDE => self.point_group_picked(false),
-            super::point_tools::PICK_EXCLUDE => self.point_group_picked(true),
             // Needs the drawing's coordinate system (refused without one).
             "CREATEPTGEODETICDIR" => match crate::io::crs::document_crs(&self.tabs[i].scene.session.document) {
                 Ok(Some(crs)) if !crs.is_geographic() => {
@@ -409,52 +366,6 @@ impl OpenCADStudio {
                 }
                 _ => self.command_line.push_error(&crate::t!("Coordinate transformations must be enabled for this command.")),
             },
-            cmd if crate::modules::civil::point_object::Kind::of(cmd).is_some() => {
-                let kind = crate::modules::civil::point_object::Kind::of(cmd).unwrap();
-                let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if crate::modules::civil::point_slope::Kind::of(cmd).is_some() => {
-                let kind = crate::modules::civil::point_slope::Kind::of(cmd).unwrap();
-                let c = crate::modules::civil::point_slope::SlopePointCommand::new(kind, &self.tabs[i].scene.session.document);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if crate::modules::civil::point_surface::Kind::of(cmd).is_some() => {
-                let kind = crate::modules::civil::point_surface::Kind::of(cmd).unwrap();
-                let c = crate::modules::civil::point_surface::SurfacePointCommand::new(kind, &self.tabs[i].scene.session.document);
-                if let Some(line) = c.intro() {
-                    self.command_line.push_output(&line);
-                }
-                if c.ends_at_once() {
-                    return Some(Task::none());
-                }
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if crate::modules::civil::point_alignment::Kind::of(cmd).is_some() => {
-                let kind = crate::modules::civil::point_alignment::Kind::of(cmd).unwrap();
-                let c = crate::modules::civil::point_alignment::AlignmentPointCommand::new(kind);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if crate::modules::civil::point_interp::Kind::of(cmd).is_some() => {
-                let kind = crate::modules::civil::point_interp::Kind::of(cmd).unwrap();
-                let c = crate::modules::civil::point_interp::InterpolatePointCommand::new(kind, &self.tabs[i].scene.session.document);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if crate::modules::civil::point_intersect::Kind::of(cmd).is_some() => {
-                let kind = crate::modules::civil::point_intersect::Kind::of(cmd).unwrap();
-                let c = crate::modules::civil::point_intersect::IntersectionPointCommand::new(kind);
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-            cmd if crate::ui::points_menu::is_pending(cmd) || crate::modules::civil::SURFACES_PENDING.contains(&cmd) => {
-                self.command_line
-                    .push_info(crate::tf!("{cmd}: not yet implemented.").as_ref());
-            }
             "RECAP" | "SYNCPVIEWPORTS" => {
                 self.command_line
                     .push_info(crate::tf!("{cmd}: not yet implemented.").as_ref());
@@ -4010,6 +3921,232 @@ fn start_createpointmanual(app: &mut OpenCADStudio, command_text: &str, i: usize
 inventory::submit!(crate::app::commands::AppCommandStart {
     names: &["CREATEPOINTMANUAL", "CREATEPOINTNORTHINGEASTING", "CREATEPOINTBEARING", "CREATEPOINTAZIMUTH", "CREATEPOINTANGLE", "CREATEPOINTDEFLECTION"],
     start: start_createpointmanual,
+});
+
+/// A sheet list PUBLISH's step between two drawings.
+#[cfg(not(target_arch = "wasm32"))]
+fn start_next_step(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.sheet_publish_step())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &[crate::app::sheet_publish::NEXT_STEP],
+    start: start_next_step,
+});
+
+fn start_open_command(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.toggle_points_pallet())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &[crate::ui::points_menu::OPEN_COMMAND],
+    start: start_open_command,
+});
+
+fn start_crop_area_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.crop_area_picked(&cmd[crate::modules::civil::surface_pick::CROP_AREA_PICKED.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::surface_pick::CROP_AREA_PICKED,
+    start: start_crop_area_picked,
+});
+
+fn start_corridor_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    if let Ok(h) = u64::from_str_radix(cmd[crate::modules::civil::point_pick::CORRIDOR_PICKED.len()..].trim(), 16) {
+        app.open_corridor_points(document::Handle::new(h));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::point_pick::CORRIDOR_PICKED,
+    start: start_corridor_picked,
+});
+
+fn start_corridor_range_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.corridor_range_picked(&cmd[crate::modules::civil::point_pick::CORRIDOR_RANGE_PICKED.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::point_pick::CORRIDOR_RANGE_PICKED,
+    start: start_corridor_range_picked,
+});
+
+fn start_window_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.point_blocks_window(&cmd[crate::modules::civil::point_pick::WINDOW_PICKED.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: crate::modules::civil::point_pick::WINDOW_PICKED,
+    start: start_window_picked,
+});
+
+fn start_legacy_gathered(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.legacy_points_gathered();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &[crate::app::commands::point_tools::LEGACY_GATHERED],
+    start: start_legacy_gathered,
+});
+
+fn start_gathered(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let points: Vec<(document::Handle, glam::DVec3)> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .filter_map(|(h, e)| match e {
+            document::EntityType::Point(p) => Some((h, glam::DVec3::new(p.location.x, p.location.y, p.location.z))),
+            _ => None,
+        })
+        .collect();
+    app.tabs[i].scene.session.deselect_all();
+    app.refresh_properties();
+    app.refresh_selected_grips();
+    // Enter on nothing ends the command.
+    if !points.is_empty() {
+        let c = crate::modules::civil::point_convert::DescribePointsCommand::new(points);
+        app.command_line.push_info(&c.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(c));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &[crate::modules::civil::point_convert::GATHERED],
+    start: start_gathered,
+});
+
+fn start_pick_include(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.point_group_picked(false);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &[crate::app::commands::point_tools::PICK_INCLUDE],
+    start: start_pick_include,
+});
+
+fn start_pick_exclude(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.point_group_picked(true);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &[crate::app::commands::point_tools::PICK_EXCLUDE],
+    start: start_pick_exclude,
+});
+
+fn start_point_object(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let kind = crate::modules::civil::point_object::Kind::of(cmd).unwrap();
+    let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| crate::modules::civil::point_object::Kind::of(cmd).is_some(),
+    start: start_point_object,
+});
+
+fn start_point_slope(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let kind = crate::modules::civil::point_slope::Kind::of(cmd).unwrap();
+    let c = crate::modules::civil::point_slope::SlopePointCommand::new(kind, &app.tabs[i].scene.session.document);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| crate::modules::civil::point_slope::Kind::of(cmd).is_some(),
+    start: start_point_slope,
+});
+
+fn start_point_surface(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let kind = crate::modules::civil::point_surface::Kind::of(cmd).unwrap();
+    let c = crate::modules::civil::point_surface::SurfacePointCommand::new(kind, &app.tabs[i].scene.session.document);
+    if let Some(line) = c.intro() {
+        app.command_line.push_output(&line);
+    }
+    if c.ends_at_once() {
+        return Some(Task::none());
+    }
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| crate::modules::civil::point_surface::Kind::of(cmd).is_some(),
+    start: start_point_surface,
+});
+
+fn start_point_alignment(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let kind = crate::modules::civil::point_alignment::Kind::of(cmd).unwrap();
+    let c = crate::modules::civil::point_alignment::AlignmentPointCommand::new(kind);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| crate::modules::civil::point_alignment::Kind::of(cmd).is_some(),
+    start: start_point_alignment,
+});
+
+fn start_point_interp(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let kind = crate::modules::civil::point_interp::Kind::of(cmd).unwrap();
+    let c = crate::modules::civil::point_interp::InterpolatePointCommand::new(kind, &app.tabs[i].scene.session.document);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| crate::modules::civil::point_interp::Kind::of(cmd).is_some(),
+    start: start_point_interp,
+});
+
+fn start_point_intersect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let kind = crate::modules::civil::point_intersect::Kind::of(cmd).unwrap();
+    let c = crate::modules::civil::point_intersect::IntersectionPointCommand::new(kind);
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| crate::modules::civil::point_intersect::Kind::of(cmd).is_some(),
+    start: start_point_intersect,
+});
+
+fn start_pending_points(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let cmd = command_text;
+    app.command_line
+        .push_info(crate::tf!("{cmd}: not yet implemented.").as_ref());
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| crate::ui::points_menu::is_pending(cmd) || crate::modules::civil::SURFACES_PENDING.contains(&cmd),
+    start: start_pending_points,
 });
 
 #[cfg(test)]

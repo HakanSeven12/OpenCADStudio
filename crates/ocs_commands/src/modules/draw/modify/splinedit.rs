@@ -515,6 +515,10 @@ impl CadCommand for SplineditCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Join)
     }
+    fn needs_selection_entities(&self) -> bool {
+        true
+    }
+
     fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
         if matches!(self.step, Step::Join) {
             self.join_candidates = entities;

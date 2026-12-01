@@ -3583,14 +3583,21 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i].measurement.dismiss_result();
                 self.ribbon.close_dropdown();
-                // Shift+RMB: the one-shot snap override menu at the cursor —
-                // pick a snap for just the next point, then it expires (#337).
-                if self.keys.shift_down {
-                    let pos = self.tabs[i].scene.selection.borrow().input.last_move_pos;
-                    if let Some(p) = pos {
-                        self.snap_ui.snap_override_popup = Some(p);
+                // Shift/Ctrl+RMB run what the CUI binds to them (#3955); an
+                // unbound Shift+RMB is still the one-shot snap override menu
+                // at the cursor — a snap for just the next point (#337).
+                if self.keys.shift_down || self.keys.ctrl_down {
+                    let key = crate::app::shortcuts::normalize_key(&format!(
+                        "{}{}RIGHTCLICK",
+                        if self.keys.ctrl_down { "CTRL+" } else { "" },
+                        if self.keys.shift_down { "SHIFT+" } else { "" },
+                    ));
+                    let action = self.shortcut_editor.shortcut_bindings.get(&key).cloned();
+                    match action {
+                        Some(action) => return self.run_action(&action),
+                        None if self.keys.shift_down => return self.run_action("SNAPMENU"),
+                        None => {}
                     }
-                    return Task::none();
                 }
                 let mut sel = self.tabs[i].scene.selection.borrow_mut();
                 let Some(p) = sel.input.last_move_pos else {

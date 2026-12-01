@@ -10918,6 +10918,7 @@ civil-cmd =
     .surf-corridor-found = __ocs_fmt_0__ · __ocs_fmt_1__ surfaces found
     .surf-corridor-new-name = New name: __ocs_fmt_0__
     .surf-corridor-skipped = skipped
+    .surf-corridor-select-none = Select None
     .surf-corridor-count = __ocs_fmt_0__ surfaces will be created · not linked to the corridor
     .surf-drawing-closed = The drawing is no longer open.
     .surf-target-new = Create a new drawing

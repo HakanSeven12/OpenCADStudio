@@ -62,6 +62,7 @@ impl OpenCADStudio {
         match wrapped.ok_or(()) {
             Ok(mode) => {
                 if mode != match_mode() {
+                    self.prefs.match_mode = mode;
                     set_match_mode(mode);
                     self.save_config();
                 }
@@ -123,6 +124,7 @@ impl OpenCADStudio {
         match value.parse::<u8>() {
             Ok(gap @ 0..=2) => {
                 if gap != gap_type() {
+                    self.prefs.offset_gap_type = gap;
                     set_gap_type(gap);
                     self.save_config();
                 }

@@ -2338,24 +2338,13 @@ fn apply_elist_to_entity(
     ent: &mut EntityType,
     elist: &[(i16, DxfValue)],
     xdata_apps: Option<&[(String, Vec<(i16, DxfValue)>)]>,
+    attrib_idx: Option<usize>,
 ) {
     // An entmod list naming one of this INSERT's ATTRIBs edits that attribute only.
-    if let EntityType::Insert(ins) = ent {
-        let target = elist
-            .iter()
-            .find(|(c, _)| *c == 5 || *c == -1)
-            .and_then(|(_, v)| match v {
-                DxfValue::Handle(h) => Some(*h),
-                DxfValue::Str(s) => u64::from_str_radix(s.trim(), 16).ok(),
-                DxfValue::Int(n) => Some(*n as u64),
-                _ => None,
-            })
-            .filter(|h| *h != 0 && *h != ins.common.handle.value());
-        if let Some(h) = target {
-            if let Some(a) = ins.attributes.iter_mut().find(|a| a.common.handle.value() == h) {
-                apply_elist_to_attrib(a, elist);
-                return;
-            }
+    if let (EntityType::Insert(ins), Some(i)) = (&mut *ent, attrib_idx) {
+        if let Some(a) = ins.attributes.get_mut(i) {
+            apply_elist_to_attrib(a, elist);
+            return;
         }
     }
     if let Some(apps) = xdata_apps {
@@ -2994,6 +2983,11 @@ impl CadBridge for OpenCadRustBridge {
         let mut result = None;
 
         if let Some(bridge) = active_interactive() {
+            if let Ok(guard) = bridge.doc_snapshot.lock() {
+                if let Some(dxf) = guard.as_ref().and_then(|doc| insert_child_to_dxf(doc, handle)) {
+                    return Ok(dxf);
+                }
+            }
             result = bridge.query_entity(handle, |ent| entity_to_dxf_with_xdata(ent, h, app_list, None));
             if let Some(dxf) = result {
                 return Ok(dxf);
@@ -3008,10 +3002,11 @@ impl CadBridge for OpenCadRustBridge {
 
         if result.is_none() {
             let _ = with_host(|host| {
-                if let Some(ent) = host.document().get_entity(h) {
+                // An ATTRIB inside an INSERT is read from the INSERT, so 330 and edits are right.
+                if let Some(dxf) = insert_child_to_dxf(host.document(), handle) {
+                    result = Some(dxf);
+                } else if let Some(ent) = host.document().get_entity(h) {
                     result = Some(entity_to_dxf_with_xdata(ent, h, app_list, Some(host)));
-                } else {
-                    result = insert_child_to_dxf(host.document(), handle);
                 }
             });
         }
@@ -3031,14 +3026,16 @@ impl CadBridge for OpenCadRustBridge {
             })
             .ok_or_else(|| "No entity handle specified in entmod list".to_string())?;
         let mut handle = Handle::new(handle_val);
+        let mut attrib_idx: Option<usize> = None;
 
         if !self.dict_objects.contains_key(&handle_val) {
             // An ATTRIB inside an INSERT is edited through its owner (see apply_elist_to_entity).
-            if let Some((owner, is_seqend)) = insert_child_owner(handle_val) {
+            if let Some((owner, idx, is_seqend)) = insert_child_owner(handle_val) {
                 if is_seqend {
                     return Ok(());
                 }
                 handle = owner;
+                attrib_idx = idx;
             }
         }
 
@@ -3105,7 +3102,7 @@ impl CadBridge for OpenCadRustBridge {
                 }
             }
             if let Some(mut ent) = target_ent {
-                apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref());
+                apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref(), attrib_idx);
                 if is_pending {
                     if let Ok(mut list) = active.coordinator.pending_entities.lock() {
                         if let Some(slot) = list.iter_mut().find(|e| e.common().handle == handle) {
@@ -3145,7 +3142,7 @@ impl CadBridge for OpenCadRustBridge {
 
             let existing = h.document().get_entity(handle).cloned();
             if let Some(mut ent) = existing {
-                apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref());
+                apply_elist_to_entity(&mut ent, elist, xdata_apps.as_deref(), attrib_idx);
                 h.update_entity(ent);
                 h.set_dirty();
                 h.bump_geometry();
@@ -3270,18 +3267,20 @@ impl CadBridge for OpenCadRustBridge {
     fn ent_next(&self, handle: Option<u64>) -> Option<u64> {
         let mut all_handles: Vec<u64> = Vec::new();
         let _ = with_host(|h| {
+            let chains = attrib_chains(h.document());
+            let flat: std::collections::HashSet<u64> =
+                chains.iter().flat_map(|c| c.flat.iter().copied()).collect();
             for ent in h.document().entities() {
-                all_handles.push(ent.common().handle.value());
-                if let EntityType::Insert(ins) = ent {
+                let hv = ent.common().handle.value();
+                if matches!(ent, EntityType::AttributeEntity(_)) && flat.contains(&hv) {
+                    continue; // listed with its INSERT
+                }
+                all_handles.push(hv);
+                if let EntityType::Insert(_) = ent {
                     // An INSERT's ATTRIBs and closing SEQEND follow it, as in a drawing database.
-                    let before = all_handles.len();
-                    for a in &ins.attributes {
-                        if a.common.handle.value() != 0 {
-                            all_handles.push(a.common.handle.value());
-                        }
-                    }
-                    if all_handles.len() > before {
-                        all_handles.push(insert_seqend_handle(ins));
+                    if let Some(c) = chains.iter().find(|c| c.insert.value() == hv) {
+                        all_handles.extend(c.attribs.iter().copied());
+                        all_handles.push(c.seqend);
                     }
                 }
             }
@@ -5040,24 +5039,85 @@ enum InsertChild {
     Seqend,
 }
 
+/// The attribute chain of one INSERT: the handles entnext walks and entget/entmod accept.
+struct AttribChain {
+    insert: Handle,
+    /// One handle per nested attribute, in order.
+    attribs: Vec<u64>,
+    seqend: u64,
+    /// Flat ATTRIB entities of the document that stand for the nested attributes.
+    flat: Vec<u64>,
+}
+
+/// Handle space for nested attributes the host never gave a handle.
+const ATTRIB_HANDLE_PREFIX: u64 = 0xFB00_0000_0000_0000;
+
+/// Chains of every INSERT that carries attributes. The host document can hold an INSERT whose
+/// nested attributes have handle 0 while the document also lists a flat ATTRIB (owner = model
+/// space) right after it. That flat entity supplies the handle entget/entnext show for the nested
+/// attribute, but the nested attribute is where an edit has to land.
+fn attrib_chains(doc: &CadDocument) -> Vec<AttribChain> {
+    let all: Vec<&EntityType> = doc.entities().collect();
+    let mut out = Vec::new();
+    for (i, ent) in all.iter().enumerate() {
+        let EntityType::Insert(ins) = ent else { continue };
+        if ins.attributes.is_empty() {
+            continue;
+        }
+        let run: Vec<&ocs_plugin_api::host::codec::entities::AttributeEntity> = all[i + 1..]
+            .iter()
+            .map_while(|e| match e {
+                EntityType::AttributeEntity(a) => Some(a),
+                _ => None,
+            })
+            .collect();
+        let mut used = vec![false; run.len()];
+        let mut attribs = Vec::with_capacity(ins.attributes.len());
+        for (k, a) in ins.attributes.iter().enumerate() {
+            let own = a.common.handle.value();
+            if own != 0 {
+                attribs.push(own);
+                continue;
+            }
+            let pick = (0..run.len())
+                .find(|&j| !used[j] && run[j].tag.eq_ignore_ascii_case(&a.tag))
+                .or_else(|| (k < run.len() && !used[k]).then_some(k));
+            match pick {
+                Some(j) => {
+                    used[j] = true;
+                    attribs.push(run[j].common.handle.value());
+                }
+                None => attribs.push(ATTRIB_HANDLE_PREFIX | (ins.common.handle.value() << 8) | k as u64),
+            }
+        }
+        out.push(AttribChain {
+            insert: ins.common.handle,
+            seqend: insert_seqend_handle(ins),
+            flat: run.iter().map(|a| a.common.handle.value()).collect(),
+            attribs,
+        });
+    }
+    out
+}
+
 /// Find the INSERT that owns `handle` as one of its attributes or as its SEQEND.
 fn find_insert_child(doc: &CadDocument, handle: u64) -> Option<(&Insert, InsertChild)> {
     if handle == 0 {
         return None;
     }
-    doc.entities().find_map(|e| {
-        let EntityType::Insert(ins) = e else { return None };
-        if ins.attributes.is_empty() {
-            return None;
+    for chain in attrib_chains(doc) {
+        let child = if chain.seqend == handle {
+            Some(InsertChild::Seqend)
+        } else {
+            chain.attribs.iter().position(|h| *h == handle).map(InsertChild::Attrib)
+        };
+        if let Some(child) = child {
+            if let Some(EntityType::Insert(ins)) = doc.get_entity(chain.insert) {
+                return Some((ins, child));
+            }
         }
-        if let Some(i) = ins.attributes.iter().position(|a| a.common.handle.value() == handle) {
-            return Some((ins, InsertChild::Attrib(i)));
-        }
-        if insert_seqend_handle(ins) == handle {
-            return Some((ins, InsertChild::Seqend));
-        }
-        None
-    })
+    }
+    None
 }
 
 /// entget of an ATTRIB / SEQEND that lives inside an INSERT (not a document entity itself).
@@ -5085,11 +5145,13 @@ fn insert_child_to_dxf(doc: &CadDocument, handle: u64) -> Option<Vec<(i16, DxfVa
     Some(list)
 }
 
-/// The INSERT that owns an ATTRIB / SEQEND handle, and whether it is the SEQEND.
-fn insert_child_owner(handle: u64) -> Option<(Handle, bool)> {
+/// The INSERT that owns an ATTRIB / SEQEND handle, the attribute index, and whether it is the SEQEND.
+fn insert_child_owner(handle: u64) -> Option<(Handle, Option<usize>, bool)> {
     let pick = |doc: &CadDocument| {
-        find_insert_child(doc, handle)
-            .map(|(ins, c)| (ins.common.handle, matches!(c, InsertChild::Seqend)))
+        find_insert_child(doc, handle).map(|(ins, c)| match c {
+            InsertChild::Attrib(i) => (ins.common.handle, Some(i), false),
+            InsertChild::Seqend => (ins.common.handle, None, true),
+        })
     };
     if let Some(bridge) = active_interactive() {
         if let Ok(guard) = bridge.doc_snapshot.lock() {
@@ -8259,6 +8321,49 @@ TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
         assert!(out.contains("AFTER=end"), "chain continues past SEQEND: {out}");
         assert!(out.contains("MOD=NEW"), "entmod group 1 not applied: {out}");
         let _ = hex(ins_h);
+    }
+
+    #[test]
+    fn test_insert_attributes_real_host_shape_flat_orphan_attrib() {
+        // The real host lists the INSERT with nested attributes of handle 0 and, after it, a flat
+        // ATTRIB owned by model space. entnext/entget/entmod must still follow the INSERT chain.
+        use ocs_plugin_api::host::codec::entities::AttributeEntity;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
+        let mut nested = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
+        nested.height = 2.5;
+        nested.text_style = "Standard".to_string();
+        ins.attributes.push(nested);
+        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
+        let mut flat = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
+        flat.height = 2.5;
+        flat.text_style = "Standard".to_string();
+        let flat_h = host.add_entity(EntityType::AttributeEntity(flat)).value();
+        assert_ne!(ins_h, 0);
+        assert_ne!(flat_h, 0);
+        let code = r#"
+          (setq i (entnext))
+          (setq a1 (entnext i))
+          (setq g1 (entget a1))
+          (princ (if (equal (cdr (assoc 330 g1)) i) "OWN=INS" "OWN=other")) (terpri)
+          (setq sq (entnext a1))
+          (princ (strcat "SQ=" (if sq (cdr (assoc 0 (entget sq))) "nil"))) (terpri)
+          (princ (strcat "AFTER=" (if (and sq (entnext sq)) "more" "end"))) (terpri)
+          (entmod (subst (cons 1 "NEW") (assoc 1 g1) g1))
+          (princ (strcat "MOD=" (cdr (assoc 1 (entget a1))))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("OWN=INS"), "330 is not the INSERT: {out}");
+        assert!(out.contains("SQ=SEQEND"), "no SEQEND after the ATTRIB: {out}");
+        assert!(out.contains("AFTER=end"), "chain continues past SEQEND: {out}");
+        assert!(out.contains("MOD=NEW"), "entmod not visible through entget: {out}");
+        // The edit must land inside the INSERT, which is what the host keeps.
+        let doc_ins = host.document().get_entity(Handle::new(ins_h)).cloned();
+        match doc_ins {
+            Some(EntityType::Insert(i)) => assert_eq!(i.attributes[0].value, "NEW", "nested attribute not updated"),
+            _ => panic!("INSERT missing"),
+        }
     }
 }
 

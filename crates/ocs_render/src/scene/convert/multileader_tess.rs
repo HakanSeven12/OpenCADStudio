@@ -455,9 +455,10 @@ impl MultiLeaderFrameTess for MultiLeader {
                 });
                 // Only text has a location to run on to: block content stores
                 // none (0,0,0), and running on toward it drew a line across
-                // the drawing to the origin (#3855).
+                // the drawing to the origin (#3855). An explode draws a text
+                // leader's lines from a copy without content, which runs on.
                 if ml.extend_leader_to_text
-                    && ml.content_type == LeaderContentType::MText
+                    && ml.content_type != LeaderContentType::Block
                     && !opposite_first
                 {
                     // Run on along the landing up to one gap short of the

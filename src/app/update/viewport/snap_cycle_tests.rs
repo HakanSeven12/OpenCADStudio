@@ -37,7 +37,7 @@ fn two_lines_app(modes: &[SnapType]) -> OpenCADStudio {
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
     app.snapper.osnap_radius_px = APERTURE_PX;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.prefs.dynamic_ucs = false;
     app.prefs.dyn_input = true;

@@ -139,7 +139,7 @@ impl OpenCADStudio {
                     }
                 }
                 if now.isolines != then.isolines {
-                    self.isolines_awaiting_regen = false;
+                    self.pending.isolines_awaiting_regen = false;
                     self.regenerate_meshes();
                 }
             }
@@ -259,7 +259,7 @@ mod tests {
             settings::ZOOM_FACTOR_MAX,
             "a cleared field keeps the value it set"
         );
-        assert_eq!(app.zoom_factor_input, "", "while the field stays as typed");
+        assert_eq!(app.options_dialog.zoom_factor_input, "", "while the field stays as typed");
 
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged("nonsense".into())));
         assert_eq!(app.prefs.zoom_factor, settings::ZOOM_FACTOR_MAX);
@@ -281,7 +281,7 @@ mod tests {
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorInputChanged("250".into())));
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorChanged(40)));
         assert_eq!(app.prefs.zoom_factor, 40);
-        assert_eq!(app.zoom_factor_input, "40");
+        assert_eq!(app.options_dialog.zoom_factor_input, "40");
     }
 
     /// Close puts a zoom factor back like every other preference — the
@@ -296,6 +296,6 @@ mod tests {
         let _ = app.update(Message::Options(OptionsMsg::Close));
         let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
         assert_eq!(app.prefs.zoom_factor, before);
-        assert_eq!(app.zoom_factor_input, before.to_string());
+        assert_eq!(app.options_dialog.zoom_factor_input, before.to_string());
     }
 }

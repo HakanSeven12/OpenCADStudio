@@ -403,7 +403,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn set_selection_cycling(&mut self, mode: i16) {
         if self.selection_ui.selection_cycling != mode {
             self.selection_ui.selection_cycling = mode;
-            self.cycle_candidates = None;
+            self.selection_ui.cycle_candidates = None;
             self.status_ui.cycle_badge = None;
             self.tabs[self.active_tab].scene.set_hover_highlight(None);
         }
@@ -477,7 +477,7 @@ impl OpenCADStudio {
         gathering: bool,
     ) {
         let scene = &mut self.tabs[i].scene;
-        if !self.select_remove_mode && self.keys.shift_down && !add {
+        if !self.selection_ui.select_remove_mode && self.keys.shift_down && !add {
             let grouped = scene.handles_expanded_for_selectable_groups(handles);
             let (removed, added): (Vec<_>, Vec<_>) = grouped
                 .into_iter()
@@ -487,7 +487,7 @@ impl OpenCADStudio {
             self.point_input.last_pick = None;
             return;
         }
-        let remove = self.select_remove_mode || (self.keys.shift_down && add);
+        let remove = self.selection_ui.select_remove_mode || (self.keys.shift_down && add);
         if gathering {
             self.point_input.last_pick = Some((handles.to_vec(), remove));
         }
@@ -513,7 +513,7 @@ impl OpenCADStudio {
                 tab.scene.session.deselect_all();
                 tab.scene.set_hover_highlight(None);
             }
-            self.cycle_candidates = None;
+            self.selection_ui.cycle_candidates = None;
             self.status_ui.cycle_badge = None;
             self.refresh_properties();
         }

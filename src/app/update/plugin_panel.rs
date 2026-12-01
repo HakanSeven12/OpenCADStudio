@@ -234,7 +234,7 @@ impl OpenCADStudio {
                         .as_ref()
                         .is_some_and(|(o, _, _)| *o == control_id)
                 {
-                    self.calendar_dismissed = Some(iced::time::Instant::now());
+                    self.start_page.calendar_dismissed = Some(iced::time::Instant::now());
                 }
                 let Some(panel) = self.plugin_panels.get_mut(&panel_id) else {
                     return Task::none();

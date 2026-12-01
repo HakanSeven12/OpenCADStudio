@@ -702,15 +702,6 @@ pub(super) struct OpenCADStudio {
     /// Canvas-space cursor position where Quick Properties was last opened.
     quick_properties_anchor: Point,
     quick_properties_pos: Point,
-    /// The Remove selection keyword: picks take objects out of the set instead
-    /// of putting them in, until Add turns it off or the command ends. This is
-    /// what Shift already does per-click, not PICKADD — PICKADD decides whether
-    /// a pick *replaces* the set, so borrowing it here would wipe everything
-    /// gathered so far rather than subtract one thing. (#596)
-    select_remove_mode: bool,
-    /// What the last layer translation did, kept so the log can be written
-    /// after the fact rather than forcing a path out of the user up front.
-    last_layer_translation: Option<crate::modules::draw::layers::laytrans::Report>,
     /// The reader of the files that node graph nodes read; a test gives
     /// one that panics.
     graph_file_reader: crate::app::node_graph::files::Reader,
@@ -724,46 +715,16 @@ pub(super) struct OpenCADStudio {
     /// LAYLOCKFADECTL, XDWGFADECTL and XFADECTL, profile settings each
     /// drawing's scene gets a copy of (`sync_display_options`).
     display_options: crate::scene::cache::block_cache::DisplayOptions,
-    /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
-    /// cost and the shared performance trace on the active viewport. Toggled
-    /// by the `PERF` command.
-    perf_hud: bool,
-    cycle_candidates: Option<SelectionCycle>,
     /// Add selected scales to existing annotative objects.
     annotation_auto_scale: i8,
     /// Last persisted user preferences (DYN/OSNAP/OTRACK/POLAR/…). Compared
     /// after each message so a change is written to disk exactly once.
     last_saved_config: Option<config::AppConfig>,
-    /// Drawing defaults captured by ADDSELECTED before it adopts the template
-    /// object's properties, restored when the launched draw command ends so
-    /// ADDSELECTED doesn't permanently change CLAYER / CECOLOR / … (issue #239).
-    add_selected_restore: Option<AddSelectedRestore>,
-    /// Whether Ortho mode was temporarily suppressed by a command (e.g. RECTANG).
-    rect_suppressed_ortho: bool,
-    /// Orthogonal drawing constraint (F8): constrains picks to 0°/90°/180°/270°.
-    ortho_mode: bool,
-    /// The UCS a dynamic UCS replaced, by tab id, restored when that tab's
-    /// command ends.
-    dynamic_ucs_restore: Option<(u64, Option<document::tables::Ucs>)>,
-    /// Multi-finger gestures on a touch screen.
-    touch: crate::input::touch::TouchGestures,
-    /// Where the drawing area sits in the window, learned from a lone finger.
-    touch_offset: Option<iced::Vector>,
-    /// The Options field behind `zoom_factor`. A text field is edited as
-    /// text — cleared, half-typed — so the buffer is what the user sees and
-    /// the value follows only once it parses.
-    zoom_factor_input: String,
-    /// MODEMACRO, the DIESEL string the status bar shows (session only).
-    modemacro: String,
     /// The pointer is on the viewport chip's outline switch: the active
     /// viewport keeps its outline there, so a wheel step shows at once.
     outline_switch_hover: bool,
     /// The Interface Settings popover's own state (its open list).
     interface_settings: crate::ui::interface_settings::State,
-    /// Editable Options buffer for the crosshair colour.
-    crosshair_color_input: String,
-    /// Defer the ISOLINES mesh rebuild until the slider is released.
-    isolines_awaiting_regen: bool,
     /// Saved graphics options (backend, compat renderer); read at launch, so
     /// edits here only take effect after a restart.
     #[cfg(not(target_arch = "wasm32"))]
@@ -776,23 +737,10 @@ pub(super) struct OpenCADStudio {
     result_depth: u32,
     /// Rejection message recorded when a script-restricted command chain fails mid-line.
     pub(in crate::app) script_command_rejected: Option<String>,
-    /// `true` after a bare `VPORTS` in model space — the next command-line
-    /// entry is treated as the tiled-config option (SIngle/2H/2V/4).
-    awaiting_vports: bool,
-    /// VPMAX's saved viewport state; `None` while not maximized.
-    vpmax_state: Option<VpMaxState>,
     /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
     step_schema: crate::io::step::Schema,
-    /// Pane-move drag in progress: the source pane's tile index, armed by the
-    /// controls-bar drag handle. On release over another pane the two swap.
-    pane_move_from: Option<usize>,
     /// Open dynamic-block visibility-state dropdown.
     visibility_popup: Option<visibility::VisibilityPopup>,
-    /// LAYERP is putting layers back; that change is not one to return to.
-    restoring_layer_previous: bool,
-    /// 'FILTER or 'QSELECT opened inside this command's "Select objects:";
-    /// the dialogs hand their result to it (#2611).
-    transparent_select: Option<String>,
     /// Entity the Properties handlers act on instead of the selection, set
     /// only for the duration of a node-graph property write.
     pub(crate) property_target_override: Option<document::Handle>,
@@ -800,9 +748,6 @@ pub(super) struct OpenCADStudio {
     pub(crate) graph_undo_open: bool,
     /// General edge-stack dock layout for the side panels.
     pub(crate) dock: crate::ui::dock::DockState,
-    /// When a date field's calendar last closed on its own dismiss (a click
-    /// beside it, or Escape, which the calendar does not keep to itself).
-    pub(crate) calendar_dismissed: Option<iced::time::Instant>,
     /// Hides drawing UI overlays for one thumbnail capture frame.
     thumbnail_capture_clean: bool,
     /// Recently committed real colours, newest first.
@@ -844,9 +789,6 @@ pub(super) struct OpenCADStudio {
     /// `src/app/named_parameters.rs`).
     named_parameter_editor_rows: Vec<crate::ui::window::named_parameters::ParamEditorRow>,
 
-    // ── CAL ───────────────────────────────────────────────────────────────
-    /// Variables and `ans` kept between CAL evaluations for this session.
-    cal_context: calc::CalcContext,
 
     /// SDI 1: opening a drawing closes the current one first.
     pub(super) sdi: bool,
@@ -858,11 +800,6 @@ pub(super) struct OpenCADStudio {
     /// The next EnterViewport moves to another viewport within a running
     /// command (Ctrl+R) and must not cancel it.
     viewport_switch_keeps_command: bool,
-    /// CHSPACE from paper space waiting for its target viewport: the objects.
-    chspace_pending: Option<Vec<document::Handle>>,
-    /// ALIGNSPACE between its model and paper halves: the viewport and the
-    /// model points picked in it.
-    alignspace_pending: Option<(document::Handle, Vec<glam::DVec2>)>,
 }
 
 /// The application's run: panics caught, views that failed, exit and termination, read-only mode and the update notice.
@@ -1010,6 +947,9 @@ pub(crate) struct Palettes {
     pub(crate) quick_calc: crate::ui::window::quick_calc::QuickCalcPalette,
     /// The Assistant pallet (ASSISTANT): chat with an external AI agent about this drawing.
     pub(crate) assistant: crate::ui::window::assistant::AssistantPalette,
+    // ── CAL ───────────────────────────────────────────────────────────────
+    /// Variables and `ans` kept between CAL evaluations for this session.
+    cal_context: calc::CalcContext,
 }
 
 
@@ -1527,6 +1467,13 @@ pub(crate) struct DraftingSettingsUi {
     drafting_settings_state: Option<crate::ui::window::drafting_settings::DraftingSettingsState>,
     drafting_settings_saved: Option<crate::ui::window::drafting_settings::DraftingSettingsState>,
     drafting_settings_close_confirm: bool,
+    /// Whether Ortho mode was temporarily suppressed by a command (e.g. RECTANG).
+    rect_suppressed_ortho: bool,
+    /// Orthogonal drawing constraint (F8): constrains picks to 0°/90°/180°/270°.
+    ortho_mode: bool,
+    /// The UCS a dynamic UCS replaced, by tab id, restored when that tab's
+    /// command ends.
+    dynamic_ucs_restore: Option<(u64, Option<document::tables::Ucs>)>,
 }
 
 
@@ -1548,6 +1495,12 @@ pub(crate) struct StatusUi {
     cycle_badge: Option<(u64, Point)>,
     /// Which status-bar pills the user has chosen to show (persisted).
     statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig,
+    /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
+    /// cost and the shared performance trace on the active viewport. Toggled
+    /// by the `PERF` command.
+    perf_hud: bool,
+    /// MODEMACRO, the DIESEL string the status bar shows (session only).
+    modemacro: String,
 }
 
 
@@ -1562,6 +1515,9 @@ pub(crate) struct StartPageUi {
     /// The start page's template list, while it is open: the drawing
     /// templates beside the default one.
     start_templates: Option<Vec<std::path::PathBuf>>,
+    /// When a date field's calendar last closed on its own dismiss (a click
+    /// beside it, or Escape, which the calendar does not keep to itself).
+    pub(crate) calendar_dismissed: Option<iced::time::Instant>,
 }
 
 
@@ -1788,6 +1744,16 @@ pub(crate) struct PendingWork {
     /// Save stopped because the drawing changed outside this editor.
     #[cfg(not(target_arch = "wasm32"))]
     pending_external_change: Option<PendingExternalChange>,
+    /// CHSPACE from paper space waiting for its target viewport: the objects.
+    chspace_pending: Option<Vec<document::Handle>>,
+    /// ALIGNSPACE between its model and paper halves: the viewport and the
+    /// model points picked in it.
+    alignspace_pending: Option<(document::Handle, Vec<glam::DVec2>)>,
+    /// Defer the ISOLINES mesh rebuild until the slider is released.
+    isolines_awaiting_regen: bool,
+    /// `true` after a bare `VPORTS` in model space — the next command-line
+    /// entry is treated as the tiled-config option (SIngle/2H/2V/4).
+    awaiting_vports: bool,
 }
 
 
@@ -1946,6 +1912,11 @@ pub(crate) struct LayoutUi {
     layout_manager_rename_buf: String,
     /// Show a lightweight notice until the next layout redraw.
     pub(super) layout_settling: bool,
+    /// VPMAX's saved viewport state; `None` while not maximized.
+    vpmax_state: Option<VpMaxState>,
+    /// Pane-move drag in progress: the source pane's tile index, armed by the
+    /// controls-bar drag handle. On release over another pane the two swap.
+    pane_move_from: Option<usize>,
 }
 
 
@@ -2053,6 +2024,20 @@ pub(crate) struct SelectionUi {
     /// selection change; carried by the v22 `SelectionChangedDigest`.
     #[cfg(not(target_arch = "wasm32"))]
     selection_revision_by_tab: rustc_hash::FxHashMap<u64, u64>,
+    /// The Remove selection keyword: picks take objects out of the set instead
+    /// of putting them in, until Add turns it off or the command ends. This is
+    /// what Shift already does per-click, not PICKADD — PICKADD decides whether
+    /// a pick *replaces* the set, so borrowing it here would wipe everything
+    /// gathered so far rather than subtract one thing. (#596)
+    select_remove_mode: bool,
+    cycle_candidates: Option<SelectionCycle>,
+    /// Drawing defaults captured by ADDSELECTED before it adopts the template
+    /// object's properties, restored when the launched draw command ends so
+    /// ADDSELECTED doesn't permanently change CLAYER / CECOLOR / … (issue #239).
+    add_selected_restore: Option<AddSelectedRestore>,
+    /// 'FILTER or 'QSELECT opened inside this command's "Select objects:";
+    /// the dialogs hand their result to it (#2611).
+    transparent_select: Option<String>,
 }
 
 
@@ -2114,6 +2099,11 @@ pub(crate) struct LayerManagerUi {
     layer_state_edit_draft: Option<document::LayerState>,
     layer_state_edit_filter: String,
     layer_state_edit_color_open: Option<usize>,
+    /// What the last layer translation did, kept so the log can be written
+    /// after the fact rather than forcing a path out of the user up front.
+    last_layer_translation: Option<crate::modules::draw::layers::laytrans::Report>,
+    /// LAYERP is putting layers back; that change is not one to return to.
+    restoring_layer_previous: bool,
 }
 
 
@@ -2161,6 +2151,12 @@ pub(crate) struct OptionsDialog {
     options_saved: Option<options_session::OptionsSnapshot>,
     /// Close was pressed with unapplied changes; the discard guard is up.
     options_close_confirm: bool,
+    /// The Options field behind `zoom_factor`. A text field is edited as
+    /// text — cleared, half-typed — so the buffer is what the user sees and
+    /// the value follows only once it parses.
+    zoom_factor_input: String,
+    /// Editable Options buffer for the crosshair colour.
+    crosshair_color_input: String,
 }
 
 
@@ -2207,6 +2203,10 @@ pub(crate) struct NavigationInput {
     nav_zoom_latched: bool,
     /// A pending press is being replayed through the normal path.
     nav_replay: bool,
+    /// Multi-finger gestures on a touch screen.
+    touch: crate::input::touch::TouchGestures,
+    /// Where the drawing area sits in the window, learned from a lone finger.
+    touch_offset: Option<iced::Vector>,
 }
 
 
@@ -2890,6 +2890,7 @@ impl OpenCADStudio {
                 files_palette: Default::default(),
                 quick_calc: Default::default(),
                 assistant: Default::default(),
+                cal_context: calc::CalcContext::default(),
             }),
             dyn_ui: DynInputUi {
                 dyn_user_reshaped: false,
@@ -3111,6 +3112,9 @@ impl OpenCADStudio {
                 drafting_settings_state: None,
                 drafting_settings_saved: None,
                 drafting_settings_close_confirm: false,
+                rect_suppressed_ortho: false,
+                ortho_mode: false,
+                dynamic_ucs_restore: None,
             },
             status_ui: StatusUi {
                 polar_popup_open: false,
@@ -3121,11 +3125,14 @@ impl OpenCADStudio {
                 status_menu_tooltip_hidden: false,
                 statusbar_config: crate::ui::statusbar::statusbar_config::StatusBarConfig::default(),
                 cycle_badge: None,
+                perf_hud: false,
+                modemacro: String::new(),
             },
             start_page: StartPageUi {
                 start_section: StartSection::default(),
                 start_action_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
                 start_templates: None,
+                calendar_dismissed: None,
             },
             web: WebState {
                 #[cfg(target_arch = "wasm32")]
@@ -3229,6 +3236,10 @@ impl OpenCADStudio {
                 pending_save_failure: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 pending_external_change: None,
+                chspace_pending: None,
+                alignspace_pending: None,
+                isolines_awaiting_regen: false,
+                awaiting_vports: false,
             }),
             data_links: Box::new(DataLinks {
                 data_link_cell_target: false,
@@ -3307,6 +3318,8 @@ impl OpenCADStudio {
                 // Layout Manager
                 layout_manager_selected: "Model".to_string(),
                 layout_manager_rename_buf: String::new(),
+                vpmax_state: None,
+                pane_move_from: None,
             },
             anno_scale: AnnotationScaleUi {
                 anno_scale_prompt: None,
@@ -3347,6 +3360,10 @@ impl OpenCADStudio {
                 selection_subobject: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 selection_revision_by_tab: rustc_hash::FxHashMap::default(),
+                select_remove_mode: false,
+                cycle_candidates: None,
+                add_selected_restore: None,
+                transparent_select: None,
             },
             table_edit_ui: Box::new(TableEditUi {
                 table_cell_borders: None,
@@ -3376,6 +3393,8 @@ impl OpenCADStudio {
                 layer_state_edit_draft: None,
                 layer_state_edit_filter: String::new(),
                 layer_state_edit_color_open: None,
+                last_layer_translation: None,
+                restoring_layer_previous: false,
             }),
             prefs: Box::new(config.settings.clone()),
             pdf_dialogs: Box::new(PdfDialogs {
@@ -3399,6 +3418,8 @@ impl OpenCADStudio {
                 options_child: None,
                 options_saved: None,
                 options_close_confirm: false,
+                zoom_factor_input: 60.to_string(),
+                crosshair_color_input: String::new(),
             }),
             modal_frame: ModalFrame {
                 modal_offset: iced::Vector::ZERO,
@@ -3417,6 +3438,8 @@ impl OpenCADStudio {
                 nav_right_press: None,
                 nav_zoom_latched: false,
                 nav_replay: false,
+                touch: Default::default(),
+                touch_offset: None,
             },
             grip_edit: GripEditing {
                 grip_hover: None,
@@ -3651,27 +3674,13 @@ impl OpenCADStudio {
             clean_screen: false,
             quick_properties_anchor: Point::new(12.0, 12.0),
             quick_properties_pos: Point::new(40.0, 40.0),
-            select_remove_mode: false,
-            last_layer_translation: None,
             graph_file_reader: crate::app::node_graph::files::read_file,
             import_window_read: 0,
             surface_list: None,
             pick_drag_mode: 2,
             display_options: Default::default(),
-            perf_hud: false,
-            cycle_candidates: None,
-            add_selected_restore: None,
-            rect_suppressed_ortho: false,
-            ortho_mode: false,
-            dynamic_ucs_restore: None,
-            touch: Default::default(),
-            touch_offset: None,
-            zoom_factor_input: 60.to_string(),
-            modemacro: String::new(),
             outline_switch_hover: false,
             interface_settings: Default::default(),
-            crosshair_color_input: String::new(),
-            isolines_awaiting_regen: false,
             #[cfg(not(target_arch = "wasm32"))]
             graphics_prefs: crate::gpu_backend::load_prefs(),
             spacemouse: {
@@ -3682,17 +3691,11 @@ impl OpenCADStudio {
             spell: None,
             result_depth: 0,
             script_command_rejected: None,
-            awaiting_vports: false,
-            vpmax_state: None,
             step_schema: crate::io::step::Schema::Ap214,
-            pane_move_from: None,
             visibility_popup: None,
-            restoring_layer_previous: false,
-            transparent_select: None,
             property_target_override: None,
             graph_undo_open: false,
             dock: Default::default(),
-            calendar_dismissed: None,
             thumbnail_capture_clean: false,
             active_modal: None,
             plugin_panels: std::collections::BTreeMap::new(),
@@ -3708,10 +3711,7 @@ impl OpenCADStudio {
             // Command aliases (populated from ocad.pgp just after construction)
             command_aliases: rustc_hash::FxHashMap::default(),
             named_parameter_editor_rows: Vec::new(),
-            cal_context: calc::CalcContext::default(),
             viewport_switch_keeps_command: false,
-            chspace_pending: None,
-            alignspace_pending: None,
         };
         crate::sys::startup_times::mark("App::new: struct built");
         // Restore the consolidated user config (settings.json) into live state
@@ -3885,7 +3885,7 @@ impl OpenCADStudio {
     /// Whether an Escape belongs to a date field's calendar that has just
     /// closed on it: the calendar closes on the key but passes it on.
     pub(crate) fn escape_closed_a_calendar(&mut self) -> bool {
-        self.calendar_dismissed
+        self.start_page.calendar_dismissed
             .take()
             .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(300))
     }

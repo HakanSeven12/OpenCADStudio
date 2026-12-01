@@ -406,8 +406,8 @@ impl OpenCADStudio {
         }
         // Interactive VPORTS: the entry after a bare `VPORTS` is the
         // tiled configuration. Empty input defaults to SINGLE.
-        if self.awaiting_vports {
-            self.awaiting_vports = false;
+        if self.pending.awaiting_vports {
+            self.pending.awaiting_vports = false;
             let cfg = self.command_line.input.trim().to_string();
             self.command_line.input.clear();
             let cfg = if cfg.is_empty() {

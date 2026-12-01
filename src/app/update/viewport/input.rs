@@ -144,12 +144,12 @@ impl OpenCADStudio {
         // in the drawing area tells the drawing area's offset.
         if let iced::touch::Event::FingerMoved { position, .. } = event {
             let cursor = self.tabs[i].scene.selection.borrow().input.last_move_pos;
-            if let Some(cursor) = cursor.filter(|_| self.touch.fingers() == 1) {
-                self.touch_offset = Some(position - cursor);
+            if let Some(cursor) = cursor.filter(|_| self.nav_input.touch.fingers() == 1) {
+                self.nav_input.touch_offset = Some(position - cursor);
             }
         }
         let mut tasks = Vec::new();
-        for action in self.touch.event(event) {
+        for action in self.nav_input.touch.event(event) {
             match action {
                 TouchAction::Cancel => {
                     self.tabs[i]
@@ -167,7 +167,7 @@ impl OpenCADStudio {
                 TouchAction::Zoom { factor, centre } => {
                     // Zoom about the fingers once the drawing area's place in
                     // the window is known; until then about the first finger.
-                    if let Some(offset) = self.touch_offset {
+                    if let Some(offset) = self.nav_input.touch_offset {
                         self.tabs[i]
                             .scene
                             .selection

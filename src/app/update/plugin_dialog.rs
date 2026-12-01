@@ -148,7 +148,7 @@ impl OpenCADStudio {
                         .as_ref()
                         .is_some_and(|(o, _, _)| *o == id);
                 if dismissed {
-                    self.calendar_dismissed = Some(iced::time::Instant::now());
+                    self.start_page.calendar_dismissed = Some(iced::time::Instant::now());
                 }
                 let Some(state) = &mut self.plugins.plugin_dialog_state else {
                     return Task::none();

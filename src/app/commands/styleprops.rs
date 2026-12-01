@@ -265,8 +265,8 @@ impl OpenCADStudio {
                     // the live Ortho / running OSNAP so the constraint + status
                     // bar follow and the save-time stamp doesn't revert them.
                     if name == "ORTHOMODE" {
-                        self.ortho_mode = self.tabs[i].scene.session.document.header.ortho_mode;
-                        if self.ortho_mode {
+                        self.drafting_settings.ortho_mode = self.tabs[i].scene.session.document.header.ortho_mode;
+                        if self.drafting_settings.ortho_mode {
                             self.prefs.polar = false;
                         }
                     }

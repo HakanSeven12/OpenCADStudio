@@ -1796,7 +1796,7 @@ mod tests {
         app.snapper.snap_enabled = false;
         app.snapper.grid_snap_on = false;
         app.snapper.otrack_enabled = false;
-        app.ortho_mode = false;
+        app.drafting_settings.ortho_mode = false;
         app.prefs.polar = false;
         let handle = app.tabs[0]
             .scene
@@ -2191,7 +2191,7 @@ mod quad_tests {
         app.prefs.quad = true;
         app.snapper.snap_enabled = false;
         app.snapper.grid_snap_on = false;
-        app.ortho_mode = false;
+        app.drafting_settings.ortho_mode = false;
         app.prefs.polar = false;
         let _ = app.dispatch_command("LINE");
         let _ = app.feed_command(StepInput::Point(DVec3::new(0.0, 0.0, 0.0)));

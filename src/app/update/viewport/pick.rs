@@ -44,7 +44,7 @@ impl OpenCADStudio {
             bounds,
             aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
         };
-        let remove = self.keys.shift_down || self.select_remove_mode;
+        let remove = self.keys.shift_down || self.selection_ui.select_remove_mode;
         let tab = &mut self.tabs[i];
         let names = tab
             .active_cmd

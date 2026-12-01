@@ -415,7 +415,7 @@ fn no_target_row_for_another_command() {
     app.tabs[i].scene.session.deselect_all();
     let _ = app.run_command_line("MOVE");
     let _ = app.run_command_line("'QSELECT");
-    assert!(app.transparent_select.is_some());
+    assert!(app.selection_ui.transparent_select.is_some());
     assert!(!quick_select_shows(&app, "Target"));
     qselect(&mut app, QSelectMsg::SetType(Some("Line".into())));
     qselect(&mut app, QSelectMsg::SetTarget(QSelectTarget::Set));
@@ -550,7 +550,7 @@ fn filter_for_another_command_sends_the_matches_to_it_not_to_a_set() {
     let _ = app.run_command_line("'QSELECT");
     qselect(&mut app, QSelectMsg::SetType(Some("Line".into())));
     qselect(&mut app, QSelectMsg::Advanced);
-    assert!(app.transparent_select.is_some(), "FILTER works for MOVE");
+    assert!(app.selection_ui.transparent_select.is_some(), "FILTER works for MOVE");
     assert!(!filter_shows(&app, "Target"));
     filter(&mut app, FilterMsg::Target(QSelectTarget::Set));
     filter(&mut app, FilterMsg::SetName("S".into()));

@@ -35,7 +35,7 @@ fn drawing_app(command: &str) -> OpenCADStudio {
     app.snapper.snap3d_enabled = false;
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.prefs.dynamic_ucs = false;
     let _ = app.run_command_line(command);
@@ -327,7 +327,7 @@ fn dynamic_ucs_aligns_drawing_commands_but_not_move_or_copy() {
 fn ortho_in_a_3d_view_runs_up_the_z_axis_and_keeps_that_level() {
     let mut app = drawing_app("LINE");
     let _ = app.apply_view_preset("SWISO");
-    app.ortho_mode = true;
+    app.drafting_settings.ortho_mode = true;
     let click = |app: &mut OpenCADStudio, aim: glam::DVec3| {
         let at = screen(app, aim);
         move_to(app, at);
@@ -534,7 +534,7 @@ fn stretch_cursor_move_keeps_live_lines_visible_even_during_fast_pointer_updates
     app.snapper.snap_enabled = false;
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
 
     let handle = app.tabs[i]
@@ -661,7 +661,7 @@ fn rapid_drafting_3d_matches_authoritative_z_axis() {
             let start = screen(&app, glam::DVec3::ZERO);
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
             let anchor = app.point_input.last_point.expect("initial LINE point");
-            app.ortho_mode = !polar;
+            app.drafting_settings.ortho_mode = !polar;
             app.prefs.polar = polar;
             app.prefs.polar_increment_deg = 90.0;
             let first = screen(&app, glam::DVec3::new(0.0, 0.0, 10.0));
@@ -693,7 +693,7 @@ fn throttle_axis_lock_matches_authoritative_move() {
         let exercise = |force_full: bool| {
             let mut app = drawing_app("LINE");
             // Shift is the axis lock with ortho off; with it on, Shift frees.
-            app.ortho_mode = explicit_angle;
+            app.drafting_settings.ortho_mode = explicit_angle;
             let i = app.active_tab;
             let start = screen(&app, glam::DVec3::ZERO);
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
@@ -751,7 +751,7 @@ fn throttle_axis_command_matches_authoritative_move() {
     }
     let exercise = |force_full: bool| {
         let mut app = drawing_app("LINE");
-        app.ortho_mode = true;
+        app.drafting_settings.ortho_mode = true;
         let i = app.active_tab;
         app.tabs[i].active_cmd = Some(Box::new(AxisCommand));
         let at = screen(&app, glam::DVec3::new(40.0, 10.0, 0.0));
@@ -769,7 +769,7 @@ fn throttle_axis_command_matches_authoritative_move() {
 #[test]
 fn dimension_and_constrained_moves_coalesce_and_flush_preview() {
     let mut app = drawing_app("DIMLINEAR");
-    app.ortho_mode = true;
+    app.drafting_settings.ortho_mode = true;
     let i = app.active_tab;
     let first = screen(&app, glam::DVec3::new(0.0, 0.0, 0.0));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(first)));

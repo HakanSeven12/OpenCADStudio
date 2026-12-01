@@ -78,7 +78,7 @@ mod measurement_tests {
         app.snapper.snap_enabled = false;
         app.snapper.grid_snap_on = false;
         app.snapper.otrack_enabled = false;
-        app.ortho_mode = false;
+        app.drafting_settings.ortho_mode = false;
         app.prefs.polar = false;
         app.prefs.dyn_input = false;
         app

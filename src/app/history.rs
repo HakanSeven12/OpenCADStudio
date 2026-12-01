@@ -788,9 +788,9 @@ impl OpenCADStudio {
         self.tabs[i].scene.invalidate_layer_visibility(&names);
         self.tabs[i].scene.invalidate_layer_dependencies(&names);
         self.tabs[i].dirty = true;
-        self.restoring_layer_previous = true;
+        self.layer_manager.restoring_layer_previous = true;
         self.commit_layer_undo(i, undo);
-        self.restoring_layer_previous = false;
+        self.layer_manager.restoring_layer_previous = false;
         self.refresh_layer_panel();
         self.sync_ribbon_layers();
         self.command_line
@@ -815,7 +815,7 @@ impl OpenCADStudio {
         }
         // LAYERP keeps the layers' properties from before this change; its
         // own restore doesn't add a step to go back to.
-        if !self.restoring_layer_previous {
+        if !self.layer_manager.restoring_layer_previous {
             let before: Vec<document::tables::Layer> = entries
                 .iter()
                 .filter(|entry| entry.after.is_some())

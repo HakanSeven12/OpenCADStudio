@@ -2208,7 +2208,7 @@ properties={:.1}ms picked={}",
                             bounds,
                             aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                         };
-                        let remove = self.keys.shift_down || self.select_remove_mode;
+                        let remove = self.keys.shift_down || self.selection_ui.select_remove_mode;
                         let tab = &mut self.tabs[i];
                         let hit = tab.active_cmd.as_mut().and_then(|command| {
                             command.selection_markers_mut().and_then(|c| c.on_selection_marker_click(
@@ -2366,11 +2366,11 @@ properties={:.1}ms picked={}",
                                 cands.into_iter().filter(|h| seen.insert(*h)).collect();
                             if cands.len() >= 2 {
                                 // Overlap: open the list box at the cursor.
-                                self.cycle_candidates = Some(crate::app::SelectionCycle {
+                                self.selection_ui.cycle_candidates = Some(crate::app::SelectionCycle {
                                     tab_id: self.tabs[i].id,
                                     point: p_full,
                                     handles: cands,
-                                    modifiers: Some((self.keys.shift_down, self.select_remove_mode)),
+                                    modifiers: Some((self.keys.shift_down, self.selection_ui.select_remove_mode)),
                                 });
                                 handled_by_cycling = true;
                             }
@@ -2400,7 +2400,7 @@ properties={:.1}ms picked={}",
                                     i,
                                     handle,
                                     self.keys.shift_down,
-                                    self.select_remove_mode,
+                                    self.selection_ui.select_remove_mode,
                                 );
                             } else {
                                 // Empty-space click only ARMS a box here; it
@@ -2493,7 +2493,7 @@ was_selected={}",
                     let crossing = box_crossing;
                     if self.tabs[i].active_cmd.is_none()
                         && !self.keys.shift_down
-                        && !self.select_remove_mode
+                        && !self.selection_ui.select_remove_mode
                     {
                         self.tabs[i].last_crossing_window = if crossing {
                             Some((command_min, command_max))

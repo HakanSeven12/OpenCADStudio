@@ -10,7 +10,7 @@ impl OpenCADStudio {
             QSelectMsg::Advanced => self.qselect_advanced(),
             QSelectMsg::Close => {
                 self.qselect_clear_preview();
-                if self.transparent_select.is_some() {
+                if self.selection_ui.transparent_select.is_some() {
                     if let Some(state) = self.dialogs.qselect.take() {
                         self.dialogs.qselect_settings = Some((&state).into());
                     }
@@ -266,7 +266,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 let to_set = self.dialogs.qselect.as_ref().is_some_and(|state| {
                     state.target == crate::app::QSelectTarget::Set
-                        && self.transparent_select.is_none()
+                        && self.selection_ui.transparent_select.is_none()
                         && !self.block_dialog_waits()
                 });
                 if to_set {
@@ -297,7 +297,7 @@ impl OpenCADStudio {
                     return self.send_matches_to_set(state.result, &state.set_name, &matches);
                 }
                 let matched = self.tabs[i].scene.apply_found(std::sync::Arc::unwrap_or_clone(matches), state.result);
-                if self.transparent_select.is_some() {
+                if self.selection_ui.transparent_select.is_some() {
                     return self.finish_transparent_select(Some(matched));
                 }
                 self.command_line

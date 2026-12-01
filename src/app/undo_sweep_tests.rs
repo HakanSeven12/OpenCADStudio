@@ -445,7 +445,7 @@ fn grip_cases(app: &OpenCADStudio, d: &Drawing) -> Vec<Case> {
                     app.snapper.snap_enabled = false;
                     app.snapper.grid_snap_on = false;
                     app.snapper.otrack_enabled = false;
-                    app.ortho_mode = false;
+                    app.drafting_settings.ortho_mode = false;
                     app.prefs.polar = false;
                     app.tabs[tab].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
                     app.tabs[tab].active_grip =

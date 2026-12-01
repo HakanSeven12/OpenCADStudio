@@ -39,7 +39,7 @@ impl OpenCADStudio {
         use super::super::ModalKind as K;
         match Some(kind) {
             Some(K::Filter) => self.filter_tool_title(),
-            Some(K::QuickSelect) => super::qselect_tool_title(self.transparent_select.as_deref()),
+            Some(K::QuickSelect) => super::qselect_tool_title(self.selection_ui.transparent_select.as_deref()),
             Some(K::LayerImport) => crate::t!("Import layers").into_owned(),
             Some(K::About) => crate::tr!("modal", "about"),
             Some(K::Shortcuts) => crate::tr!("modal", "keyboard-shortcuts"),
@@ -253,7 +253,7 @@ impl OpenCADStudio {
                 let state = self.dialogs.qselect.as_ref()?;
                 super::qselect_tool_content(
                     state,
-                    self.transparent_select.as_deref(),
+                    self.selection_ui.transparent_select.as_deref(),
                     self.set_target_row(state.target, state.result, &state.set_name),
                     ex,
                 )
@@ -399,7 +399,7 @@ impl OpenCADStudio {
                             page
                         },
                         &self.snap_ui.snap_angle_input,
-                        &self.zoom_factor_input,
+                        &self.options_dialog.zoom_factor_input,
                         {
                             let header = self
                                 .tabs
@@ -453,7 +453,7 @@ impl OpenCADStudio {
                         self.prefs.double_click_block_attedit,
                         self.prefs.cursor_type,
                         self.prefs.crosshair_color,
-                        &self.crosshair_color_input,
+                        &self.options_dialog.crosshair_color_input,
                         self.prefs.snap_marker_color,
                         &self.snap_ui.snap_marker_color_input,
                         self.prefs.command_text_color,

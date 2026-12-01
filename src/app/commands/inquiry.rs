@@ -351,13 +351,13 @@ impl OpenCADStudio {
             ribbon_linetype: self.ribbon.active_linetype.clone(),
             ribbon_lineweight: self.ribbon.active_lineweight,
         };
-        self.add_selected_restore = Some(restore);
+        self.selection_ui.add_selected_restore = Some(restore);
         if !self.tabs[i]
             .scene
             .session.document
             .set_current_entity_transparency(transparency)
         {
-            self.add_selected_restore = None;
+            self.selection_ui.add_selected_restore = None;
             self.command_line
                 .push_error("ADDSELECTED: template transparency cannot be adopted.");
             return Task::none();
@@ -428,7 +428,7 @@ impl OpenCADStudio {
     /// it launched ends (commit / cancel / interrupt). No-op unless an
     /// ADDSELECTED override is pending. Issue #239.
     pub(crate) fn restore_add_selected_defaults(&mut self) {
-        let Some(r) = self.add_selected_restore.take() else {
+        let Some(r) = self.selection_ui.add_selected_restore.take() else {
             return;
         };
         let i = self.active_tab;
@@ -2259,9 +2259,9 @@ fn start_cal_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             crate::t!("Usage: CAL <expression>   e.g. CAL (2+3)*4").as_ref(),
         );
     } else {
-        app.cal_context.base_unit = crate::app::quick_calc::base_unit(&app.tabs[i]);
-        app.cal_context.sysvars = Some(crate::app::quick_calc::sysvars(&app.tabs[i]));
-        match crate::calc::evaluate(expr, &mut app.cal_context) {
+        app.palettes.cal_context.base_unit = crate::app::quick_calc::base_unit(&app.tabs[i]);
+        app.palettes.cal_context.sysvars = Some(crate::app::quick_calc::sysvars(&app.tabs[i]));
+        match crate::calc::evaluate(expr, &mut app.palettes.cal_context) {
             Ok(v) => {
                 let v = v.display();
                 app.command_line.push_output(crate::tf!("= {v}").as_ref())

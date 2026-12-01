@@ -1032,7 +1032,7 @@ impl OpenCADStudio {
 
     /// Write what the last translation did beside the drawing.
     pub(in crate::app) fn write_layer_translation_log(&mut self, i: usize) {
-        let Some(report) = self.last_layer_translation.as_ref() else {
+        let Some(report) = self.layer_manager.last_layer_translation.as_ref() else {
             return;
         };
         let base = self.tabs[i]
@@ -1070,7 +1070,7 @@ impl OpenCADStudio {
         self.command_line.push_output(
             crate::tf!("LAYTRANS: translated {layers} layer(s), {objects} object(s).").as_ref(),
         );
-        self.last_layer_translation = Some(report);
+        self.layer_manager.last_layer_translation = Some(report);
         Task::none()
     }
 }

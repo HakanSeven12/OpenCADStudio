@@ -34,14 +34,14 @@ impl OpenCADStudio {
         }
         let value = value.trim();
         if value.is_empty() {
-            let current = format!("\"{}\"", self.modemacro);
+            let current = format!("\"{}\"", self.status_ui.modemacro);
             self.command_line.push_output(
                 crate::tf!("Enter new value for {name} <{current}>:", name = NAME).as_ref(),
             );
             self.pending.pending_setvar = Some(NAME.to_string());
             return Some(Task::none());
         }
-        self.modemacro = if value == "." {
+        self.status_ui.modemacro = if value == "." {
             String::new()
         } else {
             value.to_string()

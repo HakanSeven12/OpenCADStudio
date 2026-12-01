@@ -845,9 +845,9 @@ fn start_rect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
     use crate::modules::draw::draw::shapes::RectCommand;
     let new_cmd = RectCommand::new();
     app.command_line.push_info(&new_cmd.prompt());
-    if app.ortho_mode {
-        app.rect_suppressed_ortho = true;
-        app.ortho_mode = false;
+    if app.drafting_settings.ortho_mode {
+        app.drafting_settings.rect_suppressed_ortho = true;
+        app.drafting_settings.ortho_mode = false;
     }
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))
@@ -862,9 +862,9 @@ fn start_rect_rot(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     use crate::modules::draw::draw::shapes::RectRotCommand;
     let new_cmd = RectRotCommand::new();
     app.command_line.push_info(&new_cmd.prompt());
-    if app.ortho_mode {
-        app.rect_suppressed_ortho = true;
-        app.ortho_mode = false;
+    if app.drafting_settings.ortho_mode {
+        app.drafting_settings.rect_suppressed_ortho = true;
+        app.drafting_settings.ortho_mode = false;
     }
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))
@@ -879,9 +879,9 @@ fn start_rect_cen(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     use crate::modules::draw::draw::shapes::RectCenCommand;
     let new_cmd = RectCenCommand::new();
     app.command_line.push_info(&new_cmd.prompt());
-    if app.ortho_mode {
-        app.rect_suppressed_ortho = true;
-        app.ortho_mode = false;
+    if app.drafting_settings.ortho_mode {
+        app.drafting_settings.rect_suppressed_ortho = true;
+        app.drafting_settings.ortho_mode = false;
     }
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))

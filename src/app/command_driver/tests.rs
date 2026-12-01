@@ -4179,14 +4179,14 @@ mod transparent_qselect_tests {
         );
         let _ = app.run_command_line("'QSELECT");
         assert!(app.dialogs.qselect.is_some(), "Quick Select opened transparently");
-        assert!(app.transparent_select.is_some(), "MOVE was parked");
+        assert!(app.selection_ui.transparent_select.is_some(), "MOVE was parked");
 
         let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Circle".into()))));
         let task = app.update(Message::QSelect(QSelectMsg::Apply));
         app.drive_headless_task(task).unwrap();
 
         assert!(app.dialogs.qselect.is_none(), "Quick Select closed");
-        assert!(app.transparent_select.is_none(), "the parked command resumed");
+        assert!(app.selection_ui.transparent_select.is_none(), "the parked command resumed");
         assert!(
             app.tabs[i]
                 .active_cmd

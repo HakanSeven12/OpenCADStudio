@@ -977,7 +977,7 @@ impl OpenCADStudio {
             command.name() == "UCS" && command.entity_pick_options().is_some_and(|c| c.entity_pick_uses_surface_point())
         });
         let dynamic = self.prefs.dynamic_ucs
-            && self.dynamic_ucs_restore.is_none()
+            && self.drafting_settings.dynamic_ucs_restore.is_none()
             && self.point_input.last_point.is_none()
             && command.is_some_and(|command| dynamic_ucs_applies(command.name()));
         let wanted = self.tabs[i].editing_model_space() && (ucs_face_pick || dynamic);
@@ -999,7 +999,7 @@ impl OpenCADStudio {
     ) -> Option<glam::DVec3> {
         let i = self.active_tab;
         if !self.prefs.dynamic_ucs
-            || self.dynamic_ucs_restore.is_some()
+            || self.drafting_settings.dynamic_ucs_restore.is_some()
             || self.point_input.last_point.is_some()
             || !self.tabs[i].editing_model_space()
             || self.tabs[i]
@@ -1024,7 +1024,7 @@ impl OpenCADStudio {
             }
         }
         let saved = self.tabs[i].active_ucs.take();
-        self.dynamic_ucs_restore = Some((self.tabs[i].id, saved));
+        self.drafting_settings.dynamic_ucs_restore = Some((self.tabs[i].id, saved));
         self.tabs[i].active_ucs = Some(ucs);
         self.tabs[i].sync_ucs_to_scene();
         self.push_ucs_to_cmd(i);
@@ -1927,7 +1927,7 @@ impl OpenCADStudio {
                 self.selection_ui.selection_group_pending = true;
                 return Some(Task::none());
             };
-            let remove = self.select_remove_mode;
+            let remove = self.selection_ui.select_remove_mode;
             self.selection_ui.selection_group_named = true;
             self.point_input.last_pick = Some((add.clone(), remove));
             for handle in add {
@@ -1968,7 +1968,7 @@ impl OpenCADStudio {
             };
             self.report_named_selection_left_out(&recall);
             let add = recall.selectable;
-            let remove = self.select_remove_mode;
+            let remove = self.selection_ui.select_remove_mode;
             self.selection_ui.selection_group_named = true;
             self.point_input.last_pick = Some((add.clone(), remove));
             for handle in add {
@@ -2083,7 +2083,7 @@ impl OpenCADStudio {
                     self.tabs[i].scene.deselect_entity(handle);
                 }
             }
-            self.select_remove_mode = false;
+            self.selection_ui.select_remove_mode = false;
             crate::modules::draw::select::set_remove_mode(false);
             self.refresh_properties();
             self.selection_ui.selection_undoing = true;
@@ -2121,8 +2121,8 @@ impl OpenCADStudio {
         // The step's prompt turns to "Remove objects:" and back (the
         // per-message prompt mirror shows it); no separate mode line.
         if let "R" | "REMOVE" | "A" | "ADD" = kw.as_str() {
-            self.select_remove_mode = !matches!(kw.as_str(), "A" | "ADD");
-            crate::modules::draw::select::set_remove_mode(self.select_remove_mode);
+            self.selection_ui.select_remove_mode = !matches!(kw.as_str(), "A" | "ADD");
+            crate::modules::draw::select::set_remove_mode(self.selection_ui.select_remove_mode);
             return Some(Task::none());
         }
 
@@ -2184,7 +2184,7 @@ impl OpenCADStudio {
         // ALL and Previous report a count without groups; Last takes the
         // last object's whole group and counts it, as a pick does.
         self.selection_ui.selection_group_named = !matches!(kw.as_str(), "L" | "LAST");
-        let remove = self.select_remove_mode;
+        let remove = self.selection_ui.select_remove_mode;
         self.point_input.last_pick = Some((add.clone(), remove));
         for h in add {
             if remove {
@@ -2524,8 +2524,8 @@ impl OpenCADStudio {
                     .push_info(crate::t!("Specify opposite corner:").as_ref());
                 return Some(Task::none());
             };
-            self.point_input.last_pick = Some((vec![handle], self.select_remove_mode));
-            if self.select_remove_mode {
+            self.point_input.last_pick = Some((vec![handle], self.selection_ui.select_remove_mode));
+            if self.selection_ui.select_remove_mode {
                 self.tabs[i].scene.deselect_entity(handle);
             } else {
                 self.tabs[i].scene.select_entity(handle, false);

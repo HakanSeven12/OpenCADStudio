@@ -895,17 +895,17 @@ impl OpenCADStudio {
     /// A dynamic UCS lasts for the command that set it: once that tab's
     /// command has ended, the UCS it replaced comes back.
     fn restore_dynamic_ucs_after_command(&mut self) {
-        let Some((tab_id, _)) = self.dynamic_ucs_restore else {
+        let Some((tab_id, _)) = self.drafting_settings.dynamic_ucs_restore else {
             return;
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
-            self.dynamic_ucs_restore = None;
+            self.drafting_settings.dynamic_ucs_restore = None;
             return;
         };
         if self.tabs[i].active_cmd.is_some() {
             return;
         }
-        if let Some((_, saved)) = self.dynamic_ucs_restore.take() {
+        if let Some((_, saved)) = self.drafting_settings.dynamic_ucs_restore.take() {
             self.tabs[i].active_ucs = saved;
             self.tabs[i].sync_ucs_to_scene();
         }
@@ -1342,7 +1342,7 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|c| c.is_selection_gathering());
         let prompt = match prompt {
-            Some(p) if gathering && self.select_remove_mode => Some(match p.split_once("  ") {
+            Some(p) if gathering && self.selection_ui.select_remove_mode => Some(match p.split_once("  ") {
                 Some((cmd, _)) => crate::t!("%{cmd}  Remove objects:", cmd = cmd).into_owned(),
                 None => crate::t!("Remove objects:").into_owned(),
             }),

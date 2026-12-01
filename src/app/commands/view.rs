@@ -1377,7 +1377,7 @@ fn start_alignspace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     let command = AlignSpacePointsCommand::model();
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
-    app.alignspace_pending = Some((viewport, Vec::new()));
+    app.pending.alignspace_pending = Some((viewport, Vec::new()));
     if app.tabs[i].scene.session.active_viewport != Some(viewport) {
         app.viewport_switch_keeps_command = true;
         return Some(Task::done(Message::Space(SpaceMsg::EnterViewport(viewport))));
@@ -1420,7 +1420,7 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
             .push_error(crate::t!("VPMAX: switch to a paper layout first.").as_ref());
         return Some(Task::none());
     }
-    if app.vpmax_state.is_some() {
+    if app.layout_ui.vpmax_state.is_some() {
         app.command_line
             .push_error(crate::t!("VPMAX: a viewport is already maximized.").as_ref());
         return Some(Task::none());
@@ -1470,7 +1470,7 @@ fn start_vpmax(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     }
     app.tabs[i].scene.session.active_viewport = Some(handle);
     app.tabs[i].scene.epochs.camera_generation += 1;
-    app.vpmax_state = Some(saved);
+    app.layout_ui.vpmax_state = Some(saved);
     app.command_line.push_output(
         crate::tf!(
             "VPMAX: viewport maximized to {uw:.1}×{uh:.1} at scale {}.",
@@ -1487,7 +1487,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    let Some(saved) = app.vpmax_state.clone() else {
+    let Some(saved) = app.layout_ui.vpmax_state.clone() else {
         app.command_line
             .push_error(crate::t!("VPMIN: no viewport is maximized.").as_ref());
         return Some(Task::none());
@@ -1505,7 +1505,7 @@ fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     let Some(document::EntityType::Viewport(vp)) =
         app.tabs[i].scene.session.document.get_entity_mut(saved.handle)
     else {
-        app.vpmax_state = None;
+        app.layout_ui.vpmax_state = None;
         app.command_line
             .push_error(crate::t!("VPMIN: the maximized viewport is gone.").as_ref());
         return Some(Task::none());
@@ -1516,7 +1516,7 @@ fn start_vpmin(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option
     vp.view_height = saved.view_height;
     app.tabs[i].scene.session.active_viewport = saved.active_viewport;
     app.tabs[i].scene.epochs.camera_generation += 1;
-    app.vpmax_state = None;
+    app.layout_ui.vpmax_state = None;
     app.tabs[i].dirty = true;
     app.command_line.push_output(
         crate::tf!(
@@ -2166,7 +2166,7 @@ fn start_alignspace_model_args(app: &mut OpenCADStudio, command_text: &str, i: u
         .chunks_exact(3)
         .map(|p| glam::DVec2::new(p[0], p[1]))
         .collect();
-    let Some((viewport, model)) = app.alignspace_pending.take() else {
+    let Some((viewport, model)) = app.pending.alignspace_pending.take() else {
         return Some(Task::none());
     };
     if cmd.starts_with("ALIGNSPACE_MODEL ") {
@@ -2174,7 +2174,7 @@ fn start_alignspace_model_args(app: &mut OpenCADStudio, command_text: &str, i: u
         let command = AlignSpacePointsCommand::paper(points.len());
         app.command_line.push_info(&command.prompt());
         app.tabs[i].active_cmd = Some(Box::new(command));
-        app.alignspace_pending = Some((viewport, points));
+        app.pending.alignspace_pending = Some((viewport, points));
         app.viewport_switch_keeps_command = true;
         return Some(Task::done(Message::Space(SpaceMsg::ExitViewport)));
     }
@@ -2205,7 +2205,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 fn start_chspace_target_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let Some(handles) = app.chspace_pending.take() else {
+    let Some(handles) = app.pending.chspace_pending.take() else {
         return Some(Task::none());
     };
     let scene = &app.tabs[i].scene;
@@ -2346,7 +2346,7 @@ fn start_chspace(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         && app.tabs[i].scene.viewport_list().len() > 1
     {
         use crate::command::ValuePromptCommand;
-        app.chspace_pending = Some(handles);
+        app.pending.chspace_pending = Some(handles);
         let c = ValuePromptCommand::new(
             "CHSPACE_TARGET",
             "CHSPACE  Set the TARGET viewport active and press ENTER to continue:",
@@ -2799,7 +2799,7 @@ fn start_vports_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         // Bare VPORTS → ask for the configuration interactively;
         // the next command-line entry supplies it.
         if sub.is_empty() {
-            app.awaiting_vports = true;
+            app.pending.awaiting_vports = true;
             app.command_line.push_info(
                 crate::t!("VPORTS  Configuration [SIngle/2H/2V/4]:").as_ref(),
             );

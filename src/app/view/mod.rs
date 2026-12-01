@@ -1971,7 +1971,7 @@ bg={bg_ms:.1}ms n={view_count}"
 
             // Pane move (drag-to-swap) visuals: source pane rect + the drop
             // target pane under the cursor.
-            let (pane_move_rect, pane_drop_rect) = match self.pane_move_from {
+            let (pane_move_rect, pane_drop_rect) = match self.layout_ui.pane_move_from {
                 Some(from) if !is_paper => {
                     let (vw, vh) = sel_ref.view.vp_size;
                     let cursor = sel_ref.input.last_move_pos;
@@ -3398,7 +3398,7 @@ bg={bg_ms:.1}ms n={view_count}"
 
             // Shared performance panel: terminal PERF lines plus the current
             // tessellation summary. Copy / Clear mirror the command-history panel.
-            if self.perf_hud {
+            if self.status_ui.perf_hud {
                 let s = &tab.scene;
                 let perf_w = if render_bar_w.is_finite() && render_bar_w > 1.0 {
                     render_bar_w
@@ -3497,7 +3497,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 ));
             }
 
-            if self.selection_ui.selection_cycling > 0 && self.cycle_candidates.is_none() {
+            if self.selection_ui.selection_cycling > 0 && self.selection_ui.cycle_candidates.is_none() {
                 if let Some((_, point)) = self.status_ui.cycle_badge.filter(|&(id, point)| {
                     id == tab.id
                         && tab.scene.selection.borrow().input.last_move_pos == Some(point)
@@ -3515,7 +3515,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 }
             }
             // Selection-cycling list box: pick among overlapping objects.
-            if let Some(cycle) = &self.cycle_candidates {
+            if let Some(cycle) = &self.selection_ui.cycle_candidates {
                 if !tab.is_start && cycle.tab_id == tab.id {
                     let items: Vec<crate::ui::popup::cycle_popup::CycleCandidate> = cycle
                         .handles
@@ -4065,10 +4065,10 @@ bg={bg_ms:.1}ms n={view_count}"
                             coords_mode,
                             last_point: last_coord,
                             picking,
-                            modemacro: if self.modemacro.is_empty() {
+                            modemacro: if self.status_ui.modemacro.is_empty() {
                                 String::new()
                             } else {
-                                crate::app::commands::diesel(&tab.scene.session.document, &self.modemacro)
+                                crate::app::commands::diesel(&tab.scene.session.document, &self.status_ui.modemacro)
                             },
                         },
                         &self.status_ui.statusbar_config,
@@ -6948,7 +6948,7 @@ impl OpenCADStudio {
         let state = self.dialogs.qselect.as_ref()?;
         Some(qselect_tool_content(
             state,
-            self.transparent_select.as_deref(),
+            self.selection_ui.transparent_select.as_deref(),
             self.set_target_row(state.target, state.result, &state.set_name),
             self.modal_frame.modal_resize,
         ))

@@ -150,7 +150,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::CrosshairColorChanged(value) => {
-                self.crosshair_color_input = value.clone();
+                self.options_dialog.crosshair_color_input = value.clone();
                 if value.trim().is_empty() {
                     self.prefs.crosshair_color = None;
                     self.persist_settings_if_changed();
@@ -361,13 +361,13 @@ impl OpenCADStudio {
                 self.prefs.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
                 // The field beside the slider reads the same value, so the
                 // two never disagree about what the wheel is set to.
-                self.zoom_factor_input = self.prefs.zoom_factor.to_string();
+                self.options_dialog.zoom_factor_input = self.prefs.zoom_factor.to_string();
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::ZoomFactorInputChanged(value) => {
-                self.zoom_factor_input = value;
-                if let Ok(factor) = self.zoom_factor_input.trim().parse::<i32>() {
+                self.options_dialog.zoom_factor_input = value;
+                if let Ok(factor) = self.options_dialog.zoom_factor_input.trim().parse::<i32>() {
                     self.prefs.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
                     self.persist_settings_if_changed();
                 }
@@ -431,12 +431,12 @@ impl OpenCADStudio {
                     .is_some_and(|tab| tab.scene.session.document.header.isolines != value);
                 if changed {
                     self.set_drawing_var(|header| header.isolines = value);
-                    self.isolines_awaiting_regen = true;
+                    self.pending.isolines_awaiting_regen = true;
                 }
                 Task::none()
             }
             OptionsMsg::IsolinesReleased => {
-                if std::mem::take(&mut self.isolines_awaiting_regen) {
+                if std::mem::take(&mut self.pending.isolines_awaiting_regen) {
                     self.regenerate_meshes();
                 }
                 Task::none()

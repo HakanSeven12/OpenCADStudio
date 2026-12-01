@@ -202,7 +202,7 @@ impl OpenCADStudio {
         self.tabs[i].suspended_cmd = None;
         self.tabs[i].transparent_resume = false;
         // So does a 'FILTER / 'QSELECT waiting to hand objects back to it.
-        self.transparent_select = None;
+        self.selection_ui.transparent_select = None;
         // Starting any command leaves interactive navigation modes (their own
         // command arms below re-enable the selected one).
         self.tabs[i].pan_mode = false;
@@ -707,7 +707,7 @@ impl OpenCADStudio {
         // Selection keywords last only for the round that asked for them: a
         // Remove or a fixed Window sense must not quietly still be in force
         // when the next command asks for objects. (#596)
-        self.select_remove_mode = false;
+        self.selection_ui.select_remove_mode = false;
         self.selection_ui.selection_named_set_pending = false;
         crate::modules::draw::select::set_remove_mode(false);
         {

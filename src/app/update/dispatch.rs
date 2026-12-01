@@ -3360,7 +3360,7 @@ impl OpenCADStudio {
             | Message::Pane(PaneMsg::Press(_))
             | Message::Pane(PaneMsg::PressAt(..))
             | Message::Pane(PaneMsg::Release(_))
-                if self.touch.active() =>
+                if self.nav_input.touch.active() =>
             {
                 Task::none()
             }
@@ -3412,7 +3412,7 @@ impl OpenCADStudio {
                 let p = self.pane_canvas_point(idx, local);
                 // While dragging a pane, just track the cursor (no focus swap or
                 // snap) so the drop target reads cleanly.
-                if self.pane_move_from.is_some() {
+                if self.layout_ui.pane_move_from.is_some() {
                     let mut sel = self.tabs[self.active_tab].scene.selection.borrow_mut();
                     sel.input.last_move_pos = Some(p);
                     sel.input.pointer_away = false;
@@ -3445,11 +3445,11 @@ impl OpenCADStudio {
             }
             Message::Pane(PaneMsg::MoveStart) => {
                 let i = self.active_tab;
-                self.pane_move_from = Some(self.tabs[i].scene.view_state.active_model_tile.get());
+                self.layout_ui.pane_move_from = Some(self.tabs[i].scene.view_state.active_model_tile.get());
                 Task::none()
             }
             Message::Pane(PaneMsg::PressAt(idx, local)) => {
-                self.pane_move_from = None;
+                self.layout_ui.pane_move_from = None;
                 self.focus_model_pane(idx);
                 let position = self.pane_canvas_point(idx, local);
                 self.update(Message::Viewport(ViewportMsg::LeftPressAt(position)))
@@ -3462,14 +3462,14 @@ impl OpenCADStudio {
                 let applied = self.commit_active_prop_field();
                 let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
                 // A fresh press ends any stale (un-dropped) pane move.
-                self.pane_move_from = None;
+                self.layout_ui.pane_move_from = None;
                 self.focus_model_pane(idx);
                 Task::batch(vec![sweep, self.on_viewport_left_press()])
             }
             Message::Pane(PaneMsg::Release(idx)) => {
                 // Finishing a pane-move drag: swap the source pane with the one
                 // released over, instead of the normal release handling.
-                if let Some(from) = self.pane_move_from.take() {
+                if let Some(from) = self.layout_ui.pane_move_from.take() {
                     let i = self.active_tab;
                     self.tabs[i].scene.swap_model_panes(from, idx);
                     self.tabs[i].scene.epochs.camera_generation += 1;
@@ -4111,14 +4111,14 @@ impl OpenCADStudio {
                 if self.mtext_suspends_ortho() {
                     return Task::none();
                 }
-                self.ortho_mode ^= true;
-                if self.ortho_mode {
+                self.drafting_settings.ortho_mode ^= true;
+                if self.drafting_settings.ortho_mode {
                     self.prefs.polar = false;
                 }
                 // If the user manually toggles ortho during a command that
                 // suppressed it (e.g. RECTANG), the toggle is permanent —
                 // don't restore the pre-command state when the command ends.
-                self.rect_suppressed_ortho = false;
+                self.drafting_settings.rect_suppressed_ortho = false;
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay) => {
@@ -4158,7 +4158,7 @@ impl OpenCADStudio {
             Message::StatusBar(StatusBarMsg::TogglePolar) => {
                 self.prefs.polar ^= true;
                 if self.prefs.polar {
-                    self.ortho_mode = false;
+                    self.drafting_settings.ortho_mode = false;
                 }
                 Task::none()
             }
@@ -4227,7 +4227,7 @@ impl OpenCADStudio {
             Message::StatusBar(StatusBarMsg::SetPolarAngle(deg)) => {
                 self.prefs.polar_increment_deg = deg;
                 self.prefs.polar = true;
-                self.ortho_mode = false;
+                self.drafting_settings.ortho_mode = false;
                 self.status_ui.polar_popup_open = false;
                 Task::none()
             }
@@ -4251,7 +4251,7 @@ impl OpenCADStudio {
                     if v > 0.0 && v <= 360.0 {
                         self.prefs.polar_increment_deg = v;
                         self.prefs.polar = true;
-                        self.ortho_mode = false;
+                        self.drafting_settings.ortho_mode = false;
                     }
                 }
                 self.status_ui.polar_custom_input.clear();
@@ -4542,7 +4542,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::SelectionCycle(SelectionCycleMsg::Select(handle)) => {
-                let Some(cycle) = self.cycle_candidates.take() else {
+                let Some(cycle) = self.selection_ui.cycle_candidates.take() else {
                     return Task::none();
                 };
                 let i = self.active_tab;
@@ -4592,7 +4592,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::SelectionCycle(SelectionCycleMsg::Cancel) => {
-                self.cycle_candidates = None;
+                self.selection_ui.cycle_candidates = None;
                 self.tabs[self.active_tab].scene.set_hover_highlight(None);
                 Task::none()
             }
@@ -7960,7 +7960,7 @@ impl OpenCADStudio {
                 let context_changed = self.tabs[i].scene.session.active_viewport != Some(handle);
                 // Ctrl+R and CHSPACE's target choice move within the command.
                 let keep_command = std::mem::take(&mut self.viewport_switch_keeps_command)
-                    || self.chspace_pending.is_some();
+                    || self.pending.chspace_pending.is_some();
                 let cancel_task = if context_changed && !keep_command {
                     self.cancel_active_command_for_space_change()
                 } else {

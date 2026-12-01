@@ -398,7 +398,7 @@ impl OpenCADStudio {
                 if layers {
                     return Task::none();
                 }
-                if self.transparent_select.is_some() {
+                if self.selection_ui.transparent_select.is_some() {
                     return self.finish_transparent_select(None);
                 }
                 self.return_to_block_dialog(false);
@@ -413,7 +413,7 @@ impl OpenCADStudio {
                 self.filter_show_layers();
                 // The dialog is gone: a parked command or block dialog comes
                 // back as it does on Close.
-                if self.transparent_select.is_some() {
+                if self.selection_ui.transparent_select.is_some() {
                     return self.finish_transparent_select(None);
                 }
                 self.return_to_block_dialog(false);
@@ -827,7 +827,7 @@ impl OpenCADStudio {
             save_as: None,
             layer_filter: None,
             layer_filter_from: None,
-            for_command: self.transparent_select.clone(),
+            for_command: self.selection_ui.transparent_select.clone(),
             layer_filter_parent: None,
             layer_filter_parents: Vec::new(),
             sample: None,
@@ -1341,7 +1341,7 @@ impl OpenCADStudio {
         let to_set = self.dialogs.filter_dialog.as_ref().is_some_and(|state| {
             state.target == QSelectTarget::Set
                 && state.layer_filter.is_none()
-                && self.transparent_select.is_none()
+                && self.selection_ui.transparent_select.is_none()
                 && !self.block_dialog_waits()
         });
         if to_set {
@@ -1365,7 +1365,7 @@ impl OpenCADStudio {
             return self.send_matches_to_set(state.result, &state.set_name, &found);
         }
         let selected = self.tabs[i].scene.apply_found(found, state.result);
-        if self.transparent_select.is_some() {
+        if self.selection_ui.transparent_select.is_some() {
             return self.finish_transparent_select(Some(selected));
         }
         self.command_line
@@ -1456,7 +1456,7 @@ impl OpenCADStudio {
         self.tabs[i].suspended_cmd = self.tabs[i].active_cmd.take();
         self.tabs[i].transparent_resume = true;
         self.tabs[i].scene.clear_preview_wire();
-        self.transparent_select = Some(asking);
+        self.selection_ui.transparent_select = Some(asking);
         if cmd == "FILTER" {
             self.filter_open(None);
             Task::none()
@@ -1469,7 +1469,7 @@ impl OpenCADStudio {
     /// takes the selection it now has; after Cancel it goes on as it was.
     pub(super) fn finish_transparent_select(&mut self, found: Option<usize>) -> Task<Message> {
         let i = self.active_tab;
-        self.transparent_select = None;
+        self.selection_ui.transparent_select = None;
         self.resume_transparent_parent(i);
         let Some(found) = found else {
             return Task::none();

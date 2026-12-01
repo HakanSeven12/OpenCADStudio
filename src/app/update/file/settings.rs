@@ -199,7 +199,7 @@ impl OpenCADStudio {
         // buffer rather than the value, so it is reseeded whenever the value
         // is restored from behind it — a start-up, or the Options window's
         // own Close putting a change back.
-        self.zoom_factor_input = self.prefs.zoom_factor.to_string();
+        self.options_dialog.zoom_factor_input = self.prefs.zoom_factor.to_string();
         self.prefs.cursor_size = s.cursor_size.clamp(1, 100);
         self.prefs.pick_box = s.pick_box.clamp(0, 50);
         self.snapper.osnap_radius_px = if s.aperture.is_finite() {
@@ -300,7 +300,7 @@ impl OpenCADStudio {
         crate::modules::insert::dgn_import::set_settings(s.dgn_import);
         self.prefs.pdf_shx_text = crate::modules::insert::pdf_shx_text::settings();
         self.prefs.dgn_import = crate::modules::insert::dgn_import::settings();
-        self.crosshair_color_input = s
+        self.options_dialog.crosshair_color_input = s
             .crosshair_color
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
@@ -524,7 +524,7 @@ impl OpenCADStudio {
         // its overrides.
         self.tabs[i].scene.annotation_edits.dim_overrides =
             crate::scene::creation_style::header_dim_overrides(&self.tabs[i].scene.session.document);
-        self.ortho_mode = ortho;
+        self.drafting_settings.ortho_mode = ortho;
         // Ortho and Polar are mutually exclusive (ToggleOrtho clears Polar).
         if ortho {
             self.prefs.polar = false;
@@ -552,7 +552,7 @@ impl OpenCADStudio {
             self.snapper.snap_enabled,
         );
         let h = &mut self.tabs[i].scene.session.document.header;
-        h.ortho_mode = self.ortho_mode;
+        h.ortho_mode = self.drafting_settings.ortho_mode;
         h.object_snap_mode = osmode;
         // The header's dimension variables are the current style with its
         // overrides, so the overrides stay with the drawing.

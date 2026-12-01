@@ -11,7 +11,7 @@ fn mtext_size_fixture(rotation: f64) -> (OpenCADStudio, Handle) {
     app.snapper.snap_enabled = false;
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let mut text = document::entities::MText::with_value(
@@ -190,7 +190,7 @@ fn lower_endpoint_drag_previews_connected_tangent_profile_and_keeps_top_fixed() 
     app.snapper.snap_enabled = false;
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.prefs.constraint_solve_mode = true;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
@@ -392,7 +392,7 @@ fn grip_moves_keep_perpendicular_constraints_live_and_undoable() {
     app.snapper.snap_enabled = false;
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let a = app.tabs[i]
@@ -472,7 +472,7 @@ fn constrained_rectangle_grips_distinguish_perpendicular_corner_and_free_ends() 
     app.snapper.snap_enabled = false;
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.prefs.constraint_solve_mode = true;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
@@ -633,7 +633,7 @@ fn axis_constrained_line_grip_changes_length_and_translates_normal_to_axis() {
         app.snapper.snap_enabled = false;
         app.snapper.grid_snap_on = false;
         app.snapper.otrack_enabled = false;
-        app.ortho_mode = false;
+        app.drafting_settings.ortho_mode = false;
         app.prefs.polar = false;
         app.prefs.constraint_solve_mode = true;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
@@ -1088,7 +1088,7 @@ fn line_snap_to_3d_endpoint_keeps_elevation() {
     app.snapper.enabled.insert(SnapType::Endpoint);
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     app.tabs[i]
@@ -1145,7 +1145,7 @@ fn line_snaps_to_box_corner() {
     app.snapper.enabled3d.insert(SnapType::Vertex);
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
@@ -1239,7 +1239,7 @@ fn box_corner_answers_2d_endpoint_with_3d_master_off() {
     app.snapper.enabled3d.insert(SnapType::Vertex);
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
@@ -1306,7 +1306,7 @@ fn line_snaps_to_box_face_center() {
     app.snapper.enabled3d.insert(SnapType::FaceCenter);
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
@@ -1372,7 +1372,7 @@ fn line_snaps_to_box_face_nearest() {
     app.snapper.enabled3d.insert(SnapType::NearestFace);
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 
@@ -1516,7 +1516,7 @@ fn line_snaps_to_box_edge_midpoint() {
     app.snapper.enabled3d.insert(SnapType::EdgeMidpoint);
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
 

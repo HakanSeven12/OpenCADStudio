@@ -778,7 +778,7 @@ impl super::OpenCADStudio {
     }
 
     pub(in crate::app) fn effective_ortho_mode(&self) -> bool {
-        self.ortho_mode && !self.mtext_suspends_ortho()
+        self.drafting_settings.ortho_mode && !self.mtext_suspends_ortho()
     }
 
     /// Open the in-place editor for a new (`handle = None`) or existing MText.

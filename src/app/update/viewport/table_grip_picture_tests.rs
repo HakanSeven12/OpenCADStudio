@@ -15,7 +15,7 @@ fn fixture() -> (OpenCADStudio, Handle) {
     app.snapper.snap_enabled = false;
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     let i = app.active_tab;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
@@ -289,7 +289,7 @@ fn table_fill_drag_reaches_the_cell_under_the_cursor_with_drawing_aids_on() {
         let i = app.active_tab;
         match aid {
             "osnap" => app.snapper.snap_enabled = true,
-            "ortho" => app.ortho_mode = true,
+            "ortho" => app.drafting_settings.ortho_mode = true,
             "polar" => app.prefs.polar = true,
             "otrack" => {
                 app.snapper.snap_enabled = true;
@@ -325,7 +325,7 @@ fn table_fill_copies_formulas_with_moved_references_and_fields() {
     app.snapper.snap_enabled = false;
     app.snapper.grid_snap_on = false;
     app.snapper.otrack_enabled = false;
-    app.ortho_mode = false;
+    app.drafting_settings.ortho_mode = false;
     app.prefs.polar = false;
     let i = app.active_tab;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);

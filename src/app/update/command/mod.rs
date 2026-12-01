@@ -586,7 +586,7 @@ impl OpenCADStudio {
         self.tabs[self.active_tab].multiple_cmd = None;
         self.tabs[self.active_tab].measurement.clear();
         // Escape also closes the overlapping-objects list.
-        if self.cycle_candidates.take().is_some() {
+        if self.selection_ui.cycle_candidates.take().is_some() {
             self.tabs[self.active_tab].scene.set_hover_highlight(None);
         }
         // Escape answers a pending client getpoint request first: no point.
@@ -651,7 +651,7 @@ impl OpenCADStudio {
             return self.post_editor_closed(false);
         }
         // Esc cancels an armed pane move.
-        if self.pane_move_from.take().is_some() {
+        if self.layout_ui.pane_move_from.take().is_some() {
             return Task::none();
         }
         // Esc cancels a pending system-variable value prompt.

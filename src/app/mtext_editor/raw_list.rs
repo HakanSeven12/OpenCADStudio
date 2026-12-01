@@ -16,7 +16,6 @@ use super::*;
 use crate::app::OpenCADStudio;
 use document::entities::mtext_format::{ParagraphProperties, TabStop};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
 pub use crate::ui::messages::ListKind;
 
 /// Hanging indent of a list item made from the menu, in text heights.
@@ -29,22 +28,26 @@ const BULLET: char = '\u{b7}';
 const BULLET_CODE: &str = "{\\fSymbol|b0|i0|c2|p18;\u{b7}\t}";
 const EMPTY_BULLET_GROUP: &str = "{\\fSymbol|b0|i0|c2|p18;}";
 
-/// Allow Bullets and Lists (the user's setting).
-static ALLOW: AtomicBool = AtomicBool::new(true);
-/// Allow Auto Bullets and Numbering (the user's setting).
-static ALLOW_AUTO: AtomicBool = AtomicBool::new(true);
+thread_local! {
+    /// Allow Bullets and Lists (the user's setting).
+    static ALLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+thread_local! {
+    /// Allow Auto Bullets and Numbering (the user's setting).
+    static ALLOW_AUTO: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
 
 pub(crate) fn lists_allowed() -> bool {
-    ALLOW.load(Ordering::Relaxed)
+    ALLOW.get()
 }
 pub(crate) fn set_lists_allowed(on: bool) {
-    ALLOW.store(on, Ordering::Relaxed);
+    ALLOW.set(on);
 }
 pub(crate) fn auto_lists_allowed() -> bool {
-    ALLOW_AUTO.load(Ordering::Relaxed)
+    ALLOW_AUTO.get()
 }
 pub(crate) fn set_auto_lists_allowed(on: bool) {
-    ALLOW_AUTO.store(on, Ordering::Relaxed);
+    ALLOW_AUTO.set(on);
 }
 
 /// The letters of item `number` (1 = a), past z as aa, ab, ….

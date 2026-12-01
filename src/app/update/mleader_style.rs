@@ -19,8 +19,10 @@ use iced::Task;
 use std::sync::Mutex;
 use crate::command::result::HostRequest;
 
-/// The default text collected by the multi-line editor for the open Modify.
-static EDITOR_TEXT: Mutex<Option<String>> = Mutex::new(None);
+ocs_base::per_thread! {
+    /// The default text collected by the multi-line editor for the open Modify.
+    static EDITOR_TEXT: Mutex<Option<String>> = Mutex::new(None);
+}
 
 /// Modify's Default text "…": the value is typed in the multi-line text
 /// editor, then handed back to the window (`_MLEADERSTYLE_TEXT`).
@@ -58,7 +60,7 @@ impl crate::command::CadCommand for MleaderStyleTextCommand {
 
 impl crate::command::TextEditing for MleaderStyleTextCommand {
     fn on_editor_text(&mut self, value: String) {
-        if let Ok(mut text) = EDITOR_TEXT.lock() {
+        if let Ok(mut text) = EDITOR_TEXT.with(|value| *value).lock() {
             *text = Some(value);
         }
     }
@@ -506,7 +508,7 @@ impl OpenCADStudio {
 
     /// `_MLEADERSTYLE_TEXT`: the multi-line editor closed.
     pub(in crate::app) fn mleader_style_text_back(&mut self) -> Task<Message> {
-        if let Some(value) = EDITOR_TEXT.lock().ok().and_then(|mut t| t.take()) {
+        if let Some(value) = EDITOR_TEXT.with(|value| *value).lock().ok().and_then(|mut t| t.take()) {
             self.mleader_style_dialog.mls_default_text = value;
         }
         if self.mls.modify.is_some() {
@@ -805,7 +807,7 @@ impl OpenCADStudio {
                     .unwrap_or(2.5);
                 self.mleader_style_dialog.mls_color_open = None;
                 self.active_modal = None;
-                if let Ok(mut text) = EDITOR_TEXT.lock() {
+                if let Ok(mut text) = EDITOR_TEXT.with(|value| *value).lock() {
                     *text = None;
                 }
                 self.tabs[i].active_cmd = Some(Box::new(MleaderStyleTextCommand));

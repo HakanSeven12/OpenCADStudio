@@ -133,8 +133,10 @@ pub(crate) fn row_error(r: &AttrRow) -> Option<(&'static str, AttrField)> {
         .find_map(|&f| field_error(r, f).map(|e| (e, f)))
 }
 
-/// The value collected by the multi-line editor for the open window.
-static EDITOR_TEXT: Mutex<Option<String>> = Mutex::new(None);
+ocs_base::per_thread! {
+    /// The value collected by the multi-line editor for the open window.
+    static EDITOR_TEXT: Mutex<Option<String>> = Mutex::new(None);
+}
 
 /// The value box's "…": a multi-line value is typed in the text editor, then
 /// handed back to the window (`_EATTEDIT_VALUE`, or the ATTEDIT form's
@@ -151,7 +153,7 @@ impl AttrEditorValueCommand {
 
 /// The value the text editor collected, once.
 pub(crate) fn take_editor_text() -> Option<String> {
-    EDITOR_TEXT.lock().ok().and_then(|mut t| t.take())
+    EDITOR_TEXT.with(|value| *value).lock().ok().and_then(|mut t| t.take())
 }
 
 impl crate::command::CadCommand for AttrEditorValueCommand {
@@ -186,7 +188,7 @@ impl crate::command::CadCommand for AttrEditorValueCommand {
 
 impl crate::command::TextEditing for AttrEditorValueCommand {
     fn on_editor_text(&mut self, value: String) {
-        if let Ok(mut text) = EDITOR_TEXT.lock() {
+        if let Ok(mut text) = EDITOR_TEXT.with(|value| *value).lock() {
             *text = Some(value);
         }
     }
@@ -638,7 +640,7 @@ impl OpenCADStudio {
                     })
                     .unwrap_or_else(|| self.tabs[i].scene.view_state.camera.borrow().target);
                 self.active_modal = None;
-                if let Ok(mut text) = EDITOR_TEXT.lock() {
+                if let Ok(mut text) = EDITOR_TEXT.with(|value| *value).lock() {
                     *text = None;
                 }
                 self.tabs[i].active_cmd =

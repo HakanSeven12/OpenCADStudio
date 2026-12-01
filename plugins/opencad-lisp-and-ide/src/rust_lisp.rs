@@ -3497,7 +3497,7 @@ impl CadBridge for OpenCadRustBridge {
             let chains = attrib_chains(h.document());
             let flat: std::collections::HashSet<u64> =
                 chains.iter().flat_map(|c| c.flat.iter().copied()).collect();
-            for ent in h.document().entities() {
+            for ent in canvas_entities(h.document()) {
                 let hv = ent.common().handle.value();
                 if matches!(ent, EntityType::AttributeEntity(_)) && flat.contains(&hv) {
                     continue; // listed with its INSERT
@@ -3542,7 +3542,7 @@ impl CadBridge for OpenCadRustBridge {
         }
         if last.is_none() {
             let _ = with_host(|h| {
-                if let Some(ent) = h.document().entities().last() {
+                if let Some(ent) = canvas_entities(h.document()).last().copied() {
                     last = Some(ent.common().handle.value());
                 }
             });
@@ -3668,7 +3668,7 @@ impl CadBridge for OpenCadRustBridge {
                 } else {
                     // Headless fallback: no interactive host listening, read document entities
                     let _ = with_host(|host| {
-                        for ent in host.document().entities() {
+                        for ent in canvas_entities(host.document()) {
                             let mut elist = entity_to_dxf(ent);
                             if let Some(apps) = app_list {
                                 let mut xdata_apps = Vec::new();
@@ -3697,7 +3697,7 @@ impl CadBridge for OpenCadRustBridge {
                 }
             }
             let _ = with_host(|host| {
-                for ent in host.document().entities() {
+                for ent in canvas_entities(host.document()) {
                     let mut elist = entity_to_dxf(ent);
                     if let Some(apps) = app_list {
                         let mut xdata_apps = Vec::new();
@@ -5274,6 +5274,24 @@ struct AttribChain {
     seqend: u64,
     /// Flat ATTRIB entities of the document that stand for the nested attributes.
     flat: Vec<u64>,
+}
+
+/// Entities that belong to model space or a paper-space layout. `Document::entities()` also
+/// returns the geometry stored inside block definitions, which a drawing scan (ssget "X",
+/// entnext, entlast) must not see. An entity with no owner (handle 0) counts as drawn.
+fn canvas_entities(doc: &CadDocument) -> Vec<&EntityType> {
+    let layouts: std::collections::HashSet<u64> = doc
+        .block_records
+        .iter()
+        .filter(|r| r.is_layout())
+        .map(|r| r.handle.value())
+        .collect();
+    doc.entities()
+        .filter(|e| {
+            let o = e.common().owner_handle.value();
+            o == 0 || layouts.contains(&o)
+        })
+        .collect()
 }
 
 /// Handle space for nested attributes the host never gave a handle.
@@ -8740,5 +8758,34 @@ NEGF=empty"))
         let out = host.captured_output.lock().unwrap().join("|");
         assert!(out.contains("A50=0.5000 A51=1.5000"), "ARC angles not radians: {out}");
         assert!(out.contains("T50=0.5000"), "TEXT rotation not radians: {out}");
+    }
+
+    #[test]
+    fn test_ssget_x_and_entnext_skip_block_definition_geometry() {
+        use ocs_plugin_api::host::codec::tables::BlockRecord;
+        let mut host = crate::context::DebugHost::new(None);
+        let mut rec = BlockRecord::new("W2DEF");
+        rec.handle = Handle::new(0x7F00);
+        host.document_mut().block_records.add(rec).unwrap();
+        let mut inside = Line::new();
+        inside.start = Vector3::new(0.0, 0.0, 0.0);
+        inside.end = Vector3::new(5.0, 0.0, 0.0);
+        inside.common.owner_handle = Handle::new(0x7F00);
+        host.add_entity(EntityType::Line(inside));
+        let mut drawn = Line::new();
+        drawn.start = Vector3::new(0.0, 1.0, 0.0);
+        drawn.end = Vector3::new(5.0, 1.0, 0.0);
+        host.add_entity(EntityType::Line(drawn));
+        let code = r#"
+          (setq s (ssget "X" '((0 . "LINE"))))
+          (princ (strcat "N=" (itoa (if s (sslength s) 0)))) (terpri)
+          (setq e (entnext) k 0)
+          (while e (setq k (1+ k) e (entnext e)))
+          (princ (strcat "CHAIN=" (itoa k))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("N=1"), "block-definition LINE leaked into ssget X: {out}");
+        assert!(out.contains("CHAIN=1"), "block-definition LINE leaked into entnext: {out}");
     }
 }

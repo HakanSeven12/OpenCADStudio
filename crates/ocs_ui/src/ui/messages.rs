@@ -2185,6 +2185,24 @@ pub enum AttachFileMsg {
     AttachPicked(std::path::PathBuf, u32),
 }
 
+/// A LANDXMLIMPORT read: the `<CgPoint>` survey points and the TIN surfaces,
+/// in drawing coordinates (x = easting, y = northing).
+#[derive(Debug, Clone, Default)]
+pub struct LandXmlData {
+    pub points: Vec<[f64; 3]>,
+    pub surfaces: Vec<LandXmlSurface>,
+}
+
+/// A LandXML `<Surface>` TIN definition: its points and faces as given,
+/// each face counter-clockwise in plan, `hidden` for an invisible face.
+#[derive(Debug, Clone, Default)]
+pub struct LandXmlSurface {
+    pub name: String,
+    pub vertices: Vec<[f64; 3]>,
+    pub triangles: Vec<[usize; 3]>,
+    pub hidden: Vec<bool>,
+}
+
 /// The end of an import or export file pick or read: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum FileImportMsg {
@@ -2236,8 +2254,8 @@ pub enum FileImportMsg {
     ),
     /// Completion of a LANDXMLIMPORT read off the UI thread: the tab it
     /// was started for, that document's generation, the file, and its
-    /// survey points or why it cannot be read.
-    LandXmlImportFinished(u64, u64, String, Result<Vec<[f64; 3]>, String>),
+    /// survey points and surfaces or why it cannot be read.
+    LandXmlImportFinished(u64, u64, String, Result<LandXmlData, String>),
     // ── Picture import (WMF/SVG) ──────────────────────────────────────────
     /// Completion of a WMF or SVG import read off the UI thread: the tab it
     /// was started for, that document's generation, the file (none for SVG

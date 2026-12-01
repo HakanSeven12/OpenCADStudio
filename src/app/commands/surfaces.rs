@@ -145,7 +145,7 @@ fn surface_name(a: &document::classes::arch::ArchEntityData) -> String {
 }
 
 /// The drawing's surfaces by name, in drawing order.
-fn surfaces(doc: &document::Document) -> Vec<(String, u64)> {
+pub(super) fn surfaces(doc: &document::Document) -> Vec<(String, u64)> {
     doc.entities()
         .filter_map(|e| {
             let a = arch_entity(e)?;
@@ -167,7 +167,7 @@ fn surface_styles(doc: &document::Document) -> Vec<(String, u64)> {
 
 /// A name `base (n)` with the lowest `n` from 1 no surface has (measured:
 /// "S1 (1)", then "S1 (2)").
-fn numbered(base: &str, taken: &[String]) -> String {
+pub(super) fn numbered(base: &str, taken: &[String]) -> String {
     (1..).map(|n| format!("{base} ({n})")).find(|name| !taken.contains(name)).unwrap_or_default()
 }
 

@@ -295,7 +295,30 @@ pub fn bigfont_glyph(path: &str, ch: char) -> Option<Arc<crate::text::lff::Glyph
 /// point directly; classic shapes fonts and unifonts with shape-file encoding
 /// use the drawing's legacy code page. The raw numeric [`font_glyph`] lookup
 /// stays separate for shape entities, linetypes and already-encoded big fonts.
+///
+/// The `%%d`, `%%p` and `%%c` signs a font has no character code for come
+/// from shapes 127, 128 and 129, where the text fonts keep them (#3928).
 pub fn font_char_glyph(
+    path: &str,
+    ch: char,
+    code_page: &str,
+) -> Option<Arc<crate::text::lff::Glyph>> {
+    char_glyph(path, ch, code_page).or_else(|| {
+        let special = match ch {
+            '°' => 127,
+            '±' => 128,
+            '∅' => 129,
+            _ => return None,
+        };
+        let file = load_file(path)?;
+        if file.kind == ShxKind::Bigfont || !file.shapes.contains_key(&special) {
+            return None;
+        }
+        font_glyph(path, special)
+    })
+}
+
+fn char_glyph(
     path: &str,
     ch: char,
     code_page: &str,

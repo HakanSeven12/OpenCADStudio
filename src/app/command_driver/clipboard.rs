@@ -50,9 +50,7 @@ impl OpenCADStudio {
         // of copies the array will add.
         let delta_safe = self.delta_copy_safe(i, &handles);
         let pending = self.begin_undo(i, label.clone(), handles.len() * count, delta_safe);
-        for t in &transforms {
-            self.tabs[i].scene.copy_entities(&handles, t);
-        }
+        self.tabs[i].scene.copy_entities_at_transforms(&handles, &transforms);
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].active_cmd = None;
@@ -61,7 +59,7 @@ impl OpenCADStudio {
         let noun = if count == 1 { "copy" } else { "copies" };
         self.command_line
             .push_output(crate::tf!("{label}: {count} {noun} created.").as_ref());
-        self.refresh_properties();
+        self.queue_properties_refresh(i);
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
         }

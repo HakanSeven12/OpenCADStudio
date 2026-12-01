@@ -127,6 +127,8 @@ pub enum PlotMsg {
     StylePanelClose,
     /// Select an ACI entry in the panel.
     StylePanelSelectAci(u8),
+    /// The panel's ACI list was scrolled.
+    StyleListScrolled(crate::ui::list_keys::ListView),
     /// Edit buffers changed.
     StylePanelColorBuf(String),
     StylePanelLwBuf(String),

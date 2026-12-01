@@ -951,6 +951,9 @@ impl OpenCADStudio {
             (super::ModalKind::PointStyle, direction, false) => {
                 Some(self.point_style_arrow(direction))
             }
+            (super::ModalKind::Plotstyle, ArrowKey::Up | ArrowKey::Down, false) => {
+                Some(self.plotstyle_list_step(direction))
+            }
             _ => None,
         }
     }

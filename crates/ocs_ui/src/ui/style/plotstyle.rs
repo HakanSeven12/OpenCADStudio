@@ -94,6 +94,11 @@ pub fn build_layer_usage(document: &document::Document) -> Vec<Vec<String>> {
     layer_usage
 }
 
+/// The ACI list, scrolled to follow its arrow keys.
+pub fn aci_list_id() -> iced::widget::Id {
+    iced::widget::Id::new("plot-style-aci-list")
+}
+
 pub fn view_window<'a>(
     document: &'a document::Document,
     table: Option<&'a crate::io::plot_style::PlotStyleTable>,
@@ -221,6 +226,15 @@ pub fn view_window<'a>(
         })
         .collect();
 
+    // The list reports its scroll, so the arrow keys keep the colour in view.
+    let aci_scroll = scrollable(column(aci_items).spacing(1))
+        .id(aci_list_id())
+        .on_scroll(|viewport| {
+            Message::Plot(PlotMsg::StyleListScrolled(
+                crate::ui::list_keys::ListView::from_viewport(viewport),
+            ))
+        })
+        .height(sizing.height);
     let aci_list = container(
         column![
             row![
@@ -231,7 +245,7 @@ pub fn view_window<'a>(
                 text(t!("Layers")).size(10).style(muted_style).width(42),
             ]
             .align_y(iced::Center),
-            container(scrollable(column(aci_items).spacing(1)).height(sizing.height))
+            container(aci_scroll)
                 .style(|theme: &Theme| {
                     let palette = theme.palette();
                     container::Style {

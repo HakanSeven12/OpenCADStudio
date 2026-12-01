@@ -1770,6 +1770,11 @@ pub(super) struct OpenCADStudio {
     // ── Plot Style Panel ──────────────────────────────────────────────────
     /// Selected ACI index in the panel (1-255).
     plotstyle_panel_aci: u8,
+    /// The ACI list takes Up and Down: on at open and after a click in the
+    /// list, off after a key in an edit field.
+    plotstyle_keys_active: bool,
+    /// Where the ACI list is scrolled, as it last reported it.
+    plotstyle_list_view: Option<crate::ui::list_keys::ListView>,
     /// Edit buffers for the selected entry.
     ps_color_buf: String,
     ps_lineweight_buf: String,
@@ -3483,6 +3488,8 @@ impl OpenCADStudio {
             data_extraction: Default::default(),
             layout_manager_rename_buf: String::new(),
             plotstyle_panel_aci: 1,
+            plotstyle_keys_active: false,
+            plotstyle_list_view: None,
             ps_color_buf: String::new(),
             ps_lineweight_buf: "255".to_string(),
             ps_screening_buf: "100".to_string(),

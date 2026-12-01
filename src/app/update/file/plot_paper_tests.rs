@@ -100,6 +100,41 @@ fn solids_and_thick_band_fills_reach_model_and_layout_plots() {
     check(&app, "layout");
 }
 
+/// A hidden-line plot drops the edges of a solid that a nearer solid covers
+/// and keeps the nearer solid's own edges (#3970 binned the faces).
+#[test]
+fn hidden_line_plot_hides_the_edges_of_a_covered_solid() {
+    use document::entities::{Solid3D, ViewportRenderMode};
+    use document::EntityType;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let mut add_box = |center: [f64; 3], side: f64, height: f64| {
+        let body = crate::scene::model::solid_model::box_solid(center, side, side, height)
+            .expect("kernel box");
+        let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
+        let mut solid = Solid3D::new();
+        solid.set_sat_document(&sat);
+        app.tabs[i].scene.add_entity(EntityType::Solid3D(solid))
+    };
+    let near = add_box([0.0, 0.0, 10.0], 20.0, 4.0);
+    let far = add_box([0.0, 0.0, 2.5], 10.0, 5.0);
+    let content =
+        plot_scene_content(&app.tabs[i].scene, false, Some(ViewportRenderMode::HiddenLine));
+    let finite = |handle: document::Handle| {
+        let name = handle.value().to_string();
+        content
+            .wires
+            .iter()
+            .filter(|wire| wire.name == name)
+            .flat_map(|wire| wire.points.iter())
+            .filter(|p| p[0].is_finite())
+            .count()
+    };
+    assert!(finite(near) > 0, "the nearer solid lost its edges");
+    assert_eq!(finite(far), 0, "the covered solid's edges plot through");
+}
+
 /// A drawing on `Layout1` whose page setup names its sheet the way a
 /// Windows printer driver does — a bare `A4` with landscape dimensions.
 fn app_with_printer_named_sheet() -> OpenCADStudio {

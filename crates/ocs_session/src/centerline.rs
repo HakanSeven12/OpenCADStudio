@@ -3,7 +3,6 @@
 
 use crate::*;
 use document::entities::CenterLineAssociation;
-use ocs_geom::geom2d::{centerline_between, Line as KernelLine};
 
 impl Session {
     /// (is a centre mark, is associated) of centre object `handle`.

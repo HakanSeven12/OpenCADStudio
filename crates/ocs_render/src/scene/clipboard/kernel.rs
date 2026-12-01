@@ -371,7 +371,7 @@ pub fn ensure_pasted_image_reactors(
             continue;
         };
         let mut entity = document::EntityType::RasterImage(image.clone());
-        scene.ensure_image_definition(&mut entity);
+        scene.session.ensure_image_definition(&mut entity);
         *scene.session.document.get_entity_mut(handle).expect("pasted image") = entity;
     }
 }

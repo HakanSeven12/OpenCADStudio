@@ -1514,7 +1514,7 @@ impl Scene {
             // not claim the source's, or file validation reports
             // "Extension dictionary <H> Cannot access".
             sub.common_mut().xdictionary_handle = None;
-            self.ensure_image_definition(&mut sub);
+            self.session.ensure_image_definition(&mut sub);
             let _ = self.session.document.add_entity(sub);
         }
         // The terminator is allocated after the body so handle order matches
@@ -1690,7 +1690,7 @@ impl Scene {
             entity.common_mut().xdictionary_handle = None;
 
             entity.common_mut().handle = Handle::NULL;
-            self.ensure_image_definition(&mut entity);
+            self.session.ensure_image_definition(&mut entity);
             let h = self.session.document.add_entity(entity).unwrap_or(Handle::NULL);
             if !h.is_null() {
                 Self::adopt_attributes(&mut self.session.document, h);

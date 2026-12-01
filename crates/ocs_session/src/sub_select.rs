@@ -3,7 +3,7 @@
 
 use crate::*;
 use std::collections::BTreeSet;
-use document::{EntityType, Handle};
+use document::Handle;
 
 impl Session {
     /// The picked segments of a selected polyline, if only part of it is.

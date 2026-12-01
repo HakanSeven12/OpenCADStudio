@@ -1491,7 +1491,7 @@ impl Scene {
             // OOPS restores entities without replaying the erased object images.
             let entity = if matches!(entity.as_ref(), EntityType::RasterImage(_)) {
                 let mut image = (*entity).clone();
-                self.ensure_image_definition(&mut image);
+                self.session.ensure_image_definition(&mut image);
                 Arc::new(image)
             } else {
                 entity

@@ -3,10 +3,10 @@
 
 use crate::*;
 use document::objects::{
-    AssocDimensionAssociation, AssocDimensionReference, AssociativeData, AssociativeObject,
+    AssocDimensionAssociation, AssociativeData,
     ObjectType,
 };
-use document::types::{Handle, Transform, Vector3};
+use document::types::Handle;
 
 impl Session {
     /// The DIMASSOC payload attached to `dimension`, if there is one.

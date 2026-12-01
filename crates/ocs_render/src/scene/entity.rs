@@ -501,7 +501,7 @@ impl Scene {
             None
         };
 
-        self.ensure_image_definition(&mut entity);
+        self.session.ensure_image_definition(&mut entity);
 
         // Register the entity's layer if it names one no LAYER command created
         // (e.g. a plugin-supplied layer) so it survives a DWG save instead of
@@ -1405,7 +1405,7 @@ impl Scene {
             }
             entity.common_mut().handle = Handle::NULL;
             entity.common_mut().owner_handle = br_handle;
-            self.ensure_image_definition(&mut entity);
+            self.session.ensure_image_definition(&mut entity);
             let handle = match self.session.document.add_entity(entity) {
                 Ok(handle) => handle,
                 Err(error) => {
@@ -1630,139 +1630,6 @@ impl Scene {
     /// caller starts an interactive insert so paste-as-block can prompt for the
     /// drop point. The geometry comes from the clipboard rather than live
     /// entities, so there is nothing to stage or erase. (#129)
-    /// Register a new image's shared definition and exclusively owned reactor.
-    pub fn ensure_image_definition(&mut self, entity: &mut EntityType) {
-        let EntityType::RasterImage(img) = entity else {
-            return;
-        };
-        use document::objects::{Dictionary, ImageDefinition, ImageDefinitionReactor, ObjectType};
-        let existing = img
-            .definition_handle
-            .filter(|h| {
-                matches!(
-                    self.session.document.objects.get(h),
-                    Some(ObjectType::ImageDefinition(_))
-                )
-            })
-            .or_else(|| {
-                self.session.document
-                    .objects
-                    .iter()
-                    .find_map(|(h, object)| match object {
-                        ObjectType::ImageDefinition(def)
-                            if def.file_name.eq_ignore_ascii_case(&img.file_path) =>
-                        {
-                            Some(*h)
-                        }
-                        _ => None,
-                    })
-            });
-        let def_handle = existing.unwrap_or_else(|| self.session.document.allocate_handle());
-        let root = self.session.document.header.named_objects_dict_handle;
-        let dictionary = match self.session.document.objects.get(&root) {
-            Some(ObjectType::Dictionary(entries)) => entries.get("ACAD_IMAGE_DICT").filter(|h| {
-                matches!(
-                    self.session.document.objects.get(h),
-                    Some(ObjectType::Dictionary(_))
-                )
-            }),
-            _ => None,
-        };
-        // First-touch object images cover both new objects and shared mutations.
-        if self.session.is_recording_undo() {
-            for h in [Some(root), dictionary, Some(def_handle)]
-                .into_iter()
-                .flatten()
-            {
-                let before = self.session.document.objects.get(&h).cloned();
-                self.session.record_undo_object_before(h, before);
-            }
-        }
-        let owner = dictionary.unwrap_or_else(|| {
-            let h = self.session.document.allocate_handle();
-            self.session.record_undo_object_before(h, None);
-            let mut entries = Dictionary::new();
-            entries.handle = h;
-            entries.owner = root;
-            self.session.document
-                .objects
-                .insert(h, ObjectType::Dictionary(entries));
-            if let Some(ObjectType::Dictionary(entries)) = self.session.document.objects.get_mut(&root) {
-                entries.add_entry("ACAD_IMAGE_DICT", h);
-            }
-            h
-        });
-        if let Some(ObjectType::Dictionary(entries)) = self.session.document.objects.get_mut(&owner) {
-            if !entries.entries.iter().any(|(_, h)| *h == def_handle) {
-                let stem = std::path::Path::new(&img.file_path)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("IMAGE");
-                let mut key = stem.to_owned();
-                let mut suffix = 1;
-                while entries.get(&key).is_some() {
-                    suffix += 1;
-                    key = format!("{stem}_{suffix}");
-                }
-                entries.add_entry(key, def_handle);
-            }
-        }
-        if existing.is_none() {
-            let mut def = ImageDefinition::with_dimensions(
-                &img.file_path,
-                img.size.x as u32,
-                img.size.y as u32,
-            );
-            def.handle = def_handle;
-            def.is_loaded = true;
-            self.session.document
-                .objects
-                .insert(def_handle, ObjectType::ImageDefinition(def));
-        }
-        // An image that already owns a live reactor (re-added or moved into a
-        // block under its own handle) keeps it.
-        if let Some(own) = img.definition_reactor_handle.filter(|h| {
-            !img.common.handle.is_null()
-                && matches!(self.session.document.objects.get(h),
-                    Some(ObjectType::ImageDefinitionReactor(r)) if r.owner == img.common.handle)
-        }) {
-            if let Some(ObjectType::ImageDefinition(def)) =
-                self.session.document.objects.get_mut(&def_handle)
-            {
-                def.owner = owner;
-                for h in [owner, own] {
-                    if !def.reactors.contains(&h) {
-                        def.reactors.push(h);
-                    }
-                }
-            }
-            img.definition_handle = Some(def_handle);
-            return;
-        }
-        // Reserve the image's real handle before making its reactor. Copies
-        // arrive with a NULL handle and must never reuse the source's reactor.
-        if img.common.handle.is_null() {
-            img.common.handle = self.session.document.allocate_handle();
-        }
-        let reactor_handle = self.session.document.allocate_handle();
-        self.session.record_undo_object_before(reactor_handle, None);
-        let mut reactor = ImageDefinitionReactor::new(img.common.handle);
-        reactor.handle = reactor_handle;
-        reactor.owner = img.common.handle;
-        self.session.document
-            .objects
-            .insert(reactor_handle, ObjectType::ImageDefinitionReactor(reactor));
-        if let Some(ObjectType::ImageDefinition(def)) = self.session.document.objects.get_mut(&def_handle) {
-            def.owner = owner;
-            if !def.reactors.contains(&owner) {
-                def.reactors.push(owner);
-            }
-            def.reactors.push(reactor_handle);
-        }
-        img.definition_handle = Some(def_handle);
-        img.definition_reactor_handle = Some(reactor_handle);
-    }
 
     /// Remove an erased image's owned reactor, retaining its shared definition.
     pub(super) fn remove_image_definition_reactor(&mut self, handle: Handle) {
@@ -1844,57 +1711,22 @@ impl Scene {
             return Err("Nothing to make into a block.".into());
         }
 
-        let next = self.session.document.next_handle();
-        let br_handle = Handle::new(next);
-        let block_handle = Handle::new(next + 1);
-
-        let mut block_record = document::tables::BlockRecord::new(name);
-        block_record.handle = br_handle;
-        block_record.block_entity_handle = block_handle;
-        self.session.document
-            .block_records
-            .add(block_record)
-            .map_err(|e| e.to_string())?;
-
-        let mut block = Block::new(name, document::types::Vector3::ZERO);
-        block.common.handle = block_handle;
-        block.common.owner_handle = br_handle;
-        self.session.document
-            .add_entity(EntityType::Block(block))
-            .map_err(|e| e.to_string())?;
-
+        let br_handle = self.session.add_block_record(name, document::types::Vector3::ZERO)?;
         let local = EntityTransform::Translate(-base);
         let mut entity_handles = Vec::with_capacity(entities.len());
         for mut entity in entities {
             view::dispatch::apply_transform(&mut entity, &local);
-            entity = crate::scene::explode::normalize_entity_for_block(entity);
-            Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
-            entity.common_mut().handle = Handle::NULL;
+            let mut entity = crate::scene::explode::normalize_entity_for_block(entity);
+            // An OLE frame's picture is sized by whether its owner is in view.
             entity.common_mut().owner_handle = br_handle;
-            self.ensure_image_definition(&mut entity);
             let image = self.image_seed_for(&entity);
-            let handle = self
-                .session.document
-                .add_entity(entity)
-                .map_err(|e| e.to_string())?;
+            let handle = self.session.add_block_member(br_handle, entity)?;
             if let Some(image) = image {
                 self.models.images.insert(handle, image);
             }
             entity_handles.push(handle);
         }
-        // The terminator is allocated after the body so handle order matches
-        // record order inside the definition.
-        let end_handle = self.session.document.allocate_handle();
-        let mut block_end = BlockEnd::new();
-        block_end.common.handle = end_handle;
-        block_end.common.owner_handle = br_handle;
-        self.session.document
-            .add_entity(EntityType::BlockEnd(block_end))
-            .map_err(|e| e.to_string())?;
-        if let Some(record) = self.session.document.block_records.get_mut(name) {
-            record.block_end_handle = end_handle;
-        }
-        Self::sync_attribute_flag(&mut self.session.document, name);
+        self.session.close_block_definition(br_handle, name)?;
         // Solids, surfaces and meshes of a definition draw through their
         // instanced block meshes, which only a tessellation pass creates.
         self.refresh_meshes_for_handles(&entity_handles);
@@ -1944,44 +1776,9 @@ impl Scene {
         entities: Vec<EntityType>,
         bump: bool,
     ) {
-        if name.is_empty() || self.session.document.block_records.get(name).is_some() {
+        let Some((br_handle, added)) = self.session.define_block_raw(name, base_point, entities) else {
             return;
-        }
-        let next = self.session.document.next_handle();
-        let br_handle = Handle::new(next);
-        let block_handle = Handle::new(next + 1);
-
-        let mut block_record = document::tables::BlockRecord::new(name);
-        block_record.flags.anonymous = name.starts_with('*')
-            && !(block_record.is_model_space() || block_record.is_paper_space());
-        block_record.handle = br_handle;
-        block_record.block_entity_handle = block_handle;
-        if self.session.document.block_records.add(block_record).is_err() {
-            return;
-        }
-
-        let mut block = Block::new(name, base_point);
-        block.common.handle = block_handle;
-        block.common.owner_handle = br_handle;
-        let _ = self.session.document.add_entity(EntityType::Block(block));
-
-        let mut added = Vec::new();
-        for mut entity in entities {
-            Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
-            entity.common_mut().handle = Handle::NULL;
-            entity.common_mut().owner_handle = br_handle;
-            self.ensure_image_definition(&mut entity);
-            added.extend(self.session.document.add_entity(entity).ok());
-        }
-        let end_handle = self.session.document.allocate_handle();
-        let mut block_end = BlockEnd::new();
-        block_end.common.handle = end_handle;
-        block_end.common.owner_handle = br_handle;
-        let _ = self.session.document.add_entity(EntityType::BlockEnd(block_end));
-        if let Some(record) = self.session.document.block_records.get_mut(name) {
-            record.block_end_handle = end_handle;
-        }
-        Self::sync_attribute_flag(&mut self.session.document, name);
+        };
         self.refresh_meshes_for_handles(&added);
         if bump {
             let changes: Vec<(Handle, ChangeKind)> = added
@@ -2064,12 +1861,8 @@ impl Scene {
             .copied()
             .map(|h| (h, ChangeKind::Removed))
             .collect();
-        for mut entity in entities {
-            Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
-            entity.common_mut().handle = Handle::NULL;
-            entity.common_mut().owner_handle = br_handle;
-            self.ensure_image_definition(&mut entity);
-            if let Ok(h) = self.session.document.add_entity(entity) {
+        for entity in entities {
+            if let Ok(h) = self.session.add_block_member(br_handle, entity) {
                 added.push(h);
                 changes.push((h, ChangeKind::Added));
             }
@@ -4562,8 +4355,8 @@ mod image_definition_graph_tests {
                 assert_eq!(assert_reactor(&scene, copy, definition), copy_reactor);
                 let mut restored = scene.session.document.get_entity(copy).unwrap().clone();
                 let object_count = scene.session.document.objects.len();
-                scene.ensure_image_definition(&mut restored);
-                scene.ensure_image_definition(&mut restored);
+                scene.session.ensure_image_definition(&mut restored);
+                scene.session.ensure_image_definition(&mut restored);
                 assert_eq!(scene.session.document.objects.len(), object_count);
                 let EntityType::RasterImage(restored) = restored else {
                     panic!("expected restored image");

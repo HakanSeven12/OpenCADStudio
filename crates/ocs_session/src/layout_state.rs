@@ -2,11 +2,9 @@
 //! `mod.rs`: it reads and writes only the session.
 
 use crate::*;
-use document::entities::{Block, BlockEnd, Insert as DxfInsert};
 use document::objects::ObjectType;
-use document::types::Vector2;
-use document::{Document, EntityType, Handle, TableEntry};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use document::{EntityType, Handle};
+use rustc_hash::FxHashSet as HashSet;
 
 impl Session {
     pub fn load_layout_header_fields(&mut self) {

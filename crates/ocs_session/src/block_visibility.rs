@@ -2,7 +2,7 @@
 //! `block_visibility.rs`: it reads and writes only the session.
 
 use crate::*;
-use document::{Document, EntityType, Handle};
+use document::{EntityType, Handle};
 
 impl Session {
     pub fn repoint_representation(

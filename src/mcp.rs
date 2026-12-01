@@ -1495,7 +1495,6 @@ impl GuiClient {
             "request_id": random_id().unwrap_or_else(|_| format!("cancel-{}", iso8601_now())),
             "client_id": self.client_id.clone(),
             "document_id": self.state["document_id"].clone(),
-            "revision": self.state["revision"].clone(),
         });
         let _ = exchange(&self.descriptor, cancel, Duration::from_secs(5));
         if !self.dismissed.iter().any(|id| id == gui_id) {
@@ -1551,7 +1550,9 @@ impl GuiClient {
                     self.state["document_id"].clone(),
                 );
             }
-            insert_default(&mut object, "revision", self.state["revision"].clone());
+            // Leave `revision` absent unless the caller explicitly supplies it:
+            // the GUI only enforces optimistic locking when `revision` is present,
+            // so auto-injecting a cached revision would reject callers that omitted it.
             if [
                 "input",
                 "property",

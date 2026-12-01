@@ -3732,8 +3732,10 @@ impl OpenCADStudio {
             // "orientation=", "base=<surface>", "comparison=<surface>",
             // "cut=", "fill=", "ok". Select Grading Group: "site=<name>",
             // "group=<name>", "description=", "ok". Create Corridor
-            // Surfaces: "pick=<k>:0|1", "all=on|off", "select=<k>",
-            // "style=<k>:<style>", "material=<k>:<material>", "ok". Create
+            // Surfaces: "pick=<k>:0|1", "select_all=on|off" (or "all="),
+            // "filter=all|selected", "search=", "style=<k>:<style>",
+            // "material=<k>:<material>", "bulk_style=", "bulk_material=",
+            // "ok". Create
             // Cropped Surface:
             // "source=<surface>", "area" (the pick), "target=new|open|existing",
             // "template=", "existing_path=", "open=<drawing>",
@@ -3816,8 +3818,15 @@ impl OpenCADStudio {
                             let (k, on) = value.split_once(':').ok_or_else(bad)?;
                             D::CorridorPick(k.parse().map_err(|_| bad())?, on == "1" || on == "on")
                         }
-                        (K::CorridorSurfaces, "all") => D::CorridorAll(value != "off"),
-                        (K::CorridorSurfaces, "select") => D::CorridorSelect(value.parse().map_err(|_| bad())?),
+                        (K::CorridorSurfaces, "all") | (K::CorridorSurfaces, "select_all") => D::CorridorAll(value != "off"),
+                        (K::CorridorSurfaces, "filter") => D::CorridorFilter(match value {
+                            "all" => false,
+                            "selected" => true,
+                            _ => return Err(bad()),
+                        }),
+                        (K::CorridorSurfaces, "search") => D::CorridorSearch(value.into()),
+                        (K::CorridorSurfaces, "bulk_style") => D::CorridorBulkStyle(value.into()),
+                        (K::CorridorSurfaces, "bulk_material") => D::CorridorBulkMaterial(value.into()),
                         (K::CorridorSurfaces, "style") | (K::CorridorSurfaces, "material") => {
                             let (k, v) = value.split_once(':').ok_or_else(bad)?;
                             let k = k.parse().map_err(|_| bad())?;

@@ -1496,7 +1496,7 @@ impl OpenCADStudio {
             }
 
             "ULAYERS" => self.open_underlay_layers_dialog(i),
-            crate::ui::points_menu::OPEN_COMMAND => self.palettes.points_menu.open = !self.palettes.points_menu.open,
+            crate::ui::points_menu::OPEN_COMMAND => return Some(self.toggle_points_pallet()),
             "CREATEPOINTGROUP" => self.open_point_group_window(),
             "CREATEPOINTSFROMCORRIDOR" => self.start_corridor_points(),
             "CREATESURFACE" => self.open_create_surface(crate::ui::window::surface_dialogs::Purpose::Create),

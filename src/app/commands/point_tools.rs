@@ -117,6 +117,19 @@ pub fn point_groups(doc: &document::Document) -> Vec<(String, String, Vec<u32>, 
 }
 
 impl OpenCADStudio {
+    /// The Create Points button: show the pallet (docked on the right the
+    /// first time), or close it when it is showing.
+    pub(crate) fn toggle_points_pallet(&mut self) -> Task<Message> {
+        use crate::ui::dock::PanelId;
+        if self.dock_panel_visible(PanelId::CreatePoints) {
+            return self.on_dock(crate::ui::dock::DockMsg::Close(PanelId::CreatePoints));
+        }
+        self.palettes.points_menu.open = true;
+        self.dock_open_at_default(PanelId::CreatePoints);
+        self.save_config();
+        Task::none()
+    }
+
     /// CREATEPOINTGROUP: the Point Group Properties window of a new group.
     pub(in crate::app) fn open_point_group_window(&mut self) {
         let i = self.active_tab;

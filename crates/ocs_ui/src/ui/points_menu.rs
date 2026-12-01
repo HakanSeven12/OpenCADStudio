@@ -1,14 +1,17 @@
-//! The civil Create Points menu: a panel at the canvas's right edge, opened
-//! from the ribbon's Create Points button. The drawing's point groups fold
-//! open above the point creation groups, which fold open one at a time;
-//! under them sit the other point tools. Each entry runs
-//! its command through [`Message::Ribbon(RibbonMsg::ToolClick)`], like a ribbon button.
+//! The civil Create Points pallet, opened from the ribbon's Create Points
+//! button. The drawing's point groups fold open above the point creation
+//! groups, which fold open one at a time; under them sit the other point
+//! tools. Each row runs its command through
+//! [`Message::Ribbon(RibbonMsg::ToolClick)`], like a ribbon button.
 
-use iced::widget::{button, column, container, row, scrollable, text, tooltip, Space};
-use iced::{Background, Border, Element, Length, Theme};
+use iced::widget::{column, container, Column, Space};
+use iced::{Background, Element, Length, Padding, Theme};
 
-use crate::ui::message::Message;
 use crate::modules::ModuleEvent;
+use crate::ui::dock::{Chrome, PanelId};
+use crate::ui::kit;
+use crate::ui::message::Message;
+use crate::ui::style::{chrome, kit_metrics as km};
 pub use crate::modules::civil::OPEN_COMMAND;
 use crate::ui::ribbon::RibbonMsg;
 
@@ -174,44 +177,45 @@ pub fn is_pending(cmd: &str) -> bool {
         && GROUPS.iter().flat_map(|g| g.entries.iter().flatten()).any(|e| e.command == cmd)
 }
 
-/// Whether the menu is open and which group is folded open.
+/// Whether the pallet is open and which of its bars are folded open.
 #[derive(Debug, Clone)]
 pub struct PointsMenu {
     pub open: bool,
+    /// The one command group folded open, if any.
     pub expanded: Option<usize>,
     /// Whether the point group list is folded open.
     pub groups_open: bool,
+    /// Whether the point tools are folded open.
+    pub tools_open: bool,
 }
 
 impl Default for PointsMenu {
     fn default() -> Self {
-        Self { open: false, expanded: Some(0), groups_open: false }
+        Self { open: false, expanded: Some(0), groups_open: false, tools_open: true }
     }
 }
 
 #[derive(Debug, Clone)]
 pub enum PointsMenuMsg {
-    Close,
     /// Fold group `i` open, or shut it when it already is.
     Expand(usize),
     /// Fold the point group list open or shut.
     ToggleGroups,
+    /// Fold the point tools open or shut.
+    ToggleTools,
 }
 
 impl PointsMenu {
     pub fn update(&mut self, msg: PointsMenuMsg) {
         match msg {
-            PointsMenuMsg::Close => self.open = false,
             PointsMenuMsg::Expand(i) => {
                 self.expanded = (self.expanded != Some(i)).then_some(i);
             }
             PointsMenuMsg::ToggleGroups => self.groups_open = !self.groups_open,
+            PointsMenuMsg::ToggleTools => self.tools_open = !self.tools_open,
         }
     }
 }
-
-const WIDTH: f32 = 300.0;
-const EDGE_MARGIN: f32 = 8.0;
 
 fn run(cmd: &'static str) -> Message {
     Message::Ribbon(RibbonMsg::ToolClick { tool_id: cmd.to_string(), event: ModuleEvent::Command(cmd.to_string()) })
@@ -221,231 +225,78 @@ fn label(s: &'static str) -> String {
     crate::t!(s).to_string()
 }
 
-fn bold() -> iced::Font {
-    iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT }
+/// A command row: its icon and label, lit on hover.
+fn entry_row(entry: &'static Entry) -> Element<'static, Message> {
+    kit::tree_row(label(entry.label))
+        .depth(1)
+        .icon(crate::ui::icons::semantic(entry.icon, km::ROW_ICON))
+        .on_press(run(entry.command))
+        .view()
 }
 
-fn rule<'a>() -> Element<'a, Message> {
-    container(Space::new())
-        .width(Length::Fill)
-        .height(Length::Fixed(1.0))
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.neutral.color)),
+/// The thin line between runs of a group's rows.
+fn rule() -> Element<'static, Message> {
+    container(
+        container(Space::new()).width(Length::Fill).height(km::line()).style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(chrome::border(theme))),
             ..Default::default()
-        })
-        .into()
-}
-
-/// A flat row button: highlighted on hover, `on` filled.
-fn row_style(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |theme, status| {
-        let p = theme.palette();
-        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        button::Style {
-            background: if hovered {
-                Some(Background::Color(p.background.strong.color))
-            } else if on {
-                Some(Background::Color(p.background.base.color))
-            } else {
-                None
-            },
-            border: Border { radius: 3.0.into(), ..Default::default() },
-            text_color: p.background.base.text,
-            ..Default::default()
-        }
-    }
-}
-
-fn entry_button(entry: &'static Entry) -> Element<'static, Message> {
-    button(
-        row![crate::ui::icons::semantic(entry.icon, 16.0), text(label(entry.label)).size(12)]
-            .spacing(8)
-            .align_y(iced::Center),
+        }),
     )
-    .padding([3, 10])
-    .width(Length::Fill)
-    .on_press(run(entry.command))
-    .style(row_style(false))
+    .padding(Padding::ZERO.top(km::TOOL_GAP).bottom(km::TOOL_GAP).left(km::INDENT))
     .into()
 }
 
-fn group_view(i: usize, group: &'static Group, open: bool) -> Element<'static, Message> {
-    let title = text(label(group.label)).size(12);
-    let head = button(
-        row![
-            crate::ui::icons::semantic(group.icon, 18.0),
-            if open { title.font(bold()) } else { title },
-            Space::new().width(Length::Fill),
-            crate::ui::icons::themed_secondary(if open { crate::ui::icons::TRI_DOWN } else { crate::ui::icons::TRI_RIGHT }, 10.0),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    )
-    .padding([5, 12])
-    .width(Length::Fill)
-    .on_press(Message::PointsMenu(PointsMenuMsg::Expand(i)))
-    .style(row_style(open));
+/// The drawing's point groups: a section bar with + (a new group) and a
+/// fold caret. `groups` holds each group's name and point count.
+fn point_groups(open: bool, groups: &[(String, usize)], col: Column<'static, Message>) -> Column<'static, Message> {
+    let caret = if open { crate::ui::icons::TRI_DOWN } else { crate::ui::icons::TRI_RIGHT };
+    let mut col = col.push(kit::section_bar(
+        label("Point Groups"),
+        vec![
+            kit::bar_button(crate::ui::icons::PLUS, label("Create Point Group"), run("CREATEPOINTGROUP")),
+            kit::bar_button(caret, label("Point Groups"), Message::PointsMenu(PointsMenuMsg::ToggleGroups)),
+        ],
+    ));
     if !open {
-        return head.into();
+        return col;
     }
-    let mut items = column![].spacing(1).padding([2, 0]);
-    for entry in group.entries {
-        items = match entry {
-            Some(entry) => items.push(entry_button(entry)),
-            None => items.push(container(rule()).padding([3, 8])),
-        };
-    }
-    // An accent bar down the left marks the folded-open group.
-    let accent = container(Space::new())
-        .width(Length::Fixed(2.0))
-        .height(Length::Fill)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().primary.base.color)),
-            ..Default::default()
-        });
-    let body = container(row![accent, container(items).padding(iced::Padding { left: 20.0, ..iced::Padding::ZERO })].height(Length::Shrink))
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.weakest.color)),
-            ..Default::default()
-        });
-    column![head, body].into()
-}
-
-/// The drawing's point groups: a fold-open list headed by a + that makes a
-/// new group. `groups` holds each group's name and point count.
-fn point_groups_view(open: bool, groups: &[(String, usize)]) -> Element<'static, Message> {
-    let title = text(label("Point Groups")).size(12);
-    // The + sits in its own square, inside the fold button; pressing it
-    // makes a new group without folding the list.
-    let add = button(text("+").size(13).font(bold()).center().width(Length::Fill).height(Length::Fill))
-        .width(Length::Fixed(18.0))
-        .height(Length::Fixed(18.0))
-        .padding(0)
-        .on_press(run("CREATEPOINTGROUP"))
-        .style(|theme: &Theme, status| {
-            let p = theme.palette();
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: hovered.then(|| Background::Color(p.background.strong.color)),
-                border: Border { color: p.background.neutral.color, width: 1.0, radius: 3.0.into() },
-                text_color: p.background.base.text,
-                ..Default::default()
-            }
-        });
-    let head = button(
-        row![
-            crate::ui::icons::semantic(icon!("group"), 18.0),
-            if open { title.font(bold()) } else { title },
-            Space::new().width(Length::Fill),
-            add,
-            crate::ui::icons::themed_secondary(if open { crate::ui::icons::TRI_DOWN } else { crate::ui::icons::TRI_RIGHT }, 10.0),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    )
-    .padding([5, 12])
-    .width(Length::Fill)
-    .on_press(Message::PointsMenu(PointsMenuMsg::ToggleGroups))
-    .style(row_style(open));
-    if !open {
-        return head.into();
-    }
-    let mut items = column![].spacing(1).padding([4, 0]);
     if groups.is_empty() {
-        items = items.push(container(text(label("No point groups in the drawing")).size(12)).padding([3, 10]));
+        return col.push(kit::tree_row(label("No point groups in the drawing")).depth(1).muted(true).view());
     }
     for (name, count) in groups {
-        items = items.push(
-            row![text(name.clone()).size(12), Space::new().width(Length::Fill), text(count.to_string()).size(11)]
-                .spacing(8)
-                .padding([3, 10]),
+        col = col.push(
+            kit::tree_row(name.clone())
+                .depth(1)
+                .trailing(kit::value_text(count.to_string(), true))
+                .view(),
         );
     }
-    let accent = container(Space::new())
-        .width(Length::Fixed(2.0))
-        .height(Length::Fill)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().primary.base.color)),
-            ..Default::default()
-        });
-    let body = container(row![accent, container(items).padding(iced::Padding { left: 20.0, ..iced::Padding::ZERO })].height(Length::Shrink))
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.weakest.color)),
-            ..Default::default()
-        });
-    column![head, body].into()
+    col
 }
 
-fn tool_button(entry: &'static Entry) -> Element<'static, Message> {
-    let btn = button(
-        column![crate::ui::icons::semantic(entry.icon, 20.0), text(label(entry.label)).size(9).center()]
-            .spacing(3)
-            .align_x(iced::Center),
-    )
-    .padding([5, 2])
-    .width(Length::FillPortion(1))
-    .on_press(run(entry.command))
-    .style(row_style(false));
-    tooltip(btn, container(text(label(entry.label)).size(11)).padding([2, 6]).style(container::rounded_box), tooltip::Position::Top)
-        .into()
-}
-
-/// The menu, pinned to the canvas's right edge, its foot `bottom` above the
-/// canvas's (clear of the command line). `groups` lists the drawing's point
+/// The pallet: the point groups, then each command group and the point
+/// tools under a fold-open category bar. `groups` lists the drawing's point
 /// groups (name, point count).
-pub fn view(state: &PointsMenu, bottom: f32, groups: &[(String, usize)]) -> Element<'static, Message> {
-    let close = button(crate::ui::icons::themed_secondary(crate::ui::icons::CLOSE, 12.0))
-        .padding([1, 6])
-        .on_press(Message::PointsMenu(PointsMenuMsg::Close))
-        .style(row_style(false));
-    let header = container(
-        row![
-            crate::ui::icons::semantic(icon!("misc"), 18.0),
-            text(label("Create Points")).size(12).font(bold()),
-            Space::new().width(Length::Fill),
-            close,
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    )
-    .padding([6, 8])
-    .style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(theme.palette().background.strong.color)),
-        ..Default::default()
-    });
-
-    // The right padding keeps the rows clear of the scroll bar.
-    let mut list = column![point_groups_view(state.groups_open, groups)]
-        .padding(iced::Padding { top: 4.0, bottom: 4.0, right: 12.0, left: 0.0 });
+pub fn view(state: &PointsMenu, groups: &[(String, usize)], width: f32, chrome: Chrome) -> Element<'static, Message> {
+    let title_bar = crate::ui::dock::title_bar(PanelId::CreatePoints, label("Create Points"), chrome);
+    let mut list = point_groups(state.groups_open, groups, column![]);
     for (i, group) in GROUPS.iter().enumerate() {
-        list = list.push(group_view(i, group, state.expanded == Some(i)));
-    }
-
-    let mut tools = row![].spacing(2);
-    for entry in TOOLS {
-        tools = tools.push(tool_button(entry));
-    }
-    let footer = container(tools).padding(6).width(Length::Fill).style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(theme.palette().background.strong.color)),
-        ..Default::default()
-    });
-
-    let card = container(column![header, rule(), scrollable(list).height(Length::Fill), rule(), footer])
-        .width(Length::Fixed(WIDTH))
-        .height(Length::Fill)
-        .style(|theme: &Theme| {
-            let p = theme.palette();
-            container::Style {
-                background: Some(Background::Color(p.background.weak.color)),
-                border: Border { color: p.background.neutral.color, width: 1.0, radius: 5.0.into() },
-                ..Default::default()
+        let open = state.expanded == Some(i);
+        list = list.push(kit::category_bar(label(group.label), !open, Message::PointsMenu(PointsMenuMsg::Expand(i))));
+        if open {
+            for entry in group.entries {
+                list = list.push(match entry {
+                    Some(entry) => entry_row(entry),
+                    None => rule(),
+                });
             }
-        });
-
-    container(iced::widget::opaque(card))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(iced::Right)
-        .padding(iced::Padding { bottom: bottom.max(EDGE_MARGIN), ..iced::Padding::new(EDGE_MARGIN) })
-        .into()
+        }
+    }
+    list = list.push(kit::category_bar(label("Tools"), !state.tools_open, Message::PointsMenu(PointsMenuMsg::ToggleTools)));
+    if state.tools_open {
+        for entry in TOOLS {
+            list = list.push(entry_row(entry));
+        }
+    }
+    kit::palette(title_bar, kit::scroll_area(list), width)
 }

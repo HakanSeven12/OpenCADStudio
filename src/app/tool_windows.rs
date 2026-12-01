@@ -1712,6 +1712,61 @@ pub(in crate::app) mod tests {
         assert!(!app.tool_open(ModalKind::BlockDefinition));
     }
 
+    /// A real arrow key event in a dialog's window of its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn arrow_event(
+        named: iced::keyboard::key::Named,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> iced::Event {
+        use iced::keyboard::{key::NativeCode, key::Physical, Event, Key, Location};
+        iced::Event::Keyboard(Event::KeyPressed {
+            key: Key::Named(named),
+            modified_key: Key::Named(named),
+            physical_key: Physical::Unidentified(NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        })
+    }
+
+    /// A dialog's window of its own passes all four arrows to the dialog,
+    /// with Shift for a list that extends its selection; a text field keeps
+    /// the arrows it takes.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_dialog_window_passes_every_arrow_and_shift_to_its_dialog() {
+        use iced::event::Status;
+        use iced::keyboard::{key::Named, Modifiers};
+        let id = iced::window::Id::unique();
+        for (named, modifiers, name) in [
+            (Named::ArrowLeft, Modifiers::empty(), "ARROWLEFT"),
+            (Named::ArrowRight, Modifiers::empty(), "ARROWRIGHT"),
+            (Named::ArrowDown, Modifiers::empty(), "ARROWDOWN"),
+            (Named::ArrowUp, Modifiers::SHIFT, "SHIFT+ARROWUP"),
+            (Named::ArrowDown, Modifiers::SHIFT, "SHIFT+ARROWDOWN"),
+        ] {
+            let message = crate::app::view::window_event_with_context(
+                arrow_event(named, modifiers),
+                Status::Ignored,
+                id,
+                false,
+            );
+            assert!(
+                matches!(&message, Some(Message::OsWindow(OsWindowMsg::Key(window, key)))
+                    if *window == id && key == name),
+                "{name}"
+            );
+        }
+        let captured = crate::app::view::window_event_with_context(
+            arrow_event(Named::ArrowLeft, Modifiers::empty()),
+            Status::Captured,
+            id,
+            false,
+        );
+        assert!(captured.is_none(), "a focused text field keeps Left");
+    }
+
     /// Real events traverse the listener and both kinds of tool window.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

@@ -62,3 +62,83 @@ impl ListView {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ArrowKey::{Down, Left, Right, Up};
+
+    #[test]
+    fn a_list_stops_at_the_first_and_the_last_entry() {
+        assert_eq!(step(Some(0), 3, 1, Down), Some(1));
+        assert_eq!(step(Some(1), 3, 1, Up), Some(0));
+        assert_eq!(step(Some(0), 3, 1, Up), None);
+        assert_eq!(step(Some(2), 3, 1, Down), None);
+    }
+
+    #[test]
+    fn left_and_right_do_nothing_in_a_list() {
+        assert_eq!(step(Some(1), 3, 1, Left), None);
+        assert_eq!(step(Some(1), 3, 1, Right), None);
+    }
+
+    #[test]
+    fn a_grid_stops_at_the_row_ends() {
+        // Two rows of five: 0 1 2 3 4 / 5 6 7 8 9.
+        assert_eq!(step(Some(4), 10, 5, Right), None, "end of the first row");
+        assert_eq!(step(Some(5), 10, 5, Left), None, "start of the second row");
+        assert_eq!(step(Some(3), 10, 5, Right), Some(4));
+        assert_eq!(step(Some(6), 10, 5, Left), Some(5));
+    }
+
+    #[test]
+    fn a_grid_stops_at_the_top_and_the_bottom() {
+        assert_eq!(step(Some(2), 10, 5, Down), Some(7));
+        assert_eq!(step(Some(7), 10, 5, Up), Some(2));
+        assert_eq!(step(Some(2), 10, 5, Up), None);
+        assert_eq!(step(Some(7), 10, 5, Down), None);
+    }
+
+    #[test]
+    fn a_short_last_row_stops_a_step_down_past_its_end() {
+        // 0 1 2 / 3: nothing under 1 and 2.
+        assert_eq!(step(Some(0), 4, 3, Down), Some(3));
+        assert_eq!(step(Some(1), 4, 3, Down), None);
+        assert_eq!(step(Some(3), 4, 3, Right), None);
+    }
+
+    #[test]
+    fn with_nothing_selected_any_arrow_picks_the_first_entry() {
+        for direction in [Up, Down, Left, Right] {
+            assert_eq!(step(None, 3, 1, direction), Some(0));
+        }
+        assert_eq!(
+            step(None, 0, 1, Down),
+            None,
+            "an empty list has no first entry"
+        );
+    }
+
+    #[test]
+    fn zero_columns_count_as_one() {
+        assert_eq!(step(Some(0), 3, 0, Down), Some(1));
+    }
+
+    #[test]
+    fn a_row_below_the_view_scrolls_just_into_view() {
+        // Ten rows 22 tall, 1 apart; the view shows 100.
+        let view = ListView {
+            offset: 0.0,
+            height: 100.0,
+            content: 10.0 * 23.0 - 1.0,
+        };
+        assert_eq!(view.offset_for_row(3, 10), None);
+        assert_eq!(view.offset_for_row(4, 10), Some(14.0));
+        let scrolled = ListView {
+            offset: 50.0,
+            ..view
+        };
+        assert_eq!(scrolled.offset_for_row(1, 10), Some(23.0));
+        assert_eq!(view.offset_for_row(0, 0), None);
+    }
+}

@@ -24,6 +24,66 @@ mod tests {
     }
 
     #[test]
+    fn truecolor_mtext_attachment_and_hatch_aliases_build_cleanly() {
+        let line_tc = json!({"type":"Line","start":[0,0],"end":[5,0],"true_color":[12,34,56]});
+        validate_entity(&line_tc, "").unwrap();
+        let built_tc = build_entity(&line_tc, None).unwrap();
+        assert_eq!(
+            built_tc.common().color,
+            document::types::Color::from_rgb(12, 34, 56)
+        );
+
+        let circle_rgb =
+            json!({"type":"Circle","center":[0,0],"radius":2,"color":{"rgb":[200,210,220]}});
+        validate_entity(&circle_rgb, "").unwrap();
+        let built_rgb = build_entity(&circle_rgb, None).unwrap();
+        assert_eq!(
+            built_rgb.common().color,
+            document::types::Color::from_rgb(200, 210, 220)
+        );
+
+        let mtext = json!({
+            "type":"MText",
+            "value":"Centered",
+            "position":[10,20],
+            "attachment":"MiddleCenter"
+        });
+        validate_entity(&mtext, "").unwrap();
+        let built_mt = build_entity(&mtext, None).unwrap();
+        match built_mt {
+            document::EntityType::MText(m) => {
+                assert_eq!(
+                    m.attachment_point,
+                    document::entities::AttachmentPoint::MiddleCenter
+                );
+            }
+            other => panic!("expected MText, got {other:?}"),
+        }
+
+        let hatch = json!({
+            "type":"Hatch",
+            "boundary":[[0,0],[10,0],[10,10],[0,10]],
+            "pattern":"ANSI31",
+            "scale":2.5,
+            "angle_deg":45.0
+        });
+        validate_entity(&hatch, "").unwrap();
+        let built_h = build_entity(&hatch, None).unwrap();
+        match built_h {
+            document::EntityType::Hatch(h) => {
+                assert!((h.pattern_scale - 2.5).abs() < 1e-9);
+                assert!((h.pattern_angle - 45.0_f64.to_radians()).abs() < 1e-9);
+            }
+            other => panic!("expected Hatch, got {other:?}"),
+        }
+
+        let bad_lw = json!({"type":"Line","start":[0,0],"end":[1,0],"lineweight":12});
+        let err = build_entity(&bad_lw, None).unwrap_err();
+        assert_eq!(err["code"], "invalid_lineweight");
+        assert!(err["error"].as_str().unwrap().contains("13"), "{err}");
+    }
+
+    #[test]
     fn published_examples_build_with_the_real_factory() {
         let document = document::Document::new();
         for kind in TYPES {
@@ -302,7 +362,28 @@ fn build_schema(name: &str) -> Result<Value, String> {
     let number = json!({"type":"number"});
     let string = json!({"type":"string"});
     let boolean = json!({"type":"boolean"});
-    let mut properties = json!({"type":{"type":"string","pattern":pattern},"layer":{"type":"string","description":"Missing layers are created; empty uses the default layer."},"color":{"type":"integer","minimum":-32768,"maximum":32767,"description":"DXF indexed color, including ByLayer/ByBlock sentinels."},"lineweight":{"type":"integer","enum":LINEWEIGHTS,"description":"Hundredths of a millimetre (25 = 0.25 mm); -1 ByLayer, -2 ByBlock, -3 Default."},"linetype":{"type":"string","description":"Nonempty linetype names must exist in the target document; empty or ByLayer keeps ByLayer."}});
+    let mut properties = json!({
+        "type":{"type":"string","pattern":pattern},
+        "layer":{"type":"string","description":"Missing layers are created; empty uses the default layer."},
+        "color":{
+            "anyOf":[
+                {"type":"integer","minimum":-32768,"maximum":32767},
+                {"type":"string","enum":["ByLayer","ByBlock"]},
+                {"type":"object","properties":{"rgb":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"minItems":3,"maxItems":3}},"required":["rgb"],"additionalProperties":false},
+                {"type":"object","properties":{"Rgb":{"type":"object","properties":{"r":{"type":"integer","minimum":0,"maximum":255},"g":{"type":"integer","minimum":0,"maximum":255},"b":{"type":"integer","minimum":0,"maximum":255}},"required":["r","g","b"],"additionalProperties":false}},"required":["Rgb"],"additionalProperties":false}
+            ],
+            "description":"DXF indexed color (including ByLayer/ByBlock), 'ByLayer'/'ByBlock', or TrueColor {\"rgb\":[r,g,b]} / {\"Rgb\":{\"r\":r,\"g\":g,\"b\":b}}."
+        },
+        "true_color":{
+            "type":"array",
+            "items":{"type":"integer","minimum":0,"maximum":255},
+            "minItems":3,
+            "maxItems":3,
+            "description":"Explicit 24-bit RGB TrueColor [r, g, b] (0..255)."
+        },
+        "lineweight":{"type":"integer","enum":LINEWEIGHTS,"description":"Hundredths of a millimetre (25 = 0.25 mm); -1 ByLayer, -2 ByBlock, -3 Default."},
+        "linetype":{"type":"string","description":"Nonempty linetype names must exist in the target document; empty or ByLayer keeps ByLayer."}
+    });
     let justify = json!({"type":"string","enum":JUSTIFY,"description":"L (default), A(lign), F(it), C, M, R, TL…BR. Except L, position is the justification point; A and F also take second_point."});
     let (required, example) = match *canonical {
         "Line" => {
@@ -361,6 +442,8 @@ fn build_schema(name: &str) -> Result<Value, String> {
             }
             if *canonical == "MText" {
                 properties["width"] = json!({"type":"number","description":"Positive values set rectangle width; otherwise default."});
+                properties["attachment"] = json!({"type":"string","description":"Attachment point: TopLeft (default), TopCenter, TopRight, MiddleLeft, MiddleCenter, MiddleRight, BottomLeft, BottomCenter, BottomRight, or short codes TL..BR / L, C, M, R."});
+                properties["justify"] = json!({"type":"string","description":"Alias for attachment (TopLeft..BottomRight or TL..BR / L, C, M, R)."});
             }
             (
                 vec!["value", "position"],
@@ -398,7 +481,9 @@ fn build_schema(name: &str) -> Result<Value, String> {
             properties["solid"] = boolean.clone();
             properties["pattern"] = string.clone();
             properties["pattern_scale"] = json!({"type":"number","default":1,"description":"Absolute value, clamped to at least 0.000001."});
+            properties["scale"] = json!({"type":"number","description":"Alias for pattern_scale."});
             properties["pattern_angle_deg"] = number.clone();
+            properties["angle_deg"] = json!({"type":"number","description":"Alias for pattern_angle_deg."});
             (
                 vec!["boundary"],
                 json!({"type":"Hatch","boundary":[[0,0],[10,0],[0,10]],"solid":true}),
@@ -621,11 +706,73 @@ fn apply_common_properties(
             entity.common_mut().layer = layer.to_owned();
         }
     }
-    if let Some(index) = spec["color"]
-        .as_f64()
-        .filter(|n| n.fract() == 0.0 && (-32768.0..=32767.0).contains(n))
-    {
-        entity.common_mut().color = document::types::Color::from_index(index as i16);
+    if let Some(rgb) = spec.get("true_color").filter(|v| !v.is_null()) {
+        let components = rgb
+            .as_array()
+            .filter(|a| a.len() == 3)
+            .and_then(|a| {
+                a.iter()
+                    .map(|c| c.as_u64().and_then(|n| u8::try_from(n).ok()))
+                    .collect::<Option<Vec<u8>>>()
+            })
+            .ok_or_else(|| {
+                failure_at(
+                    "invalid_color",
+                    "/true_color",
+                    "true_color must be [r, g, b] with integers 0..=255",
+                )
+            })?;
+        entity.common_mut().color =
+            document::types::Color::from_rgb(components[0], components[1], components[2]);
+    } else if let Some(color_val) = spec.get("color").filter(|v| !v.is_null()) {
+        if let Some(index) = color_val
+            .as_f64()
+            .filter(|n| n.fract() == 0.0 && (-32768.0..=32767.0).contains(n))
+        {
+            entity.common_mut().color = document::types::Color::from_index(index as i16);
+        } else if let Some(s) = color_val.as_str() {
+            if s.eq_ignore_ascii_case("ByLayer") {
+                entity.common_mut().color = document::types::Color::ByLayer;
+            } else if s.eq_ignore_ascii_case("ByBlock") {
+                entity.common_mut().color = document::types::Color::ByBlock;
+            } else {
+                return Err(failure_at(
+                    "invalid_color",
+                    "/color",
+                    format!("Unknown color string '{s}'; use ByLayer, ByBlock, ACI int, or {{\"rgb\":[r,g,b]}}"),
+                ));
+            }
+        } else if let Some(obj) = color_val.as_object() {
+            let rgb = if let Some(arr) = obj.get("rgb").and_then(Value::as_array) {
+                if arr.len() == 3 {
+                    arr.iter()
+                        .map(|c| c.as_u64().and_then(|n| u8::try_from(n).ok()))
+                        .collect::<Option<Vec<u8>>>()
+                        .map(|v| (v[0], v[1], v[2]))
+                } else {
+                    None
+                }
+            } else if let Some(inner) = obj.get("Rgb").and_then(Value::as_object) {
+                match (
+                    inner.get("r").and_then(Value::as_u64).and_then(|n| u8::try_from(n).ok()),
+                    inner.get("g").and_then(Value::as_u64).and_then(|n| u8::try_from(n).ok()),
+                    inner.get("b").and_then(Value::as_u64).and_then(|n| u8::try_from(n).ok()),
+                ) {
+                    (Some(r), Some(g), Some(b)) => Some((r, g, b)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let (r, g, b) = rgb.ok_or_else(|| {
+                failure_at(
+                    "invalid_color",
+                    "/color",
+                    "color object must be {\"rgb\":[r,g,b]} or {\"Rgb\":{\"r\":r,\"g\":g,\"b\":b}} with 0..=255",
+                )
+            })?;
+            entity.common_mut().color = document::types::Color::from_rgb(r, g, b);
+        }
     }
     if let Some(weight) = spec["lineweight"].as_f64() {
         let weight = Some(weight)
@@ -634,7 +781,7 @@ fn apply_common_properties(
                 failure_at(
                     "invalid_lineweight",
                     "/lineweight",
-                    "lineweight must be a standard value in hundredths of a millimetre, or -1/-2/-3",
+                    format!("lineweight must be one of {LINEWEIGHTS:?}"),
                 )
             })?;
         entity.common_mut().line_weight = document::types::LineWeight::from_value(weight as i16);
@@ -1004,6 +1151,36 @@ pub fn build_entity(
             if let Some(width) = spec["width"].as_f64().filter(|w| *w > 0.0) {
                 mtext.rectangle_width = width;
             }
+            if let Some(att_str) = spec["attachment"]
+                .as_str()
+                .or_else(|| spec["justify"].as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
+                use document::entities::AttachmentPoint;
+                let normalized: String = att_str
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric())
+                    .map(|c| c.to_ascii_uppercase())
+                    .collect();
+                mtext.attachment_point = match normalized.as_str() {
+                    "TOPLEFT" | "TL" | "L" | "LEFT" => AttachmentPoint::TopLeft,
+                    "TOPCENTER" | "TC" | "C" | "CENTER" => AttachmentPoint::TopCenter,
+                    "TOPRIGHT" | "TR" | "R" | "RIGHT" => AttachmentPoint::TopRight,
+                    "MIDDLELEFT" | "ML" => AttachmentPoint::MiddleLeft,
+                    "MIDDLECENTER" | "MC" | "M" | "MIDDLE" => AttachmentPoint::MiddleCenter,
+                    "MIDDLERIGHT" | "MR" => AttachmentPoint::MiddleRight,
+                    "BOTTOMLEFT" | "BL" => AttachmentPoint::BottomLeft,
+                    "BOTTOMCENTER" | "BC" => AttachmentPoint::BottomCenter,
+                    "BOTTOMRIGHT" | "BR" => AttachmentPoint::BottomRight,
+                    _ => {
+                        return Err(failure_at(
+                            "invalid_attachment",
+                            "/attachment",
+                            format!("Unknown MText attachment '{att_str}'; use TopLeft..BottomRight or TL..BR"),
+                        ));
+                    }
+                };
+            }
             mtext.rotation = deg_field(spec, "rotation_deg");
             if let Some(style) = text_style_field(spec, document)? {
                 mtext.style = style;
@@ -1096,8 +1273,17 @@ pub fn build_entity(
                         format!("unknown hatch pattern '{name}'; use a catalog pattern name"),
                     )
                 })?;
-                hatch.pattern_scale = spec["pattern_scale"].as_f64().unwrap_or(1.0).abs().max(1e-6);
-                hatch.pattern_angle = deg_field(spec, "pattern_angle_deg");
+                hatch.pattern_scale = spec["pattern_scale"]
+                    .as_f64()
+                    .or_else(|| spec["scale"].as_f64())
+                    .unwrap_or(1.0)
+                    .abs()
+                    .max(1e-6);
+                hatch.pattern_angle = if spec.get("pattern_angle_deg").and_then(Value::as_f64).is_some() {
+                    deg_field(spec, "pattern_angle_deg")
+                } else {
+                    deg_field(spec, "angle_deg")
+                };
                 // A drawing stores the pattern as its lines, already scaled
                 // and turned; readers draw from them, not from the name. Build
                 // them the way the Properties palette does when a pattern is

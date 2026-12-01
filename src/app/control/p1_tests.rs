@@ -5291,3 +5291,70 @@ fn entities_create_loads_entities_from_json_file() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn set_properties_accepts_mtext_position_alias_and_viewport_layer_names() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+
+    let created = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"sp-mt1","document_id":{doc},"entities":[{"type":"MText","value":"Hi","position":[1,2],"layer":"Clutter"}]}"#,
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    let mt_handle = created["result"]["handles"][0].as_str().unwrap().to_string();
+
+    // Reposition MText via /position/x alias.
+    let moved = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"set_properties","request_id":"sp-mt2","document_id":{{doc}},"collection":"entities","handle":"{mt_handle}","updates":[{{"path":"/position/x","value":42.5}}]}}"#
+        ),
+    );
+    assert_eq!(moved["ok"], true, "{moved}");
+    let q = app.automation_op(&format!(
+        r#"{{"op":"query","handles":["{mt_handle}"],"detail":"geometry"}}"#
+    ));
+    assert_eq!(q["entities"][0]["position"][0], 42.5, "{q}");
+
+    // Add a Viewport on Layout1 and freeze "Clutter" by layer name.
+    let clutter_handle = app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .layers
+        .get("Clutter")
+        .unwrap()
+        .handle;
+    let vp_handle = {
+        let mut vp = document::entities::Viewport::new();
+        vp.id = 2;
+        let h = app.tabs[app.active_tab]
+            .scene
+            .with_transient_layout("Layout1", |scene| {
+                scene.add_entity(document::EntityType::Viewport(Box::new(vp)))
+            });
+        format!("{:X}", h.value())
+    };
+    let freeze = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"set_properties","request_id":"sp-vp1","document_id":{{doc}},"collection":"entities","handle":"{vp_handle}","updates":[{{"path":"/frozen_layers","value":["Clutter"]}}]}}"#
+        ),
+    );
+    assert_eq!(freeze["ok"], true, "{freeze}");
+    let vp_ent = app.tabs[app.active_tab]
+        .scene
+        .session
+        .document
+        .get_entity(document::Handle::new(
+            u64::from_str_radix(&vp_handle, 16).unwrap(),
+        ))
+        .unwrap();
+    match vp_ent {
+        document::EntityType::Viewport(vp) => {
+            assert_eq!(vp.frozen_layers, vec![clutter_handle]);
+        }
+        other => panic!("expected Viewport, got {other:?}"),
+    }
+}

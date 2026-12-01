@@ -917,7 +917,7 @@ impl OpenCADStudio {
         let Some(tab) = self.tabs.get(self.active_tab).filter(|tab| !tab.is_start) else {
             return;
         };
-        let current = match crate::scene::frame::master_mode(&tab.scene.session.document) {
+        let current = match crate::scene::frame::master_mode(&tab.scene.session.document, self.prefs.image_frame) {
             0 => "FRAMES0",
             1 => "FRAMES1",
             2 => "FRAMES2",

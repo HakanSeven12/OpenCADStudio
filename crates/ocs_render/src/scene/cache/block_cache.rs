@@ -1949,7 +1949,8 @@ fn tessellate_sub_local(
     }
 
     let frame_mode =
-        crate::scene::frame::entity_kind(sub).map(|kind| crate::scene::frame::mode(doc, kind));
+        crate::scene::frame::entity_kind(sub)
+            .map(|kind| crate::scene::frame::mode(doc, kind, display_options.image_frame));
 
     // A complex linetype follows the same entities it follows at the top level.
     // A child walks when it has one of its own, or when it can inherit one.
@@ -2821,11 +2822,14 @@ pub struct DisplayOptions {
     /// OLEHIDE: which OLE objects the views leave out (see
     /// `ole2frame::hidden`).
     pub ole_hide: i16,
+    /// IMAGEFRAME of the user profile: the image frame a drawing without its
+    /// own image variables shows (`frame::mode`).
+    pub image_frame: i16,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true, ole_hide: 0 }
+        Self { layer_lock: 50, xref: 50, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME }
     }
 }
 

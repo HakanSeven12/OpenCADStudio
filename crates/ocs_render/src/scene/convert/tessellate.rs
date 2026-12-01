@@ -988,7 +988,7 @@ fn point_cloud_wires(
         }),
         ..Default::default()
     }];
-    let mode = crate::scene::frame::mode(document, crate::scene::frame::FrameKind::PointCloudClip);
+    let mode = crate::scene::frame::mode(document, crate::scene::frame::FrameKind::PointCloudClip, crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME);
     if !frame_points.is_empty() {
         let (points, points_low) = points_to_ds(frame_points);
         let mut frame = WireModel::solid(handle.value().to_string(), points, color, selected);

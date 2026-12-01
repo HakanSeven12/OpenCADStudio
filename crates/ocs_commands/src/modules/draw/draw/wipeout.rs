@@ -487,7 +487,7 @@ fn straight_and_closed(entity: &EntityType) -> bool {
 }
 
 pub fn wipeout_frame_mode(document: &Document) -> i16 {
-    crate::scene::frame::mode(document, crate::scene::frame::FrameKind::Wipeout)
+    crate::scene::frame::mode(document, crate::scene::frame::FrameKind::Wipeout, crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME)
 }
 
 fn vector(value: [f64; 3]) -> Vector3 {

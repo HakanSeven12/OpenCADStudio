@@ -137,7 +137,6 @@ impl OpenCADStudio {
             quad_hover_delay_ms: crate::app::settings::clamp_quad_hover_delay_ms(
                 self.quad_menu.quad_hover_delay_ms,
             ),
-            image_frame: crate::scene::frame::profile_image_mode(),
             field_display: self.display_options.field_display,
             xref_fade: self.display_options.xref,
             layer_lock_fade: self.display_options.layer_lock,
@@ -251,7 +250,7 @@ impl OpenCADStudio {
         self.quad_menu.quad_hover_delay_ms =
             crate::app::settings::clamp_quad_hover_delay_ms(s.quad_hover_delay_ms);
         self.prefs.grip_object_limit = s.grip_object_limit.clamp(0, 32767);
-        crate::scene::frame::set_profile_image_mode(s.image_frame);
+        self.prefs.image_frame = s.image_frame.clamp(0, 2);
         crate::modules::draw::draw::attdef::session().on_screen = s.attdef_on_screen;
         *crate::modules::annotate::table_cmd::session() = s.table_insert;
         {

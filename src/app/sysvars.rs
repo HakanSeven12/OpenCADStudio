@@ -3384,8 +3384,8 @@ fn setvar_frame(
 ) -> Option<Task<Message>> {
     let frame_kind = crate::scene::frame::kind_for_name(name);
         let current = frame_kind.map_or_else(
-            || crate::scene::frame::master_mode(&app.tabs[i].scene.session.document),
-            |kind| crate::scene::frame::mode(&app.tabs[i].scene.session.document, kind),
+            || crate::scene::frame::master_mode(&app.tabs[i].scene.session.document, app.prefs.image_frame),
+            |kind| crate::scene::frame::mode(&app.tabs[i].scene.session.document, kind, app.prefs.image_frame),
         );
         match &value {
             Some(value) => match value.parse::<i16>() {
@@ -3399,6 +3399,7 @@ fn setvar_frame(
                                         crate::scene::frame::mode(
                                             &app.tabs[i].scene.session.document,
                                             *kind,
+                                            app.prefs.image_frame,
                                         ) != mode
                                     })
                                     .collect()
@@ -3416,6 +3417,7 @@ fn setvar_frame(
                             crate::scene::frame::set_master_mode(
                                 &mut app.tabs[i].scene.session.document,
                                 mode,
+                                app.prefs.image_frame,
                             );
                         }
                         let changes: Vec<_> = app.tabs[i]
@@ -3438,7 +3440,12 @@ fn setvar_frame(
                             app.tabs[i].scene.bump_entities(&changes);
                         }
                         app.tabs[i].dirty = true;
-                        // IMAGEFRAME also lands in the profile.
+                        // IMAGEFRAME (and FRAME, which sets it) also lands in
+                        // the profile.
+                        if frame_kind.is_none_or(|kind| kind == crate::scene::frame::FrameKind::Image) {
+                            app.prefs.image_frame = mode;
+                            app.sync_display_options();
+                        }
                         app.save_config();
                     }
                     app.command_line

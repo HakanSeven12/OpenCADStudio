@@ -277,6 +277,7 @@ impl OpenCADStudio {
     /// redraw what the change affects.
     pub(crate) fn sync_display_options(&mut self) {
         self.display_options.ole_hide = self.prefs.ole_hide;
+        self.display_options.image_frame = self.prefs.image_frame;
         for tab in &mut self.tabs {
             tab.scene.display_settings.display_options = self.display_options;
         }

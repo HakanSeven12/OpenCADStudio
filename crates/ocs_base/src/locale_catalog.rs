@@ -5924,7 +5924,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "new path for selection" => Some(("insert", "xref-new-path-for-selection")),
         "new path prefix" => Some(("insert", "xref-new-path-prefix")),
         "old path prefix" => Some(("insert", "xref-old-path-prefix")),
-        "XREF  Unresolved external references: {names} — drop the referenced DWG/DXF files on the page to register them, then reopen this drawing or run XRELOAD." => Some(("insert", "xref-unresolved-external-references")),
+        "XREF  Unresolved external references: {names} — drop the referenced DWG/DXF/IFC files on the page to register them, then reopen this drawing or run XRELOAD." => Some(("insert", "xref-unresolved-external-references")),
         "Y (mm)" => Some(("plot", "y-mm")),
         "Yards" => Some(("common", "yards")),
         "Yellow" => Some(("common", "yellow")),

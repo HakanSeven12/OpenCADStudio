@@ -417,7 +417,6 @@ impl OpenCADStudio {
             sections.extend(object_sections);
         }
 
-        #[cfg(not(target_arch = "wasm32"))]
         if matches!(entity, document::EntityType::Dimension(_)) {
             let document = &self.tabs[i].scene.session.document;
             let count = crate::io::xref::ifc_slice::unresolved(document, Some(handle), None);

@@ -354,7 +354,7 @@ impl OpenCADStudio {
         let names = unresolved.join(", ");
         self.command_line.push_warning(
             crate::tf!(
-                "XREF  Unresolved external references: {names} — drop the referenced DWG/DXF files on the page to register them, then reopen this drawing or run XRELOAD."
+                "XREF  Unresolved external references: {names} — drop the referenced DWG/DXF/IFC files on the page to register them, then reopen this drawing or run XRELOAD."
             )
             .as_ref(),
         );

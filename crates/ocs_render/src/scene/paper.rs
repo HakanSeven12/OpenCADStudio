@@ -1098,7 +1098,7 @@ impl Scene {
             Some(vp_handle),
         );
         self.tessellation.viewport_complex_lt.set(None);
-        self.without_viewport_frozen_members(wires, &frozen)
+        self.without_viewport_frozen_members(vp_handle, wires, &frozen)
     }
 
     /// `wires` without what the viewport hides: the objects it hides by
@@ -1111,27 +1111,28 @@ impl Scene {
     /// one.
     fn without_viewport_frozen_members(
         &self,
+        viewport: Handle,
         wires: Arc<Vec<WireModel>>,
         frozen: &rustc_hash::FxHashSet<Handle>,
     ) -> Arc<Vec<WireModel>> {
         if frozen.is_empty() {
+            self.caches.viewport_frozen_member_cache.borrow_mut().remove(&viewport);
             return wires;
         }
-        // One result for each resident set, named by its address beside the
-        // frozen layers. By the frozen layers alone, two viewports freezing the
-        // same ones at different scales, each with a resident set of its own,
-        // replaced each other's result on every frame: both were made again
-        // each time, and the first had lost its wires before it was drawn.
-        let key = (
-            Arc::as_ptr(&wires) as usize,
-            Self::frozen_layers_sig(frozen),
-        );
-        if let Some((source, kept)) = self.caches.viewport_frozen_member_cache.borrow().get(&key) {
-            if source
-                .upgrade()
-                .is_some_and(|source| Arc::ptr_eq(&source, &wires))
-            {
-                return kept.clone().unwrap_or(wires);
+        let signature = Self::frozen_layers_sig(frozen);
+        let source = Arc::downgrade(&wires);
+        {
+            let mut cache = self.caches.viewport_frozen_member_cache.borrow_mut();
+            let matches = |entry: &ViewportFrozenWires| {
+                entry.signature == signature && entry.source.ptr_eq(&source)
+            };
+            if let Some(cached) = cache.get(&viewport).filter(|entry| matches(entry)) {
+                return cached.shown.clone().unwrap_or(wires);
+            }
+            if let Some(shared) = cache.values().find(|entry| matches(entry)).cloned() {
+                let shown = shared.shown.clone().unwrap_or(wires);
+                cache.insert(viewport, shared);
+                return shown;
             }
         }
         let layer_frozen = |layer: &str| {
@@ -1177,9 +1178,14 @@ impl Scene {
                 .map(Arc::new),
         };
         let mut cache = self.caches.viewport_frozen_member_cache.borrow_mut();
-        // A set that was replaced takes its result along.
-        cache.retain(|_, (source, _)| source.strong_count() > 0);
-        cache.insert(key, (Arc::downgrade(&wires), kept.clone()));
+        // Keep other viewports' displayed results so their frame can finish.
+        // Repeated freeze/thaw replaces this viewport's previous result.
+        cache.retain(|_, entry| entry.source.strong_count() > 0);
+        cache.insert(viewport, ViewportFrozenWires {
+            signature,
+            source,
+            shown: kept.clone(),
+        });
         kept.unwrap_or(wires)
     }
 

@@ -235,6 +235,19 @@ impl Scene {
                 }
             }
         }
+        // A viewport-mask edit is represented by its own key (or filtered
+        // after assembly). A set under this same key still has the same runs.
+        {
+            let mut sets = self.tessellation.resident_wire_sets.borrow_mut();
+            if let Some(set) = sets.get_mut(&key) {
+                if self.view_masks_only_since(set.epoch) {
+                    set.epoch = self.epochs.geometry_epoch;
+                    set.used.set(resident_touch());
+                    self.tessellation.last_model_wire_gen.set(set.gen);
+                    return Arc::clone(&set.wires);
+                }
+            }
+        }
         // Incremental: bring the cached set up to date by replaying just the
         // changed entities into it, instead of re-cloning + re-sorting the whole
         // set. Falls back to the full build below when it can't (no cache entry,
@@ -302,7 +315,7 @@ impl Scene {
             // The pass just built backs the memo meanwhile, so only its text
             // (dropped as stale) is tessellated again, not the drawing.
             let previous = Arc::new(std::mem::take(&mut wires));
-            if self.uses_resident_memo(block, frozen_layers) && self.resident_runs_match_memo(block)
+            if self.uses_resident_memo(block, frozen_layers, style_viewport) && self.resident_runs_match_memo(block)
             {
                 if let Some(layout) = Self::resident_wire_layout(&previous) {
                     self.bind_memo_to_set(&previous, &layout.ranges);
@@ -354,7 +367,7 @@ impl Scene {
         // The memo keeps one copy of what this set holds; read before the
         // previous set is evicted below, which may hold runs it still needs.
         let t_memo = perf.then(iced::time::Instant::now);
-        if self.uses_resident_memo(block, frozen_layers) {
+        if self.uses_resident_memo(block, frozen_layers, style_viewport) {
             match &layout {
                 Some(layout) if self.resident_runs_match_memo(block) => {
                     self.bind_memo_to_set(&arc, &layout.ranges);
@@ -581,7 +594,7 @@ impl Scene {
         }
         // LAYWALK changes what the gate admits, so a walked build must get
         // its own key and never reuse (or be reused by) the un-walked set.
-        match self.interaction_layer_walk() {
+        match self.render_space_layer_walk(block, style_viewport) {
             Some(visible) => {
                 let mut signature = 0u64;
                 for handle in visible {
@@ -648,12 +661,16 @@ impl Scene {
     }
 
     /// Whether building `block` reads and fills the resident memo.
-    pub fn uses_resident_memo(&self, block: Handle, frozen_layers: Option<&HashSet<Handle>>) -> bool {
+    fn uses_resident_memo(
+        &self,
+        block: Handle,
+        frozen_layers: Option<&HashSet<Handle>>,
+        style_viewport: Option<Handle>,
+    ) -> bool {
         block == self.model_space_block_handle()
             && frozen_layers.is_none_or(|layers| layers.is_empty())
-            // A walked build filters entities differently than the memo's
-            // un-walked set membership, so it must not read or fill it.
-            && self.interaction_layer_walk().is_none()
+            // A walked assembly omits runs still kept in the memo.
+            && self.render_space_layer_walk(block, style_viewport).is_none()
             && resident_memo_enabled()
     }
 
@@ -815,8 +832,8 @@ impl Scene {
         // A patch whose set will not equal the memo's runs leaves the memo
         // holding its own copies, taken while the set is still whole.
         let shareable =
-            self.uses_resident_memo(block, frozen_layers) && self.resident_runs_match_memo(block);
-        if self.uses_resident_memo(block, frozen_layers) && !shareable {
+            self.uses_resident_memo(block, frozen_layers, style_viewport) && self.resident_runs_match_memo(block);
+        if self.uses_resident_memo(block, frozen_layers, style_viewport) && !shareable {
             self.detach_memo_backing();
         }
         // Work from one compatible stale assembly. Geometry is shared by
@@ -847,11 +864,12 @@ impl Scene {
                     .ptr_eq(&Arc::downgrade(&entry.wires));
             (entry.epoch, backed_here, shared_header_bytes)
         };
+        let layer_walk = self.render_space_layer_walk(block, style_viewport);
         let Some(deltas) = self.replay_since(cached_epoch) else {
             return declined("journal-too-old");
         };
-        let layer_visibility_only = self.layer_visibility_changes_only_since(cached_epoch);
-        let preserve_hidden = layer_visibility_only && !Self::low_memory_viewing();
+        let visibility_only = self.visibility_changes_only_since(cached_epoch);
+        let preserve_hidden = visibility_only && !Self::low_memory_viewing();
         // A background index can briefly own the old list. For a small edit
         // and a bounded list, copy the wire headers and keep their geometry
         // shared so this edit can still patch the existing GPU buffers.
@@ -1011,12 +1029,13 @@ impl Scene {
                         let Some(entity) = self.session.document.get_entity(handle) else {
                             continue;
                         };
-                        if !self.resident_entity_visible(
+                        if !self.resident_entity_visible_for_walk(
                             entity,
                             block,
                             frozen_layers,
                             annotation_scale_handle,
                             all_visible,
+                            layer_walk,
                         ) {
                             continue;
                         }
@@ -1059,12 +1078,13 @@ impl Scene {
             let Some(e) = self.session.document.get_entity(*h) else {
                 continue;
             };
-            if !self.resident_entity_visible(
+            if !self.resident_entity_visible_for_walk(
                 e,
                 block,
                 frozen_layers,
                 annotation_scale_handle,
                 all_visible,
+                layer_walk,
             ) {
                 continue;
             }

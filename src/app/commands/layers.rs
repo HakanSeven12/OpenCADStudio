@@ -56,7 +56,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.invalidate_layer_visibility(&names);
         self.tabs[i].dirty = true;
         self.commit_layer_undo(i, undo);
-        self.refresh_layer_on_flags(&names);
+        self.refresh_layer_flags(&names);
         if !on {
             self.command_line
                 .push_info(crate::t!("Layer(s) turned off.").as_ref());
@@ -1143,6 +1143,49 @@ impl OpenCADStudio {
         }
     }
 
+    fn set_selected_layer_lock(&mut self, i: usize, locked: bool) {
+        let label = if locked { "LAYLCK" } else { "LAYULK" };
+        let scene = &self.tabs[i].scene;
+        let selected = scene.selected_entities();
+        if selected.is_empty() {
+            let command = crate::modules::draw::select::SelectObjectsCommand::new(label);
+            self.command_line.push_info(&command.prompt());
+            self.tabs[i].active_cmd = Some(Box::new(command));
+            return;
+        }
+        let names: rustc_hash::FxHashSet<_> = selected.into_iter()
+            .filter_map(|(_, entity)| {
+                scene.session.document.layers.get(&entity.common().layer)
+                    .filter(|layer| layer.is_locked() != locked)
+                    .map(|layer| layer.name.clone())
+            })
+            .collect();
+        let names: Vec<_> = names.into_iter().collect();
+        if !names.is_empty() {
+            let undo = self.begin_layer_undo(i, label, &names);
+            for name in &names {
+                if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(name) {
+                    if locked {
+                        layer.lock();
+                    } else {
+                        layer.unlock();
+                    }
+                }
+            }
+            self.tabs[i].scene.invalidate_layer_locking(&names);
+            self.tabs[i].dirty = true;
+            self.commit_layer_undo(i, undo);
+            self.refresh_layer_flags(&names);
+            self.queue_properties_refresh(i);
+        }
+        let message = if locked {
+            crate::t!("Layer(s) locked.")
+        } else {
+            crate::t!("Layer(s) unlocked.")
+        };
+        self.command_line.push_info(message.as_ref());
+    }
+
     fn start_layiso(&mut self, i: usize) {
         let selected_layers: rustc_hash::FxHashSet<String> = self.tabs[i]
             .scene
@@ -1172,29 +1215,19 @@ impl OpenCADStudio {
         let mode = self.tabs[i].layiso_mode;
         let layiso_history_before = self.tabs[i].layiso_state.clone();
         let current_layer = self.tabs[i].active_layer.clone();
-        let before: Vec<(String, document::tables::Layer)> = self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .iter()
-            .map(|layer| (layer.name.clone(), layer.clone()))
-            .collect();
-
-        let names: Vec<String> = before
-            .iter()
-            .filter(|(name, layer)| {
-                !selected_layers.contains(name)
-                    // AutoCAD does not hide the current layer, and layer 0
-                    // is treated as a special protected layer by layer tools.
-                    && name != &current_layer
-                    && name != "0"
+        let before: Vec<_> = self.tabs[i].scene.session.document.layers.iter()
+            .filter(|layer| {
+                !selected_layers.contains(&layer.name)
+                    && layer.name != current_layer
+                    && layer.name != "0"
                     && match mode {
                         crate::app::tab_document::LayisoMode::Off => !layer.is_off(),
                         crate::app::tab_document::LayisoMode::LockAndFade => !layer.is_locked(),
                     }
             })
-            .map(|(name, _)| name.clone())
+            .cloned()
             .collect();
+        let names: Vec<_> = before.iter().map(|layer| layer.name.clone()).collect();
 
         let undo = self.begin_layer_undo(i, "LAYISO", &names);
         for name in &names {
@@ -1208,25 +1241,13 @@ impl OpenCADStudio {
             }
         }
 
-        let after_by_name: std::collections::HashMap<_, _> = self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .iter()
-            .map(|layer| (layer.name.clone(), layer.clone()))
-            .collect();
-        let snapshots = before
-            .into_iter()
-            .filter_map(|(name, before)| {
-                after_by_name.get(&name).cloned().map(|after| {
-                    crate::app::tab_document::LayisoLayerSnapshot {
-                        name,
-                        before,
-                        after,
-                    }
-                })
+        let layers = &self.tabs[i].scene.session.document.layers;
+        let snapshots = before.into_iter().filter_map(|before| {
+            let name = before.name.clone();
+            layers.get(&name).cloned().map(|after| crate::app::tab_document::LayisoLayerSnapshot {
+                name, before, after,
             })
-            .collect();
+        }).collect();
         let layiso_history_after = Some(crate::app::tab_document::LayisoState {
             mode,
             layers: snapshots,
@@ -1240,7 +1261,7 @@ impl OpenCADStudio {
                     scene.invalidate_layer_visibility(&names);
                 }
                 crate::app::tab_document::LayisoMode::LockAndFade => {
-                    scene.invalidate_layer_dependencies(&names);
+                    scene.invalidate_layer_locking(&names);
                 }
             }
             self.tabs[i].dirty = true;
@@ -1248,7 +1269,7 @@ impl OpenCADStudio {
         let history_len = self.tabs[i].history.undo_stack.len();
         self.commit_layer_undo(i, undo);
         self.record_layiso_history(i, history_len, layiso_history_before, layiso_history_after);
-        self.refresh_layer_panel();
+        self.refresh_layer_flags(&names);
         self.command_line
             .push_info(crate::tf!("LAYISO: isolated {} layer(s).", selected_layers.len()).as_ref());
     }
@@ -2385,7 +2406,7 @@ fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         app.tabs[i].scene.invalidate_layer_visibility(&names);
         app.tabs[i].dirty = true;
         app.commit_layer_undo(i, undo);
-        app.refresh_layer_on_flags(&names);
+        app.refresh_layer_flags(&names);
         app.command_line
             .push_info(crate::t!("Layer(s) turned off.").as_ref());
     }
@@ -2532,41 +2553,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_laylck(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let handles: Vec<_> = app.tabs[i]
-        .scene
-        .selected_entities()
-        .into_iter()
-        .map(|(h, _)| h)
-        .collect();
-    if handles.is_empty() {
-        use crate::modules::draw::select::SelectObjectsCommand;
-        let cmd = SelectObjectsCommand::new("LAYLCK");
-        app.command_line.push_info(&cmd.prompt());
-        app.tabs[i].active_cmd = Some(Box::new(cmd));
-    } else {
-        let layers: rustc_hash::FxHashSet<String> = app.tabs[i]
-            .scene
-            .selected_entities()
-            .into_iter()
-            .map(|(_, e)| e.common().layer.clone())
-            .collect();
-        let names: Vec<String> = layers.iter().cloned().collect();
-        let undo = app.begin_layer_undo(i, "LAYLCK", &names);
-        for name in &layers {
-            if let Some(dl) = app.tabs[i].scene.session.document.layers.get_mut(name) {
-                dl.lock();
-            }
-        }
-        // Layer locking changes the Model-view display colour as
-        // well as editability, including block dependencies.
-        app.tabs[i].scene.invalidate_layer_dependencies(&names);
-        app.tabs[i].dirty = true;
-        app.commit_layer_undo(i, undo);
-        app.refresh_layer_panel();
-        app.refresh_properties();
-        app.command_line
-            .push_info(crate::t!("Layer(s) locked.").as_ref());
-    }
+    app.set_selected_layer_lock(i, true);
     Some(app.finish_dispatch(command_text))
 }
 
@@ -2643,7 +2630,7 @@ fn start_layon(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     }
     app.tabs[i].dirty = true;
     app.commit_layer_undo(i, undo);
-    app.refresh_layer_on_flags(&names);
+    app.refresh_layer_flags(&names);
     app.command_line
         .push_info(crate::t!("All layers turned on.").as_ref());
     Some(app.finish_dispatch(command_text))
@@ -2689,41 +2676,7 @@ inventory::submit!(crate::app::commands::AppCommandStart {
 });
 
 fn start_layulk(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let handles: Vec<_> = app.tabs[i]
-        .scene
-        .selected_entities()
-        .into_iter()
-        .map(|(h, _)| h)
-        .collect();
-    if handles.is_empty() {
-        use crate::modules::draw::select::SelectObjectsCommand;
-        let cmd = SelectObjectsCommand::new("LAYULK");
-        app.command_line.push_info(&cmd.prompt());
-        app.tabs[i].active_cmd = Some(Box::new(cmd));
-    } else {
-        let layers: rustc_hash::FxHashSet<String> = app.tabs[i]
-            .scene
-            .selected_entities()
-            .into_iter()
-            .map(|(_, e)| e.common().layer.clone())
-            .collect();
-        let names: Vec<String> = layers.iter().cloned().collect();
-        let undo = app.begin_layer_undo(i, "LAYULK", &names);
-        for name in &layers {
-            if let Some(dl) = app.tabs[i].scene.session.document.layers.get_mut(name) {
-                dl.unlock();
-            }
-        }
-        // Layer unlocking restores the Model-view display colour
-        // as well as editability, including block dependencies.
-        app.tabs[i].scene.invalidate_layer_dependencies(&names);
-        app.tabs[i].dirty = true;
-        app.commit_layer_undo(i, undo);
-        app.refresh_layer_panel();
-        app.refresh_properties();
-        app.command_line
-            .push_info(crate::t!("Layer(s) unlocked.").as_ref());
-    }
+    app.set_selected_layer_lock(i, false);
     Some(app.finish_dispatch(command_text))
 }
 
@@ -2816,7 +2769,7 @@ fn start_layuniso(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                 scene.invalidate_layer_visibility(&changed);
             }
             crate::app::tab_document::LayisoMode::LockAndFade => {
-                scene.invalidate_layer_dependencies(&changed);
+                scene.invalidate_layer_locking(&changed);
             }
         }
         app.tabs[i].dirty = true;
@@ -2824,7 +2777,7 @@ fn start_layuniso(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     app.tabs[i].layiso_state = None;
     app.commit_layer_undo(i, undo);
     app.record_layiso_history(i, history_len, layiso_history_before, None);
-    app.refresh_layer_panel();
+    app.refresh_layer_flags(&changed);
     app.command_line
         .push_info(crate::t!("LAYUNISO: all layers restored.").as_ref());
     Some(app.finish_dispatch(command_text))

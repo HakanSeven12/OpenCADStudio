@@ -1039,10 +1039,10 @@ struct GeometryDelta {
     /// consumers must remain conservative.
     removed_categories: HashMap<Handle, u16>,
     full: bool,
-    layer_visibility_only: bool,
+    visibility_only: bool,
     /// For a hide-only change, only these block users can need replacement
-    /// pick geometry. Direct entities are filtered by their layer on query.
-    layer_hide_block_users: Option<Vec<Handle>>,
+    /// pick geometry. Direct entities are filtered by visibility on query.
+    hide_pick_replacements: Option<Vec<Handle>>,
 }
 
 /// The desk a paper layout lays its sheet on — the surface visible around the
@@ -3710,14 +3710,16 @@ pub struct RenderCaches {
             Arc<Vec<WireModel>>,
         )>,
     >,
-    /// Viewport wire sets with the block lines on their frozen layers left
-    /// out, one for each resident set and frozen-set signature: the resident
-    /// set they were made from (held weakly, its address in the key) and the
-    /// result, `None` when the set holds no such line.
-    #[allow(clippy::type_complexity)]
-    viewport_frozen_member_cache: RefCell<
-        HashMap<(usize, u64), (std::sync::Weak<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>)>,
-    >,
+    /// The latest filtered wire set per viewport. Keep the source weak so
+    /// geometry changes can still patch a resident set in place.
+    viewport_frozen_member_cache: RefCell<HashMap<Handle, ViewportFrozenWires>>,
+}
+
+#[derive(Clone)]
+struct ViewportFrozenWires {
+    signature: u64,
+    source: std::sync::Weak<Vec<WireModel>>,
+    shown: Option<Arc<Vec<WireModel>>>,
 }
 
 impl RenderCaches {
@@ -4230,7 +4232,7 @@ impl Scene {
         {
             let mut cache = self.caches.block_solid_snaps_cache.borrow_mut();
             if let Some((epoch, snaps)) = cache.as_mut() {
-                if *epoch == self.epochs.geometry_epoch || self.layer_visibility_changes_only_since(*epoch) {
+                if *epoch == self.epochs.geometry_epoch || self.visibility_changes_only_since(*epoch) {
                     // Points are derived from the solid's shape, regardless
                     // of whether the layer is currently shown.
                     *epoch = self.epochs.geometry_epoch;
@@ -5187,34 +5189,46 @@ impl Scene {
         }
         let keep = self.session.selection_set.selected.clone();
         let active_block = self.interaction_block_handle();
-        let hide: Vec<Handle> = self
-            .session.document
-            .entities()
-            .filter(|entity| {
-                let common = entity.common();
-                !common.handle.is_null()
-                    && !keep.contains(&common.handle)
-                    && self.belongs_to_visible_block(
-                        common.handle,
-                        common.owner_handle,
-                        active_block,
-                    )
-            })
-            .map(|entity| entity.common().handle)
-            .collect();
-        let changes: Vec<_> = hide
-            .iter()
-            .copied()
-            .map(|handle| (handle, ChangeKind::Modified))
-            .collect();
-        self.session.visibility.object_isolation.hidden.extend(hide);
+        let hidden = &self.session.visibility.object_isolation.hidden;
+        let should_hide = |handle: Handle| !handle.is_null() && !keep.contains(&handle) && !hidden.contains(&handle);
+
+        let hide = if active_block.is_null() || self.entity_block_map().is_empty() {
+            // Imported files can omit ownership entirely. Preserve the same
+            // legacy admission rule as rendering when no reverse map exists.
+            self.session.document.entities()
+                .filter_map(|entity| {
+                    let common = entity.common();
+                    (should_hide(common.handle) && self.belongs_to_visible_block(
+                        common.handle, common.owner_handle, active_block,
+                    )).then_some(common.handle)
+                })
+                .collect::<Vec<_>>()
+        } else {
+            let record = self.session.document.block_records.iter()
+                .find(|record| record.handle == active_block);
+            let listed = record.map_or(&[][..], |record| record.entity_handles.as_slice());
+            let members = self.block_members();
+            let owned = members.1.get(&active_block).map_or(&[][..], Vec::as_slice);
+            let mut hide = HashSet::default();
+            for &handle in owned {
+                if should_hide(handle) && self.session.document.get_entity(handle).is_some_and(|entity| {
+                    entity.common().owner_handle == active_block || listed.is_empty()
+                }) {
+                    hide.insert(handle);
+                }
+            }
+            for &handle in listed {
+                if should_hide(handle) && self.session.document.get_entity(handle).is_some_and(|entity| {
+                    entity.common().owner_handle.is_null()
+                }) {
+                    hide.insert(handle);
+                }
+            }
+            hide.into_iter().collect()
+        };
+        self.session.visibility.object_isolation.hidden.extend(hide.iter().copied());
         self.session.visibility.object_isolation.keep = Some(keep);
-        // Isolation hides entities the memoised glyph placements read
-        // (`entity_temporarily_hidden`), so invalidate them too.
-        self.bump_constraints_epoch();
-        if !changes.is_empty() {
-            self.bump_entities(&changes);
-        }
+        self.publish_object_visibility(hide, true);
     }
 
     /// Temporarily hide the current selection without changing any entity
@@ -5223,68 +5237,52 @@ impl Scene {
         if self.session.selection_set.selected.is_empty() {
             return;
         }
-        let changes: Vec<_> = self
-            .session.selection_set.selected
-            .iter()
-            .copied()
-            .map(|handle| (handle, ChangeKind::Modified))
+        let hidden = &mut self.session.visibility.object_isolation.hidden;
+        let changed = self.session.selection_set.selected.iter().copied()
+            .filter(|handle| hidden.insert(*handle))
             .collect();
-        self.session.visibility.object_isolation
-            .hidden
-            .extend(self.session.selection_set.selected.iter().copied());
         self.session.selection_set.selected.clear();
         self.session.selection_set.selected_order.clear();
         self.session.bump_selection_set();
-        // Newly hidden entities change `entity_temporarily_hidden`, which the
-        // memoised glyph placements read — invalidate them too.
-        self.bump_constraints_epoch();
-        self.bump_entities(&changes);
+        self.publish_object_visibility(changed, true);
     }
 
-    /// Show `handles` again that HIDEOBJECTS hid, leaving every other hidden
-    /// object hidden; only the shown objects are drawn again. Does nothing
-    /// while an isolation is active. Returns how many it showed.
+    /// Show only the requested objects hidden by HIDEOBJECTS. During isolation,
+    /// leave the isolate filter in place.
     pub fn unhide_objects(&mut self, handles: &[Handle]) -> usize {
         if self.session.visibility.object_isolation.keep.is_some() {
             return 0;
         }
         let hidden = &mut self.session.visibility.object_isolation.hidden;
-        let changes: Vec<_> = handles
-            .iter()
-            .copied()
-            .filter(|handle| hidden.remove(handle))
-            .map(|handle| (handle, ChangeKind::Modified))
-            .collect();
-        if !changes.is_empty() {
-            // As `end_isolation`: the glyph placements read the hidden list.
-            self.bump_constraints_epoch();
-            self.bump_entities(&changes);
-        }
-        changes.len()
+        let changed: Vec<_> = handles.iter().copied().filter(|handle| hidden.remove(handle)).collect();
+        let count = changed.len();
+        self.publish_object_visibility(changed, false);
+        count
     }
 
     /// Clear every session-only object visibility filter.
     pub fn end_isolation(&mut self) {
-        if !self.session.visibility.object_isolation.is_active() {
+        let state = std::mem::take(&mut self.session.visibility.object_isolation);
+        self.publish_object_visibility(state.hidden.into_iter().collect(), false);
+    }
+
+    /// Restore session visibility from undo or redo using the same redraw path.
+    pub fn restore_object_isolation(&mut self, state: &ObjectIsolationState) {
+        let old = &self.session.visibility.object_isolation.hidden;
+        let only_hides = old.is_subset(&state.hidden);
+        let changed = old.symmetric_difference(&state.hidden).copied().collect();
+        self.session.visibility.object_isolation = state.clone();
+        self.publish_object_visibility(changed, only_hides);
+    }
+
+    fn publish_object_visibility(&mut self, handles: Vec<Handle>, only_hides: bool) {
+        if handles.is_empty() {
             return;
         }
-        let changes: Vec<_> = self
-            .session.visibility.object_isolation
-            .hidden
-            .iter()
-            .copied()
-            .map(|handle| (handle, ChangeKind::Modified))
-            .collect();
-        self.session.visibility.object_isolation = ObjectIsolationState::default();
-        // Restoring isolated entities changes `entity_temporarily_hidden`,
-        // which the memoised glyph placements read — invalidate them too.
-        // (`reset_transient_visibility` needs no bump: it only runs on
-        // doc-replace, where `load_parametric_constraints_from_document`
-        // already bumps the epoch for the whole-set replace.)
+        // Constraint glyph placement reads the same session visibility gate.
         self.bump_constraints_epoch();
-        if !changes.is_empty() {
-            self.bump_entities(&changes);
-        }
+        let changes = handles.into_iter().map(|handle| (handle, ChangeKind::Modified)).collect();
+        self.publish_visibility_delta(changes, only_hides.then(Vec::new));
     }
 
     /// Top-level objects of the current space that the drawing itself saves
@@ -5538,9 +5536,20 @@ impl Scene {
             .unwrap_or_else(|| "1:1".to_string())
     }
 
-    /// The viewport(s) of the current paper layout, excluding the layout's
-    /// own sheet viewport (id 1). Used by commands that act on a layout
-    /// viewport without the user picking one.
+    /// Viewports owned by the layout, including its sheet viewport. ALL in
+    /// VPLAYER includes both and can reuse the cached ownership index.
+    pub fn owned_layout_viewport_handles(&self) -> Vec<Handle> {
+        let layout = self.current_layout_block_handle();
+        let members = self.block_members();
+        members.1.get(&layout).into_iter().flatten().copied()
+            .filter(|handle| matches!(
+                self.session.document.get_entity(*handle),
+                Some(EntityType::Viewport(vp)) if vp.common.owner_handle == layout
+            ))
+            .collect()
+    }
+
+    /// Content viewports only, excluding the layout's own sheet viewport.
     pub fn layout_viewport_handles(&self) -> Vec<Handle> {
         let layout_block = self.current_layout_block_handle();
         self.session.document
@@ -9534,7 +9543,7 @@ impl Scene {
                 if self.session.current_layout == "Model"
                     && space == self.interaction_space_key()
                     && base.as_ref().is_none_or(|(existing, _, _)| *existing < epoch)
-                    && self.direct_layer_hides_only_since(epoch)
+                    && self.direct_visibility_hides_only_since(epoch)
                 {
                     *base = Some((epoch, space, index));
                     return true;
@@ -9696,6 +9705,7 @@ impl Scene {
             if handle != prev_handle {
                 prev_handle = handle;
                 if changed.contains(&handle)
+                    || self.entity_temporarily_hidden(handle)
                     || !self.session.document.get_entity(handle).is_some_and(|entity| {
                         self.session.document.layers.get(&entity.common().layer)
                             .is_none_or(|layer| !layer.flags.off && !layer.flags.frozen)
@@ -10766,7 +10776,7 @@ impl Scene {
                 rect
             },
         );
-        let area_candidates = self.interaction_candidates_in_aabb(
+        let area_candidates = self.interaction_box_candidates(
             all_wires,
             world_aabb,
             screen_rect,
@@ -11419,28 +11429,22 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
     ) -> bool {
-        let layer = self.session.document.layers.get(&e.common().layer);
-        self.resident_entity_visible_with_layer(
-            e,
-            block_handle,
-            frozen_layers,
-            annotation_scale_handle,
-            all_visible,
-            layer,
+        self.resident_entity_visible_for_walk(
+            e, block_handle, frozen_layers, annotation_scale_handle, all_visible, self.interaction_layer_walk(),
         )
     }
 
-    /// Visibility predicate with the layer resolved by the caller.
-    fn resident_entity_visible_with_layer(
+    fn resident_entity_visible_for_walk(
         &self,
         e: &EntityType,
         block_handle: Handle,
         frozen_layers: Option<&HashSet<Handle>>,
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
-        layer: Option<&document::tables::layer::Layer>,
+        layer_walk: Option<&HashSet<Handle>>,
     ) -> bool {
         let c = e.common();
+        let layer = self.session.document.layers.get(&c.layer);
         if self.display_entity_invisible(c) {
             return false;
         }
@@ -11457,7 +11461,7 @@ impl Scene {
             .unwrap_or(false)
             // Session LAYWALK: in a walked space, layers outside the visible
             // set hide exactly like frozen ones — in memory, for this space only.
-            || self.layer_walk_hidden(layer))
+            || layer_walk.is_some_and(|walk| layer.is_some_and(|layer| !walk.contains(&layer.handle))))
             && !self.session.is_revealed(c.handle)
         {
             return false;
@@ -11561,6 +11565,10 @@ impl Scene {
             || !self.previews.preview_hidden.is_empty()
             || !self.previews.command_preview_hidden.is_empty()
             || !self.parametrics.hidden_dynamic_dimensions.is_empty();
+        let layer_walk = self.render_space_layer_walk(block_handle, style_viewport);
+        let walk_hides = |layer: LayerRef<'doc>| {
+            layer_walk.is_some_and(|walk| layer.is_some_and(|layer| !walk.contains(&layer.handle)))
+        };
         let visibility_ok = |e: &'doc EntityType| {
             let c = e.common();
             if c.invisible && self.display_entity_invisible(c) {
@@ -11576,7 +11584,7 @@ impl Scene {
             if (layer
                 .map(|l| l.flags.off || l.flags.frozen)
                 .unwrap_or(false)
-                || self.layer_walk_hidden(layer))
+                || walk_hides(layer))
                 && !self.session.is_revealed(c.handle)
             {
                 return false;
@@ -11790,7 +11798,7 @@ impl Scene {
                     vis_a_invis_ms = ablate(&|e| self.display_entity_invisible(e.common()));
                     // Note this resolves the layer itself, so its figure
                     // includes `layer`; subtract to get the walk test alone.
-                    vis_a_walk_ms = ablate(&|e| self.layer_walk_hidden(layer_for(e)));
+                    vis_a_walk_ms = ablate(&|e| walk_hides(layer_for(e)));
                     vis_a_block_ms = ablate(&|e| {
                         let c = e.common();
                         self.belongs_to_visible_block(c.handle, c.owner_handle, block_handle)
@@ -11940,7 +11948,11 @@ impl Scene {
                 .flat_map_iter(|hit| hit.wires().iter().cloned())
                 .collect();
             hits_ms = crate::perf::elapsed_ms(t_hits);
-            let is_building_resident = resident && self.tessellation.building_resident_set.get();
+            // Walked builds may read the raw run memo, but may not back it
+            // with their filtered assembly. Store any new runs as owned.
+            let is_building_resident = resident
+                && layer_walk.is_none()
+                && self.tessellation.building_resident_set.get();
             let mut out = hit_wires;
             if is_building_resident {
                 const MISS_CHUNK_SIZE: usize = 256;
@@ -13009,6 +13021,89 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         if targets.render_handles.is_empty() {
             return;
         }
+        self.mark_layer_block_dependencies_dirty(&targets);
+        // A visibility edit has no changed geometry, object dependencies or
+        // raster settings. Keep direct runs for a later LAYON and invalidate
+        // only the runs that baked the changed layer into a block placement.
+        {
+            let mut culled = self.tessellation.tess_memo.borrow_mut();
+            let mut resident = self.tessellation.resident_tess_memo.borrow_mut();
+            for handle in &targets.block_users {
+                culled.remove(handle);
+                resident.remove(handle);
+            }
+        }
+        let hide_pick_replacements = names.iter().all(|name| {
+            self.session.document.layers.get(name)
+                .is_some_and(|layer| layer.flags.off || layer.flags.frozen)
+        }).then(|| targets.block_users.into_iter().collect());
+        let changes = targets
+            .render_handles
+            .into_iter()
+            .map(|handle| (handle, ChangeKind::Modified))
+            .collect();
+        self.publish_visibility_delta(changes, hide_pick_replacements);
+    }
+
+    /// A viewport mask gets its own render/pick key. Advance visibility caches
+    /// while leaving other keys' geometry, dependencies and wire sets intact.
+    pub fn invalidate_view_visibility(&mut self) {
+        self.bump_constraints_epoch();
+        self.publish_visibility_delta(Vec::new(), None);
+    }
+
+    pub fn set_active_layer_walk(&mut self, visible: Option<HashSet<Handle>>) {
+        let space = self.interaction_space_base_key();
+        let walks = &self.session.visibility.layer_walk.visible;
+        if walks.get(&space) == visible.as_ref() && walks.len() == usize::from(visible.is_some()) {
+            return;
+        }
+        self.session.clear_other_space_layer_walks(space);
+        self.session.set_space_layer_walk(space, visible);
+        self.invalidate_view_visibility();
+    }
+
+    pub fn clear_layer_walk(&mut self) {
+        if self.session.layer_walk_active() {
+            self.session.clear_all_layer_walks();
+            self.invalidate_view_visibility();
+        }
+    }
+
+    fn publish_visibility_delta(
+        &mut self,
+        changes: Vec<(Handle, ChangeKind)>,
+        hide_pick_replacements: Option<Vec<Handle>>,
+    ) {
+        let previous = self.epochs.geometry_epoch;
+        let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+        // These indexes describe ownership and order, which do not change with
+        // visibility. Restamp only a cache that was current before this edit.
+        for cached_epoch in [
+            self.caches.sort_cache.get_mut().as_mut().map(|entry| &mut entry.0),
+            self.caches.block_members_cache.get_mut().as_mut().map(|entry| &mut entry.0),
+            self.caches.entity_block_map_cache.get_mut().as_mut().map(|entry| &mut entry.0),
+            self.caches.unindexable_cache.get_mut().as_mut().map(|entry| &mut entry.0),
+        ].into_iter().flatten() {
+            if *cached_epoch == previous {
+                *cached_epoch = epoch;
+            }
+        }
+        for cache in self.caches.paper_viewport_cache.get_mut().values_mut() {
+            if cache.epoch == previous {
+                cache.epoch = epoch;
+            }
+        }
+        self.epochs.geometry_epoch = epoch;
+        self.invalidate_projection_bounds();
+        self.push_geometry_delta(epoch, changes, false);
+        if let Some(delta) = self.tessellation.geometry_deltas.get_mut().back_mut() {
+            delta.visibility_only = true;
+            delta.hide_pick_replacements = hide_pick_replacements;
+        }
+    }
+
+    fn mark_layer_block_dependencies_dirty(&mut self, targets: &DependencyTargets) {
         if targets.touches_block_definition {
             let layout_blocks: HashSet<Handle> = self.session.document.objects.values()
                 .filter_map(|object| match object {
@@ -13050,40 +13145,22 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             }
             self.mark_block_definitions_dirty(touched);
         }
-        // A visibility edit has no changed geometry, object dependencies or
-        // raster settings. Keep direct runs for a later LAYON and invalidate
-        // only the runs that baked the changed layer into a block placement.
-        {
-            let mut culled = self.tessellation.tess_memo.borrow_mut();
-            let mut resident = self.tessellation.resident_tess_memo.borrow_mut();
-            for handle in &targets.block_users {
-                culled.remove(handle);
-                resident.remove(handle);
-            }
+    }
+
+    /// Lock and Fade changes appearance and editability. Rebuild just the
+    /// definitions that contain a changed layer and restyle their references.
+    pub fn invalidate_layer_locking(&mut self, names: &[String]) {
+        let targets = self.dependency_targets(DependencyKind::Layer, names);
+        if targets.render_handles.is_empty() {
+            return;
         }
-        let layer_hide_block_users = names.iter().all(|name| {
-            self.session.document.layers.get(name)
-                .is_some_and(|layer| layer.flags.off || layer.flags.frozen)
-        }).then(|| targets.block_users.into_iter().collect());
-        let changes = targets
-            .render_handles
-            .into_iter()
+        self.mark_layer_block_dependencies_dirty(&targets);
+        let sources: Vec<_> = targets.source_handles.iter().copied().collect();
+        self.recolor_meshes_for_handles(&sources);
+        let changes: Vec<_> = targets.render_handles.into_iter()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
-        let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-        // Layer visibility leaves the ordering overrides themselves intact.
-        if let Some((cached_epoch, _)) = self.caches.sort_cache.get_mut() {
-            if *cached_epoch == self.epochs.geometry_epoch {
-                *cached_epoch = epoch;
-            }
-        }
-        self.epochs.geometry_epoch = epoch;
-        self.invalidate_projection_bounds();
-        self.push_geometry_delta(epoch, changes, false);
-        if let Some(delta) = self.tessellation.geometry_deltas.get_mut().back_mut() {
-            delta.layer_visibility_only = true;
-            delta.layer_hide_block_users = layer_hide_block_users;
-        }
+        self.bump_entities_restyled(&changes);
     }
 
     pub fn invalidate_layer_dependencies(&mut self, names: &[String]) {

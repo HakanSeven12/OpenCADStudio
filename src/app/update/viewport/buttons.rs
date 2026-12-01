@@ -764,7 +764,7 @@ impl OpenCADStudio {
         self.snap_ui.snap_dwell = None;
         self.pointer_pulses.box_preview_pending = None;
         self.pointer_pulses.box_preview_due = None;
-        self.pointer_pulses.box_preview_cache = None;
+        let box_preview = self.pointer_pulses.box_preview_cache.take();
         // The release commits (or restarts) any box; its preview is done. A
         // Fence / polygon being picked keeps its own: the click only adds a
         // vertex where the cursor already stands.
@@ -1887,6 +1887,8 @@ impl OpenCADStudio {
             )
         };
 
+        let selection = &self.tabs[i].scene.session.selection_set;
+        let selection_before = (selection.membership_generation, selection.selected.len());
         let mut selection_just_completed = false;
 
         // Active-tile-local selection: tile-sized bounds and the box
@@ -2043,7 +2045,9 @@ impl OpenCADStudio {
                     if let Some(a) = box_anchor {
                         let crossing = box_crossing;
                         let (mut handles, timing) =
-                            self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
+                            self.box_selection_handles_for_commit(
+                                i, &edit_cam, bounds, a, p, crossing, box_preview.as_ref(),
+                            );
                         // The drag gesture applies the selection filter as the click one does.
                         handles.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
                         self.filter_handles_reject_locked(i, &mut handles);
@@ -2446,7 +2450,9 @@ was_selected={}",
                         };
                     }
                     let (mut handles, timing) =
-                        self.box_selection_handles(i, &edit_cam, bounds, a, p, crossing);
+                        self.box_selection_handles_for_commit(
+                                i, &edit_cam, bounds, a, p, crossing, box_preview.as_ref(),
+                            );
                     let (cand_ms, hit_ms) = (timing.candidates, timing.hit);
                     let (m_handles, m_wires, m_hatch) =
                         (Some(timing.handles), Some(timing.wires), Some(timing.hatch));
@@ -2539,13 +2545,7 @@ properties={:.1}ms picked={}",
         }
 
         if is_gathering && selection_just_completed {
-            let handles: Vec<Handle> = self.tabs[i]
-                .scene
-                .selected_entities()
-                .into_iter()
-                .map(|(h, _)| h)
-                .collect();
-            return self.feed_command(crate::command::StepInput::SelectionComplete(handles));
+            return self.feed_viewport_selection_complete(selection_before);
         }
 
         // ── Double-click in Model Space: DDEDIT for Text/MText ────

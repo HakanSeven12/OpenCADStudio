@@ -124,6 +124,8 @@ pub struct SelectionSet {
     /// `geometry_epoch` and re-tessellating the whole model.
     pub selection_generation: u64,
     pub selection_fingerprint_dirty: bool,
+    /// Version of entity membership, independent of cursor hover.
+    pub membership_generation: u64,
 }
 
 impl SelectionSet {
@@ -138,6 +140,7 @@ impl SelectionSet {
             selection_filter: HashSet::default(),
             selection_generation: 0,
             selection_fingerprint_dirty: false,
+            membership_generation: 0,
         }
     }
 }

@@ -119,6 +119,8 @@ impl Session {
 impl Session {
     pub fn bump_selection_set(&mut self) {
         self.selection_set.selection_fingerprint_dirty = true;
+        self.selection_set.membership_generation =
+            self.selection_set.membership_generation.wrapping_add(1);
         self.bump_selection();
     }
 }

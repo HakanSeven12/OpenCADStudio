@@ -299,13 +299,13 @@ impl Scene {
     pub fn deselect_entity(&mut self, handle: Handle) {
         let handles = self.handles_expanded_for_leader_annotations(&[handle]);
         let mut changed = false;
-
-        for handle in handles {
-            changed |= self.session.selection_set.selected.remove(&handle);
-            self.session.selection_set.selected_order.retain(|selected| *selected != handle);
+        for handle in &handles {
+            changed |= self.session.selection_set.selected.remove(handle);
         }
-
         if changed {
+            self.session.selection_set.selected_order.retain(|selected| {
+                handles.binary_search_by_key(&selected.value(), |handle| handle.value()).is_err()
+            });
             self.session.bump_selection_set();
         }
     }

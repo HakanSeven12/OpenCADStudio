@@ -5180,7 +5180,7 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
 
     // Issue #17a, #17b, #17c end-to-end over live IPC:
     // 1. Same-expression visibility after (command "_.LINE" ...) (#17c)
-    host.app.script_commands = true;
+    host.app.prefs.script_commands = true;
     host.app.command_line.history.clear();
     let handled = process
         .dispatch(

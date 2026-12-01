@@ -2762,7 +2762,7 @@ mod quoted_word_tests {
 
         let mut app = crate::app::OpenCADStudio::new_for_test();
         app.tabs[0].is_start = false;
-        app.script_commands = true;
+        app.prefs.script_commands = true;
 
         // Add lines whose handles may be purely decimal digits (e.g. 0x100)
         let h1 = app.tabs[0]

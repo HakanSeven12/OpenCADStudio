@@ -2238,18 +2238,135 @@ impl OpenCADStudio {
             })
             .collect();
         let units = crate::app::properties::insunits_name(doc.header.insertion_units);
-        json!({
+        let layout_name = layout_filter
+            .map(|(name, _)| name)
+            .unwrap_or_else(|| "all".to_string());
+        let totals = json!({
+            "count": total_count,
+            "total_length": grand_length,
+            "total_area": grand_area,
+        });
+        let full_report = json!({
             "ok": true,
             "document_id": tab.id,
             "units": units,
-            "layout": layout_filter.map(|(name, _)| name).unwrap_or_else(|| "all".to_string()),
+            "layout": layout_name,
             "groups": rows,
-            "totals": {
-                "count": total_count,
-                "total_length": grand_length,
-                "total_area": grand_area,
+            "totals": totals,
+        });
+
+        if let Some(output_path) = req["output_path"].as_str().filter(|s| !s.trim().is_empty()) {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = output_path;
+                return json!({
+                    "ok": false,
+                    "code": "unsupported_platform",
+                    "error": "takeoff output_path file export is not available on wasm32"
+                });
             }
-        })
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let path = std::path::PathBuf::from(output_path.trim());
+                let format = match req["format"].as_str().map(str::to_ascii_lowercase).as_deref() {
+                    Some("csv") => "csv",
+                    Some("json") => "json",
+                    Some(other) => {
+                        return json!({
+                            "ok": false,
+                            "code": "invalid_format",
+                            "error": format!("Unsupported takeoff format '{other}'; expected 'csv' or 'json'")
+                        });
+                    }
+                    None => {
+                        if path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+                        {
+                            "csv"
+                        } else {
+                            "json"
+                        }
+                    }
+                };
+                let bytes: Vec<u8> = if format == "csv" {
+                    let csv_escape = |s: &str| -> String {
+                        if s.contains([',', '"', '\n', '\r']) {
+                            format!("\"{}\"", s.replace('"', "\"\""))
+                        } else {
+                            s.to_string()
+                        }
+                    };
+                    let mut out = String::from("layer,type,block,count,total_length,total_area\n");
+                    if let Some(arr) = full_report["groups"].as_array() {
+                        for row in arr {
+                            let layer = row["layer"].as_str().unwrap_or("");
+                            let kind = row["type"].as_str().unwrap_or("");
+                            let block = row["block"].as_str().unwrap_or("");
+                            let count = row["count"].as_u64().unwrap_or(0);
+                            let length = row["total_length"].as_f64().unwrap_or(0.0);
+                            let area = row["total_area"].as_f64().unwrap_or(0.0);
+                            out.push_str(&format!(
+                                "{},{},{},{},{:.6},{:.6}\n",
+                                csv_escape(layer),
+                                csv_escape(kind),
+                                csv_escape(block),
+                                count,
+                                length,
+                                area
+                            ));
+                        }
+                    }
+                    out.into_bytes()
+                } else {
+                    match serde_json::to_vec_pretty(&full_report) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            return json!({
+                                "ok": false,
+                                "code": "serialize_error",
+                                "error": format!("Failed to serialize takeoff JSON: {e}")
+                            });
+                        }
+                    }
+                };
+                if let Some(parent) = path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        if let Err(e) = std::fs::create_dir_all(parent) {
+                            return json!({
+                                "ok": false,
+                                "code": "io_error",
+                                "error": format!("Failed to create output directory: {e}")
+                            });
+                        }
+                    }
+                }
+                if let Err(e) = crate::io::write_file_atomic(&path, &bytes) {
+                    return json!({
+                        "ok": false,
+                        "code": "io_error",
+                        "error": format!("Failed to write takeoff export: {e}")
+                    });
+                }
+                let group_count = full_report["groups"]
+                    .as_array()
+                    .map_or(0, Vec::len);
+                return json!({
+                    "ok": true,
+                    "document_id": tab.id,
+                    "units": units,
+                    "layout": layout_name,
+                    "group_count": group_count,
+                    "totals": totals,
+                    "exported_path": path.to_string_lossy(),
+                    "exported_format": format,
+                    "exported_bytes": bytes.len(),
+                });
+            }
+        }
+
+        full_report
     }
 
     pub(super) fn control_check_clearances(&self, req: &Value) -> Value {

@@ -5589,3 +5589,53 @@ fn page_setup_set_roll_width_auto_computes_sheet_length() {
         "{ps}"
     );
 }
+
+#[test]
+fn takeoff_exports_csv_and_json_to_output_path() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.control_request(json!({ "op": "new", "request_id": "to-exp-new" }));
+    let doc_id = app.tabs[app.active_tab].id;
+    let (create, _) = app.control_request(json!({
+        "op": "entities_create",
+        "document_id": doc_id,
+        "request_id": "to-exp-create",
+        "entities": [
+            { "type": "Line", "start": [0.0, 0.0, 0.0], "end": [12.0, 0.0, 0.0], "layer": "WALLS" },
+            { "type": "LwPolyline", "vertices": [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]], "closed": true, "layer": "FLOOR_AREA" }
+        ]
+    }));
+    assert_eq!(create["ok"], true, "create failed: {create}");
+
+    let dir = std::env::temp_dir().join(format!("ocs-takeoff-exp-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let csv_path = dir.join("boq.csv");
+    let json_path = dir.join("boq.json");
+
+    let (csv_resp, _) = app.control_request(json!({
+        "op": "takeoff",
+        "output_path": csv_path.to_string_lossy()
+    }));
+    assert_eq!(csv_resp["ok"], true, "csv takeoff failed: {csv_resp}");
+    assert_eq!(csv_resp["exported_format"], "csv");
+    assert_eq!(csv_resp["group_count"], 2);
+    assert!(csv_resp.get("groups").is_none());
+    let csv_text = std::fs::read_to_string(&csv_path).expect("read csv");
+    assert!(csv_text.starts_with("layer,type,block,count,total_length,total_area\n"));
+    assert!(csv_text.contains("FLOOR_AREA,"));
+    assert!(csv_text.contains("WALLS,Line,,1,12.000000,0.000000"));
+
+    let (json_resp, _) = app.control_request(json!({
+        "op": "takeoff",
+        "output_path": json_path.to_string_lossy(),
+        "format": "json"
+    }));
+    assert_eq!(json_resp["ok"], true, "json takeoff failed: {json_resp}");
+    assert_eq!(json_resp["exported_format"], "json");
+    let json_val: Value =
+        serde_json::from_str(&std::fs::read_to_string(&json_path).expect("read json"))
+            .expect("parse json");
+    assert_eq!(json_val["totals"]["count"], 2);
+    assert_eq!(json_val["groups"].as_array().unwrap().len(), 2);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

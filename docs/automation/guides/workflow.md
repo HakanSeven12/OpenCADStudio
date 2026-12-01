@@ -12,7 +12,7 @@ Use commands with parameters.name for a command manifest. Use batch when several
 - `block_import`: Copies a named block definition directly from an external `.dwg`/`.dxf` file (`source_path`, `source_block`, optional `target_block`).
 - `page_setup_set`: Supports roll-plotter auto-fit via `roll_width` and `roll_margin` (automatically computes custom sheet length from layout content extents).
 - `plot`: Pass `layouts: ["00_COVER", "01_PLAN", ...]` to export a single ordered, merged multi-page vector PDF natively.
-- `takeoff` & `check_clearances`: Use `ocs_read` `op: takeoff` for grouped entity counts, linear lengths, and closed/hatched areas by layer, type, or block; use `op: check_clearances` to detect bounding-box/clearance overlaps between `target_layers` and `obstacle_layers`.
+- `takeoff` & `check_clearances`: Use `ocs_read` `op: takeoff` for grouped entity counts, linear lengths, and closed/hatched areas by layer, type, or block (pass `output_path` and optional `format: "csv" | "json"` to write large takeoffs directly to disk); use `op: check_clearances` to detect bounding-box/clearance overlaps between `target_layers` and `obstacle_layers`.
 - `plugin_reload`: Reloads a rebuilt native plugin DLL live without restarting OpenCADStudio (native plugins are shadow-copied on load).
 
 Before creating an unfamiliar entity, use `ocs_read` with `op: entity_schema` and

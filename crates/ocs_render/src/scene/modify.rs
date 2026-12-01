@@ -2137,6 +2137,35 @@ impl Scene {
         set.recompute_aabb();
     }
 
+    /// Where the text of a linear/aligned dimension is drawn now, when its
+    /// effective DIMTMOVE is 0 (the dimension line moves with the text).
+    fn dimension_text_drag_origin(&self, handle: Handle) -> Option<glam::DVec3> {
+        let document = &self.session.document;
+        let EntityType::Dimension(dim) = document.get_entity(handle)? else {
+            return None;
+        };
+        if !matches!(
+            dim,
+            document::entities::Dimension::Linear(_) | document::entities::Dimension::Aligned(_)
+        ) {
+            return None;
+        }
+        let style = crate::entities::dimension::dimension_source_style(document, dim)
+            .map(|style| crate::entities::dimension::resolved_dimension_style(style, dim, document));
+        if style.as_ref().map(|style| style.dimtmove).unwrap_or(0) != 0 {
+            return None;
+        }
+        let anno_scale = self
+            .displayed_annotation_scale_handle()
+            .and_then(|handle| match document.objects.get(&handle) {
+                Some(document::objects::ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
+                _ => None,
+            })
+            .unwrap_or(self.display_settings.annotation_scale as f64);
+        let p = crate::entities::dimension::dimension_text_grip_position(dim, document, anno_scale)?;
+        Some(glam::DVec3::new(p.x, p.y, p.z))
+    }
+
     pub fn apply_grip(&mut self, handle: Handle, grip_id: usize, apply: GripApply) {
         // Objects on a locked layer can't be grip-edited.
         if self.is_layer_locked(handle) {
@@ -2280,8 +2309,22 @@ impl Scene {
                 glam::DVec3::new(point.x, point.y, point.z),
             ))
         });
+        // DIMTMOVE 0: the dimension line follows its dragged text (one middle
+        // grip, as in the reference CAD). Read the displayed text point first:
+        // automatic text has no stored point to measure the drag from.
+        let dim_line_follow = (grip_id == 3)
+            .then(|| self.dimension_text_drag_origin(handle))
+            .flatten();
         if let Some(entity) = self.session.document.get_entity_mut(handle) {
             crate::entities::dispatch::apply_grip(entity, grip_id, apply);
+            if let (Some(old_text), EntityType::Dimension(dim)) = (dim_line_follow, entity) {
+                let new_text = dim.base().text_middle_point;
+                crate::entities::dimension::keep_dimension_line_with_text(
+                    dim,
+                    old_text,
+                    glam::DVec3::new(new_text.x, new_text.y, new_text.z),
+                );
+            }
         }
         if let Some((attribute, delta)) = context_move {
             crate::scene::annotative::translate_insert_attribute_contexts(

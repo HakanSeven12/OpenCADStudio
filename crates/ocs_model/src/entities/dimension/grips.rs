@@ -213,6 +213,41 @@ pub fn dimension_line_endpoints(dim: &Dimension) -> Option<(DVec3, DVec3)> {
     Some((p1, p2))
 }
 
+/// DIMTMOVE 0 ("keep dimension line with text"): when the text of a linear
+/// or aligned dimension is dragged from `old_text` to `new_text`, the
+/// dimension line moves across by the same amount so the text stays on it.
+/// The text point itself is set by the text grip; this only moves the line.
+pub fn keep_dimension_line_with_text(dim: &mut Dimension, old_text: DVec3, new_text: DVec3) {
+    let (ax, ay) = match dim {
+        Dimension::Linear(d) => (d.rotation.cos(), d.rotation.sin()),
+        Dimension::Aligned(d) => {
+            let dx = d.second_point.x - d.first_point.x;
+            let dy = d.second_point.y - d.first_point.y;
+            let len = (dx * dx + dy * dy).sqrt();
+            if len <= 1e-12 {
+                return;
+            }
+            (dx / len, dy / len)
+        }
+        _ => return,
+    };
+    let (px, py) = (-ay, ax);
+    let delta = new_text - old_text;
+    let across = delta.x * px + delta.y * py;
+    if across.abs() <= 1e-12 {
+        return;
+    }
+    let defpt = match dim {
+        Dimension::Linear(d) => &mut d.definition_point,
+        Dimension::Aligned(d) => &mut d.definition_point,
+        _ => return,
+    };
+    defpt.x += px * across;
+    defpt.y += py * across;
+    let moved = *defpt;
+    dim.base_mut().definition_point = moved;
+}
+
 impl Grippable for Dimension {
     fn grips(&self) -> Vec<GripDef> {
         // Auto-placed dimensions carry a zero text_middle_point sentinel; put
@@ -227,22 +262,20 @@ impl Grippable for Dimension {
             }
         };
         let mut grips = match self {
+            // One middle grip, on the text: the dimension line has its own
+            // grips at both ends (4, 5), and dragging the text carries the
+            // line with it (DIMTMOVE 0, see `keep_dimension_line_with_text`).
             Dimension::Linear(d) => vec![
                 square_grip(0, dv3(&d.first_point)),
                 center_grip(1, dv3(&d.second_point)),
-                center_grip(
-                    2,
-                    dimension_line_grip_position(self).unwrap_or_else(|| dv3(&d.definition_point)),
-                ),
                 center_grip(3, text),
             ],
+            // One middle grip, on the text: the dimension line has its own
+            // grips at both ends (4, 5), and dragging the text carries the
+            // line with it (DIMTMOVE 0, see `keep_dimension_line_with_text`).
             Dimension::Aligned(d) => vec![
                 square_grip(0, dv3(&d.first_point)),
                 center_grip(1, dv3(&d.second_point)),
-                center_grip(
-                    2,
-                    dimension_line_grip_position(self).unwrap_or_else(|| dv3(&d.definition_point)),
-                ),
                 center_grip(3, text),
             ],
             Dimension::Radius(d) => vec![
